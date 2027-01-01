@@ -525,7 +525,10 @@ protocol_details:
         cloud module) into the same discovery query, so a reply can carry
         those objects too; a module the device lacks answers with an error
         object. It also broadcasts a camera-style variant to UDP 9998 that
-        carries an RSA public key, which is for cameras, not these plugs.
+        carries an RSA public key, which is for cameras, not these plugs. For
+        range-extender plugs (RE270K/RE370K) the app uses a separate multicast
+        discovery to 224.0.0.251:5353 carrying a 4-byte magic; despite the port,
+        this is NOT mDNS and does not apply to the plugs this spec covers.
     command_tree:
       system.get_sysinfo: "Device info + current relay_state. The state poll and the discovery probe."
       system.set_relay_state: "Set the outlet relay: {state: 1} on, {state: 0} off."
@@ -550,6 +553,7 @@ protocol_details:
       system.flash_firmware: "Flash the downloaded image. Bound as flash_firmware (advanced)."
       cnCloud.account_sync: "KLAP-era firmware: store hashes of the account e-mail and password ({username_md5|username_sha1, pwd_md5|pwd_sha1}). The vendor app only sends it through the cloud; whether a device accepts it locally is untested. Not meaningful on the no-auth units this spec covers."
       tpap.set_third_party_compatibility: "Recent firmware only: {tpap_preferred} switches a legacy-JSON device to prefer TPAP. Shape from the vendor app; not replayed."
+      system.set_local_ctrl: "TPAP-era firmware only: {pake_password, shared_token, pake_verify} pushes a locally minted SPAKE2+ verifier so later TPAP logins are account-password-based and local. The phone derives pake_verify{iterations, salt, verify_w0, verify_L, verify_w1} from MD5(account password), a fresh 16-byte salt and 5000 P-256 PBKDF2 iterations; shared_token is null in this path. Shape from the vendor app (shown around TPAP onboarding); the cloud is only a fallback carrier. Not meaningful on, and not sent to, the no-auth units this spec covers."
     # The local face of the vendor cloud. Worth documenting in a local-protocol
     # spec because it is how an owner cuts the device off deliberately: it names
     # the host to block, and unbinding is the one step that has to happen BEFORE
@@ -951,9 +955,11 @@ commands:
   download_firmware:
     description: >
       Tell the device to fetch a firmware image from a URL. This is how the
-      vendor app updates a legacy device: it asks the cloud which image is
-      offered (get_intl_fw_list) and then hands the URL to the device with
-      this LOCAL command.
+      vendor app updates a legacy device: it fetches the update list from an
+      app-side authenticated cloud call (not the device's cnCloud.get_intl_fw_list,
+      which is a separate device-asks-cloud method) and then hands the chosen URL
+      to the device with this LOCAL command. On an HS105 below software 1.2.0 the
+      app first sends a set_upgrade_war module command as an update prerequisite.
     transport: "tcp-json"
     body: '{"system":{"download_firmware":{"url":"{url}"}}}'
     example_body: '{"system":{"download_firmware":{"url":"http://download.tplinkcloud.com/firmware/<image>.bin"}}}'
@@ -969,8 +975,13 @@ commands:
       Starts a firmware change. A vendor update is how HS100 hardware v4
       lost the port-9999 protocol this spec depends on, and there is no
       known downgrade path; whether the device checks an image's signature
-      is unknown, so a wrong image may not be refused. Nothing is flashed
-      until flash_firmware; read get_download_state first.
+      is unknown, so a wrong image may not be refused. The download step is
+      not reliably a safe staging step: the vendor app's v1 update flow
+      flashes with a separate flash_firmware call, but its v2 flow sends no
+      flash command and only polls get_download_state, so on v2 firmware the
+      download step alone may install. Whether staging is reversible before a
+      flash is unknown. Read get_download_state before assuming nothing has
+      changed.
     verification: "reported"
   get_download_state:
     description: "Read the progress of a download_firmware fetch."
@@ -1187,8 +1198,11 @@ features:
         command: "download_firmware"
         notes: >
           No separate update mode: the running firmware fetches the image
-          (download_firmware, poll get_download_state) and then installs it
-          on flash_firmware.
+          (download_firmware, poll get_download_state). The vendor app's v1
+          update flow then installs it with a separate flash_firmware call,
+          but its v2 flow sends no flash command and only polls download
+          state, so on v2 firmware the download step alone may install.
+          Whether staging is reversible before a flash is unknown.
       dfu_mode:
         notes: "No update-mode SSID, advertisement or port is recorded."
       recovery:
@@ -1429,6 +1443,7 @@ cloud:
 
 remaining_unknowns:
   - "Whether a legacy device verifies a firmware image's signature before flash_firmware, and whether download_firmware accepts a non-vendor URL; the app's local call implies any LAN client can supply one."
+  - "Whether the download step alone installs on a given unit: the vendor app's v1 update flow uses a separate flash_firmware call while its v2 flow sends none and only polls download state, so which firmware installs without a flash, and whether staging is reversible, is unestablished."
   - "Which firmware accepts system.reset with softScheck's {delay: 1} versus python-kasa's empty object."
   - "Whether cnCloud.account_sync or tpap.set_third_party_compatibility is accepted over the local protocol, and on which firmware the latter exists."
   - "The role of n-deventry.tplinkcloud.com, which the Kasa app's service config lists beside n-devs.tplinkcloud.com; it is not in cloud.egress because no capture shows a device looking it up."

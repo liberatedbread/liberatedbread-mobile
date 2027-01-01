@@ -32,7 +32,8 @@ device:
 
     SCOPE. This bounded spec covers Identify compatibility negotiation, RTC
     connect, read-only 80-83 information/status queries, status decoding, the
-    non-destructive 93 live-stop command, and ATCAP framing for raw live samples.
+    non-destructive 93 live-stop command, 60 notifications with their e0 reply,
+    and ATCAP framing for raw live samples.
     It deliberately declares no live-start/configuration command, derived shot
     metric, Memory import, 96 delete, f2 firmware operation, or generic entity.
     A dedicated session/framing handler is required; identify_only prevents a
@@ -113,6 +114,10 @@ device:
               Insecure describes the Android socket API choice, not a claim that
               every host/controller leaves the link unencrypted. The vendor guide
               separately requires pairing; actual link-layer behavior is untested.
+              The stock app also listens for an incoming insecure RFCOMM
+              connection under the name ARIAKE and the same UUID, and uses
+              whichever direction connects first. Whether a sensor actually dials
+              the host is untested.
         troubleshooting:
           - symptom: "No inquiry result or a five-minute connection timeout."
             fix: >
@@ -128,7 +133,9 @@ device:
       confidence: "low"
       effect: >
         No factory-reset procedure or reset command is established. Effects on
-        pairing state, stored records, and settings are unknown.
+        pairing state, stored records, and settings are unknown. A sensor can
+        report that it was reset to factory settings (sensor_notification ID 34),
+        but no trigger for that reset is known.
       description: >
         Basis: the retained official owner/SDK guides and the bounded Android
         protocol audit establish no factory reset. A power cycle, host-side
@@ -233,7 +240,10 @@ bluetooth_classic:
       notes: >
         Vendor RFCOMM service named ARIAKE. Resolve its channel through SDP; no
         fixed channel is known and no SPP profile is used. The Android client
-        uses the insecure socket constructor. Pairing behavior is described
+        uses the insecure socket constructor. While waiting for a sensor the
+        stock app also registers an insecure RFCOMM listener named ARIAKE with
+        this same UUID, and uses whichever direction connects first. Whether a
+        sensor ever dials the host is untested. Pairing behavior is described
         separately under device.pairing.
   serial:
     profile_uuid: "188607e4-ae98-4db6-8cce-6624c3015ddd"
@@ -339,12 +349,84 @@ bluetooth_classic:
           behavior. Sequence zero re-arms the start state; see
           protocol_details.raw_samples.sequence.
         verification: "reported"
+      - name: "sensor_notification"
+        prefix: "ff ff ff 00 16 60"
+        length: 12
+        format:
+          - offset: 7
+            length: 1
+            name: "notification_id"
+            type: "uint8"
+            values:
+              1: "Bluetooth turned off; sensor in Memory Mode"
+              2: "powered off"
+              3: "automatic power-off after an error"
+              16: "battery low"
+              17: "sensor memory low"
+              18: "charge state became 1 (charging)"
+              19: "charge state became 0 (discharging)"
+              20: "charge state became 2 (fully charged)"
+              32: "used by the firmware-update screen; exact meaning unknown"
+              33: "recognized by the app; meaning unknown"
+              34: "sensor was reset to factory settings"
+              48: "used by the firmware-update screen; exact meaning unknown"
+              128: "battery protection, abnormal battery temperature"
+              129: "recognized by the app; meaning unknown"
+              130: "battery empty"
+              131: "sensor memory full"
+              144: "used by the firmware-update screen; exact meaning unknown"
+              145: "used by the firmware-update screen; exact meaning unknown"
+              146: "used by the firmware-update screen; exact meaning unknown"
+            notes: "Labels follow what the Android app does or shows for each ID. The app ignores any other ID."
+        notes: >
+          Decoded payload is exactly one byte. The stock app answers every
+          accepted 60 with an empty e0 (commands.ack_notification) before it acts
+          on the ID. The effect of omitting that reply is untested.
+        verification: "reported"
+      - name: "impact_features"
+        prefix: "ff ff ff 00 16 61"
+        length: 84
+        format:
+          - {offset: 7, length: 1, name: "block_type", type: "uint8", role: "framing", values: {1: "impact feature block"}, notes: "Must be 1; the stock app discards any other type."}
+          - {offset: 8, length: 2, name: "feature_int_1", type: "uint16", endianness: "big", role: "framing", notes: "Meaning and unit unknown."}
+          - {offset: 10, length: 2, name: "feature_int_2", type: "uint16", endianness: "big", role: "framing", notes: "Meaning and unit unknown."}
+          - {offset: 12, length: 2, name: "feature_int_3", type: "uint16", endianness: "big", role: "framing", notes: "Meaning and unit unknown."}
+          - {offset: 14, length: 2, name: "feature_int_4", type: "uint16", endianness: "big", role: "framing", notes: "Meaning and unit unknown."}
+          - {offset: 16, length: 2, name: "feature_int_5", type: "uint16", endianness: "big", role: "framing", notes: "Meaning and unit unknown."}
+          - {offset: 18, length: 2, name: "feature_int_6", type: "uint16", endianness: "big", role: "framing", notes: "Meaning and unit unknown."}
+          - {offset: 20, length: 2, name: "feature_int_7", type: "uint16", endianness: "big", role: "framing", notes: "Meaning and unit unknown."}
+          - {offset: 22, length: 2, name: "feature_int_8", type: "uint16", endianness: "big", role: "framing", notes: "Meaning and unit unknown."}
+          - {offset: 24, length: 2, name: "feature_int_9", type: "uint16", endianness: "big", role: "framing", notes: "Meaning and unit unknown."}
+          - {offset: 26, length: 2, name: "feature_int_10", type: "uint16", endianness: "big", role: "framing", notes: "Meaning and unit unknown."}
+          - {offset: 28, length: 2, name: "feature_int_11", type: "uint16", endianness: "big", role: "framing", notes: "Meaning and unit unknown."}
+          - {offset: 30, length: 2, name: "feature_int_12", type: "uint16", endianness: "big", role: "framing", notes: "Meaning and unit unknown."}
+          - {offset: 32, length: 4, name: "feature_float_1", type: "float32", endianness: "big", role: "framing", notes: "Meaning and unit unknown."}
+          - {offset: 36, length: 4, name: "feature_float_2", type: "float32", endianness: "big", role: "framing", notes: "Meaning and unit unknown."}
+          - {offset: 40, length: 4, name: "feature_float_3", type: "float32", endianness: "big", role: "framing", notes: "Meaning and unit unknown."}
+          - {offset: 44, length: 4, name: "feature_float_4", type: "float32", endianness: "big", role: "framing", notes: "Meaning and unit unknown."}
+          - {offset: 48, length: 4, name: "feature_float_5", type: "float32", endianness: "big", role: "framing", notes: "Meaning and unit unknown."}
+          - {offset: 52, length: 4, name: "feature_float_6", type: "float32", endianness: "big", role: "framing", notes: "Meaning and unit unknown."}
+          - {offset: 56, length: 4, name: "feature_float_7", type: "float32", endianness: "big", role: "framing", notes: "Meaning and unit unknown."}
+          - {offset: 60, length: 4, name: "feature_float_8", type: "float32", endianness: "big", role: "framing", notes: "Meaning and unit unknown."}
+          - {offset: 64, length: 4, name: "feature_float_9", type: "float32", endianness: "big", role: "framing", notes: "Meaning and unit unknown."}
+          - {offset: 68, length: 4, name: "feature_float_10", type: "float32", endianness: "big", role: "framing", notes: "Meaning and unit unknown."}
+          - {offset: 72, length: 4, name: "feature_float_11", type: "float32", endianness: "big", role: "framing", notes: "Meaning and unit unknown."}
+          - {offset: 76, length: 4, name: "feature_float_12", type: "float32", endianness: "big", role: "framing", notes: "Meaning and unit unknown."}
+        notes: >
+          Optional block of 24 opaque numbers, N=73. The frame-level check in the
+          stock app accepts any N, but the next layer uses only block type 1 with
+          exactly 72 following bytes. The app attaches the values to the next
+          detected impact and its analysis also runs without them. No feature has
+          a known name or unit. length counts decoded bytes; the wire frame can be
+          longer after payload escaping.
+        verification: "reported"
     verification: "reported"
     notes: >
       The vendor reader/writer threads pass arbitrary RFCOMM chunks to the native
       packet detector. One in-flight command is a conservative replacement-client
-      choice: startup is ordered and periodic 82/83 requests are asynchronous in
-      the stock app. No stock timing claim is made by the 10-second reply budget.
+      choice: startup is ordered, and the stock app sends 82 then 83 without
+      waiting, once after RTC connect succeeds and then every 60 seconds while
+      connected. No stock timing claim is made by the 10-second reply budget.
   verification: "reported"
   notes: >
     There is no GATT characteristic to subscribe to and no generic SPP channel.
@@ -457,7 +539,7 @@ commands:
       prefix: "ff ff ff 00 16 01"
       format:
         - {offset: 7, length: 16, name: "udid", type: "bytes", role: "identity", notes: "Private per-unit identifier. Never commit, log publicly, or use a real value in a vector."}
-        - {offset: 23, length: 4, name: "storage_size", type: "uint32", endianness: "big", notes: "Exact width/byte order; capacity semantics and unit are not established."}
+        - {offset: 23, length: 4, name: "storage_size", type: "uint32", endianness: "big", notes: "Total that the app divides storage_raw (opcode 02) by to show a Memory percentage, so both share a unit. The unit itself is not established."}
       notes: "Decoded response payload is exactly 20 bytes (decoded frame length 31)."
       verification: "reported"
     verification: "reported"
@@ -469,7 +551,7 @@ commands:
       prefix: "ff ff ff 00 16 02"
       format:
         - {offset: 7, length: 1, name: "battery_raw", type: "uint8", notes: "Dimensionless raw byte. Percent = floor(battery_raw * 100 / 255), with integer arithmetic; do not divide by 256 or round."}
-        - {offset: 8, length: 1, name: "charge_raw", type: "uint8", notes: "The app recognizes 0, 1, and 2, defaulting other values to state 0. Their human meanings were not recovered; no charging labels are asserted."}
+        - {offset: 8, length: 1, name: "charge_raw", type: "uint8", values: {0: "discharging", 1: "charging", 2: "fully charged"}, notes: "Labels come from the Android app's own diagnostic text. The app treats any other value as 0."}
         - {offset: 9, length: 4, name: "temperature_raw", type: "uint32", endianness: "big", notes: "Exact 32-bit representation and byte order only. Unit, signed interpretation, and scale are not established; do not label C or F."}
         - {offset: 13, length: 1, name: "rtc_year", type: "uint8", role: "timestamp", value_offset: 2000, notes: "Calendar year = raw + 2000."}
         - {offset: 14, length: 1, name: "rtc_month", type: "uint8", role: "timestamp", notes: "1-12."}
@@ -478,7 +560,7 @@ commands:
         - {offset: 17, length: 1, name: "rtc_minute", type: "uint8", role: "timestamp", unit: "min", notes: "0-59."}
         - {offset: 18, length: 1, name: "rtc_second", type: "uint8", role: "timestamp", unit: "s", notes: "0-59."}
         - {offset: 19, length: 2, name: "rtc_millisecond", type: "uint16", endianness: "big", role: "timestamp", unit: "ms", notes: "0-999."}
-        - {offset: 21, length: 1, name: "storage_raw", type: "int8", notes: "Signed when marshalled by the app. Meaning and unit are unknown."}
+        - {offset: 21, length: 1, name: "storage_raw", type: "int8", notes: "Signed when marshalled by the app, which shows storage_raw * 100 / storage_size (storage_size from get_sensor_info; integer arithmetic, 0 if storage_size is 0) as a Memory percentage. The unit, and whether this counts used or free memory, are unknown."}
         - {offset: 22, length: 4, name: "voltage_raw", type: "float32", endianness: "big", notes: "IEEE-754 binary32 bit pattern in big-endian order, passed directly as a float with no integer scaling. The source names it voltage but does not establish V or another engineering unit."}
       notes: "Decoded response payload is exactly 19 bytes (decoded frame length 30). See protocol_details.status_decoding for derived values and explicit unit boundaries."
       verification: "reported"
@@ -510,22 +592,34 @@ commands:
       the owner's chosen client. It is not bound to a generic entity. A dedicated
       handler may issue it during attended shutdown and wait for opcode 13.
     verification: "reported"
+  ack_notification:
+    description: "Acknowledge a sensor_notification (empty opcode e0)."
+    transport: "rfcomm"
+    value: [0xff, 0xff, 0xff, 0x00, 0x16, 0xe0, 0x00, 0x00, 0xff, 0xff, 0xfe]
+    response:
+      expected: false
+      notes: "No reply to e0 is known."
+    notes: >
+      The stock app sends this automatically after every accepted opcode 60
+      frame. Send it only as that reply. The effect of omitting it is untested.
+    verification: "reported"
 
 protocol_details:
   scope:
-    included: ["Identify 0/1/2 compatibility", "90 RTC connect", "80-83 read-only queries", "02/03 response decoding", "93 live stop", "30/31/40/41 raw sample framing"]
+    included: ["Identify 0/1/2 compatibility", "90 RTC connect", "80-83 read-only queries", "02/03 response decoding", "93 live stop", "30/31/40/41 raw sample framing", "60 notifications and their e0 reply", "61 impact-feature block layout"]
     excluded:
       derived_metrics: "No swing type, impact point, hit/swing speed, spin, energy, probability, or shot record: those are phone-side analysis outputs, not wire fields."
-      memory_and_delete: "No Memory import/descriptors/chunks, no batch lifecycle, and no 96 delete."
+      memory_and_delete: "No Memory import command is declared and 96 delete is excluded as destructive. The transfer layout is documented in protocol_details.memory_mode; its compressed bitstream is not decoded."
       firmware: "No f2 firmware data/cancel path and no firmware feature."
-      live_start: "No a0/a1 stream configuration or 92 start; raw receive framing does not imply a generic start control."
-      features: "No optional impact-feature interpretation and no invented channel/feature names or physical units."
+      live_start: "No a0/a1 stream configuration or 92 start command is declared; their bodies are documented in protocol_details.live_start. Raw receive framing does not imply a generic start control."
+      features: "The optional 61 impact-feature layout is documented but not interpreted; no invented channel/feature names or physical units."
     entity_coverage: >
       No entities are declared. The surface needs a dedicated stateful RFCOMM
-      handler; raw channels have no established physical axes/units, charge and
-      storage have no recovered labels, and temperature/voltage engineering
-      units are not proven. A generic battery, temperature, shot, or start/stop
-      entity would promise more than the evidence supports.
+      handler; raw channels have no established physical axes/units, storage has
+      no known unit or used/free direction, and temperature/voltage engineering
+      units are not proven. Charge labels are known only from the app's
+      diagnostic text. A generic battery, temperature, shot, or start/stop entity
+      would promise more than the evidence supports.
   identify:
     frame:
       length: 20
@@ -556,21 +650,41 @@ protocol_details:
       n255_leading_ff_defect: "When N=255 and payload[0]=ff, the stock sender mistakenly treats the ff length byte as look-behind and emits ff 00 at the first payload positions. The stock receiver pre-copies those positions before applying escapes, yielding 256 decoded payload bytes. Reject this combination for new clients; do not assume it round-trips or repair it silently."
       supported_limit: "Each inserted 00 breaks the ff look-behind, so E is at most floor(N/2), or ceil(N/2) in the defective N=255/leading-ff case. All other N=255 payloads are allowed; 394 is the absolute encoded-frame bound including the defect, and a conforming supported frame is at most 393 bytes."
     reassembly: "Buffer across arbitrary RFCOMM reads. Identify consumes exactly 20 bytes. For ATCAP, locate the unescaped ff ff fe trailer, bounded by max_frame_bytes, then unescape and validate. Properly escaped payload cannot contain an unescaped ff ff fe sequence. On malformed data scan forward to a fresh ff ff fd/ff ff ff marker rather than treating a socket read as one frame."
+    other_incoming_opcodes:
+      notes: >
+        Further opcodes the stock receiver accepts. Check N, then ignore them:
+        treating one as malformed would drop a valid frame. N is the unescaped
+        payload length.
+      entries:
+        - {opcode: 0x11, payload_length: "1", meaning: "Unknown; the stock app drops it."}
+        - {opcode: 0x70, payload_length: "2", meaning: "Unknown u16be; the stock app drops it."}
+        - {opcode: 0x71, payload_length: "1", meaning: "Unknown status byte; the stock app drops it."}
+        - {opcode: 0x72, payload_length: "3", meaning: "Response to the excluded firmware path."}
+        - {opcode: 0x12, payload_length: "1", meaning: "Status response to 92; see live_start."}
+        - {opcode: 0x20, payload_length: "1", meaning: "Status response to a0; see live_start."}
+        - {opcode: 0x21, payload_length: "1", meaning: "Status response to a1; see live_start."}
+        - {opcode: 0x14, payload_length: "1", meaning: "Status response to 94; see memory_mode."}
+        - {opcode: 0x15, payload_length: "0", meaning: "Response to 95; see memory_mode."}
+        - {opcode: 0x16, payload_length: "1", meaning: "Status response to the excluded 96 delete."}
+        - {opcode: 0x50, payload_length: "4+15k, k 0-16", meaning: "Memory record descriptor; see memory_mode."}
+        - {opcode: 0x51, payload_length: "at least 2", meaning: "Memory data chunk; see memory_mode."}
+        - {opcode: 0x5f, payload_length: "1", meaning: "Memory transfer completion status; see memory_mode."}
+      verification: "reported"
   status_decoding:
     response_02:
       payload_length: 19
       battery_percent: "floor(battery_raw * 100 / 255), integer arithmetic"
-      charge: "Raw byte; app recognizes 0/1/2 but source does not establish their human labels."
+      charge: "0 = discharging, 1 = charging, 2 = fully charged, from the app's diagnostic text; the app treats other values as 0."
       temperature: "u32be raw bit pattern; unit, signed interpretation, and scale unknown."
       rtc: "Eight bytes in protocol_details.rtc order; milliseconds u16be."
-      storage: "Signed int8 raw value; meaning unknown."
+      storage: "Signed int8 raw value. The app shows storage_raw * 100 / storage_size as a Memory percentage (integer arithmetic, 0 if storage_size is 0). Unit, and used versus free, unknown."
       voltage: "f32be IEEE-754 binary32, no integer scale. Engineering unit not stated by the evidence."
     response_03:
       payload_length: 3
       layout: "status:u8, total_count:u16be records"
       boundary: "Read-only count/status. No Memory transfer or delete follows implicitly."
     response_00: "model:bytes[16], firmware_version:bytes[3], region:bytes[16]; N=35."
-    response_01: "udid:bytes[16] private, storage_size:u32be with unknown unit; N=20."
+    response_01: "udid:bytes[16] private, storage_size:u32be in the same unknown unit as the 02 storage byte; N=20."
     response_10: "status:u8, unknown_u32:u32be; N=5. Only status is consumed by the stock connect callback."
   raw_samples:
     common_prefix:
@@ -605,6 +719,56 @@ protocol_details:
       first_stream_40_41: "Sequence zero re-arms start state. Forward gaps repeat prior scalars. A backward jump resets history and synthesizes sequence gap samples from zeroed history."
       gap_timestamps: "Synthetic gap samples are timestamped backwards from frame RTC by integer-divided gap*1000/rate milliseconds."
       vector_boundary: "The retained opcode 30 vector has sequence 2 and is valid only mid-stream when the next expected sequence is 2, not as the first frame after reset."
+    verification: "reported"
+  live_start:
+    notes: >
+      Documentation only: this spec declares no command for these opcodes. The
+      stock app sends a0, a1, then 92. Bodies below are payload bytes and still
+      need the ATCAP frame and escaping. Multi-byte fields are big-endian.
+    order: ["a0 configure vibration", "a1 configure motion", "92 start live sensing"]
+    configuration_body:
+      opcodes: [0xa0, 0xa1]
+      payload_length: 10
+      layout: ["P+0: channel setting:u8 (not the channel mask of the sample frames)", "P+1..2: sampling rate:u16be Hz", "P+3: sample encoding:u8, as in raw_samples", "P+4..5: pre-impact samples:u16be", "P+6..7: post-impact samples:u16be", "P+8..9: detection threshold:u16be, raw with no known unit"]
+      a1_threshold_limit: "The stock app keeps only the low byte of the a1 threshold, so it sends 0-255; larger values are truncated, not clamped. The a0 threshold uses all 16 bits."
+    compiled_defaults:
+      a0: {payload: "01 08 00 01 00 0a 03 f6 00 96", decoded: "channel setting 1, 2048 Hz, encoding 1, 10 pre-impact, 1014 post-impact, threshold 150"}
+      a1: {payload: "03 00 40 01 00 20 00 20 00 80", decoded: "channel setting 3, 64 Hz, encoding 1, 32 pre-impact, 32 post-impact, threshold 128"}
+      "92": {payload: "01 03 02 01", decoded: "sensor mode 1, constant 3, storage 2, Bluetooth 1; what each value selects is unknown"}
+    responses: "20 answers a0, 21 answers a1, 12 answers 92. Each has N=1, one status byte."
+    verification: "reported"
+  memory_mode:
+    notes: >
+      Documentation only: this spec declares no command for these opcodes, and 96
+      (delete) stays excluded because it destroys records. P+n is
+      payload-relative and multi-byte fields are big-endian.
+    start_94: "Request N=4: start record:u16be, record count:u16be. Response 14, N=1, status:u8."
+    stop_95: "Request N=0. Response 15, N=0."
+    descriptor_50:
+      layout: ["P+0..1: record index:u16be", "P+2: stream flags:u8, bit 0 vibration, bit 1 motion", "P+3: transfer type:u8, 1-4", "P+4...: one 15-byte settings block per flagged stream, vibration first"]
+      stream_settings: ["+0..7: RTC[8], stream base time", "+8: channel mask:u8", "+9..10: sampling rate:u16be Hz", "+11: sample encoding:u8", "+12..14: time-sample count:u24be"]
+      record_index_rule: "Must equal the start record of 94 plus the number of records already completed."
+      transfer_types:
+        1: "vibration raw, motion raw"
+        2: "vibration compressed, motion compressed"
+        3: "vibration raw, motion compressed"
+        4: "vibration compressed, motion raw"
+    data_51:
+      layout: ["P+0: stream type:u8, high nibble 0 vibration or 1 motion, low nibble substream", "P+1: chunk index:u8", "P+2...: raw or compressed data; must not be empty"]
+      vibration_substreams: "1, 2, 3 = first, second, third enabled channel. The stock app reads any other value as the first."
+      motion_substreams: "1-3 = the three scalars of mask bit 0, 4-6 = bit 1, 7-9 = bit 2, a-d = the four auxiliary scalars of bit 3."
+      raw_data: >
+        Each raw chunk carries consecutive values of ONE scalar substream. This is
+        not the time-major interleaving of 30/31/40/41. Value widths follow the
+        encodings in raw_samples; for motion encoding 1, substreams a-d are
+        int16be and all others are int8.
+      chunk_index_rules:
+        - "Index 00 starts a stream and fe ends it. Every other index must be the previous index plus 1; fe is exempt from that check."
+        - "Both families: index 00 is rejected when the stream type equals the previous chunk's type. The previous type starts at 00 for each record, so stream type 00 cannot start a stream."
+        - "Vibration only: a nonzero index, fe included, is rejected when the stream type changes. Motion accepts it."
+      compressed_data: "A custom bitstream that is not decoded here. Do not treat it as zlib or gzip."
+    completion_5f: "N=1, status:u8. The transfer succeeded only if status is 0 and every requested record was completed."
+    rejection: "When the stock app rejects a 50 or 51 it sends 95 by itself, unless the transfer was already cancelled."
     verification: "reported"
   test_vectors:
     provenance: >
@@ -685,7 +849,9 @@ evidence:
     Neither checker contacted hardware.
   open_questions:
     - "Actual on-wire Identify direction/order, response timing, socket security, and pairing/bond persistence on a controlled Android/controller combination."
-    - "Human meanings of charge 0/1/2; temperature representation/unit; storage semantics; voltage engineering unit; storage-size unit."
+    - "Temperature representation/unit; voltage engineering unit; the shared unit of storage_raw and storage_size and whether storage_raw counts used or free memory."
+    - "Meaning of notification IDs 32, 33, 48, 129, 144, 145 and 146; what triggers ID 34 (factory reset); and whether the sensor needs the e0 reply."
+    - "Whether a sensor ever opens the RFCOMM connection to the host."
     - "Physical channel/axis assignments and engineering conversions beyond normalized full-scale raw values."
     - "Behavior of sequence discontinuities, all response status values, and raw sample lengths against real firmware."
     - "Whether another firmware/app version changes Identify negotiation or emits a version other than ATCAP 0.22."
@@ -705,10 +871,10 @@ evidence:
 remaining_unknowns:
   - "All byte layouts and command behavior remain reported until an owner-authorized RFCOMM capture or hardware replay confirms them."
   - "Exact Bluetooth SSP/PIN/bond behavior despite the documented pairing flow and insecure Android socket constructor."
-  - "Charge-state labels, temperature unit/signedness/scale, storage meaning, voltage unit, and storage-size unit."
+  - "Temperature unit/signedness/scale, voltage unit, the shared storage_raw/storage_size unit, and whether storage_raw means used or free memory."
   - "Physical raw-channel axes and units; no derived shot fields can be inferred from the sample frames."
   - "Whether other firmware versions alter Identify compatibility, raw sample handling, or response lengths."
-  - "Live start/configuration, notifications, optional impact features, Memory compression/import, delete, and firmware are deliberately outside this bounded spec."
+  - "Live start/configuration, Memory import, delete, and firmware commands are deliberately outside this bounded spec. The Memory compression format and the meaning of the 24 impact features are not recovered."
 
 helpful_urls:
   - title: "Sony SSE-TN1W Smart Tennis Sensor Help Guide"

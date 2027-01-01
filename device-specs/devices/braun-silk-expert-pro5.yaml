@@ -1,14 +1,18 @@
-# Braun Silk-expert Pro 5 (PL5xxx) — Device Spec (BLE, fully local)
+# Braun Skin i-expert (PL7xxx) — Device Spec (BLE, fully local)
 # Reverse-engineered by static analysis of the Braun IPL Android app
 # (com.pg.grooming.braun.ipl) v3.3.3 (versionCode 7067), 2026-08.
 #
-# Nothing here has been replayed against a Silk-expert Pro 5 by this project;
+# The file name is historical: earlier revisions attributed this protocol to
+# the Silk-expert Pro 5 (PL5xxx), which the app lists as a non-connected
+# product.
+#
+# Nothing here has been replayed against a Skin i-expert by this project;
 # every protocol fact is static-analysis-derived. The headline finding: the
 # device is fully functional standalone — the app never fires flashes or gates
 # intensity, and there is NO activation/lock step anywhere in the BLE layer.
 
 device:
-  name: "Braun Silk-expert Pro 5 (PL5xxx)"
+  name: "Braun Skin i-expert (PL7xxx)"
   manufacturer: "Braun (Procter & Gamble)"
   manufacturer_status: "active"
   testing:
@@ -22,15 +26,23 @@ device:
   transport: "ble-gatt"
   category: "personal_care"
   type: "ipl-hair-removal"
-  model: "Silk-expert Pro 5 (PL5xxx, Type 6031)"
+  model: "Skin i-expert (PL7xxx, Type 6036)"
   notes: >
-    Mains-powered IPL (intense pulsed light) hair-removal device — the PL5xxx
-    family, Braun Type 6031 — with BLE, and on some SKUs also Wi-Fi
-    (provisioned over BLE, after which the device phones home via AWS IoT
-    MQTT). Companion app: Braun IPL. The BLE stack is P&G's shared "grooming"
+    Mains-powered IPL (intense pulsed light) hair-removal device — the PL7xxx
+    family, Braun Type 6036 — with BLE. The app also carries a Wi-Fi
+    provisioning flow (over BLE, after which the device phones home via AWS
+    IoT MQTT); which units have Wi-Fi, if any, is unknown. Companion app: Braun IPL. The BLE stack is P&G's shared "grooming"
     SDK — the same A0F0XXXX-5047-4D53-8208-4F72616C2D42 UUID template the
     Oral-B iO brushes use (the trailing bytes are ASCII for the Oral-B brand
     name; P&G reuses the scheme across its grooming line).
+
+    NOT FOR THE SILK-EXPERT PRO 5. Earlier revisions of this spec named the
+    Silk-expert Pro 5 (PL5xxx, Type 6031), which was wrong. The app lists the
+    Silk-expert Pro 5, Pro 3 and Mini, but as non-connected products, and
+    tells the user a Skin i-expert is needed to connect. The manuals agree:
+    the Type 6031 manual cites no radio standard, while the Type 6036 manual
+    cites FCC Part 15C and EN 300 328 (2.4 GHz radio), though it never
+    mentions Bluetooth or an app by name.
 
     THE DEVICE WORKS STANDALONE. Flashing, skin-tone sensing and intensity
     gating all happen on the device itself (per the vendor manual, the unit
@@ -53,8 +65,10 @@ device:
     Discovery: the app applies no name or service-UUID scan filter. It parses
     the manufacturer-data AD structure (0xFF) from raw scan records: the two
     company-ID bytes little-endian (P&G = 0x00DC, wire bytes DC 00), then one
-    BLE protocol-version byte (0x65 observed), then one device-type byte —
-    0x61 is the Silk-expert Pro 5 generation.
+    BLE protocol-version byte (0x65 observed), then one device-type byte.
+    0x61 is the only device type the app accepts; it is taken to be the Skin
+    i-expert because that is the app's only connected product. It has not
+    been seen on air.
 
   safety_advisory:
     severity: "danger"
@@ -102,8 +116,10 @@ device:
             description: >
               Match on the payload after the two company-ID bytes: byte 0 =
               BLE protocol version (0x65 observed; masked out because it may
-              move with firmware), byte 1 = device type, and 0x61 is the
-              Silk-expert Pro 5 generation. No local-name or service-UUID
+              move with firmware), byte 1 = device type. 0x61 is the only
+              device type the app accepts, taken to be the Skin i-expert
+              because that is the app's only connected product; not seen on
+              air. No local-name or service-UUID
               filter exists in the vendor app — this AD-structure parse is
               the whole discovery story.
     identity:
@@ -374,7 +390,7 @@ services:
   # channel is a P&G grooming-SDK building block; the app never pins a service
   # UUID for it that static analysis could read out.
   - uuid: "a0f03c00-5047-4d53-8208-4f72616c2d42"
-    name: "P&G Grooming Command Service (Silk-expert Pro 5)"
+    name: "P&G Grooming Command Service (Skin i-expert)"
     verification: "hypothesis"
     notes: >
       CONTAINING SERVICE UUID UNKNOWN — this entry's UUID is a stand-in equal
@@ -737,7 +753,8 @@ protocol_details:
 remaining_unknowns:
   - "The containing GATT service UUID(s) for the A0F03Cxx/A0F04C00 characteristics — the services block uses a flagged stand-in; enumerate on a real device"
   - "Whether the characteristics require a bonded/encrypted link (inferred from explicit bonding plus the BONDING operation state; confirm with HCI snoop or an unbonded attempt)"
-  - "Which PL5xxx SKUs carry Wi-Fi versus BLE-only"
+  - "Which PL7xxx SKUs, if any, carry Wi-Fi versus BLE-only (the app has the provisioning flow; the Type 6036 manual does not mention Wi-Fi)"
+  - "Whether device type 0x61 is the Skin i-expert — inferred because it is the app's only accepted type and the Skin i-expert its only connected product; confirm from an advertisement"
   - "The FlatBuffers schema of the Raw stream (A0F04C00) — parse code exists in the app, schema not extracted"
   - "What DEVICE_RESET (cmdId 49) actually clears, and whether any physical reset procedure exists on the hardware"
   - "Byte 0 of Push notifications, and the full length/layout of DEVICE_DATA beyond bytes 2, 3 and 6"
@@ -752,21 +769,6 @@ helpful_urls:
       The vendor companion app this spec was recovered from (analysed at
       v3.3.3, versionCode 7067). Only needed for the cloud extras — the
       device works without it.
-  - title: "Braun Silk-expert Pro 5 service page (Type 6031)"
-    url: "https://service.braun.com/us/en/products/6031"
-    kind: "vendor_support"
-    description: >
-      Vendor support page for the whole Silk-expert Pro 5 (PL5xxx, Type 6031)
-      family — manuals per language, spare parts, and head/compatibility
-      listings.
-  - title: "Braun Silk-expert Pro 5 manual"
-    url: "https://www.manualslib.com/manual/2134553/Braun-Silk-Expert-Pro-5.html"
-    kind: "manual"
-    description: >
-      Vendor manual for the Silk-expert Pro 5 (PL5xxx, Type 6031). Documents
-      the on-device safety behaviour this spec relies on — flashing is gated
-      by the hardware skin-tone sensors, not the app — the patch test
-      (cmdId 11), and the 400,000-flash end-of-life signal.
 
 evidence:
   artifacts:
@@ -783,7 +785,21 @@ evidence:
         MQTT, with per-device certificate issuance during provisioning).
         Negative findings worth recording: no activation/lock step, no
         credential on any BLE command, and no command that fires a flash or
-        gates intensity — the app never had those.
+        gates intensity — the app never had those. Also the source of the
+        product scope: the app's product list marks only the PL7 family as
+        connected.
+    - type: "vendor_documentation"
+      artifact: "Braun Skin i-expert (PL7xxx, Type 6036) user manual, North America edition, ref. S6036_3_NA"
+      description: >
+        Documents the on-device safety behaviour this spec relies on —
+        flashing is gated by the two hardware skin-tone sensors, not the app —
+        plus the pre-treatment skin test and the 400,000-flash end-of-life
+        signal. Cites FCC Part 15C and EN 300 328.
+    - type: "vendor_documentation"
+      artifact: "Braun Silk-expert Pro 5 (PL5xxx, Type 6031) user manual, UK/ANZ edition, ref. S6031_15_UK_ANZ"
+      description: >
+        Compared to settle the scope: it cites FCC Part 15B only, with no
+        radio standard and no mention of Bluetooth or an app.
   app_static_analysis: >
     Working notes and the decompile live in the research workspace and are
     deliberately not committed (clean-room rules); the recovered facts are

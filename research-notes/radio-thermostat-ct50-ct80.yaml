@@ -15,12 +15,12 @@ transport:
     Plain HTTP JSON REST API on port 80, no authentication. Works fully
     with the vendor cloud dead; the local API never depended on it.
     Initial Wi-Fi provisioning of a fresh unit was app/cloud-assisted;
-    local re-join via module provisioning mode / POST /sys/network is
+    local re-join via module provisioning mode (POST /sys/mode) is
     possible but under-documented.
 
 lan:
   discovery:
-    protocol: none   # no SSDP/mDNS documented; DHCP reservation or ARP scan
+    protocol: wm-discover   # Marvell, UDP multicast 239.255.255.250:1900; not SSDP
   control:
     protocol: http
     port: 80
@@ -37,7 +37,7 @@ lan:
     enums:
       tmode: {0: off, 1: heat, 2: cool, 3: auto}
       fmode: {0: auto, 1: circulate, 2: on}
-      hold/override: {0: disabled, 1: enabled}
+      hold/override: {0: disabled, 1: enabled}   # override is read-only
     quirks: >
       One write per request; t_heat/t_cool are temporary setpoints,
       a_heat/a_cool are absolute program setpoints (set with matching tmode).

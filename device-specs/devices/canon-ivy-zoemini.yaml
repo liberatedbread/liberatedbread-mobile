@@ -2,7 +2,8 @@
 # Status: Spec Available, untested by this project. Derived from the pinned
 #         public m4mmon/canon_zoemini2 protocol, client and emulator at commit
 #         ccd2d7a4eed0255157a1a88b26ac5b535f917e75, plus the reviewed research
-#         summary's model-scope findings. Upstream's hardware results are
+#         summary's model-scope findings and Canon's US-English PV-223 user
+#         manual (PV-223-UEN-202501). Upstream's hardware results are
 #         reported here, not claimed as this project's verification.
 # Copyright 2026 Pigs Can Fly Labs LLC
 # SPDX-License-Identifier: Apache-2.0
@@ -71,7 +72,9 @@ device:
       device.discovery.methods, not to BLE local-name fields. The advertised
       form is Canon (XX:XX) Mini Printer, where XX:XX is the last two bytes of
       the printer's Bluetooth address. Name alone is not a generation check:
-      require the second-generation SDP services as well.
+      require the second-generation SDP services as well. To tell two printers
+      apart, the vendor manual says the full address is on a label inside the
+      printer and its last four digits match XX:XX in the name.
   discovery:
     methods:
       - type: "bt_classic_inquiry"
@@ -120,9 +123,9 @@ device:
           open SPP channel 1 and start a session. Basis: the pinned public
           protocol and client README; not replayed by this project.
         steps:
-          - action: "Switch the printer on and close Canon Mini Print or any other client connected to it."
+          - action: "Press and hold the power button until the status LED lights, and close Canon Mini Print or any other client connected to the printer."
             actor: "user"
-            expect: "The printer is idle and available to one new host."
+            expect: "The status LED turns white, then flashes white while no app is connected. The printer is idle and available to one new host."
           - action: "Run a Bluetooth Classic inquiry and select Canon (XX:XX) Mini Printer only when its SDP record contains all four services declared in device.discovery."
             actor: "client"
             expect: "A second-generation PV-223 candidate, not an SPP-only first-generation printer or an Instant Camera."
@@ -156,19 +159,63 @@ device:
               Remove the stale printer entry in that host's Bluetooth settings
               and pair again. The public client reports that a printer can
               forget a host after other pairings; bond capacity is unknown.
+          - symptom: "The status LED flashes red."
+            fix: >
+              Paper jam, open cover, or no paper when a print was requested.
+              For a jam, switch the printer off and on so it clears itself; do
+              not pull the paper out. Otherwise close the cover or load paper.
+              Basis for all LED entries here: the vendor manual, not
+              reproduced by this project.
+          - symptom: "The status LED flashes blue."
+            fix: >
+              Smart Sheet error, including a non-Canon sheet. Load the blue
+              Smart Sheet from the same Canon paper pouch, bar code down,
+              under the photo paper.
+          - symptom: "The status LED is solid red, solid cyan or glowing cyan."
+            fix: >
+              Solid red is too hot and solid cyan too cold; each lasts until
+              the temperature returns to normal. Glowing cyan is the print
+              head cooling before a print. Wait in all three cases.
+          - symptom: "The status LED changes from white to red."
+            fix: >
+              The battery is down to 20%. The LED flashes this way when no app
+              is connected and does not flash when one is. Charge the printer.
+          - symptom: "The status LED glows white or loops through yellow, white, magenta, white, cyan and white."
+            fix: >
+              Not a fault. The colour loop is printing or processing the blue
+              Smart Sheet. Glowing white is preparing to print or updating
+              firmware, so do not switch the printer off.
     factory_reset:
       applicable: "unknown"
       confidence: "low"
       effect: >
-        No factory-reset procedure or reset command is established. Whether
-        any physical reset clears the auto-off setting, pairing records or
+        No factory reset is established. The printer has a physical RESET
+        button, but whether it clears the auto-off setting, pairing records or
         other persistent state is unknown; a power cycle or host-side unpair
         is not a factory reset.
       description: >
-        Basis: the pinned public protocol documents no factory reset, and the
-        reviewed research supplies no model-matched owner procedure. Do not
-        borrow a reset sequence from another Canon generation. Rebinding does
-        not require one: remove the host-side bond if needed and pair again.
+        The vendor manual documents the RESET button only for recovery when
+        electrical interference or static discharge makes the printer
+        malfunction or lose memory. It does not say that settings or pairings
+        are cleared, and the pinned public protocol documents no reset
+        command. Do not borrow a reset sequence from another Canon generation.
+        Rebinding does not require a reset: remove the host-side bond if
+        needed and pair again.
+      procedures:
+        - name: "Press the RESET button with a pin"
+          verified: false
+          basis: >
+            Canon PV-223 user manual (US English, PV-223-UEN-202501), pages 3
+            and 4. Not performed by this project.
+          description: >
+            The manual's text puts the button at the bottom of the device; its
+            drawing shows it on the edge between the USB-C port and the power
+            button. No hold time, confirming indicator or effect on settings
+            and pairings is given, so treat this as malfunction recovery, not
+            as an established factory reset.
+          steps:
+            - action: "Press the RESET button with a pin or similar item."
+              actor: "user"
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -204,16 +251,24 @@ device:
         Close the vendor app or other host, then reconnect. If pairing was
         forgotten on either side, remove the host's stale entry and pair
         again; no printer-side selective unpair procedure is documented.
+      notes: >
+        The vendor manual says one printer can be paired with only one iOS or
+        Android device. The public client instead says the printer may keep a
+        few pairings and can drop one when paired with another device. How
+        many bonds it stores has not been tested, so single_bond stays unknown.
     enter_pairing_mode:
       required: false
       advertised_name: "Canon (XX:XX) Mini Printer"
       advertised_name_match: "exact"
       notes: >
         The public client powers the printer on and pairs from the host; it
-        documents no separate pairing button or hold. The exact discovery
-        window and LED indication are not established. XX:XX is a placeholder
-        for the final two Bluetooth-address bytes, not a literal advertised
-        string.
+        documents no separate pairing button or hold. The vendor manual agrees:
+        hold the power button until the status LED lights, then pair from the
+        phone's Bluetooth settings. Flashing white means switched on and not
+        connected to the app; solid white means connected. The manual does not
+        call flashing white a pairing or discoverable indication, and the
+        discovery window is not established. XX:XX is a placeholder for the
+        final two Bluetooth-address bytes, not a literal advertised string.
     unpair:
       supported: true
       requires_factory_reset: false
@@ -516,7 +571,7 @@ commands:
         - {offset: 17, length: 2, name: "settings_unknown_9_10", type: "uint16", endianness: "big", role: "framing"}
       notes: "A read and a write return the same full-settings layout. Non-zero response_status means refusal; do not send image data or assume persistence."
       verification: "reported"
-    notes: "The setting persists across power cycles according to the public protocol. Verify the returned minutes byte before reporting success."
+    notes: "The setting persists across power cycles according to the public protocol. Verify the returned minutes byte before reporting success. The vendor manual gives 3 minutes as the default and says the printer does not switch itself off while the app is in use."
     verification: "reported"
   print_ready:
     description: "PRINT_READY (0x0301): announce the exact JPEG byte length before raw transfer; a non-zero reply refuses the print."
@@ -634,7 +689,7 @@ local_access:
     - "Prepared 640 x 1608 baseline-JPEG printing with receive ACK and completion polling"
   not_covered:
     - "PV-123, ZV-123, ZV-223 and every SPP-only first-generation protocol"
-    - "Firmware update: no safe mechanism, image mapping, signing or recovery sequence is specified"
+    - "Firmware update: no safe mechanism, signing or recovery sequence is specified"
     - "The payload protocols on RFCOMM channels 22, 23 and 25"
     - "Any separate iOS accessory transport"
 
@@ -765,9 +820,9 @@ protocol_details:
     reported_model_string: "PV223"
     excluded_models: ["PV-123", "ZV-123", "ZV-223"]
     product_codes:
-      "0x20": "PV-223 family revision; retail-model mapping uncertain"
-      "0x21": "PV-223 family; observed on Zoemini 2"
-      "0x22": "PV-223 family revision; retail-model mapping uncertain"
+      "0x20": "PV-223 family revision; retail-model mapping uncertain. The vendor update service rejected this code as invalid (US region, 2026-11-27), reason unknown"
+      "0x21": "PV-223 family; observed on Zoemini 2. Vendor update-service label PV-223(1.0)"
+      "0x22": "PV-223 family revision; retail-model mapping uncertain. Vendor update-service label PV-223(2.0)"
     generation_rule: >
       Require the exact Mini Printer inquiry-name shape and the four SDP
       services in device.discovery. SPP-only means first generation and a
@@ -890,6 +945,10 @@ protocol_details:
       vertical_to_horizontal_pixel_ratio: 1.675
       print_width_inches: 2
       print_height_inches: 3
+      notes: >
+        320 and 536 are approximate, derived from 640 x 1608 pixels over 2 x 3
+        inches. The vendor manual's nominal figure is 313 x 512 dpi. Do not
+        substitute it: the crop recipe below depends on the 1.675 ratio.
     encoding:
       container: "JFIF JPEG"
       jpeg_mode: "baseline, not progressive"
@@ -917,11 +976,28 @@ protocol_details:
       No firmware-update capability is specified for a replacement client.
       The public protocol names 0x0201-0x0203 only as undocumented update
       opcodes, warns never to send them, and its emulator refuses them. No
-      command templates, DFU entry, image format, model mapping, signature
+      command templates, DFU entry, transfer procedure, signature
       verification, bootloader identity or interrupted-update recovery are
       asserted here. Bundled vendor file names in research are not evidence of
       eligibility or a safe update route. No firmware_update feature is
       declared.
+    vendor_offer:
+      checked: "2026-11-27"
+      region: "US"
+      product_codes: ["0x21", "0x22"]
+      firmware_version: "1.4.13"
+      paired_tmd_version: "0.0.23"
+      image_bytes: 2858357
+      image_md5: "b3ecf8680db72eab27b6ee0bab089cef"
+      notes: >
+        Informational only. The vendor's anonymous update-check service listed
+        the same version, digest and length for both product codes. The image
+        saved for 0x21 matches both; the 0x22 file was not kept. It starts with
+        a PB2 wrapper (50 42 32 00) and its contents are not encrypted, which
+        does not show that it is unsigned. TMD 0.0.23 is not the newest: the
+        public protocol's example unit reports firmware 1.4.13 with TMD 0.0.24.
+        The vendor's own route is the companion app, which needs internet
+        access on the phone and at least 50% printer battery.
     verification: "reported"
   test_vectors:
     description: >
@@ -1002,12 +1078,26 @@ evidence:
         compatible. Bundled firmware-file presence is not treated as proof of
         update eligibility, authenticity, image mapping or a safe update path.
     - type: "vendor_documentation"
+      artifact: "Canon Mini Photo Printer 2nd Generation (PV-223) user manual, US English, PV-223-UEN-202501, 18 pages"
+      url: "https://dkaqwfebay2e5.cloudfront.net/US/pv-223-usermanual+%28en_US%29.pdf"
+      description: >
+        Source of the LED states, power and auto-off behaviour, RESET button,
+        address label, pairing statement, nominal print resolution and
+        firmware-upgrade conditions. It covers no wire protocol. No EU or JP
+        edition was found.
+    - type: "firmware_image"
+      artifact: "PV-223 firmware 1.4.13 as offered for product code 0x21, 2858357 bytes"
+      sha256: "5a411b6a904af84b3c1b7167d073a9f6999c4903044a785f9586fce828fc3cc0"
+      obtained_via: "Vendor's anonymous update-check service, US region, 2026-11-27; the image is not committed"
+      description: >
+        Static inspection only; never sent to a printer. Establishes the
+        offered version, the wrapper and the unencrypted contents, not the
+        transfer procedure or whether the image is signed.
+    - type: "vendor_documentation"
       artifact: "Canon Mini Print store and support listings"
       url: "https://en.canon-cna.com/apps/canon-mini-print/"
       description: >
-        Confirms the vendor app family. No model-matched official PV-223 manual
-        was acquired; Canon US support attempts during research returned 403,
-        so no unverified manual link is published here.
+        Confirms the vendor app family.
   documentation_review: >
     The protocol text was checked against the pinned public client's framing,
     status/session decoders, chunking and completion logic, and against the
@@ -1021,15 +1111,15 @@ evidence:
 
 remaining_unknowns:
   - "One owner-controlled SDP/frame capture per regional PV-223 retail variant is still needed; upstream hardware results are Zoemini 2 results, not proof for every alias."
-  - "Which retail revisions correspond to product codes 0x20 and 0x22; only Zoemini 2's 0x21 mapping is reported."
+  - "Which retail names correspond to product codes 0x20 and 0x22; only Zoemini 2's 0x21 mapping is reported. The vendor update service labels 0x21 PV-223(1.0) and 0x22 PV-223(2.0), which are not retail names, and rejects 0x20 for a reason that is not known."
   - "PV-123, ZV-123 and ZV-223 protocols and compatibility are unestablished and deliberately excluded; SPP-only first-generation devices need a separate capture."
   - "START_SESSION p[0] (observed 1), the power word's high-byte raw unit, PRINT_READY's two 01 constants, SETTING p[4] and p[9-10], and queue-flag bits 5-15."
   - "Whether MTU 0xFFFF literally means unlimited; the public client caps writes at 4096 B. Maximum accepted JPEG size and acceptance of progressive JPEG, other dimensions or ICC profiles are unknown."
   - "Several prints in one session without reconnecting, low-battery behaviour, and opening the cover during a print are untested upstream."
-  - "Factory-reset existence/effect, pairing-window indication, bond capacity and printer-side selective unpairing."
+  - "What the RESET button clears, whether any LED state marks the discoverable window, how long that window lasts, bond capacity and printer-side selective unpairing."
   - "How the official iOS app reaches the printer; channel 22's presence and Apple Inc. service name do not establish MFi/iAP2 or frame compatibility."
-  - "Firmware update: no safe commands, image-to-model mapping, signing, bootloader state or recovery is specified. Do not send 0x0201-0x0203; no firmware_update feature is declared."
-  - "No model-matched official PV-223 manual or FCC ID was established by the research."
+  - "Firmware update: the transfer procedure, signature checking, bootloader state and recovery are unknown, although the version offered for 0x21 and 0x22 is recorded. Do not send 0x0201-0x0203; no firmware_update feature is declared."
+  - "No FCC ID is established; the US manual lists only regulatory model number PP1003B. No EU or JP manual edition was found."
 
 helpful_urls:
   - title: "m4mmon/canon_zoemini2: protocol, Linux client, CUPS and emulator (pinned revision)"
@@ -1047,7 +1137,7 @@ helpful_urls:
   - title: "Canon Mini Print app and support overview"
     url: "https://en.canon-cna.com/apps/canon-mini-print/"
     kind: "vendor_support"
-    description: "Official regional overview for the companion app; not a protocol specification or a substitute for a model-matched manual."
+    description: "Official regional overview for the companion app; not a protocol specification."
   - title: "Canon Mini Print on Google Play"
     url: "https://play.google.com/store/apps/details?id=com.canon.cebm.miniprint.android.us"
     kind: "vendor_support"

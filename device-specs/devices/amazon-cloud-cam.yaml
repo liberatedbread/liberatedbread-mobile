@@ -9,12 +9,19 @@
 device:
   name: "Amazon Cloud Cam"
   manufacturer: "Amazon"
+  model: "PB04JL"
   manufacturer_status: "shutdown"
   openness:
     status: "undocumented"
     reverse_engineered: true
   testing:
     status: untested
+  companion_apps:
+    - name: "Cloud Cam"
+      package: "com.amazon.comppai"
+      role: "historical"
+      platform: "android"
+      notes: "Withdrawn when the service ended. Version 1.13.110.0 (versionCode 1192651) was read for this spec."
   protocol: "ble"
   category: "camera"
   pictogram: "ip-camera"
@@ -26,6 +33,9 @@ device:
 
     cloudcam-rescue is building one, with an MQTT broker and a video receiver.
     Its author says those parts have never met real camera traffic.
+
+    The label under the base reads Model No. PB04JL and FCC ID 2AHUE-9536. The
+    FCC ID was read from a photo and not matched to a filing.
 
   security_advisory:
     severity: "vulnerable"
@@ -47,7 +57,9 @@ device:
       Both were seen on one camera. The service is Amazon's general setup
       service, which other Amazon products may use, so the name is needed too.
       The rest of the name appears to come from the serial number. The camera
-      only advertises for 10 to 30 minutes after it starts.
+      only advertises for 10 to 30 minutes after it starts. Match by prefix: the
+      Device Name characteristic is a fixed buffer that holds the name, a zero
+      byte and then the word Reserved.
 
   discovery:
     methods:
@@ -156,6 +168,10 @@ services:
   - uuid: "8306bd80-42e1-11e5-afd6-0002a5d5c51b"
     name: "Registration"
     verification: "reported"
+    notes: >
+      The vendor app also knows a second way to register, with an account code
+      (7f84e14d-586a-4cd8-8b47-3144f25a2e92 and
+      faf93c51-2d61-4ba3-9748-1acebf9e784d). This camera does not have it.
     characteristics:
       - uuid: "eb9eab2d-f9d9-4e16-a1b5-3afb99f70b36"
         name: "Registration State"
@@ -177,12 +193,25 @@ services:
         name: "Refresh Registration Result"
         properties: ["read", "notify"]
         notes: "{\"status\":0} when it worked."
+      - uuid: "c57ec5e9-262e-46e9-b251-8f7097a68f19"
+        name: "Register Request"
+        properties: ["write"]
+        notes: >
+          Took the link code from Amazon's account service; see
+          protocol_details.registration. Nobody is known to have tried this
+          write outside the vendor app. Do not write here.
+      - uuid: "cf5651b5-e83f-42aa-a3e0-519b9bbdf1c5"
+        name: "Register Result"
+        properties: ["read", "notify"]
+        notes: "The reply to Register Request. 16 zero bytes on an idle camera."
   - uuid: "6e597760-42e1-11e5-ab57-0002a5d5c51b"
     name: "Wi-Fi"
     verification: "reported"
     notes: >
-      More characteristics list the networks the camera can see. The vendor app
-      also knows a separate "connect now" step; this camera does not have it.
+      The last nine characteristics scan for networks and list what the camera
+      can see. They are present on the camera, but the listing never wrote to them
+      and their formats are not established. The vendor app also knows a
+      separate "connect now" step; this camera does not have it.
     characteristics:
       - uuid: "6c5da720-4ad3-11e5-a50d-0002a5d5c51b"
         name: "Save Wi-Fi Network"
@@ -196,17 +225,74 @@ services:
         name: "Wi-Fi State"
         properties: ["read"]
         notes: >
-          On this camera it only ever read {"status":0}, which says the request
+          Not encrypted. All zero bytes until refreshed. After that, on this
+          camera it only ever read {"status":0}, which says the request
           worked. It does not say whether Wi-Fi is connected.
+      - uuid: "85150f00-6a3c-11e5-bf8c-0002a5d5c51b"
+        name: "Refresh Wi-Fi State"
+        properties: ["write"]
+        commands:
+          refresh_wifi_state:
+            description: "Fill in Wi-Fi State. Changes nothing else."
+            value: [0x7B, 0x7D]
+            notes: "The two characters {}, not encrypted."
+            verification: "reported"
+      - uuid: "b98ee580-6a3c-11e5-8e85-0002a5d5c51b"
+        name: "Refresh Wi-Fi State Result"
+        properties: ["read", "notify"]
+        notes: "{\"status\":0} when it worked."
+      - uuid: "c060ea80-4ad3-11e5-9e26-0002a5d5c51b"
+        name: "Refresh Visible Networks"
+        properties: ["write"]
+      - uuid: "c8a9e340-4ad3-11e5-b9e6-0002a5d5c51b"
+        name: "Refresh Visible Networks Result"
+        properties: ["read", "notify"]
+      - uuid: "d2aa5000-4ad3-11e5-a0a1-0002a5d5c51b"
+        name: "Visible Network Count"
+        properties: ["read"]
+        notes: "Read 01 on an idle camera."
+      - uuid: "dc0d9260-4ad3-11e5-a885-0002a5d5c51b"
+        name: "Get Visible Network"
+        properties: ["write"]
+        notes: "Asks for one network by index."
+      - uuid: "e4dfdf60-4ad3-11e5-9d83-0002a5d5c51b"
+        name: "Get Visible Network Result"
+        properties: ["read", "notify"]
+      - uuid: "ee9a1b60-4ad3-11e5-8f19-0002a5d5c51b"
+        name: "Visible Network Data"
+        properties: ["read"]
+        notes: "The network asked for. 200 zero bytes when idle."
+      - uuid: "a3d26e20-4ad3-11e5-9212-0002a5d5c51b"
+        name: "Scan Wi-Fi"
+        properties: ["write"]
+      - uuid: "ace7dea0-4ad3-11e5-bb2c-0002a5d5c51b"
+        name: "Scan Wi-Fi Result"
+        properties: ["read"]
+      - uuid: "139e9449-0730-40cc-ad41-4d332bd13994"
+        name: "Scan Results Ready"
+        properties: ["read", "notify"]
   - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
     name: "Device Information"
     notes: >
-      Readable without a session. The model reads A3SA7EC7BKYY63. The hardware
+      Readable without a session. The manufacturer reads Amazon and the model
+      reads A3SA7EC7BKYY63, not the PB04JL on the label. The hardware
       and firmware versions are placeholders.
   - uuid: "5cc20000-5e8d-11e6-8b77-86f30ca893d3"
     name: "Unknown"
     verification: "reported"
     notes: "Not in the vendor app. Has writable characteristics of unknown effect. Do not write here."
+    characteristics:
+      - uuid: "5cc24a17-5e8d-11e6-8b77-86f30ca893d3"
+        name: "Unknown 4a17"
+        properties: ["read", "write"]
+        notes: "Reads the two bytes 01 01."
+      - uuid: "5cc24a18-5e8d-11e6-8b77-86f30ca893d3"
+        name: "Unknown 4a18"
+        properties: ["write", "notify"]
+      - uuid: "5cc24e50-5e8d-11e6-8b77-86f30ca893d3"
+        name: "Unknown 4e50"
+        properties: ["read", "notify"]
+        notes: "Reads 512 zero bytes."
 
 protocol_details:
   secure_session:
@@ -220,10 +306,28 @@ protocol_details:
       Entries of type (1 byte), length (2 bytes, big-endian), value, in this
       order: 1 nonce, 2 tag, 0 ciphertext.
     not_encrypted: "The key exchange, refresh requests, status replies, and both state values."
+    mtu: "82 was negotiated on Linux (BlueZ)."
     verification: "reported"
   wifi_details:
     json: '{"hidden": false, "priority": 0, "ssid": "<name>", "keyMgmt": "WPA_PSK", "psk": "<password>"}'
     key_management: "WPA_PSK with psk, WEP with wepKey, or NONE for an open network."
+    verification: "reported"
+  registration:
+    order: >
+      Once the camera had saved its Wi-Fi details, the vendor app asked Amazon's
+      account service for a link code and wrote it to c57ec5e9. That service no
+      longer registers cameras, so there is no code to send.
+    token: >
+      A text token plus an expiry of 60000, which the app sets itself. It is not
+      how long the link code lasts.
+    token_text: >
+      JSON with linkCode and either PFM and STAGE, or CUSTOM (a server address)
+      in their place. If the firmware version reads exactly XXXXXX, the text is
+      the bare link code instead. The camera examined reads XXXXX1, so it would
+      get the JSON.
+    not_established: >
+      The field names around the token as sent, and whether the write is
+      encrypted. Nobody is known to have tried it outside the vendor app.
     verification: "reported"
   registration_states:
     0: "not registered; what an idle camera reads"
@@ -235,7 +339,20 @@ protocol_details:
     -4: "server not reachable"
     -5: "server unavailable"
   cloud:
-    known: "MQTT over TLS to AWS IoT on 8883 for control, and AWS Kinesis Video Streams for video."
+    assumed: >
+      MQTT over TLS to AWS IoT on port 8883 for control, and AWS Kinesis Video
+      Streams for video. This is what cloudcam-rescue's stand-in servers are
+      built for. Neither has been observed from a camera, and the vendor app
+      contains no MQTT or Kinesis code. An earlier version of this spec gave
+      both as known.
+    observed: >
+      One unregistered camera retried a TLS connection to dp-gw-na.amazon.com
+      about every 5 seconds. cloudcam-rescue reports that it refused every
+      substitute certificate tried there.
+    app_live_view: >
+      The vendor app showed live video over WebRTC, set up over HTTPS with the
+      account's sign-in token. That does not show how the camera sends video.
+    verification: "reported"
     missing: >
       The topics and messages, the pairing and credential services, and how the
       camera splits its video. None has been captured.
@@ -246,6 +363,30 @@ remaining_unknowns:
   - "Exactly when its certificate check can be bypassed; the CVE gives no steps."
   - "Which chip and firmware it has. No firmware image has been found."
   - "How to reset it by hand."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "dvdcastro/cloudcam-rescue, commit 15c6235"
+      description: >
+        A listing of one camera's Bluetooth services dated 2026-08-07, with the
+        value of each readable characteristic, and a setup client. The source of
+        every fact here about how a real camera behaves. Its MQTT broker and
+        video receiver have not met camera traffic.
+    - type: "static_analysis"
+      artifact: "Cloud Cam for Android, package com.amazon.comppai, version 1.13.110.0 (versionCode 1192651)"
+      sha256: "76bf658ea4af4f37c85c31db31d14d346b59ff6d102d07ee6e268d83966841a3"
+      obtained_via: "third-party APK mirror, 2026-09; withdrawn from Google Play"
+      description: >
+        Characteristic roles, the order of setup, the registration token and the
+        WebRTC live view. No MQTT, Kinesis or AWS IoT code was found, which does
+        not rule them out in the camera.
+    - type: "community_repo"
+      artifact: "stump-creek-technical-services-llc/hardware_hacking_Amazon_CloudCam_PB40JL, commit d7a0975"
+      description: >
+        A teardown. Its photo of the label gives model PB04JL and FCC ID
+        2AHUE-9536. The PB40JL in the project's name is a typing error.
+  hardware: "This project has not used a camera."
 
 helpful_urls:
   - title: "cloudcam-rescue"

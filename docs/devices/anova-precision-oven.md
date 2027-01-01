@@ -28,6 +28,13 @@ someone there. When a timer ends the oven keeps heating until it is told to stop
    scan the QR code on the 2.0. The original needs 2.4 GHz Wi-Fi.
 3. In the app choose **More > Developer > Personal Access Tokens** and create a token.
 
+The app sets up the original oven over a temporary Wi-Fi network the oven creates, and the
+2.0 over Bluetooth. Neither exchange is documented here.
+
+An original oven needs firmware 2.0.11 or later. Versions 1.4.24 and lower used a service
+that closed on 2023-08-15; Anova's support article on outdated firmware lists the hours in
+which to connect such an oven so that it can update itself.
+
 To change Wi-Fi network, connect the oven again. Factory reset steps were not found.
 
 ## Pairing
@@ -50,6 +57,10 @@ in `processedCommandIds` in the state.
 
 The original oven can also be pointed at a local server through DNS. That is community
 work, seen on firmware 2.1.16, and it cuts the oven off from Anova's app. It has not been
-shown to work on the 2.0.
+shown to work on the 2.0. Firmware before 2.0.11 does not use the redirected name.
+
+Firmware updates are checked at `anovaculinary.io`, a different name, so a redirected oven
+may still update itself (untested). Blocking exactly that name stops update offers and
+leaves cooking and control alone. Do not block the names under it.
 
 See `device-specs/devices/anova-precision-oven.yaml` for the full spec.

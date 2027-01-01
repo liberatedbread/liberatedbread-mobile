@@ -30,11 +30,12 @@ opcode set (SGLS/MULT/DOOD) rather than the panel opcodes. Cross-links:
   UUID (in v3.0.4 the name-prefix filter is stubbed off, so the service UUID is
   the operative gate).
 - Manufacturer-specific advertisement (AD type 0xFF) payload starts with
-  `54 52 00 61` ("TR" + 0x0061); a scan-response filter matches the same prefix
-  followed by `0x14`. Byte 6 = device group id, byte 7 = vendor/device id,
-  bytes 11–12 = lamp count (uint16 LE).
+  `54 52 00 61` ("TR" + 0x0061). Counting the 0xFF type byte as index 0: byte 5 =
+  device type (`0x14` is the RGB lamp), byte 6 = device group id, byte 7 =
+  vendor/device id, bytes 11–12 = lamp count (uint16 big-endian; absent from the
+  short curtain advert).
 - Service `0xFFF0`: write `…9600` (encrypted 16-byte commands), notify `…9601`
-  (encrypted acks), read-version `…9602`, bulk write `…960a`, aux write `…960b`.
+  (encrypted acks), undecoded read `…9602` (absent on strings), bulk write `…960a`, aux write `…960b`.
 - Commands are 16-byte blocks: byte 0 = payload length, then an ASCII opcode
   (TURN, LIGHT, COLO, MODE, SPEED, SGLS, MULT, DOOD, SMVE, ANIM, IMAG, CONNECT,
   CONFIRM, LAMPQ, …), zero-padded, the whole block AES-128-ECB encrypted with
@@ -55,13 +56,13 @@ opcode set (SGLS/MULT/DOOD) rather than the panel opcodes. Cross-links:
   [koying/ha_ideal_led_ble](https://github.com/koying/ha_ideal_led_ble).
 
 ## Device discovery signals
-- BLE advertised name prefix: `IDL`
+- BLE advertised name prefix: `IDL` or `ISP-`
 - Service UUID: `0000fff0-0000-1000-8000-00805f9b34fb`
 - Manufacturer data (AD type 0xFF) prefix: `54 52 00 61`
   (company id 21076 = 0x5254, a squatted id spelling "TR" little-endian —
   see shining-glasses.yaml for the family precedent)
 - Caution (8none1): devices exist that advertise as `IDL` or `ISP` lights but
-  speak a **different** protocol — confirm the `0xFFF0` service and the
+  speak a **different** protocol, while other `ISP-` units speak this one — confirm the `0xFFF0` service and the
   `d44bc439` characteristics before assuming this spec applies.
 
 ## Threat model + guardrails
@@ -76,24 +77,24 @@ opcode set (SGLS/MULT/DOOD) rather than the panel opcodes. Cross-links:
   authenticate. Recorded in the spec per the repo's recovered-key convention.
 
 ## Remaining experiments
-1) **Live capture of the connect sequence** — order of CONNECT (handshake,
-   +7B payload undecoded), CHECKLINE, CONFIRM (RGB channel order) and LAMPQ
-   on first connect. Static analysis does not pin the order down.
-2) Confirm whether the bulk channel (`…960a`) payloads are raw or ECB-encrypted
-   (sibling Magic Display encrypts 16-byte blocks on its bulk channel; iDeal
-   LED's 96-byte fragment format suggests raw — capture one MULT upload).
+1) Find out whether a unit ignores commands when the connect sequence is skipped.
+   Third-party captures give the sequence for strings and curtains (see the spec).
+2) Confirm whether image and doodle payloads on the bulk channel (`…960a`) are raw.
+   Third-party captures show that multicolor (MULT) lists are.
 3) Confirm whether notify replies longer than 16 bytes are multi-block ECB.
 4) Decode the SCHD (+8B) schedule layout, MIC/music-mode payloads, and the
    meaning of opcodes DEN / LEWPT / CALL parameters.
-5) Map the `…9602` version characteristic's decrypted layout (version bytes
-   observed at [6],[7] of a `52 00 61 82…` payload) across product types.
+5) Find out what `…9602` returns. The `52 00 61 82…` version payload once placed
+   there is the RGB lamp's notify reply on `…9601`.
 6) Identify the `IDL`/`ISP`-named off-protocol variants 8none1 warns about.
 
 ## Control surface inventory (replacement app MVP)
 - scan (service UUID + `TR\x00a` mfr prefix) + connect, enable notify, optional
   MTU negotiation (96-byte bulk chunks vs 18)
-- post-connect: CONFIRM RGB order, LAMPQ lamp-count query, version read
-- power (TURN), brightness (LIGHT), solid color (COLO, note G,R,B order)
+- post-connect: the captured sequence for the product type, CONFIRM RGB order, LAMPQ
+  lamp-count query
+- power (TURN on strings, LEDON/LEDOFF on curtains and trees), brightness (LIGHT),
+  solid color (SGLS index 0 in R,G,B order on strings, COLO in G,R,B order on curtains)
 - mode (MODE/DIRECT), speed (SPEED), built-in effect select (SGLS, ack SGLSOK)
 - multicolor segment effect (MULT header + fragmented RGB triplets, acks
   MULTCPOK/MULTOK/MULTREOK)

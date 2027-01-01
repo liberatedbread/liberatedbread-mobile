@@ -14,6 +14,15 @@ device:
   name: "Hisense VIDAA TV (remoteapp MQTT)"
   manufacturer: "Hisense"
   manufacturer_status: "active"
+  companion_apps:
+    - name: "VIDAA"
+      package: "com.universal.remote.multi"
+      role: "primary"
+      platform: "android"
+      notes: >
+        Listed on Google Play as "VIDAA Smart TV", published by V America
+        Operations Inc.; historically marketed as RemoteNOW. Version
+        1.09.06.003.1 (versionCode 109060012) was read for this spec.
   testing:
     status: untested
   protocol: "wifi"
@@ -361,11 +370,32 @@ evidence:
     inferred record against a 32A35HUV_0002 (firmware V0002.09.01O.P0814),
     including byte-for-byte reproduction of the modern credential algorithm
     and a corrected (wildcards work) topic surface. The 2019 static-login
-    vocabulary rests on Krazy998's original capture against a 75P7.
+    vocabulary rests on Krazy998's original capture against a 75P7. A static
+    audit of the companion app (2026-11-26, version 1.09.06.003.1, no TV
+    involved) independently corroborates the static login, the shape of the
+    dynamic credentials (MD5 over the client-minted uuid, brand, operation
+    and time, with both password suffixes and the timestamp XOR constant
+    present in its native library) and the mutual-TLS client identity. It did
+    not recover the exact concatenation order, the topic names or the key
+    names, which still rest on the community sources.
   open_questions:
     - "No source documents any listener on port 36668; treated here as a premise error until a capture says otherwise."
     - "Whether the broker really isolates one client's topics from another is unconfirmed — the one isolation experiment predates the discovery that wildcard subscriptions work, and has not been repeated."
     - "changechannel exists but takes an opaque channel_param string read from livetv state; there is no documented way to tune to channel N without first learning that string from the TV."
+    - >
+      Does a TV expose the HisenseLanControl UPnP service? Known only from
+      XML templates bundled in the companion app, not from a descriptor
+      fetched off a TV: serviceType
+      urn:schemas-upnp-org:service:HisenseLanControl:1, serviceId
+      urn:upnp-org:serviceId:HisenseLanControl, controlURL
+      /upnp/control/hisense_lan_control, eventSubURL
+      /upnp/event/hisense_lan_control, SCPDURL
+      /MediaServer/hisense_lan_control.xml. Its one action, LanControlInfo,
+      takes three input strings (OpClass, OpType, OpPara), all typed by the
+      evented state variable A_ARG_TYPE_HisenseLanControlInfo. The accepted
+      values and their meanings are unknown, so no command is declared for
+      it. To settle it, look for the service in the serviceList of the
+      descriptor a TV serves on port 38400 (or 18400).
 
 # Vendor-specific protocol detail this schema does not model. Namespaced so the
 # top level can stay closed; nothing here is a declared contract.
@@ -548,8 +578,12 @@ http_endpoints:
       says which). friendlyName is the user-facing name; modelName is
       often literally "Renderer"; the identity lives in modelDescription,
       a newline-separated key=value map (mac, macWifi, macEthernet, brand,
-      vidaa_support, transport_protocol). This is the ONLY HTTP surface
-      documented on these TVs — every control path is MQTT.
+      vidaa_support, transport_protocol). This is the only HTTP surface
+      the community sources report, and every control path documented here is
+      MQTT. It may not be the only one the TV has: the renderer descriptor
+      template bundled in the companion app also advertises a proprietary
+      UPnP/SOAP service, urn:schemas-upnp-org:service:HisenseLanControl:1.
+      Whether any TV exposes it is unverified (see evidence.open_questions).
     response_body:
       content_type: "text/xml"
       example: |

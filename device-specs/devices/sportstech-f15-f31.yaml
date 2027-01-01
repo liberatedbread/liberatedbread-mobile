@@ -37,11 +37,13 @@ device:
     end 0x03 and carry XOR in the penultimate byte. The XOR covers bytes 1
     through len-3 inclusive, excluding the start, checksum and end. A fixed
     four-byte status poll on FFF2 is documented; no belt-control command is.
+    Telemetry is poll-driven: in the public F15 capture nothing arrives on FFF1
+    until the client writes, and each status poll gets exactly one status frame.
 
     Full 17-byte status frames report operation mode, speed, elapsed time,
     distance and heart rate. The five-byte stopped fixture carries mode only.
-    The six-byte starting fixture also carries unresolved raw byte 0x05 at
-    offset 3; it is returned as offset_3_raw, not interpreted as speed. The public decoder
+    The six-byte starting frame carries the start countdown in whole seconds
+    remaining at offset 3 (countdown_s); it is not a speed. The public decoder
     publishes speed and heart rate zero for short frames, which is compatibility
     behavior and not proof of a physical measurement.
 
@@ -51,7 +53,9 @@ device:
 
     INCLINE/CALORIE UNITS ARE UNRESOLVED. Byte 4 and bytes 9-10 are preserved as
     raw bytes only and deliberately have no calibrated entities, units or scale
-    in this spec. Do not publish them as percent, calories or kcal.
+    in this spec. Do not publish them as percent, calories or kcal. The F15
+    incline is a manual pin with three positions and byte 4 was 0 in every
+    public F15 frame; the F31 is unknown.
 
     Other FitShow/Sportstech bikes, ellipticals, rowers and treadmills can use
     different characteristics and payload layouts. The rower's 20-byte frames,
@@ -65,14 +69,26 @@ device:
     notes: >
       No safe automatic identity signal is documented. FFF0 is shared by many
       unrelated devices and is deliberately not an identification axis. After
-      manual selection, require checksum-valid 0x02...0x03 frames with marker
-      0x51 and the documented lengths/field values.
+      manual selection, poll and require checksum-valid 0x02...0x03 status
+      frames with marker 0x51 and the documented lengths/field values. Markers
+      0x50 and 0x53 are known non-status frames, not malformed ones; see
+      protocol_details.f15_f31_frames.non_status_frames.
+
+      Hints only, never matchers: the peer in the public F15 capture is named
+      FS-XXXXXX, the suffix being the last three address bytes, but the capture
+      holds no advertisement, so that is not proven to be the advertised name.
+      Its Device Information Service (0x180a), readable after connecting, gives
+      manufacturer "FitSHOW" and model "FS-BT-DUAL". Both identify the FitShow
+      Bluetooth module, which other brands' equipment also uses, not an F15/F31.
   discovery:
     none: >
       Manual selection only. No reliable advertised local name was established,
-      and shared FFF0 must not activate this spec. After the owner selects an
-      F15/F31, subscribe and require the F15/F31 frame dialect before publishing
-      any reading; never identify every FitShow product by that service.
+      and shared FFF0 must not activate this spec. An FS-XXXXXX name marks a
+      FitShow module rather than this model, so it may help the owner pick a
+      device from a list but must not select one. After the owner selects an
+      F15/F31, subscribe, poll and require the F15/F31 frame dialect before
+      publishing any reading; never identify every FitShow product by that
+      service.
     identity:
       stable_keys: ["address"]
       display: "local_name"
@@ -86,7 +102,7 @@ device:
         name: "Direct FFF1 telemetry with strict frame checks"
         role: "primary"
         verified: false
-        description: "Connect, subscribe and validate delimited XOR frames; optionally issue only the fixed status poll."
+        description: "Connect, subscribe, issue only the fixed status poll periodically and validate the delimited XOR replies."
         ble:
           pairing_required: false
           service_uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
@@ -97,10 +113,10 @@ device:
             actor: "user"
           - action: "Connect, verify FFF0/FFF1/FFF2 and enable FFF1 notifications."
             actor: "client"
-            expect: "Checksum-valid F15 frames arrive; do not write any initialization or belt command."
-          - action: "If a poll is required, send only 02 51 51 03 on FFF2."
+            expect: "Notifications are enabled but stay silent until the first poll. Do not write any initialization or belt command."
+          - action: "Send 02 51 51 03 on FFF2 periodically, waiting for each reply; send nothing else."
             actor: "client"
-            expect: "A status notification, not a belt start. Do not infer this poll's effect on other FitShow models."
+            expect: "One status notification per poll, not a belt start. Do not infer this poll's effect on other FitShow models."
           - action: "Reassemble and validate each frame before decoding the supported fields."
             actor: "client"
             expect: "Bad delimiters, excess length, unknown types, bad XOR and truncated fields are rejected without updating state."
@@ -108,7 +124,7 @@ device:
       applicable: "unknown"
       confidence: "low"
       effect: "No F15/F31 factory-reset operation or cleared-state list was established. Removing the safety key is not a factory reset."
-      description: "No genuine model-matched owner manual was acquired. Do not substitute a generic FitShow reset or another Sportstech model's procedure."
+      description: "The F15 owner manual documents no factory reset; no F31 manual was acquired. Do not substitute a generic FitShow reset or another Sportstech model's procedure."
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -116,7 +132,7 @@ device:
       steps:
         - action: "Disconnect the previous client and keep the physical console authoritative."
           actor: "user"
-        - action: "Reconnect and subscribe; send no session or authorization command."
+        - action: "Reconnect, subscribe and resume polling; send no session or authorization command."
           actor: "client"
     credentials:
       wifi_passphrase_protection: "not_applicable"
@@ -149,7 +165,7 @@ initialization:
 services:
   - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
     name: "Sportstech F15/F31 BLE service"
-    notes: "Shared 16-bit service; FFF1 carries delimited notifications and FFF2 carries only the fixed read poll declared here."
+    notes: "Shared 16-bit service; FFF1 carries delimited notifications and FFF2 carries only the fixed read poll declared here. The F15 capture also declares FFF3 (0000fff3-0000-1000-8000-00805f9b34fb, notify and write without response), which it never uses."
     characteristics:
       - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
         name: "Delimited status notifications"
@@ -160,13 +176,14 @@ services:
           frames occur, so no single fixed characteristic format is declared.
       - uuid: "0000fff2-0000-1000-8000-00805f9b34fb"
         name: "Read poll write (no motor control)"
-        properties: ["write", "write_without_response"]
+        properties: ["write_without_response"]
         role: "command"
-        notes: "Start/stop, speed/incline, authorization and session commands are intentionally absent."
+        notes: "Write without response only: the F15 capture declares properties 0x04. Start/stop, speed/incline, authorization and session commands are intentionally absent."
         commands:
           request_status:
             description: "Fixed four-byte status poll used by the independent implementation; does not encode a motion operation."
             verification: "reported"
+            notes: "Send periodically: each poll yields one status frame and none arrive without it. See protocol_details.f15_f31_frames.status_polling."
             value: [0x02, 0x51, 0x51, 0x03]
 
 protocol_handler: "sportstech_f15_f31"
@@ -177,15 +194,30 @@ protocol_details:
       Frame delimiter 0x02...0x03 with XOR at len-2. XOR is computed over
       frame[1:len-2] (bytes 1 through len-3 inclusive). Reject lengths above
       108, bad delimiters, bad XOR, unknown operation/frame types and truncation.
+      Marker 0x51 is required for a status frame; check it before the length,
+      because markers 0x50 and 0x53 also occur and one shares the starting
+      frame's length. Those are listed under non_status_frames.
+    status_polling:
+      verification: "reported"
+      request_hex: "02 51 51 03"
+      replies_per_poll: 1
+      unsolicited_status_frames: false
+      observed_interval_ms: 506
+      notes: >
+        From the public F15 capture: 82 status polls and 82 status replies,
+        strictly alternating, each reply about 100-200 ms after its poll. The
+        interval is the vendor app's mean, not a known requirement; the public
+        implementation's example polls every 1000 ms. Other firmware and the
+        F31 were not captured.
     full_status_fields:
       - {offset: 0, length: 1, name: "start", type: "uint8", values: {0x02: "start delimiter"}}
       - {offset: 1, length: 1, name: "marker", type: "uint8", values: {0x51: "status"}}
       - {offset: 2, length: 1, name: "operation_mode", type: "uint8", values: {0: "stopped", 2: "starting", 3: "running", 4: "stopping"}}
       - {offset: 3, length: 1, name: "speed", type: "uint8", scale: 0.1, unit: "km/h"}
-      - {offset: 4, length: 1, name: "incline_raw_unresolved", type: "uint8", notes: "Raw only; no unit, scale or entity is declared."}
+      - {offset: 4, length: 1, name: "incline_raw_unresolved", type: "uint8", notes: "Raw only; no unit, scale or entity is declared. 0x00 in every public F15 frame: the F15 incline is a three-position manual pin. F31 unknown."}
       - {offset: 5, length: 2, name: "elapsed_seconds", type: "uint16", endianness: "little", scale: 1, unit: "s"}
       - {offset: 7, length: 2, name: "distance", type: "uint16", endianness: "little", scale: 0.001, unit: "km"}
-      - {offset: 9, length: 2, name: "energy_raw_unresolved", type: "bytes", notes: "Raw only; do not label cal, kcal or apply the source's inconsistent 0.1 scale."}
+      - {offset: 9, length: 2, name: "energy_raw_unresolved", type: "bytes", notes: "Raw only; do not label cal, kcal or apply the source's inconsistent 0.1 scale. One console-labelled sample is consistent with that scale (low byte 14-17 raw against 'Cal 1'), but its speed label disagrees with the same frames (8 against 6.0 km/h), so it settles nothing."}
       - {offset: 11, length: 2, name: "reserved", type: "bytes"}
       - {offset: 13, length: 2, name: "heart_rate", type: "uint16", endianness: "little", scale: 1, unit: "bpm"}
       - {offset: 15, length: 1, name: "xor_checksum", type: "uint8"}
@@ -196,8 +228,11 @@ protocol_details:
       (stopping, 17); reject every cross-combination and truncation even when
       delimiters and XOR are valid. The five-byte stopped fixture contains only
       delimiter, marker, mode, XOR and end. The six-byte starting fixture has an
-      additional unresolved byte 0x05 at offset 3: return it as offset_3_raw
-      and do not decode it as speed. For either valid short frame, publish mode and
+      additional uint8 at offset 3, the start countdown in whole seconds
+      remaining (scale 1): return it as countdown_s and do not decode it as
+      speed. The public F15 capture counts 5 down to 1, one step per second,
+      after a start from the app; the F15 manual describes a 3-2-1 countdown for
+      a console start, so do not assume a fixed starting value. For either valid short frame, publish mode and
       compatibility zeroes for speed and heart rate, leave full-frame-only
       distance/elapsed state unavailable, and never read beyond the payload.
       Longer partial telemetry layouts are not guessed.
@@ -206,16 +241,72 @@ protocol_details:
       validate a complete candidate against its expected known length and XOR,
       and resynchronize at the next 0x02 after a malformed candidate. Do not
       treat an embedded 0x03 as a terminator before the candidate's expected
-      length and checksum have been checked.
+      length and checksum have been checked. Look the expected length up by
+      marker first: the 0x50 replies reuse 0x02 and 0x03 at offset 2, where a
+      status frame has its mode, and would otherwise be given the wrong length.
+    non_status_frames:
+      verification: "reported"
+      notes: >
+        Same delimiters and XOR rule as status frames. Recognise these and never
+        decode them as status. In the F15 capture each appeared only in reply to
+        a write, so a client that sends only the status poll need not expect
+        them. Sources: the public F15 capture, the independent implementation
+        and QZ's FitShow treadmill driver.
+      speed_range:
+        marker: 0x50
+        sub_code: 0x02
+        length: 8
+        optional_read_only_query_hex: "02 50 02 52 03"
+        fields:
+          - {offset: 3, length: 1, name: "maximum_speed", type: "uint8", scale: 0.1, unit: "km/h"}
+          - {offset: 4, length: 1, name: "minimum_speed", type: "uint8", scale: 0.1, unit: "km/h"}
+          - {offset: 5, length: 1, name: "unit_flag", type: "uint8", verification: "hypothesis", notes: "Probably a unit flag; only QZ reads it so, and only 0x00 was captured."}
+        vector:
+          hex: "02 50 02 78 08 00 22 03"
+          decoded: {maximum_speed_kmh: 12.0, minimum_speed_kmh: 0.8}
+        notes: "The decoded range matches the 0.8-12.0 km/h in the F15 owner manual."
+      incline_range:
+        marker: 0x50
+        sub_code: 0x03
+        length: 5
+        optional_read_only_query_hex: "02 50 03 53 03"
+        vector:
+          hex: "02 50 03 53 03"
+          decoded: {motorised_incline: false}
+        notes: "The F15 reply is byte-identical to the query. This short form, with no range bytes, means no motorised incline."
+      control_acknowledgement:
+        marker: 0x53
+        length: 6
+        vector:
+          hex: "02 53 01 05 57 03"
+        notes: >
+          Acknowledges a control write, here the vendor app's start; recognise
+          and ignore. It has the same length as a starting frame, so check the
+          marker, not only the length. Offset 3 is probably the initial
+          countdown in seconds; that is an inference from the 5-second countdown
+          that followed. Start, stop and speed/incline writes with marker 0x53
+          exist in the public implementation and are intentionally not given here.
     public_fixture_vectors:
-      provenance: "Public independent implementation fixtures, checked against its decoder and the public F15 capture; not new hardware traffic."
+      provenance: "Public independent implementation fixtures, checked against its decoder and the public F15 capture; the starting frames for countdown 4 to 1 come from that capture. Not new hardware traffic."
       frames:
         - name: "stopped"
           hex: "02 51 00 51 03"
           decoded: {mode: "stopped", speed_kmh: 0.0, heart_rate_bpm: 0}
         - name: "starting"
           hex: "02 51 02 05 56 03"
-          decoded: {mode: "starting", offset_3_raw: "0x05 (unresolved)", speed_kmh: 0.0, heart_rate_bpm: 0}
+          decoded: {mode: "starting", countdown_s: 5, speed_kmh: 0.0, heart_rate_bpm: 0}
+        - name: "starting, 4 s left"
+          hex: "02 51 02 04 57 03"
+          decoded: {mode: "starting", countdown_s: 4, speed_kmh: 0.0, heart_rate_bpm: 0}
+        - name: "starting, 3 s left"
+          hex: "02 51 02 03 50 03"
+          decoded: {mode: "starting", countdown_s: 3, speed_kmh: 0.0, heart_rate_bpm: 0}
+        - name: "starting, 2 s left"
+          hex: "02 51 02 02 51 03"
+          decoded: {mode: "starting", countdown_s: 2, speed_kmh: 0.0, heart_rate_bpm: 0}
+        - name: "starting, 1 s left"
+          hex: "02 51 02 01 52 03"
+          decoded: {mode: "starting", countdown_s: 1, speed_kmh: 0.0, heart_rate_bpm: 0}
         - name: "running"
           hex: "02 51 03 0d 00 20 00 09 00 03 00 00 00 53 00 26 03"
           decoded: {mode: "running", speed_kmh: 1.3, elapsed_s: 32, distance_km: 0.009, heart_rate_bpm: 83, incline: "omitted", energy: "omitted"}
@@ -251,23 +342,33 @@ evidence:
   public_capture: >
     syssi/esphome-treadmill-f15 includes an F15 btsnoop and JSON export. The
     research review cross-checked the public decoder and its four frame
-    envelopes; no new capture or command was generated.
+    envelopes; no new capture or command was generated. The capture also
+    supplied the poll cadence, start countdown, non-status frames and
+    characteristic properties.
   public_implementation: >
     syssi/esphome-treadmill-f15 at 6e1617c1e505433ecb4c52ba9c99eff3097bcc22
     supplied F15/F31 support, GATT endpoints, XOR/delimiter validation, full
     and short status handling and test fixtures. QZ's separate bike,
     elliptical and rower drivers establish that those protocols must not be
-    merged into this spec.
+    merged into this spec. QZ's FitShow treadmill driver, used only for the
+    frame family this spec shares, reads the same countdown byte and the
+    speed- and incline-range replies.
+  owner_manual: >
+    The archived Sportstech F15 user manual gives the 0.8-12.0 km/h range, the
+    three-position manual incline pin, the 3-2-1 console countdown and pairing
+    through the FitShow app by pressing its connect icon. It documents no
+    factory reset. No F31 manual was acquired.
   open_questions: >
     Verify incline and energy against console values before assigning units.
-    Capture F31 separately and determine whether any poll is required for
-    continuous telemetry on each firmware revision.
+    The F15 capture shows exactly one status reply per poll, about two polls a
+    second from the vendor app, and no unsolicited frames. Capture F31
+    separately and check whether it and other firmware revisions also need the
+    poll.
 
 remaining_unknowns:
-  - "The six-byte starting fixture's offset-3 value 0x05 is unresolved and preserved raw; it is not a speed field."
   - "Incline and energy units/scales are deliberately omitted pending console-labelled evidence."
   - "F31 is supported by the public implementation but has no separate public capture in this research."
-  - "Long/fragmented frame variants beyond the public full and short fixtures and actual notification cadence."
+  - "Long/fragmented frame variants beyond the public full and short fixtures, and whether F31 or other F15 firmware is also poll-driven."
   - "Factory reset, pairing details, authorization, firmware update and every belt-control operation."
 
 helpful_urls:

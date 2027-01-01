@@ -14,6 +14,9 @@
 #     readable firmware bucket: init-packet structure (not its bytes),
 #     SoftDevice requirement, and the module's own log strings, which describe
 #     pairing mode, whitelist advertising and the update cascade.
+#   - Two older BLE-module DFU packages (both application version 1.0.0) that
+#     ship inside the app package: strings, init-packet structure and a
+#     comparison of the two images only, no disassembly.
 #   - A disassembly of the 1.2.11 application's BLE setup: the GATT table
 #     (service UUIDs, per-characteristic properties, lengths and security
 #     levels), the advertising data and the pairing parameters. Recorded as
@@ -101,9 +104,9 @@ device:
       the bond is in place, and before it opens the GATT connection, it
       re-checks that the name contains one of the two.
       BLE-module firmware 1.2.3 and 1.2.11 both carry the name
-      "Blueair P2i"; "Blueair ICP" is presumably what earlier firmware
-      advertised. The app uses no advertised service UUID or manufacturer
-      data. The 1.2.11 firmware's advertising data carries flags 0x06, the
+      "Blueair P2i"; BLE-module firmware 1.0.0 carries the name
+      "Blueair ICP" instead (read from the image, not seen on air). The app
+      uses no advertised service UUID or manufacturer data. The 1.2.11 firmware's advertising data carries flags 0x06, the
       name, an appearance field and a complete list of 16-bit service UUIDs,
       0x0002 and 0x0001 in normal operation (protocol_details.advertising).
       They are left out of service_uuids on purpose: they were read from
@@ -844,13 +847,23 @@ features:
           The cloud tells the app the package's path; the app downloads it
           over plain HTTP from firmware.foobot.io, a publicly readable Foobot
           (Airboxlab) bucket that also holds Blueair's other firmware, and
-          hands it to the Nordic library. The two packages read for this spec
-          are application-only, need SoftDevice S132 v5.0.0 (FWID 0x9d) and
+          hands it to the Nordic library. No digest or signature check of the
+          downloaded file was found in the app, which leaves any check to the
+          bootloader. The two bucket packages read for this spec (1.2.3 and
+          1.2.11) are application-only, need SoftDevice S132 v5.0.0 (FWID 0x9d) and
           hw_version 52, carry an ECDSA P-256 signed init packet, and both
           declare application version 0, so the bootloader's version check
-          cannot tell releases apart. Signed means a replacement client can
-          deliver the vendor's packages but cannot build new ones. No image or
-          init-packet bytes are reproduced here.
+          cannot tell releases apart. The init packets are signed, so a
+          replacement client can deliver the vendor's packages; it presumably
+          cannot build new ones, but that rests on the bootloader enforcing
+          the signature, which was not checked (no bootloader image was held
+          and the signatures were not verified). The app also bundles two
+          1.0.0 BLE-module packages that nothing in it refers to. They have
+          the same package structure and are near-identical builds (9 bytes
+          of the images differ, 7 of them the build hash in the version
+          string), and no embedded main-MCU image was found in either. Using
+          them for recovery is untested. No image or init-packet bytes are
+          reproduced here.
       enter:
         how: "stack_characteristic"
         command: "enter_dfu_bootloader"
@@ -1111,6 +1124,11 @@ evidence:
     The same image carries embedded Cortex-M images linked at 0x08000000,
     the main-MCU firmware of the update cascade. 1.2.3 carries the same
     characteristic labels except the unit-state one, which is new in 1.2.11.
+    Two older packages, both application 1.0.0, ship inside the app package
+    and were read for strings, init-packet structure and an image comparison
+    only, with no disassembly. They carry the name "Blueair ICP", the same
+    kind of signed init packet, and no embedded Cortex-M image linked at
+    0x08000000; the two images differ in 9 bytes, 7 of them the build hash.
   documentation_review: >
     The vendor's Cabin P2i user manual: knob gestures, LED meanings, the
     360-hour filter interval and filter reset button, update behaviour, and
@@ -1140,6 +1158,13 @@ evidence:
         the pairing and whitelist behaviour, the GATT service layout,
         per-characteristic properties and security, and the advertising
         data.
+    - type: "firmware_image"
+      artifact: "Two Cabin P2i BLE-module Nordic DFU packages, both application 1.0.0"
+      obtained_via: "bundled inside the com.blueair.android app package, 2026-09"
+      description: >
+        Strings, init-packet structure and a comparison of the two images
+        only; no disassembly, no bytes reproduced. Gave the "Blueair ICP"
+        name.
     - type: "fcc_filing"
       artifact: "FCC ID 2ARIK-P2I, Blueair Tech (Shenzhen) Co., Ltd., filed 2018-11-06"
       url: "https://fccid.io/2ARIK-P2I"
@@ -1164,6 +1189,7 @@ remaining_unknowns:
   - "Whether filter_remaining_minutes goes negative when the filter is overdue, and whether there is a BLE command to reset it."
   - "What a write of the wrong length does to the fixed-length characteristics (rejected by the stack, or truncated)."
   - "The bootloader's own advertised name and timeout, and whether it is single-bank as the flash arithmetic suggests."
+  - "Whether the bootloader enforces the init-packet signature, and with which key. No bootloader image was held."
   - "How a Cabin P2iD (Duo) advertises and whether anything else differs."
   - "Nothing here has been run against hardware; no over-the-air capture exists."
 

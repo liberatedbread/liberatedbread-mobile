@@ -40,7 +40,7 @@ measurement inflates the cuff, so stay with it; cancel stops it at any time.
 |----------|-------|
 | Model Number | A100 (FDA 510(k) K140067); the manual also lists an A101; A200 is out of scope |
 | Radio | Bluetooth 4.0 LE; chipset not established (shared app DFU libraries are not A100/A101 evidence) |
-| FCC ID | 2ABF2-888ARM (IC 11885A-888ARM00) |
+| FCC ID | 2ABF2-888ARM (IC 11885A-888ARM00); manual v2.9.4 (2018) prints 2ABF2-888ARM-1 (IC 11885A-888ARM01), with no known protocol difference |
 | Power | 4 × AAA alkaline; the manual excludes rechargeables |
 | Measurement range | 40–250 mmHg, 40–200 bpm, 1 mmHg / 1 bpm resolution; cuff 22–37 cm |
 
@@ -81,7 +81,9 @@ and the cuff stores nothing but the bond.
 
 **Entering pairing mode**: nothing to do; the cuff is pairable whenever it is
 on. The first secured operation (enabling measurement updates on `0x2a35`) raises
-the OS pairing prompt.
+the OS pairing prompt. The manual's "touch your phone to the QardioArm" exists
+because the vendor app connects to an unremembered cuff only at RSSI −50 dBm or
+stronger; other clients do not need it.
 
 **Unpairing**: the pinhole press, which is the whole factory reset.
 
@@ -99,7 +101,11 @@ matches the other. Forget the cuff on the phone, press the pinhole, reconnect.
 | `00002a35-0000-1000-8000-00805f9b34fb` | Blood Pressure Measurement | notify, indicate (not from a GATT dump) | The SIG profile specifies indications (CCCD `02 00`); the open Android port writes `01 00` (notifications) and receives records, so notifications work. Enable whichever the cuff's GATT declares |
 | `583cb5b3-875d-40ed-9098-c39eb0c1983d` | QardioArm control | write | Two-byte command, first byte `f1` |
 | `0000180f-0000-1000-8000-00805f9b34fb` | Battery Service | | Standard; "when the cuff exposes it" |
-| `00002a19-0000-1000-8000-00805f9b34fb` | Battery Level | read | 0–100 %; LibreArm blocks a start at ≤ 10 % |
+| `00002a19-0000-1000-8000-00805f9b34fb` | Battery Level | read | 0–100 %; LibreArm blocks a start at ≤ 10 %; the vendor app marks the cells low at ≤ 67 % |
+| `0000180a-0000-1000-8000-00805f9b34fb` | Device Information | | Read by the vendor app; presence not confirmed by a GATT dump |
+| `00002a24-0000-1000-8000-00805f9b34fb` | Model Number | read | The app compares it with `A100` |
+| `00002a25-0000-1000-8000-00805f9b34fb` | Serial Number | read | Private unit identifier |
+| `712f6949-6ce1-4447-994c-d85e078f6bf5` | Qardio pairing status | read | One byte, app labels: 0 not paired, 2 needs reset, 3 paired; 1 unlabelled |
 
 ### Commands
 
@@ -139,9 +145,16 @@ systolic greater than diastolic; both clients debounce 1.5 s after the last
 measurement update and keep that record. Worked example:
 `04 78 00 50 00 5f 00 48 00` = mmHg, pulse present: 120 / 80, MAP 95, pulse 72.
 
+A record whose **decoded** systolic exceeds 1000 is a device error frame, never
+a reading, even when systolic exceeds diastolic (from the vendor app). Do not
+test the raw value: `0xf4b0` is a valid 120.0. The error-code meanings are not
+established.
+
 Which optional fields the cuff actually sets has not been published, which is
 why pulse is documented but not bound as an entity. One captured record would
-settle it.
+settle it. The vendor app reads pulse at offset 7 and status at offset 9 as plain
+integers and ignores timestamp and user ID, which suggests the cuff omits both;
+keep the full walk until a capture confirms it.
 
 `tests/test_qardio_arm_spec.py` transcribes the SFLOAT rule and the record
 walk from the standard library and holds the spec's worked examples to them.

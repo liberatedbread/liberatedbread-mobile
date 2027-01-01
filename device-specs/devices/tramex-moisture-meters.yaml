@@ -4,7 +4,8 @@
 #
 # Sources:
 #   - Tramex Meters app for Android 1.8.3, static analysis: broadcast layout,
-#     scales and the logger's settings.
+#     scales, the logger's settings, the wood species list and the hub's Wi-Fi
+#     setup.
 #   - Moisture Encounter MEX5 user guide: models and modes.
 
 device:
@@ -21,7 +22,9 @@ device:
   notes: >
     Humidity and temperature loggers, and moisture meters for wood, plaster
     and concrete. Both broadcast their readings, so nothing has to connect to
-    them. A connection is only needed to start, stop or download a logger.
+    them. A connection is only needed to start, stop or download a logger, to
+    change the wood species stored on some meters, or to put the Feedback Link
+    hub on Wi-Fi.
 
     Older meters, such as the CMEX II, are not covered.
 
@@ -35,7 +38,7 @@ device:
       company_id: 43525
       company_id_hex: "0xAA05"
       description: "05 aa on air. The app also accepts aa 05 (company 1450). The next six bytes are the meter's own address."
-    notes: "The app matches on this and nothing else."
+    notes: "The app matches on this and nothing else. The advertised name is one label character (a base-36 digit) and then the serial number, so do not log it."
 
   discovery:
     methods:
@@ -54,10 +57,11 @@ device:
   setup:
     required: false
     confidence: "medium"
-    notes: "Listening needs no setup."
+    notes: "Listening needs no setup. Only the hub joins Wi-Fi."
     methods:
       - type: "ble_direct"
         name: "Connect"
+        role: "primary"
         verified: false
         basis: "Static analysis of the vendor's app."
         description: "Scan and decode the broadcast."
@@ -69,6 +73,41 @@ device:
           - action: "Scan for manufacturer data 0xAA05 and decode it."
             actor: "client"
             expect: "Humidity and temperature that match the display."
+      - type: "ble_provisioning"
+        name: "Put the hub on Wi-Fi"
+        role: "variant"
+        verified: false
+        basis: "Static analysis of the vendor's app."
+        description: "Feedback Link hub only: the low half of byte 20 of its broadcast is 3. Everything is plain text over an unencrypted connection."
+        ble:
+          service_uuid: "00001829-0000-1000-8000-00805f9b34fb"
+          pairing_required: false
+        steps:
+          - action: "Connect to the hub and read the Wi-Fi names it can see. If the answer is empty, read again."
+            actor: "client"
+            request:
+              protocol: "ble_gatt"
+              service: "00001829-0000-1000-8000-00805f9b34fb"
+              action: "read 00002a00-0000-1000-8000-00805f9b34fb"
+            expect: "Names separated by commas."
+          - action: "Write the network name with set_wifi_name, then the password with set_wifi_password."
+            actor: "client"
+            request:
+              protocol: "ble_gatt"
+              service: "00001829-0000-1000-8000-00805f9b34fb"
+              action: "set_wifi_name, then set_wifi_password"
+              arguments:
+                - {name: "ssid", type: "string", required: true, role: "ssid", description: "One of the names the hub listed, UTF-8."}
+                - {name: "password", type: "string", required: true, role: "passphrase", description: "That network's password, UTF-8."}
+          - action: "Read both back and check that they match. Do not log the password."
+            actor: "client"
+          - action: "Write 01 to restart the hub."
+            actor: "client"
+            request:
+              protocol: "ble_gatt"
+              service: "00001829-0000-1000-8000-00805f9b34fb"
+              action: "restart_hub"
+            expect: "The hub disconnects. If it stays connected, the app asks the user to restart it by hand."
     factory_reset:
       applicable: "unknown"
       confidence: "low"
@@ -76,12 +115,12 @@ device:
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
-      notes: "No network membership."
+      notes: "Meters and loggers join no network. For the hub, repeat its Wi-Fi setup."
     credentials:
-      wifi_passphrase_protection: not_applicable
-      stored_on_device: []
+      wifi_passphrase_protection: plaintext
+      stored_on_device: ["Wi-Fi password (hub only)"]
       issued_to_client: []
-      notes: "Readings are broadcast in the clear, and no password was found on a logger's settings, so anyone nearby may be able to stop it."
+      notes: "Readings are broadcast in the clear, and no password was found on a logger's settings, so anyone nearby may be able to stop it. Only the hub takes a Wi-Fi password. The app sends it unencrypted and can read it back; whether the hub limits who may read it is unknown."
 
   pairing:
     required: false
@@ -94,7 +133,8 @@ device:
 
   variants:
     - {model: "DL-RHTA / DL-RHTX", notes: "Data loggers. Broadcast, settings and download."}
-    - {model: "MEX5 / CMEX5 / ME5 / CME5 / SMM5", notes: "Moisture meters. Broadcast only."}
+    - {model: "MEX5 / CMEX5 / ME5 / CME5 / SMM5", notes: "Moisture meters. Broadcast, and on some a stored list of wood species."}
+    - {model: "Feedback Link", notes: "Hub, named only by the app. Broadcast and Wi-Fi setup."}
 
 services:
   - uuid: "200d5fa1-a000-4447-94c0-203a51447207"
@@ -151,7 +191,60 @@ services:
       - uuid: "200d5fa1-a006-4447-94c0-203a51447207"
         name: "Download"
         properties: ["read"]
-        notes: "Each read returns the next entries, ten bytes each: bytes 8-17 of LoggerBroadcast. Read until you have them all."
+        notes: "Each read returns the next entries, ten bytes each: bytes 8-17 of LoggerBroadcast. Read until you have them all. Entries carry no time; see protocol_details.entry_time."
+  - uuid: "972b26ae-caa2-4f34-9cd2-375563443017"
+    name: "Wood species"
+    notes: "Meters only. The app offers it when the low half of byte 20 is 2 and the high half is 3 or 4."
+    characteristics:
+      - uuid: "f5c68785-7a15-431f-9be3-9bb0ec2d94d2"
+        name: "Stored species"
+        properties: ["read", "write"]
+        notes: "The species you can pick on the meter, one 16-bit number each, low byte first, with no count or header. The MEX5 guide gives that model 20. The numbers are the ones the broadcast uses in serial_or_species."
+        commands:
+          set_species_list:
+            description: "Replace the whole list. Read it, change the entries you want and write it all back at the same length."
+            template: ["{species}"]
+            parameters:
+              species: {type: "bytes", min_length: 2, description: "The full list, two bytes per entry, low byte first. Each number is 0-540."}
+            verification: "reported"
+  - uuid: "00001829-0000-1000-8000-00805f9b34fb"
+    name: "Hub Wi-Fi setup"
+    notes: "Feedback Link hub only. The hub uses these standard Bluetooth numbers for its own purposes, so ignore their usual meanings."
+    characteristics:
+      - uuid: "00002a00-0000-1000-8000-00805f9b34fb"
+        name: "Wi-Fi names"
+        properties: ["read"]
+        notes: "The networks the hub can see: UTF-8, separated by commas. If it is empty, read again."
+      - uuid: "00002ab5-0000-1000-8000-00805f9b34fb"
+        name: "Wi-Fi network name"
+        properties: ["read", "write"]
+        notes: "UTF-8. The app reads it back to check it."
+        commands:
+          set_wifi_name:
+            description: "Set the network to join."
+            template: ["{ssid}"]
+            parameters:
+              ssid: {type: "string", description: "Network name, UTF-8."}
+            verification: "reported"
+      - uuid: "00002a3d-0000-1000-8000-00805f9b34fb"
+        name: "Wi-Fi password"
+        properties: ["read", "write"]
+        notes: "UTF-8, not encrypted. The app reads it back to check it. Do not log it."
+        commands:
+          set_wifi_password:
+            description: "Set the network's password. Write the name first."
+            template: ["{password}"]
+            parameters:
+              password: {type: "string", description: "Network password, UTF-8, sent as readable text."}
+            verification: "reported"
+      - uuid: "00002a31-0000-1000-8000-00805f9b34fb"
+        name: "Restart"
+        properties: ["write"]
+        commands:
+          restart_hub:
+            description: "Restart the hub so it uses the new name and password."
+            value: [0x01]
+            verification: "reported"
 
 payload_formats:
   LoggerBroadcast:
@@ -181,6 +274,12 @@ payload_formats:
       - {index: 20, length: 1, name: "type_and_model", description: "Low half 2. High half picks the list in protocol_details.scales."}
       - {index: 21, length: 4, name: "serial_or_species", description: "The serial number, or the chosen wood species when the pin probe is in use."}
       - {index: 25, length: 1, name: "scale_and_hold", description: "Bits 0-6 scale. Bit 7 is set on hold."}
+  HubBroadcast:
+    description: "The same data when the low half of byte 20 is 3: the Feedback Link hub. The app takes no entry count, interval, logging flag or battery from it."
+    fields:
+      - {index: 8, length: 10, name: "climate", description: "Humidity, temperature, probe humidity, probe temperature and connections, as bytes 8-17 of LoggerBroadcast."}
+      - {index: 20, length: 1, name: "type", description: "Low half 3."}
+      - {index: 21, length: 4, name: "serial_number", description: "Do not log it."}
 
 protocol_details:
   scales:
@@ -197,6 +296,7 @@ protocol_details:
     model_3: "Scale 4 is the raw byte. Other scales are the raw byte divided by 10."
     model_4: "The app shows pin_moisture divided by 10 instead."
   starting_a_logger: "Write the interval, the start time and then 01 to a001."
+  entry_time: "Start time from a002, plus the entry's index times the interval from a003 in minutes. Index 0 is the start time itself. The index is the position written to a005 plus the entry's place in the download."
 
 entities:
   - platform: "sensor"
@@ -220,7 +320,8 @@ entities:
 
 remaining_unknowns:
   - "Which model each number in the high half of byte 20 is."
-  - "The list of wood species."
+  - "The names of the wood species. The numbers are positions 0-540 in a table in the vendor's app, which is not copied here."
+  - "What the hub sends over Wi-Fi, and where."
   - "Whether every logger model has the same settings."
 
 evidence:
@@ -228,4 +329,4 @@ evidence:
     - type: "static_analysis"
       artifact: "Tramex Meters for Android, com.tramexmeters.tramexmeters 1.8.3 (10803)"
       sha256: "2a32e407862838158f1301e11dda3a9b7a3f3892b3637e7875310ae65ca4af6a"
-      description: "Hash of the XAPK. Broadcast layout, scales, and the logger's settings and download."
+      description: "Hash of the XAPK. Broadcast layout, scales, the logger's settings and download, the wood species list, and the hub's Wi-Fi setup."

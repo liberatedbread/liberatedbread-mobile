@@ -2,7 +2,7 @@
 # Status: Spec Available. Bluetooth Classic SPP carrying Brother's PT raster
 #         command language. Sources: Brother's published raster command
 #         references (PT-E550W/P750W/P710BT and PT-P900/P910BT), Brother's
-#         user's guides, pairing FAQ and Print SDK manual, four open-source
+#         user's guides, pairing FAQ and Print SDK manual, five open-source
 #         clients that their authors ran on a PT-P300BT or PT-P710BT, and static
 #         analysis of the vendor Android app (P-touch Design&Print 2 2.4.1,
 #         versionCode 572) read 2026-09-28. Nothing here has been run against a
@@ -415,14 +415,17 @@ device:
         app. The vendor SDK opens an insecure SPP socket and waits 500 ms
         after connecting. With ESC i M bit 6 (auto cut) set, the Ircama and
         dogtopus clients say the P300BT prints a label boundary mark instead
-        of cutting.
+        of cutting. Brother's update service lists only one main firmware
+        part for it, FP-MAIN_01, and no FP-MAIN.
     - model: "PT-P300BTz"
       notes: >
         Unverified. Present only in the vendor app's model table as a
         12 mm, manual-cutter sibling of the PT-P300BT, and derived from it in
         the vendor SDK. What distinguishes it (hardware revision, region) and
         its advertised name are not established. Unlike the PT-P300BT, the
-        vendor SDK opens a SECURE socket to it.
+        vendor SDK opens a SECURE socket to it. The vendor app's printer-id
+        table gives it the same id as the PT-P300BT, so it probably also
+        reports status model byte 0x72 (inferred).
     - model: "PT-P710BT"
       # Of the Classic inquiry name, PT-<model><four digits>.
       identification:
@@ -433,8 +436,12 @@ device:
         cut); Li-ion pack charged over USB; USB 2.0 Full Speed printing
         (USB 04f9:20af) with Windows/Mac drivers; Bluetooth 2.1+EDR Class 2.
         Covered by Brother's PT-E550W/P750W/P710BT raster reference, which
-        does not give its status model byte. Does not support ESC i A, ESC/P
-        or P-touch Template mode. Vendor SDK: insecure socket, 500 ms wait.
+        does not give its status model byte; 0x76 is inferred from Brother's
+        firmware image headers and the vendor app's printer-id table, not
+        seen in a status reply. Does not support ESC i A, ESC/P or P-touch
+        Template mode. Vendor SDK: insecure socket, 500 ms wait. Brother
+        serves two main firmware parts for it, FP-MAIN and FP-MAIN_01, and
+        they are not interchangeable: see the firmware_update feature.
     - model: "PT-P715eBT"
       # Of the Classic inquiry name, PT-<model><four digits>.
       identification:
@@ -442,8 +449,9 @@ device:
       notes: >
         Unverified. A PT-P710BT sibling (24 mm, same cutter class) in the
         vendor app and SDK, where it shares the P710BT's command family and
-        its insecure socket. Listed on Brother's pairing FAQ. Nobody in the
-        evidence has driven one.
+        its insecure socket. Listed on Brother's pairing FAQ. Status model
+        byte 0x77 is inferred from the vendor app's printer-id table alone.
+        Nobody in the evidence has driven one.
     - model: "PT-P910BT"
       # Of the Classic inquiry name, PT-<model><four digits>.
       identification:
@@ -698,11 +706,17 @@ commands:
           role: "identity"
           values:
             114: "PT-P300BT (0x72)"
+            118: "PT-P710BT (0x76)"
+            119: "PT-P715eBT (0x77)"
             120: "PT-P910BT (0x78)"
           notes: >
             0x72 comes from the open-source status decoders (dogtopus,
-            Ircama), 0x78 from the PT-P910BT reference. The PT-P710BT's and
-            PT-P715eBT's values are not published and were not found.
+            Ircama), 0x78 from the PT-P910BT reference. The other two are
+            inferred and neither has been seen in a status reply: 0x76 from
+            the model byte in Brother's PT-P710BT firmware image headers and
+            the vendor app's printer-id table, 0x77 from that table alone.
+            The table gives the PT-P300BTz the PT-P300BT's id, so 0x72 may
+            be either.
         - offset: 5
           length: 1
           name: "country_code"
@@ -1298,12 +1312,39 @@ features:
         signing: "unknown"
         algorithm: "unknown"
         source: "vendor_cloud"
-        format: "Unknown. A per-model file from Brother's firmware-update web service."
+        format: ".PDZ: a ZIP holding one .PD3 (0x80-byte header, then the payload)"
         notes: >
           The vendor Android app asks Brother's firmware-update web service
           for the connected model's latest file and passes it to the SDK's
-          file-transfer path over the open Bluetooth link. Nothing about the
-          file's structure or signing was examined.
+          file-transfer path over the open Bluetooth link.
+
+          SERVICE. Two XML POSTs under
+          https://firmverup.brother.co.jp/KNE_ES_UPDATE_SSL/es_update.asmx:
+          verCheck with the model name ("Brother PT-P710BT") and spec
+          ALL_USA returns the list of firmware parts; fileUpdate, once per
+          part (Category FIRM, the part name in Id), returns a link ending
+          .PRV. The same link ending .PDZ is the image. Versions served for
+          ALL_USA on 2026-12-02: PT-P710BT FP-MAIN 1.08, FP-MAIN_01 2.10,
+          FP-MEDI (media) 1.00; PT-P300BT FP-MAIN_01 2.02, FP-MEDI 1.01. The
+          service was not asked about the PT-P910BT, whose FP-MAIN 1.04 is a
+          direct download on its Brother support page (release 2025-11-20).
+
+          .PD3 HEADER, read from the six images above: status model byte at
+          0x03 (0x76 PT-P710BT, 0x72 PT-P300BT, 0x78 PT-P910BT); payload
+          checksum at 0x0E, u16 little-endian, the sum of the payload bytes
+          modulo 65536; payload length in bytes at 0x10, u32 little-endian
+          (file size minus 0x80); part name at 0x20 and version plus spec at
+          0x40, both ASCII padded with 00 (e.g. FP-MAIN_01, V0210ALL_USA).
+          When the byte at 0x0A is 1 the checksum leaves out the payload's
+          last 6 bytes, whose meaning is unknown; when it is 0 it covers the
+          whole payload.
+
+          The PT-P910BT main image is plaintext Thumb-2 code; the PT-P710BT
+          and PT-P300BT main images contain readable text, so they are at
+          least partly unencrypted. No signature block was identified, but
+          the payloads were not searched for one and what the printer checks
+          is untested, so signing and algorithm stay unknown: the checksum
+          is not evidence that nothing else is checked.
       enter:
         how: "unknown"
         notes: >
@@ -1329,6 +1370,14 @@ features:
         The P910BT guide warns that a firmware update may reset Bluetooth
         pairings. A user review of the vendor app mentions its printer
         firmware update feature.
+
+        Two main parts exist, FP-MAIN and FP-MAIN_01. The vendor app reads a
+        flag from the printer and sends FP-MAIN when it is 0, FP-MAIN_01
+        when it is 1 (254 and 255 are treated as a communication error). The
+        PT-P710BT has both parts, the PT-P300BT only FP-MAIN_01. That they
+        belong to two hardware revisions is inferred, not tested. Never send
+        one part to a printer that needs the other, and do not pick by the
+        higher version number.
 
 local_access:
   status: "native"
@@ -1508,7 +1557,7 @@ protocol_details:
       max_tape_mm: 24
       cutter: "automatic full cut"
       invalidate_bytes: 100
-      status_model_code: "not published"
+      status_model_code: "0x76 (inferred, not seen in a status reply)"
       unsupported: ["ESC i A", "half cut", "ESC/P and P-touch Template modes"]
       reference: "PT-E550W/P750W/P710BT raster reference"
       socket: "insecure, 500 ms pause after connect"
@@ -1709,6 +1758,29 @@ evidence:
         a Fujitsu-made Bluetooth module. The others add the status decoder
         (model byte 0x72 for the P300BT), RFCOMM channel 1, and the Windows
         and macOS paths.
+    - type: "public_implementation"
+      artifact: "P-touch Studio (tombueng/ptouch-studio), MIT, commit 032b55c6"
+      url: "https://github.com/tombueng/ptouch-studio"
+      description: >
+        A Linux client its README describes as developed and verified with the
+        PT-P710BT over Bluetooth (RFCOMM). Its status decoder (src/Status.cpp)
+        labels error 1 bit 0x08 "unsupported media" and error 2 bit 0x20 "low
+        voltage"; Brother's reference says weak batteries and overheating,
+        and this spec follows Brother.
+    - type: "public_implementation"
+      artifact: "ptouch-print, GPL-3.0, commit 02be73c7"
+      url: "https://git.netm.ch/m/ptouch-print"
+      description: >
+        A USB client whose device table (src/libptouch.c) lists the PT-P710BT
+        as 04f9:20af with a 128-dot, 180 dpi head, and which sends the same
+        ESC i S status request. The listing is not a record of a test on one.
+    - type: "firmware_image"
+      artifact: "Brother .PDZ firmware packages: PT-P710BT FP-MAIN 1.08, FP-MAIN_01 2.10, FP-MEDI 1.00; PT-P300BT FP-MAIN_01 2.02, FP-MEDI 1.01; PT-P910BT FP-MAIN 1.04"
+      obtained_via: "Brother's update service, 2026-12-02 (PT-P910BT: Brother support page, 2026-11-27)"
+      description: >
+        Established: the package and header layout, with length and checksum
+        recomputed on all six; the parts and versions served; the model byte
+        in each header. Nothing was flashed or sent to a printer.
     - type: "static_analysis"
       artifact: "P-touch Design&Print 2 for Android, package com.brother.ptouch.designandprint2, version 2.4.1 (versionCode 572)"
       obtained_via: "third-party APK mirror, 2026-09-17"
@@ -1718,9 +1790,11 @@ evidence:
         PT-P710BT and PT-P715eBT (secure otherwise), the 500 ms post-connect
         pause, the inquiry name filter, the in-app bond and its PIN handling,
         the BLE channel's UUIDs and constants, and that firmware comes from
-        Brother's update service. Negative: no table mapping status model
-        bytes to models was found, and the status layout as carried over BLE
-        was not read.
+        Brother's update service, with the choice between the two main
+        parts. The app also has a printer-id table used for label files. It
+        is not labelled as status bytes, but on the PT models that can be
+        checked the high byte of the id equals the known status model byte.
+        Negative: the status layout as carried over BLE was not read.
   app_static_analysis: >
     The transport facts under bluetooth_classic, device.pairing.notes and
     protocol_details.vendor_app_connection / brother_mobile_sdk_ble_channel
@@ -1756,7 +1830,7 @@ evidence:
 remaining_unknowns:
   - "Whether the PT-P300BT, PT-P710BT and PT-P715eBT accept an RFCOMM connection with no bond (the vendor SDK's insecure socket suggests they might), and which pairing mode the printer negotiates (SSP Just Works or legacy PIN 0000)."
   - "The RFCOMM channel on the PT-P910BT and PT-P300BTz, and whether channel 1 is fixed on the others (the open-source clients assume it)."
-  - "Status model byte for the PT-P710BT, PT-P715eBT and PT-P300BTz."
+  - "The status model bytes inferred here: confirm by a status reply that the PT-P710BT sends 0x76, the PT-P715eBT 0x77 and the PT-P300BTz 0x72."
   - "The meaning of status bytes 6 and 7 on the PT-P300BT: Brother's P910BT layout (battery, extended error) and the open-source decoders' reading (extended error, power) disagree."
   - "The PT-P300BT's printable dots per tape width below 12 mm, and whether 64 (Ircama) or about 68 (stecman) is right at 12 mm."
   - "What the PT-P300BTz is, and its advertised name."
@@ -1764,7 +1838,8 @@ remaining_unknowns:
   - "Whether any Cube model exposes Brother's BLE service a76eb9e0-f3ac-4990-84cf-3a94d2426b2b (the P910BT's 'Bluetooth Mode' setting hints at a BLE mode), and which BLE printers use ...e2 versus ...e3."
   - "The PT-N25BT's BLE framing, name and status layout over that channel."
   - "Whether the iAP2 session iOS apps use carries the same raster stream, and whether the PT-P300BT and PT-P710BT really are MFi accessories."
-  - "The firmware file format, whether it is signed, and the transfer bytes the vendor app uses."
+  - "Whether the firmware image is signed, what the printer checks before accepting one, and the transfer bytes the vendor app uses."
+  - "What the printer flag that selects FP-MAIN or FP-MAIN_01 stands for physically."
   - "Whether the printer keeps one bond or several, and whether any reset clears them."
   - "FCC IDs; not harvested for this spec."
 

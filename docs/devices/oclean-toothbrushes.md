@@ -35,8 +35,16 @@ history; all vectors in the new spec and tests are invented.
 Close Oclean Care + before polling. It can hold notification subscriptions and its
 own sync can clear or race the brush's session buffer. Poll, then disconnect.
 
-**Factory reset**: No reset procedure is offered. Factory-reset and brush-head
-reset writes are excluded from safe sync and are never used for discovery.
+**Factory reset**: Known for one model only, and not tested here. The vendor manual
+for the Oclean X Pro 20 WiFi (N1804) says to hold the button for 8 seconds. It does
+not say what is cleared, whether the brush should start on or off, or what signals
+success. Factory-reset and brush-head reset writes are excluded from safe sync and
+are never used for discovery.
+
+**Wi-Fi light (X Pro 20 WiFi, N1804)**: The manual says the white Wi-Fi light
+breathes while connecting and stays on once connected. Wi-Fi is added in the vendor
+app; connecting from the phone's system Bluetooth settings does not work. The
+provisioning protocol is not known.
 
 **Rebinding**: Disconnect the old client, read the model ID again and use the same
 route. No network rejoin or new credential is needed, but previously buffered
@@ -46,6 +54,12 @@ sessions are not guaranteed to survive another client's sync.
 
 The upstream X/Air 1 local clients need no pairing, bonding or account. ATT
 permissions on partial models and Type F are not asserted.
+
+## Discovery
+
+Match the service `8082caa8-41a6-4021-91c6-56f9b954cc18` or a Bluetooth name that
+starts with `Oclean`; either is enough. A name match alone identifies the brand, not
+a supported route, so the model-ID check below stays mandatory.
 
 ## Mandatory Model Routing
 
@@ -112,8 +126,14 @@ Air 1 fallback contract without real health history.
 
 Type F sync and Wi-Fi provisioning, cloud account APIs, programme-name lookup,
 settings/programme writes, calibration, factory/brush-head resets, OTA, real-time
-active-brushing detection and every unverified model-specific record variant. No
-model-specific official manual was verified.
+active-brushing detection and every unverified model-specific record variant.
+
+Query `0314` is known but undecoded. The vendor app writes it to `fbb85` only for
+newer numeric model IDs that have no route here, so it is not a Type 1 query.
+
+An official manual was found only for the X Pro 20 WiFi (N1804). It gives no Device
+Information model ID, so a link to `OCLEANX20` is unconfirmed. No manual was found
+for the other models.
 
 ## References
 

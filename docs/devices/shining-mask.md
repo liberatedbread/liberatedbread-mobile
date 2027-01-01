@@ -14,7 +14,7 @@ RGB LED face mask with 2074 LEDs in a 46x58 irregular layout. Protocol uses AES-
 | Property | Value |
 |----------|-------|
 | LED Count | 2074 RGB LEDs (2121 package) |
-| Display | 16 pixels tall, variable width |
+| Display | 46 x 58 pixel grid; not every position has an LED. Text bitmaps are 16 pixels tall |
 | Chipset | Unknown |
 | Radio | BLE |
 | FCC ID | 2AOLN-16 |
@@ -48,16 +48,26 @@ Format: `[length] [ASCII command name] [arguments...] [padding]`
 
 ### Image Upload Protocol
 
-1. Send `DATS` command (encrypted) with total size and bitmap size
-2. Receive `DATOK` notification
-3. Send data packets to Image Upload characteristic (unencrypted, max 100 bytes: `[len][counter][data...]`)
-4. Receive `REOKOK` per packet
-5. Send `DATCP` command (encrypted) with Unix timestamp
+1. Send the `DATS` command (encrypted), numbers big-endian:
+    - Text: `09 "DATS" [total size u16] [bitmap size u16] 00`
+    - Image: `09 "DATS" [total size u16] [image index u16] 01`
+2. Receive `DATSOK` notification
+3. Send data packets to Image Upload characteristic (unencrypted, max 100 bytes: `[len][counter][data...]`; `len` counts the counter byte, so 98 data bytes give `63`)
+4. Receive `REOK` per packet
+5. Send the `DATCP` command (encrypted): `05 "DATCP"` for text, `09 "DATCP" [Unix seconds u32]` for an image
 6. Receive `DATCPOK`
 
-### Bitmap Encoding
+### Text Encoding
 
-Each column is 5 bytes: `[row_bitmask_low] [row_bitmask_high] [R] [G] [B]`. Colour is per-column, not per-pixel.
+The whole bitmap comes first, 2 bytes per 16-pixel column with the top row in the most significant bit of the first byte. Then come 3 bytes (`[R] [G] [B]`) per column. Colour is per-column, not per-pixel, and the two parts are not interleaved.
+
+### Image Encoding
+
+8004 bytes: `[R] [G] [B]` per pixel, column by column, 46 columns of 58 rows.
+
+### Audio Visualizer
+
+Each write is one encrypted 16-byte frame: `0F [mode 0-4] [level bytes]`, with two 4-bit bar levels per byte, high nibble first. The app fills 12 level bytes and leaves the last two at zero.
 
 ## Tools Used
 

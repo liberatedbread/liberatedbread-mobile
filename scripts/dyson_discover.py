@@ -21,9 +21,11 @@ def main() -> None:
 
     records = browse_mdns([SERVICE], args.timeout)
     for record in records:
-        match = re.match(r"([^.]*)", record.hostname or "")
+        # browse_mdns() keeps the first label of the instance name: <productType>_<serial>.
+        match = re.match(r"([^_]+)_(.+)$", record.name or "")
         if match:
-            record.txt.setdefault("serial", match.group(1))
+            record.txt.setdefault("product_type", match.group(1))
+            record.txt.setdefault("serial", match.group(2))
     print_records(records, args.json)
 
 

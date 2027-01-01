@@ -36,8 +36,16 @@ or account is needed for local control.
 | Confidence | medium (from app code, not a live capture) |
 
 Power the lights and they advertise immediately. Connect, subscribe to the
-DDP and BIN notify characteristics, raise MTU, and send `M_TIME_SYNC` — then
-commands flow. No pairing or authentication on the command path.
+DDP and BIN notify characteristics, raise MTU, and commands flow. The app
+sends `M_TIME_SYNC` about 5 s after connecting; other commands are accepted
+before it. No pairing, and no authentication on a unit in its default open
+state.
+
+**Device password** (from app code, untested on hardware): an owner can set a
+4–16 character password in the app. `M_DEVICE_INFO_NOTIFY` then has
+`security` set and `login` clear, and the app sends mt=2101
+`SimpleMessage {s1: password}`; mt=2102 `{s1: old, s2: new}` sets or changes
+it. How a locked unit treats commands sent before the login is unknown.
 
 **Factory reset**: the protocol has `M_FACTORY_RESET` (mt=2598) and
 `M_REBOOT` (mt=2599) commands (low confidence — from app code). The
@@ -52,9 +60,14 @@ flow; nothing depends on the old network.
 ## Protocol Summary
 
 Discovery: advertised local name is 6–8 chars starting with `DN`
-(case-insensitive), plus the custom service UUID below; a 14-byte
-manufacturer-data record carries firmware version, factory id, product type,
-pixel width/height, group, vendor and run-mode flags.
+(case-insensitive). The tested curtain does not advertise the service UUID
+below, and the app does not filter on it: it checks the name plus vendor id
+`0x7274`. The manufacturer-data record is 14 bytes. The first two sit where a
+company id belongs (reported as `0x61EA`) but match the unit's firmware
+version, 60001, read big-endian, so do not match on them. The 12 payload bytes
+are factory id (u16 BE), product type (u16 BE), pixel width (u8), height (u8),
+group (u16 BE), vendor (u16 BE, bytes 8–9 = `72 74`), run-mode/leader flags
+(u8) and a pad byte.
 
 ### BLE Services
 
@@ -65,7 +78,7 @@ pixel width/height, group, vendor and run-mode flags.
 | `01010074-...-077119514e44` | DDP Notify | Command responses, state pushes |
 | `02020074-...-077119514e44` | BIN Write | Bulk uploads (effects, animations, layouts) |
 | `02010074-...-077119514e44` | BIN Notify | Bulk-channel responses/progress |
-| `27923001-2072-...-077119514e44` | Uploader | Firmware upload (OTA flow) |
+| `27923001-2072-...-077119514e44` | Uploader | Stored designs and firmware upload |
 
 (All characteristic UUIDs except the Uploader share the
 `1972-1925-3022-077119514e44` base; the Uploader's second group is `2072`
@@ -85,7 +98,9 @@ prefixed with a 4-byte fragment header:
 | 3 | 1 | Channel tag: `0x00` on DDP; on BIN a buffer type — 1=TUTU_DOODLE, 2=TUTU_ERASE, 4=TUTU_RESTORE, 16=MUSIC_BIN |
 | 4 | MTU−4 | Payload chunk |
 
-Writes use `WRITE_TYPE_NO_RESPONSE` (BleUtils5 sets write type 2).
+DDP and Uploader writes use write-with-response (Android write type 2;
+captures show only ATT Write Requests). The BIN keep-alive goes out as
+write-without-response.
 
 ### Commands
 
@@ -125,9 +140,9 @@ Core message types (full table in the YAML spec):
 | 2104 | get running status | none |
 | 2901–2933 | install/remove effects, apps, animations, layouts; firmware update | – |
 
-Inbound highlights: `M_DEVICE_INFO_NOTIFY` (mt=2103, hardware/ports/fwVer/
-effects/width/height), `M_POWER_STATUS_NOTIFY` (2105), `M_PLAY_INFO_NOTIFY`
-(2610).
+Inbound highlights: `M_DEVICE_INFO_NOTIFY` (mt=2103, firmware version/power
+state/width/height/brightness/power limit; field numbers in the YAML spec),
+`M_POWER_STATUS_NOTIFY` (2105), `M_PLAY_INFO_NOTIFY` (2610).
 
 ### Image / animation frames (pixel push)
 
@@ -167,6 +182,11 @@ uncommitted cid is a silent no-op. The vendor app refreshes
 never observed on the wire and are presumed a legacy/alternate flow;
 `.eff` (`type=0` + path) uploads serve CDN catalogue effects only.
 
+**Firmware update** (from app code, untested on hardware): the same Uploader
+flow with `UploadRequest.type=5` and no `path` or `cid`, then `M_REBOOT`
+(2599) about 1 s after completion. Message types 2912–2914 are defined but
+unused by the current app. Never start a type 5 upload by accident.
+
 Machine-readable capability: the YAML spec declares
 `features: [image_upload]` (rgb888, device-reported resolution) plus
 `stored_upload` (`container_format: daniao_amx`, `file_type: 3`,
@@ -176,9 +196,12 @@ that implement the fragment framing + packet encoders. Per-model
 resolution (width × height) comes from the manufacturer-data record and
 `M_DEVICE_INFO_NOTIFY` (mt=2103).
 
-### Wi-Fi path (platform feature)
+### Wi-Fi path (legacy platform feature)
 
-Same DDP framing over UDP port 4048; devices announce presence to app UDP
+The UDP code still ships in the current apps but is never started. The
+SmartDawn app can send Wi-Fi credentials over BLE (mt=2202,
+`SimpleMessage {s1: ssid, s2: password}`), but only from a developer settings
+page. The legacy path: same DDP framing over UDP port 4048; devices announce presence to app UDP
 port 14040; AP-mode provisioning per the SmartPixel manual (`DN??????` /
 `i5g*` hotspot, password `00000000`, WPA/OPEN only). Unverified which
 SmartDawn SKUs ship Wi-Fi.

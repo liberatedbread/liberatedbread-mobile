@@ -262,6 +262,7 @@ protocol_details:
     discovery_udp: 6667
     control_tcp: 6668
     protocol_version: "3.5"
+    protocol_version_notes: "Reported by a third-party tuya-local user (issue 2800); not independently established by this project."
     required_owner_inputs: ["device_id", "local_key", "lan_ip_or_hostname"]
     credential_rotation: "Every re-pairing can change the local key; re-export rather than replaying stale material."
     duplication_policy: >

@@ -1,6 +1,6 @@
 {
   "name": "Liberated Bread Device Specs",
-  "version": "504",
+  "version": "507",
   "specs": [
     "device-specs/devices/94fifty-basketball.yaml",
     "device-specs/devices/ab-shutter-3.yaml",
@@ -51,6 +51,7 @@
     "device-specs/devices/bbc-microbit.yaml",
     "device-specs/devices/beddit-2-sleep-tracker.yaml",
     "device-specs/devices/beddit-sleep-monitor.yaml",
+    "device-specs/devices/beurer-bm69-blood-pressure.yaml",
     "device-specs/devices/beurer-po60-pulse-oximeter.yaml",
     "device-specs/devices/beurer-series800-blood-pressure.yaml",
     "device-specs/devices/bgh-smart-control.yaml",
@@ -382,10 +383,12 @@
     "device-specs/devices/ruuvitag-ble.yaml",
     "device-specs/devices/safetech-smart-padlock.yaml",
     "device-specs/devices/sam-root-robot.yaml",
+    "device-specs/devices/samsung-bespoke-ai-laundry-combo.yaml",
     "device-specs/devices/samsung-galaxy-ring.yaml",
     "device-specs/devices/samsung-gear-vr-controller.yaml",
     "device-specs/devices/samsung-legacy-ac.yaml",
     "device-specs/devices/samsung-smartcam-snh.yaml",
+    "device-specs/devices/samsung-smartthings-ocf-appliances.yaml",
     "device-specs/devices/samsung-tizen-tv.yaml",
     "device-specs/devices/samsung-wam-multiroom.yaml",
     "device-specs/devices/sandisk-connect-wireless-stick.yaml",

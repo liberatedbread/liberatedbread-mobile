@@ -94,8 +94,16 @@ official capture match the physical panel.
 
 ## SP107E / SP110E commands
 
-All commands are four bytes `[d0] [d1] [d2] [cmd]` on `0xFFE1`. These tables
-remain source-derived rather than live-verified.
+All commands except rename are four bytes `[d0] [d1] [d2] [cmd]` on `0xFFE1`.
+These tables remain source-derived rather than live-verified.
+
+Do not mix the two command sets. `bb` turns an SP107E off, but on an SP110E it is
+rename. The remaining opcodes and the rename frame are in the spec under
+`protocol_details.spled_controllers`.
+
+The vendor guide for the v1 skin says to use GRB colour order and the WS2811 chipset,
+and warns that other settings may damage the LEDs. Disconnect the matrix from the
+controller before changing them.
 
 ### SP107E
 
@@ -105,7 +113,7 @@ remain source-derived rather than live-verified.
 | Power off | `00 00 00 bb` | Turn off |
 | Set colour | `rr gg bb 0c` | Static RGB; `0x04` is colour order, not static colour |
 | Set brightness | `vv 00 00 0a` | 0–255 |
-| Set effect | `vv 00 00 08` | 1–180 dynamic, 181 static |
+| Set effect | `vv 00 00 08` | 1–180 dynamic, 181 static, 190–207 strip music, 220–249 matrix music |
 | Set speed | `vv 00 00 09` | 1–186 |
 | Set sensitivity | `vv 00 00 13` | Audio gain |
 | Check device | `00 00 00 01` | 15-byte reply, key byte first |

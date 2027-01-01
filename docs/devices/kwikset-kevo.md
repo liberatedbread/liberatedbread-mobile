@@ -13,9 +13,11 @@ ASSA ABLOY shut down the Kevo app and web portal
 ([Kwikset support notice](https://www.kwikset.com/support/answers/what-does-the-kevo-app-shutdown-mean-to-my-kevo-door-lock),
 [Weiser notice](https://ca.weiserlock.com/support/troubleshooting/support-articles/kevo-app-shutdown)).
 Remote control, eKey management and the Kevo Plus gateway relay all died with
-it. The physical key and key fobs still work — which proves the lock's BLE
-authentication is fully self-contained — so **local BLE is the only remaining
-electronic control path**.
+it. The physical key and key fobs still work, so the lock can authenticate
+over BLE with no cloud behind it, and **local BLE is the only remaining
+electronic control path**. One exception: a phone permission whose certificate
+type is `0x22` ("server-verified") needs a fresh cloud answer on every use.
+Whether the UniKey API behind the app still answers has not been checked.
 
 The complete phone-side BLE protocol was recovered from the Android app
 (`com.unikey.kevo` v3.1.1.33967p, unobfuscated) and re-verified for this
@@ -58,24 +60,33 @@ provisioning is genuinely required.
 | Method | `ble_provisioning` (tap-to-enroll) — or credential extraction from a previously paired phone |
 | Setup AP / advertised name | None; the *controller* advertises company ID `0x015E` and the lock connects to it |
 | Passphrase protection | not_applicable (no WiFi; enrollment is certificate-based) |
-| Confidence | medium (full exchange read from the decompiled app; not run against hardware here) |
+| Confidence | low (exchange read from the decompiled app; not run against hardware, and lock acceptance of a self-issued certificate is unproven) |
 
 **Tap-to-enroll** (command opcode `0x15`): the controller advertises and hosts
 the GATT service; the user puts the lock in enroll mode physically; the lock
 connects and drives a certificate+nonce exchange (device cert `0x29`, server
 cert `0x28`, phone nonce `0x40`, lock hardware cert `0x21`, manufacturer chain
 `0x22`, lock nonce `0x43`, session certificate `0x60`). Both sides then derive
-the shared secret (see below). The official app registers the new eKey to the
-cloud afterwards, but that step is irrelevant for local operation — caveat: it
-is **unknown** whether the lock later de-auths devices that never appear in
-the cloud (the `0xF0` "deny and wipe" verdict exists), so keep your derived
-secret and certs safe.
+the shared secret (see below). No cloud call happens during the exchange, but
+the server certificate comes from the cloud and the device certificate is
+normally the cloud-signed one returned at login. **Nothing shows that a lock
+accepts a self-issued device certificate**, so this route is unproven. It is
+also unknown whether the lock later de-auths devices that never appear in the
+cloud.
 
-**Credential extraction** (the other route): per-lock shared secrets live in
-the app's SharedPreferences (base64, key contains `device_shared_secret`);
-device identity keys/certs live in the sqlcipher database `kevo`, whose
-passphrase is wrapped by an Android-Keystore RSA key — extraction needs the
-phone itself, so do it while a working paired phone still exists.
+**Credential extraction** (the other route): the app's SQLCipher database
+`kevo` holds the per-lock shared secret (`Locks.LockSharedSecret`), the
+permission (`Devices`: `certificate`, `deviceDbuToken`,
+`deviceVerificationToken`) and the phone's identity (`Certificates`: X25519
+private key, Ed25519 signing key, signed public certificate).
+SharedPreferences add the server public certificate and the account record;
+they hold no lock secret (an earlier version of this page said they did). The
+database password is the account's database key plus a phone-specific salt, and
+the account record is wrapped by an Android-Keystore RSA-2048 key, so a copied
+database file is not enough: export the decrypted fields on the phone, while a
+working paired phone still exists. The set is reusable, but not for
+server-verified (`0x22`) permissions, and how long a lock keeps accepting it is
+unproven.
 
 **Factory reset**: the second-generation installation and user guide documents
 holding the Reset button on the back panel for **ten seconds**, until the lock
@@ -85,7 +96,11 @@ guessing a sequence on a door lock.
 
 **Rebinding**: a previously enrolled client rejoins with its cached shared
 secret (or re-runs the key-present flow with its certificates). A reset is
-only needed to revoke a lost credential.
+only needed to revoke a lost credential. A successful unlock does not use the
+secret up, but the official app wipes it on a `0xF0` verdict, on an HMAC
+mismatch in a signed certificate it receives, and when a cloud refresh no
+longer lists the permission. One failed exchange can cost a working phone its
+cached secret, so export first and experiment afterwards.
 
 ## Protocol Summary
 
@@ -123,7 +138,8 @@ initializer but never added to the service — dead code.)
 
 ### Session flow (touch-to-open / lock / unlock)
 
-All steps driven by the lock:
+All steps driven by the lock. This is the whole session for ordinary
+permissions; server-verified ones add a cloud round trip (below).
 
 1. Lock writes STATUS `[0,0,0,0x01]` — challenge-UUID begin.
 2. Lock reads DATA_STREAM ← controller's 16-byte device UUID (BE).
@@ -140,6 +156,13 @@ All steps driven by the lock:
 10. Lock writes STATUS `[result,battery,x,0x04]` — verdict: `0x01` accepted
     (byte[1] = battery level); `0xF0` denied **and the cached secret is wiped**
     (forces the key-present flow next time).
+
+**Server-verified permissions** (certificate type `0x22`): the lock issues a
+challenge, the app sends it to
+`PUT /Locks/{lockId}/Permissions/{permissionId}/Verify` as
+`challengeCertificate` (base64), and the returned `challengeHash` goes back to
+the lock. On the certificate channel both travel in field `0x9A`. Every use
+needs a new answer, so these credentials do not work offline.
 
 Other STATUS byte[3] types: `0x9A` firmware version, `0x9B` firmware-upgrade
 marker, `0x12` bolt-position family, `0x15` enroll begin result, `0x30`
@@ -167,6 +190,10 @@ All pure Java (JCA + vendored Tink) — no native code:
 
 - **Shared secret** (enroll): `HMAC-SHA256(key = X25519(phonePriv, lockPub
   from cert field 0x35), msg = lockNonce ‖ phoneNonce)`, both nonces 32 bytes.
+- **Shared secret** (key-present): base64-decode `deviceDbuToken`, then
+  AES-128-CBC/NoPadding with key = first 16 bytes of `X25519(phonePriv,
+  serverPub)`, IV = token bytes 0..15, ciphertext = the rest.
+  `deviceVerificationToken` is the copy encrypted for the lock.
 - **Challenge-response**: `HMAC-SHA256(key = sharedSecret, msg = nonce XOR
   cmd)` as above.
 - Certificates: UniKey TLV `[field:1][len:2 LE][value]`; int fields are LE.

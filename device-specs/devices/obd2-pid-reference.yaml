@@ -38,6 +38,12 @@ device:
     - Mode 09: Request vehicle information
     - Mode 0A: Request emission-related DTCs with permanent status
 
+    RESPONSE PENDING: a reply of `7F <mode> 78` (<mode> = the requested mode; no
+    PID is given) is not a failure. On CAN and KWP the ECU is asking for more
+    time: keep waiting for the real response for up to 5 s, and restart that 5 s
+    on each further pending reply. The other 7F codes are listed in
+    uds-services-reference.yaml.
+
 obd:
   role: reference
   transport:
@@ -76,6 +82,7 @@ protocol_details:
           bytes: 2
           formula: "byte_A=bank1_mode byte_B=bank2_mode"
           values:
+            "0": Motor / fuel system off
             "1": Open loop — insufficient engine temperature
             "2": Closed loop — using oxygen sensor feedback
             "4": Open loop — engine load OR deceleration fuel cut-off
@@ -158,7 +165,13 @@ protocol_details:
         - pid: "12"
           name: Commanded secondary air status
           bytes: 1
-          formula: bitmask
+          formula: enumerated
+          description: One-hot enumeration — exactly one bit is set; not a free bitmask.
+          values:
+            "1": Upstream
+            "2": Downstream of catalytic converter
+            "4": From the outside atmosphere, or off
+            "8": Pump commanded on for diagnostics
         - pid: "13"
           name: Oxygen sensors present (2 banks)
           bytes: 1
@@ -222,7 +235,8 @@ protocol_details:
         - pid: "1E"
           name: Auxiliary input status
           bytes: 1
-          formula: "A ? 'PTO active' : 'PTO inactive'"
+          formula: "(A & 0x01) ? 'PTO active' : 'PTO inactive'"
+          description: "Only bit 0 (least significant) is defined, so do not test the whole byte. Public decoders disagree: AndrOBD and SavvyCAN read bit 0, python-OBD reads bit 7. Not checked on a vehicle."
         - pid: "1F"
           name: Run time since engine start
           bytes: 2
@@ -251,7 +265,7 @@ protocol_details:
           name: Oxygen Sensor 1 — Lambda & Voltage
           bytes: 4
           formula: "(A*256+B)*2/65535, (C*256+D)*8/65535"
-          description: Wide-band equivalence ratio and voltage
+          description: "Wide-band equivalence ratio, then voltage in V. Public decoders disagree on the full-scale divisor, 65535 or 65536; the difference is negligible (raw 0x8000 is lambda 1.000015 or exactly 1.0)."
         - pid: "25"
           name: Oxygen Sensor 2 — Lambda & Voltage
           bytes: 4
@@ -316,6 +330,7 @@ protocol_details:
           name: Oxygen Sensor 1 — Lambda & Current
           bytes: 4
           formula: "(A*256+B)*2/65535, (C*256+D)/256 - 128"
+          description: "Wide-band equivalence ratio, then current in mA. Public decoders disagree on the ratio's full-scale divisor, 65535 or 65536; the difference is negligible (see PID 24)."
         - pid: "35"
           name: Oxygen Sensor 2 — Lambda & Current
           bytes: 4
@@ -475,6 +490,21 @@ protocol_details:
       caution: Also resets readiness monitors — will not pass inspection until monitors complete
       response: 'Mode 04 echo: "44" — no data payload (echo, no data)'
 
+    - number: "07"
+      name: Request Pending Emission-Related DTCs
+      description: Returns DTCs detected during the current or last driving cycle
+      response_format:
+        - byte: 0
+          name: mode_echo
+          value: "47"
+        - byte: 1
+          name: dtc_count
+          description: Number of DTCs. Present on ISO 15765-4 (CAN) only; on older protocols the DTC data starts here.
+        - byte: 2
+          name: dtc_data
+          description: "Each DTC = 2 bytes encoding a 5-character code. Byte 1 bits 7-6 = first char (0=P, 1=C, 2=B, 3=U), bits 5-4 = second char (0-3); the remaining 12 bits are chars 3-5 as 3 hex digits (byte 1 low nibble = char 3, byte 2 = chars 4-5)."
+          repeat: true
+
     - number: "09"
       name: Request Vehicle Information
       description: Read-only vehicle data — VIN, calibration IDs, CVN, ECU name
@@ -497,13 +527,42 @@ protocol_details:
           bytes: variable
           formula: hex
         - type: "08"
-          name: In-use Performance Tracking
+          name: In-use Performance Tracking (spark ignition)
           bytes: variable
         - type: "0A"
           name: ECU Name
           bytes: variable
           formula: ascii
+        - type: "0B"
+          name: In-use Performance Tracking (compression ignition)
+          bytes: variable
+
+    - number: "0A"
+      name: Request Permanent Emission-Related DTCs
+      description: Returns DTCs with permanent status. A Mode 04 clear does not erase these; only the ECU itself does.
+      response_format:
+        - byte: 0
+          name: mode_echo
+          value: "4A"
+        - byte: 1
+          name: dtc_count
+          description: Number of DTCs. Present on ISO 15765-4 (CAN) only; on older protocols the DTC data starts here.
+        - byte: 2
+          name: dtc_data
+          description: "Each DTC = 2 bytes encoding a 5-character code. Byte 1 bits 7-6 = first char (0=P, 1=C, 2=B, 3=U), bits 5-4 = second char (0-3); the remaining 12 bits are chars 3-5 as 3 hex digits (byte 1 low nibble = char 3, byte 2 = chars 4-5)."
+          repeat: true
 
 evidence:
   standard: SAE J1979 / ISO 15031-5
   date_spec: "2026-07-28"
+  public_source_review: >-
+    2026-07-31. The PID, mode and info-type tables were compared with the
+    Wikipedia OBD-II PID tables, the python-OBD source and the ELM327 datasheet.
+    The paywalled SAE J1979 / ISO 15031-5 text was not consulted.
+  app_static_analysis: >-
+    2026-12-26. Offline cross-check against the decoders in Torque Lite 1.2.22,
+    plus a sample response from the FORScan demo's simulator. The 8 decode
+    samples relevant to this spec passed: RPM, coolant temperature, O2 sensor
+    voltage and trim, the 0xFF trim sentinel, three DTCs, and the simulator's
+    RPM and DTC. The app was not run, and no adapter or vehicle was contacted,
+    so nothing here is confirmed on hardware.

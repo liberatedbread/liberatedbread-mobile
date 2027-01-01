@@ -2,7 +2,7 @@
 
 > **Status**: Research
 > **Protocol**: BLE
-> **Manufacturer**: Avatar Controls (Hello Fairy brand)
+> **Manufacturer**: Avatar Controls (Hello Fairy brand); Shenzhen Hysiry Technology Co., Ltd. (FCC grantee and manufacturer of record)
 > **Manufacturer Status**: Active (protocol closed/proprietary)
 
 ## Overview
@@ -26,9 +26,10 @@ verified against live hardware**. The machine-readable spec is
 | Property | Value |
 |----------|-------|
 | Model numbers | Reported by the device via GetDeviceInfo (e.g. `BMSL64`); dozens of SKUs |
-| Chipset | Lenze ST17H66 BLE SoC (most common); ESP32 and Bluetrum variants exist |
+| Chipset | Lenze ST17H66 BLE SoC (most common); ESP32-S3 and Bluetrum variants exist. The model prefix does not predict the chip |
 | Radio | BLE |
-| Firmware | Public Intel HEX / .bin / .fot images via the vendor OTA manifest |
+| FCC IDs | `2AKBP-HELLOFAIRY`, `2AKBP-HELLOFAIRY1` |
+| Firmware | Public Intel HEX / .bin / .fot / .dcf images via the vendor OTA manifest |
 
 ## Initial Setup
 
@@ -90,15 +91,22 @@ per-mille, 0-1000) as big-endian u16s — that is the colour control.
 
 ### Firmware updates (OTA)
 
-Firmware images for every model are **public**, listed in plain JSON at
+Firmware images are **public**, listed in plain JSON at
 `https://hellofairyota.s3.amazonaws.com/hello_fairy_ota_pro.json` and keyed by
 the model string the device reports. On the common ST17H66-based units the
 update runs over a dedicated OTA service (`5833ff01-…`): writing `[01 02]`
 reboots the device into an OTA identity that re-advertises at **MAC+1**, then
 partitions (CRC16/MODBUS-checked) are streamed and a final `[04]` reboots into
-the new firmware. ESP32 SKUs use the Silicon Labs Gecko OTA service UUIDs (`1d14d6ee-…`, GATT only, never advertised); Bluetrum (.fot)
-SKUs are not yet mapped. Flashing firmware is an advanced operation — only use
-the image matching your model string.
+the new firmware. ESP32 SKUs use the Silicon Labs Gecko OTA service UUIDs
+(`1d14d6ee-…`, GATT only, never advertised): write `00` to `f7bf3564-…` to
+start, stream the raw `.bin` to `984227f3-…`, then write `03` to `f7bf3564-…`
+to end. Bluetrum (.fot/.dcf) SKUs are not mapped; app 3.3.3 has no updater for
+them.
+
+Flashing firmware is an advanced operation. Only use an image matching your
+model string, and do not take that match as proof that it fits: the manifest
+includes test builds, identical files listed under different models, and at
+least one image filed under the wrong chip family.
 
 !!! note "Privacy"
     The vendor app (not the device) sends telemetry — device MAC, model,
@@ -114,7 +122,8 @@ the image matching your model string.
 - The device→app event opcodes (`0xA0`-`0xE0`) are only partially mapped.
 - The vendor app's device-lock ("password") feature: wire mechanism unknown —
   if a unit stops responding after a password was set, this is the suspect.
-- Bluetrum (.fot) OTA transport undocumented; ESP32 OTA flow only sketched.
+- Bluetrum (.fot/.dcf) OTA transport undocumented; the ESP32 and ST17H66 OTA
+  flows are read from the app and not run on hardware.
 
 ## Tools Used
 

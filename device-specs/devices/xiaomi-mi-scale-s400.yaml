@@ -49,13 +49,20 @@ device:
     raw (+50 bpm, valid only when raw is 1..126), bits 18-31 =
     impedance raw (x0.1 ohm, /10). xiaomi-ble's obj6e16 parser unpacks
     the identical layout from MiBeacon object 0x6E16 as
-    `profile_id:u8, word:u32le, pad:u16` — cross-confirmation of the
-    bit field widths.
+    `profile_id:u8, word:u32le, timestamp:u32le` (9 bytes) —
+    cross-confirmation of the bit field widths. xiaomi-ble ignores the
+    last field; ble-scale-sync's S400 adapter reads it as Unix seconds
+    (reported). An earlier version of this spec called it a 2-byte pad,
+    which leaves the object two bytes short.
 
     TWO PACKETS PER WEIGHING: one packet carries weight (+ heart rate,
     + one impedance band); a second packet carries weight=0 and the
     other impedance band; mass==0 && hr==0 && impedance==0 is an
-    idle/stepped-off reset frame. Sources DISAGREE on which band rides
+    idle/stepped-off reset frame. A 0xFE95 advertisement with no object
+    at all (object bit clear in the frame control) is idle too:
+    xiaomi-ble clears its "stabilized" flag on one, and the 2024 capture
+    described under CONFIDENCE contains one, `10 59 d5 3b <counter>
+    <MAC, 6 bytes reversed>`. Sources DISAGREE on which band rides
     with the weight: openScale/lswiderski treat the weight packet's
     impedance as the HIGH-frequency band and the weightless packet's
     as LOW; xiaomi-ble comments the opposite (weight packet = 50 kHz
@@ -86,9 +93,11 @@ device:
     as multi-frame AES-CCM parcels; decrypted CMTP plaintext contains
     an 0xA0 marker byte followed by an ASCII CSV payload —
     live frames are 2 fields "weight_x10,stable_flag", final frames
-    are 32 fields with weight_x10 at index 3, stable flag index 4,
-    device unix timestamp index 6, and the two impedances (x0.1 ohm)
-    as the last two fields.
+    are 32 fields with on-scale profile id at index 2, weight_x10 at
+    index 3, stable flag index 4, device unix timestamp index 6, and
+    the two impedances (x0.1 ohm) as the last two fields. The bytes up to and including the marker
+    are reported as `LL 20 CC 00 07 08 PP 00 01 PP 00 SS a0`; the source
+    does not say what LL, CC, PP and SS stand for.
 
     BODY COMPOSITION: computed client-side from weight + impedance +
     profile (sex/age/height), as with the older scales; openScale
@@ -109,9 +118,14 @@ device:
     bit layout — three independent implementations (openScale/
     lswiderski, xiaomi-ble, mnm-matin/miscale) agree. MEDIUM for the
     impedance high/low band assignment (sources contradict), the
-    exact advertised-name strings, and the GATT CSV field indices
-    (single hardware-tested but young source). This spec is itself
-    untested on hardware by us.
+    XMTZC advertised-name strings, and the GATT CSV field indices
+    (single hardware-tested but young source). A third-party 2024
+    Bluetooth capture of an S400 on firmware 2.1.1_0006 (attached to an
+    openScale issue) shows the 0xFE95 beacon with product ID 0x3BD5, the
+    "Xiaomi Scale S400 XXXX" name, the GATT table below and a successful
+    login by the vendor app. It contains no weighing and no 0x181B data,
+    so it does not support the measurement decoding. This spec is
+    itself untested on hardware by us.
 
   identification:
     service_data:
@@ -131,13 +145,15 @@ device:
         notes: "Encrypted measurement frames."
     service_uuids:
       - "0000fe95-0000-1000-8000-00805f9b34fb"
-    local_name_prefix: "XMTZC"
+    local_name_prefixes: ["XMTZC", "Xiaomi Scale S400"]
     notes: >
       MiBeacon service 0xFE95 in advertisements is the reliable tell
       (product IDs 0x30D9/0x3BD5/0x48CF = MJTZC01YM); measurement data
       arrives as Service Data for 0x181B. Name prefixes vary by
-      firmware/region: "Xiaomi Scale S400 XXXX", "XMTZC14HM", generic
-      "XMTZC" — treat exact names as unverified.
+      firmware/region. "Xiaomi Scale S400 XXXX" (XXXX = last 4 MAC hex
+      digits) was seen on the wire in a third-party capture, from a unit
+      with product ID 0x3BD5. "XMTZC14HM" and the generic "XMTZC" come
+      from openScale's matcher and were not seen there.
 
   discovery:
     methods:
@@ -145,7 +161,7 @@ device:
         ble:
           local_name:
             match: "prefix"
-            value: "XMTZC"
+            values: ["XMTZC", "Xiaomi Scale S400"]
           service_uuids:
             - "0000fe95-0000-1000-8000-00805f9b34fb"
           notes: >
@@ -365,46 +381,143 @@ services:
       nokistin/xiaomi-s400-live (standard Xiaomi short IDs under the
       Bluetooth base UUID).
     characteristics:
+      - uuid: "00000004-0000-1000-8000-00805f9b34fb"
+        name: "Firmware version"
+        properties: ["read"]
+        notes: >
+          20 bytes, ASCII padded with NULs, e.g. "2.1.1_0006". Readable
+          before login (third-party capture).
+      - uuid: "00000005-0000-1000-8000-00805f9b34fb"
+        name: "Unknown (0x0005)"
+        properties: ["read", "notify"]
+        notes: "Present in a third-party capture of the GATT table; role unknown."
       - uuid: "00000010-0000-1000-8000-00805f9b34fb"
         name: "UPNP (auth commands)"
-        properties: ["write", "notify"]
+        properties: ["write_without_response", "notify"]
         notes: >
           Client->device auth commands as 4-byte LE opcodes:
           CMD_GET_INFO 0xA2, CMD_SET_KEY 0x15, CMD_LOGIN 0x24,
           CMD_AUTH 0x13. Results arrive on notify: register OK 0x11 /
           login OK `21 00 00 00`, failures 0x12 / 0x23, auth errors
-          0xE0-0xE3.
+          0xE0-0xE3. No acknowledged write: use write-without-response
+          here and on 0x0019, 0x001a and 0x001b. In a third-party capture
+          the vendor app also wrote a single byte `a4` here before login,
+          which started the exchange described under 0x0019.
       - uuid: "00000019-0000-1000-8000-00805f9b34fb"
         name: "AVDTP (auth data)"
-        properties: ["write", "notify"]
+        properties: ["write_without_response", "notify"]
         notes: >
           Bidirectional framed parcels for the login handshake
           (16-byte random key exchange, device info). Frame headers:
           send-key `00 00 00 0b 01 00`, send-info `00 00 00 0a 02 00`,
           send-data `00 00 00 03 04 00`; receiver acks RCV_RDY
-          `00 00 01 01`, RCV_OK `00 00 01 00`.
+          `00 00 01 01`, RCV_OK `00 00 01 00`. Byte 3 is the type and
+          bytes 4-5 are the number of frames to follow, u16
+          little-endian, so the 01 00 / 02 00 / 04 00 above are examples:
+          the 32-byte HMAC is announced with 02 00 when split into
+          18-byte chunks and 01 00 when sent whole. Each frame that
+          follows is a u16 little-endian frame number, from 1, then data.
+          xiaomi-s400-live also defines a send-DID header
+          `00 00 00 00 02 00` that its login flow never uses.
+
+          The scale can instead send a whole parcel in one notification:
+          `00 00 02 <type>` then the payload, which the client acks with
+          `00 00 03 00`. Types seen: 0d = the scale's 16-byte random, 0c =
+          its 32-byte HMAC, 00 = an encrypted message (on 0x001b). A
+          client should accept both forms. The single form is confirmed
+          by a third-party capture on firmware 2.1.1_0006; the multi-frame
+          form is what xiaomi-s400-live handles, tested by its author on
+          the same version. What selects the form is not established.
+
+          One candidate is the vendor app's pre-login exchange in that
+          capture: after `a4` on 0x0010 the scale notifies
+          `00 00 04 00 06 f2` here and the app writes back
+          `00 00 05 00 06 f2`; then each side sends one 244-byte frame,
+          `00 00 04 01` from the scale and `00 00 05 01` from the app,
+          each followed by 240 bytes of f2. This is probably a frame-size
+          negotiation (0xf2 = 242 = 244 minus the 2-byte frame number),
+          but that is inferred. xiaomi-s400-live logs in without it.
+
+          Login HMACs (HMAC-SHA256, reported by xiaomi-s400-live): the
+          scale sends HMAC(dev_key, dev_rand || app_rand), the app sends
+          HMAC(app_key, app_rand || dev_rand).
       - uuid: "0000001a-0000-1000-8000-00805f9b34fb"
         name: "VEND1A (app to device, encrypted)"
-        properties: ["write"]
-        notes: "Post-login AES-CCM encrypted command channel toward the scale."
+        properties: ["write_without_response", "notify"]
+        notes: >
+          Post-login AES-CCM encrypted command channel toward the scale,
+          framed as on 0x0019 with type 00. The scale's RCV_RDY and
+          RCV_OK acks are notified on this same characteristic.
+
+          Message = counter (u16 little-endian) || ciphertext || 4-byte
+          tag. Nonce (12 bytes) = app_iv (4) || 4 zero bytes || the
+          counter as sent (2) || 2 zero bytes; key app_key; no AAD
+          (unlike the advertisement form). The login HKDF output is 64
+          bytes: dev_key 0-15, app_key 16-31, dev_iv 32-35, app_iv 36-39,
+          rest unused. The cipher is reported by xiaomi-s400-live; the
+          counter prefix is confirmed by a third-party capture, where the
+          app counts from 0.
+
+          In that capture the vendor app made five encrypted requests
+          here straight after login, each answered on 0x001b. Their
+          contents are unknown, and nothing shows they are required:
+          xiaomi-s400-live streams without sending any.
       - uuid: "0000001b-0000-1000-8000-00805f9b34fb"
         name: "CMTP (device to app, encrypted)"
-        properties: ["notify"]
+        properties: ["write_without_response", "notify"]
         notes: >
           Post-login encrypted measurement stream: multi-frame AES-CCM
           parcels (dev_key/dev_iv + counter). Decrypted plaintext holds
           an 0xA0 marker then ASCII CSV: live = "weight_x10,stable"
-          (2 fields); final = 32 fields with weight_x10 idx 3, stable
-          idx 4, device unix timestamp idx 6, impedance x10 as the
-          last two fields (the record/history payload).
+          (2 fields); final = 32 fields with on-scale profile id idx 2,
+          weight_x10 idx 3, stable idx 4, device unix timestamp idx 6,
+          impedance x10 as the last two fields (the record/history
+          payload). The plaintext before the CSV is reported as
+          `LL 20 CC 00 07 08 PP 00 01 PP 00 SS a0`.
+
+          Message layout and nonce are as on 0x001a but with dev_key and
+          dev_iv; the scale counts from 1 (third-party capture). Parcels
+          arrive in either form described under 0x0019: a header
+          `00 00 00 00 <frame count, u16 little-endian>` plus numbered
+          frames, or a single `00 00 02 00` notification. The client
+          writes its acks to this characteristic: `00 00 01 01` then
+          `00 00 01 00` for the first form, `00 00 03 00` for the second.
       - uuid: "00000017-0000-1000-8000-00805f9b34fb"
         name: "AVCTP"
-        properties: ["notify"]
+        properties: ["write", "notify"]
         notes: "Present on the auth service; subscribed by xiaomi-s400-live but role undocumented."
+      - uuid: "00000018-0000-1000-8000-00805f9b34fb"
+        name: "Unknown (0x0018)"
+        properties: ["write_without_response", "notify"]
+        notes: "Present in a third-party capture of the GATT table; role unknown."
       - uuid: "0000001c-0000-1000-8000-00805f9b34fb"
-        name: "VEND1C"
+        name: "VEND1C (device info query)"
+        properties: ["write_without_response", "notify"]
+        notes: >
+          Info query that works before login: write a one-byte index, and
+          the reply is notified here as index, length (u8), value. From a
+          third-party capture: `00` -> `00 02 01 03` (meaning unknown);
+          `01` -> `01 04 30 30 30 36`, ASCII "0006"; `03` ->
+          `03 08 52 54 4c 38 37 36 32 43`, ASCII "RTL8762C". Reading
+          "0006" as the firmware version suffix and "RTL8762C" as the
+          Bluetooth chip is inference.
+
+  - uuid: "00008000-0065-6c62-2e74-6f696d2e696d"
+    name: "MiOT BLE service (role unknown)"
+    notes: >
+      Present in a third-party capture of the GATT table, with no traffic
+      on either characteristic. The tail of the UUID is the ASCII text
+      "mi.miot.ble" in reverse byte order. Not needed for the login or
+      the measurement stream as documented here.
+    characteristics:
+      - uuid: "00008001-0065-6c62-2e74-6f696d2e696d"
+        name: "Unknown (0x8001)"
+        properties: ["write_without_response"]
+        notes: "Role unknown."
+      - uuid: "00008002-0065-6c62-2e74-6f696d2e696d"
+        name: "Unknown (0x8002)"
         properties: ["notify"]
-        notes: "Present on the auth service; role undocumented."
+        notes: "Role unknown."
 
   - uuid: "0000181b-0000-1000-8000-00805f9b34fb"
     name: "Body Composition Service (advertisement data)"
@@ -458,8 +571,21 @@ remaining_unknowns:
     during the login exchange), split across several notifications, and the
     decrypted plaintext is comma-separated ASCII rather than fixed binary
     fields. Decoding needs the session cipher, a frame reassembler and a CSV
-    parser (weight_x10 at CSV index 3, stable flag at 4, impedance x10 in the
-    last two fields of the 32-field final record), none of which the format
+    parser (profile id at CSV index 2, weight_x10 at 3, stable flag at 4,
+    impedance x10 in the last two fields of the 32-field final record), none of
+    which the format
     vocabulary can express. The entities keep their names so the surface is
     settled; a consumer either implements the CMTP decode (xiaomi-s400-live,
     openScale's S400 handler) or reads the MiBeacon advertisement instead.
+  - >
+    What the five encrypted request/response exchanges are that the vendor
+    app makes right after login (requests on 0x001a, replies on 0x001b). They
+    are not shown to be required.
+  - >
+    What makes the scale send a parcel as one `00 00 02 <type>` notification
+    rather than as a header plus numbered frames. The vendor app's `a4`
+    exchange before login is a candidate.
+  - >
+    The meaning of LL, CC, PP and SS in the decrypted header that precedes the
+    CSV on 0x001b, and the roles of characteristics 0x0005, 0x0017 and 0x0018
+    and of the 00008000-0065-6c62-2e74-6f696d2e696d service.

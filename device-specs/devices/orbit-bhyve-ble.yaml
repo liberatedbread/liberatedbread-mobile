@@ -10,6 +10,9 @@
 #     (HT25-0000 mesh family), devices/__init__.py (model routing), const.py,
 #     cloud.py; docs/protocol.md, docs/ble-messages.md, docs/encryption.md,
 #     docs/findings/d7-47-protocol.md, docs/ble-reliability-and-behavior.md.
+#   - The same project's commit a4bb4b0 (2026-10-11, branch
+#     feat/cloudless-setup): manual entry and import/export for timers whose
+#     key is already known.
 #   - wxfield/Orbit_B-Hyve_4Port_Controller (MIT, the original XD work),
 #     read at commit 0bfd0f9: scripts/bhyve.py (independent transcription of
 #     the same cipher and frame), scripts/extract_key.py,
@@ -51,8 +54,10 @@ device:
     or feed two to four outlets (the "XD" HT32A and HT34/HT34A). The B-hyve
     phone app drives them directly over BLE, and an optional Wi-Fi hub
     (BH1) bridges them to the Orbit cloud. Every timer on one account mesh
-    shares one AES-128 "network key" that the cloud generated when the
-    first device was set up; the BLE link is useless without it.
+    shares one AES-128 "network key" that the vendor app generates on the
+    phone when a new network is set up and saves to the owner's account
+    (static analysis of the app version listed in evidence); the BLE link
+    is useless without it.
 
     CLOUD DEPENDENCE: the key and, for the HT25-0000 family, two 16-bit
     mesh ids come from the owner's Orbit account. The owner exports them
@@ -238,11 +243,11 @@ device:
         - "mesh_device_id (HT25-0000)"
         - "hub_mesh_device_id (HT25-0000)"
       notes: >
-        The key is not exchanged over BLE and is not derived from the
-        handshake; the handshake only fixes the per-session nonce and
-        counters. A 00006c76-fe32-4f58-8b78-98e42b2c047f write of the key
-        was tried upstream and refused on every unit (see that
-        characteristic's notes); do not write it.
+        The AES handshake does not carry the key; it only fixes the
+        per-session nonce and counters. The vendor app does attempt a
+        separate write of the key to 00006c76-fe32-4f58-8b78-98e42b2c047f
+        before the handshake, and every timer upstream tested refused it
+        (see that characteristic's notes); do not write it.
 
   pairing:
     required: false
@@ -272,12 +277,16 @@ initialization:
     subscribe: true
     notes: >
       Subscribe BEFORE the handshake write; ljmerza found the device may stay
-      silent otherwise. Every reply in this spec arrives here.
+      silent otherwise. (The vendor app subscribes after the handshake
+      instead; both open clients subscribe first.) Every reply in this spec
+      arrives here.
   - characteristic: "00006c71-fe32-4f58-8b78-98e42b2c047f"
     description: >
       Session handshake, fresh per connection, whose bytes cannot be fixed
-      data. Write 20 random bytes C (byte 11 forced to 0x00, as the vendor
-      app does), then read 20 bytes D back. D[0:4] must be non-zero and
+      data. Write 20 random bytes C, except that byte 11 is the client's TX
+      delay in ms (uint8; the vendor app's default is 30, one captured
+      session used 100, and both open clients send 0x00, which works), then
+      read 20 bytes D back. D[0:4] must be non-zero and
       D[4:20] all zero, or the handshake failed. Compose S = D[0:4] ||
       C[4:20]: nonce = S[0:12]; host-to-device counter = uint32 LE S[12:16];
       device-to-host counter = uint32 LE S[16:20]. See
@@ -574,7 +583,7 @@ services:
             type: "uint8"
             notes: "Bit 0 voltage-boost circuit fail, bit 1 valve on but no flow, bit 2 valve off but flow (leak)."
       - uuid: "00006c76-fe32-4f58-8b78-98e42b2c047f"
-        name: "Network characteristic (refuses writes)"
+        name: "Network provisioning (writes refused on every timer tested)"
         properties: ["write"]
         notes: >
           Refused on every write tried upstream: ljmerza's docs report both
@@ -585,8 +594,12 @@ services:
           ljmerza's own app findings; one ljmerza page instead associates it
           with the firmware path. ljmerza's capture of the vendor app shows
           the app's own write to it rejected too, and the app carrying on.
-          Writing the network key to it was tried and refuted (see
-          setup.credentials). Do not write it.
+          The app's attempted payload, per static analysis, is 18 bytes:
+          the mesh id as uint16 LE (1 when unset), then the 16-byte network
+          key. The app sends it before the handshake when it has not marked
+          the timer as provisioned. Upstream tried the same write and it was
+          refused; acceptance by a factory-new timer is untested. Do not
+          write it.
 
 payload_formats:
   ProtobufStatus:
@@ -747,7 +760,8 @@ protocol_details:
     applies_to: "Both families, both directions."
     key: "16-byte mesh network_key (credential:network_key); AES-128."
     handshake: >
-      Write 20 bytes C to 6c71 (random, C[11] = 0x00), read 20 bytes D.
+      Write 20 bytes C to 6c71 (random, except
+      C[11] = TX delay in ms; 0x00 works), read 20 bytes D.
       S = D[0:4] || C[4:20]. nonce = S[0:12]. ctr_tx = uint32 LE S[12:16].
       ctr_rx = uint32 LE S[16:20]. Reject D whose first four bytes are all
       zero or whose bytes 4-19 are not all zero.
@@ -758,8 +772,9 @@ protocol_details:
       next frame in the same direction starts at the following counter, and
       the unused tail of a partial block is discarded. Counters are per
       direction and per connection, never reset mid-connection. Counter
-      wrap is modulo 2^32 in ljmerza (wxfield wraps at 2^32 - 1; never
-      reached in practice).
+      wrap: the vendor app and wxfield step modulo 0xffffffff (0xfffffffe
+      goes to 0); ljmerza uses modulo 2^32. Which one the timer uses at the
+      wrap is untested, and it is very unlikely to be reached.
     outer_frame: >
       [magic u8][len u8 = plaintext length][ciphertext][trailer u16 LE],
       total len + 4 bytes. magic 0x11 protobuf family, 0x10 HT25-0000.
@@ -941,9 +956,11 @@ evidence:
     frame, which matches no start frame under the rule); the device's
     maximum run time; the HT25-0000 countdown scale; which init steps are
     really required; the factory reset; whether the app's protobuf
-    schema, which includes a set-network-encryption-key message among its
-    Wi-Fi setup messages, installs the key on a new timer over BLE (and so
-    whether a first setup could ever be done locally).
+    schema, which includes a message that sets the network key (top-level
+    field 54, separate from the Wi-Fi setup messages in fields 32-37), is
+    accepted by any timer; whether a factory-new timer accepts the app's
+    pre-handshake key write to 6c76, which every timer tested refused (and
+    so whether a first setup could ever be done locally).
   artifacts:
     - type: "public_implementation"
       artifact: "ljmerza/orbit-bhyve-ble, commit 70b3c90ab2ccb8d1deb55be6076c4825b5a75bf6 (2026-10-11)"
@@ -954,6 +971,13 @@ evidence:
         tested hardware/firmware table and HT25-0000 firmware recovery.
         Cloud is used at setup and reconfiguration only; the key is cached
         in the config entry.
+    - type: "public_implementation"
+      artifact: "ljmerza/orbit-bhyve-ble, commit a4bb4b07254617a141e417552f62d7e7cca085ec (2026-10-11, branch feat/cloudless-setup)"
+      obtained_via: "public GitHub clone"
+      description: >
+        Adds manual entry and import/export for timers whose key is already
+        known. Its README says it does not onboard a brand-new or
+        factory-reset timer, so it is not an account-free first setup.
     - type: "public_implementation"
       artifact: "wxfield/Orbit_B-Hyve_4Port_Controller, commit 0bfd0f9aa83020fc9049834115c2b0a1d1de7343 (2026-05-20)"
       url: "https://github.com/wxfield/Orbit_B-Hyve_4Port_Controller/tree/0bfd0f9aa83020fc9049834115c2b0a1d1de7343"
@@ -977,18 +1001,26 @@ evidence:
       obtained_via: "signed S3 URL from the metadata response above, 2026-11-11"
       description: >
         Matches ljmerza's known-good recovery image by size and digest and
-        passes its image verifier. Not analysed further, not committed, and
-        not flashed.
+        passes its image verifier. Static look only: it reads as 8051 code
+        from file offset 0x100 and contains no aa775a0f marker, which fits
+        the mesh family; chip and load address not identified. Not
+        committed, and not flashed.
     - type: "static_analysis"
       artifact: "B-hyve Android app (com.orbit.orbitsmarthome), XAPK acquired 2026-09-01; React Native with a Hermes bytecode bundle"
       obtained_via: "third-party APK mirror, 2026-09"
       description: >
         Gave the app's role labels for the four 0xfe32 characteristics
         (6c76 is its network characteristic), the two OTA generations, and
-        the existence of Wi-Fi setup and set-network-encryption-key messages
-        in its protobuf schema. Field numbers for those were not recovered.
-        Its reading of the handshake guard (that the first four reply bytes
-        must be zero) contradicts both working clients and was not used.
+        its protobuf schema. The schema was later decoded: its field numbers
+        agree with those this spec uses, the Wi-Fi setup messages are fields
+        32-37, and a message that sets the network key is field 54. That
+        supports the numbering, not device behaviour. A re-read of the
+        handshake guard shows the app requires reply bytes 0-3 not all zero
+        and bytes 4-19 all zero, and uses the same nonce and counter offsets
+        as both clients (an earlier reading had the first condition
+        inverted). It also shows the app generating the 16-byte network key
+        on the phone for a new network; how keys on older accounts were
+        generated is not shown.
 
 remaining_unknowns:
   - "The schema cannot express this envelope: there is no framing scheme for AES-CTR with a handshake nonce, no CRC-16/XMODEM auto parameter, and no way to declare that a command body is wrapped in the inner aa775a0f message. Every command here is application plaintext that a client must pass through protocol_details.envelope; a consumer without a handler for it can describe the device but not drive it. `protocol_handler: bhyve_envelope` names the encoder a consumer needs; a declarative framing scheme would be the schema field that replaces it."
@@ -996,7 +1028,8 @@ remaining_unknowns:
   - "Start durations on the protobuf family are bounded to 128-16383 s so the template's nested lengths stay fixed; shorter or longer runs are valid on the wire but need the lengths recomputed, which a template cannot do."
   - "The family is chosen from the hardware string in the owner's account record (HT25…-0000 = mesh); the advertisement carries nothing that tells the families or models apart, so variants have no identification block."
   - "The network key and mesh ids are only obtainable from the Orbit account (or the storage of an already signed-in vendor app on a rooted phone). If the cloud is retired before an owner exports them, no public method recovers them, and no account-free first setup is known. The firmware-metadata endpoint answering without a login (2026-11-11) does not change this."
-  - "Whether the set-network-encryption-key message in the app's protobuf schema is how the app installs the mesh key on a new timer, and over which channel. Hypothesis only; no field number or capture."
+  - "Whether any timer accepts the protobuf message that sets the network key: top-level field 54 {1: 16-byte key}. No use of it was found in the analysed app version, and there is no capture. Over 6c72 it would be encrypted under the current key, so it could at most replace a key, not install the first one."
+  - "Whether a factory-new timer accepts the app's pre-handshake key write to 6c76; every timer tested upstream refused it."
   - "Public firmware was located only for HT25-0000 (fw0085). Whether the same unauthenticated metadata query works for the other hardware versions, and their cloud hardware-version names, is untested."
   - "HT25A-0001 flow-sensor readings are not confirmed upstream."
   - "Whether the outer trailer is enforced by the device (sources disagree; see evidence)."

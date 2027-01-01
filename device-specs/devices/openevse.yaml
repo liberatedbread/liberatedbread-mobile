@@ -32,15 +32,24 @@ device:
     MQTT: base topic openevse-xxxx. Status subtopics /amp, /wh, /temp1..3,
     /pilot, /status published ~every 30 s; control via /override/set, /claim/set,
     /schedule/set, /limit/set, /divertmode/set, /restart; a RAPI bridge is at
-    <base>/rapi/in/$SC 13 -> <base>/rapi/out/#. Announce: a retained message on
-    openevse/announce/xxxx carries state, hostname and IP.
+    <base>/rapi/in/$SC 13 -> <base>/rapi/out/#. Announce: a retained JSON
+    message on openevse/announce/xxxx carries state, id, name, mqtt (the base
+    topic) and http (the device URL); subscribe to openevse/announce/# to find
+    every station on the broker.
 
     RAPI (controller serial): commands are $cc pp..^xk\r where ^xk is an 8-bit
     XOR checksum (legacy *ck additive also accepted); v3.0.0+ adds optional
     sequence ids :ss; responses are $OK.../$NK.... Key commands: GS state/elapsed,
     GE settings+flags, GG charging current (mA)+voltage (mV), GC capacity range,
     SC set current, SL service level, GU energy Ws+Wh, GH/SH kWh limit,
-    FS sleep/pause, FE enable/resume.
+    FS sleep/pause, FE enable/resume. Asynchronous frames, more commands and the
+    $SC EEPROM warning are in protocol_details.rapi. Upstream plans to remove
+    user RAPI or limit it to $Gx reads; prefer the HTTP API.
+
+    Versions: gateway (ESP32) and controller firmware are separate images with
+    separate version numbers. As of 2026-12-22 the newest gateway release not
+    marked prerelease is v5.1.5; v6.0.0 and v6.0.0-r1 are prereleases. "6.x
+    only" in this file means those prereleases.
 
   safety_advisory:
     severity: "warning"
@@ -82,24 +91,32 @@ device:
 
   identification:
     default_port: 80
-    mdns_service_type: "_http._tcp.local."
+    mdns_service_type: "_openevse._tcp.local."
 
   discovery:
     methods:
       - type: "mdns"
         mdns:
-          service_type: "_http._tcp.local."
+          service_type: "_openevse._tcp.local."
           port: 80
+          txt_record_keys: ["id", "type"]
           identity_mapping:
             stable_keys:
-              - source: "http:/status#wifi_client_mac"
+              - source: "http:/status#macaddress"
                 key: "mac"
             display:
               source: "http:/config#hostname"
         notes: >
-          The ESP32 gateway serves HTTP on port 80 and announces over MQTT
-          (openevse/announce/xxxx with state/hostname/IP). Confirm with GET
-          /status.
+          The ESP32 gateway serves HTTP on port 80. TXT `id` is the stable
+          device id and `type` is "openevse" (basis: Home Assistant's openevse
+          integration, which registers this service type; an earlier version of
+          this spec said _http._tcp). The first firmware version that
+          advertises it is not established: the string is in the 6.x images and
+          not in v5.1.5, so be ready to accept a typed-in host. The /status key
+          `macaddress` is absent in v4.2.2 and earlier. The gateway also
+          announces over MQTT, retained, on openevse/announce/xxxx with keys
+          state, id, name, mqtt and http; subscribe to openevse/announce/#.
+          Confirm with GET /status.
     identity:
       stable_keys: ["mac"]
       display: "hostname"
@@ -107,42 +124,67 @@ device:
 
   setup:
     required: true
-    confidence: "low"
+    confidence: "medium"
     notes: >
       A factory-fresh gateway hosts its own Wi-Fi AP and serves the setup UI;
-      joining it to the home network needs no cloud. Provisioning wire steps are
-      not transcribed here (they are the standard ESP captive-portal flow).
+      joining it to the home network needs no cloud. If joining fails (wrong
+      password, out of range) the gateway returns to AP mode after a short while
+      and retries the saved network every 5 minutes. Basis: the upstream
+      getting-started guide; not replayed by this project.
     methods:
       - type: "softap_http"
         verified: false
         description: >
           Join the gateway's setup AP, open its web UI, and enter the home Wi-Fi
-          credentials; it reboots onto the LAN and serves the API on port 80.
+          credentials; it joins the LAN and serves the API on port 80.
+        softap:
+          ssid_prefix: "OpenEVSE_"
+          ssid_examples: ["OpenEVSE_XXXX"]
+          open_network: false
+          passphrase_source: "Vendor-documented default, the same on every unit: openevse"
+          gateway_ip: "192.168.4.1"
+          port: 80
         steps:
-          - action: "Power a new/reset gateway and join its setup AP."
+          - action: "Power a new/reset gateway and join its setup AP, OpenEVSE_XXXX (default password: openevse)."
             actor: "user"
-          - action: "Open the setup UI and submit the home Wi-Fi credentials."
+          - action: "Open the captive portal, or http://192.168.4.1, select the home network and submit its passphrase."
             actor: "client"
-            expect: "The gateway joins the LAN and answers GET /status."
+            expect: "The gateway joins the LAN and answers GET /status at http://openevse-XXXX.local or its IP address."
     factory_reset:
       applicable: true
       confidence: low
       effect: >
-        Clears Wi-Fi and gateway configuration, returning it to the setup AP.
-        Performed by holding the gateway's button (documented in the OpenEVSE
-        user guide); the exact hold time is not transcribed here.
+        Erases all gateway settings, including Wi-Fi credentials, and returns it
+        to the setup AP.
+      description: >
+        Holding the unit's button for about 5 seconds is not a reset: it only
+        forces access-point mode (see rejoin). A reopened setup AP is therefore
+        not proof that anything was erased. The gateway firmware has a separate
+        factory-reset outcome for the button, but its hold time is not
+        established.
       procedures:
+        - name: "Factory reset from the web UI"
+          verified: false
+          basis: "Offered by the web UI embedded in the v5.1.5 and v6.0.0-r1 gateway images, which warns that all configuration is lost; not replayed by this project."
+          steps:
+            - action: "Open the gateway's web UI, find the reset control in its settings, and confirm."
+              actor: "user"
+              expect: "The gateway reboots with its settings erased and hosts the setup AP."
         - name: "Button-hold factory reset"
           verified: false
-          basis: "Documented in the OpenEVSE user guide; not replayed by this project."
+          basis: "The gateway firmware images carry separate factory-reset and access-point outcomes for the button; the hold time is not established and this was not replayed by this project."
           steps:
-            - action: "Hold the gateway button until it resets and reopens the setup AP."
+            - action: "Hold the unit's button until it indicates a factory reset rather than access-point mode."
               actor: "user"
-              expect: "The gateway returns to Wi-Fi setup."
+              expect: "The previous settings are gone. The setup AP alone does not show this, because access-point mode opens it too."
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
-      notes: "Wi-Fi can be reconfigured from the gateway web UI while it is reachable."
+      notes: >
+        Wi-Fi can be reconfigured from the gateway web UI while it is reachable.
+        When it is not, holding the unit's button for about 5 seconds forces
+        access-point mode at any time; join OpenEVSE_XXXX and choose the new
+        network. This is not a factory reset.
     credentials:
       wifi_passphrase_protection: "plaintext"
       stored_on_device:
@@ -162,43 +204,59 @@ device:
     pin:
       source: "user_chosen"
       notes: >
-        Only when the owner has set one. The gateway's admin password
-        (config keys www_username / www_password, set from the web UI)
-        switches on HTTP Basic auth for the JSON API and the WebSocket;
-        a blank password means no auth at all, even if a username is set.
-        Current firmware falls back to the username "openevseadmin" when a
-        password is set and the username is left blank. Browsers get a
-        session cookie from POST /login instead; machine clients (Home
-        Assistant, scripts) send Basic on every request.
+        Only when the owner has set one: a username and a password (config keys
+        www_username / www_password, set from the web UI) switch on HTTP Basic
+        auth for the JSON API. Set both. Older firmware (treat v5.1.5 and
+        earlier this way) opens the API whenever the username is blank, so a
+        password alone gives no protection there. The 6.x prereleases were
+        recorded as keyed on the password instead (blank password means no
+        auth even with a username set; blank username falls back to
+        "openevseadmin"); that rule has not been re-checked. The fallback
+        username, POST /login and the browser session cookie exist only in
+        6.x. Machine clients (Home Assistant, scripts) send Basic on every
+        request.
+
+        The WebSockets /ws, /evse/console and /debug/console are covered only on
+        firmware with upstream's WebSocket-auth fix. Without it they accept
+        any client even with a password set, and stream status, controller
+        serial traffic, debug logs and RFID card UIDs at enrolment to anyone on
+        the LAN. Upstream demonstrated this on its own station (101 before the
+        fix, 401 after). The release that carries the fix is not established;
+        treat v5.1.5 and earlier as exposed.
     unpair:
       supported: true
       requires_factory_reset: false
-      clears: "The one shared admin password, and with it every client that held it."
+      clears: "The one shared admin login, and with it every client that held it."
       notes: >
-        There is one credential, not a list of clients: changing or blanking
-        the password in the web UI is the revocation, and every other client
-        has to be given the new one.
+        There is one credential, not a list of clients: changing the password
+        in the web UI is the revocation, and every other client has to be given
+        the new one. To remove the login altogether clear both the username and
+        the password, since which one switches auth off depends on the firmware.
     enter_pairing_mode:
       required: false
     notes: >
       Out of the box the local API is open: any client on the LAN can read
       /status and POST /override, which sets mains charging current — the
-      reason to set the optional password above. Nothing is issued and no
-      button is involved; the owner-chosen password is the whole story, and
+      reason to set the optional username and password above (both: older
+      firmware ignores a password without a username). Nothing is issued and no
+      button is involved; the owner-chosen login is the whole story, and
       no cloud takes part. Basis: the OpenEVSE ESP32 firmware's web server
-      source, whose auth check is keyed on the password being non-empty and
-      which also throttles repeated wrong Basic credentials. Two surfaces sit
+      source and upstream's notes on its auth check; the 6.x rule keyed on the
+      password, and its throttling of repeated wrong Basic credentials, were
+      not re-checked. On firmware without upstream's WebSocket-auth fix (treat
+      v5.1.5 and earlier as such) /ws, /evse/console and /debug/console ignore
+      the login entirely. Two more surfaces sit
       outside this gate: MQTT, where the gateway is a client of the owner's
       own broker and the broker's credentials apply, and the controller's
       RAPI serial port, where physical access to the board is the only
       authorisation. While the gateway is in setup-AP-only mode the API is
-      open regardless of the password.
+      open regardless of the login.
 
 http_endpoints:
   - method: "GET"
     path: "/status"
     name: "Charger status"
-    description: "Live JSON: state, charging current (amp), energy (wh), temperatures, pilot, elapsed time."
+    description: "Live JSON: state, charging current (amp, mA), session_energy (Wh), temperatures, pilot, elapsed time."
   - method: "GET"
     path: "/config"
     name: "Configuration"
@@ -223,32 +281,294 @@ http_endpoints:
       charging, and can change the mains current limit. Clamp current to the lower
       of the installation and device limits, use state disabled to stop, and verify
       the result through GET /override or GET /status.
+  - method: "PATCH"
+    path: "/override"
+    name: "Manual override (toggle)"
+    description: "Toggle the manual override. No body. Can start or stop charging depending on the current state. After the write, read back through GET /override or GET /status."
+  - method: "DELETE"
+    path: "/override"
+    name: "Manual override (clear)"
+    description: "Clear the manual override. Control returns to the schedule, other claims or the default state, so this can start charging; it is not a stop. After the write, read back through GET /override or GET /status."
+  - method: "GET"
+    path: "/claims"
+    name: "Claims (list)"
+    description: "All claims on the charger, as a JSON array. A claim is one client's request for a state or current."
+  - method: "GET"
+    path: "/claims/{client}"
+    name: "Claim (read)"
+    description: "One client's claim. client is an integer client ID defined by the firmware; 404 when there is none."
+  - method: "POST"
+    path: "/claims/{client}"
+    name: "Claim (set)"
+    description: >
+      Make or update a claim, with the same properties as POST /override: state,
+      charge_current, max_current, auto_release. Active can start charging. Clamp
+      charge_current to installation and device limits. After every write, readback
+      through GET /override or GET /status is required.
+    request_body:
+      content_type: "application/json"
+    advanced: true
+    advanced_reason: >
+      A claim can set state active and immediately start or resume EV charging, and
+      can change the mains current limit. Clamp current to the lower of the
+      installation and device limits, release the claim with DELETE to undo it, and
+      verify the result through GET /override or GET /status.
+  - method: "DELETE"
+    path: "/claims/{client}"
+    name: "Claim (release)"
+    description: "Release a claim. Control passes to the remaining claims or the default state, so this can start charging. After the write, read back through GET /override or GET /status."
+  - method: "GET"
+    path: "/limit"
+    name: "Charge limit (read)"
+    description: "The current limit (type, value, auto_release); 404 when there is none."
+  - method: "POST"
+    path: "/limit"
+    name: "Charge limit (set)"
+    description: "Set the limit that ends a charge. It does not limit current. Read back with GET /limit."
+    request_body:
+      content_type: "application/json"
+      fields:
+        - {name: "type", type: "string", description: "What ends the charge: time, energy, soc or range; none when no limit is set."}
+        - {name: "value", type: "integer", description: "time: minutes; energy: Wh; soc: percent; range: distance."}
+        - {name: "auto_release", type: "boolean"}
+  - method: "DELETE"
+    path: "/limit"
+    name: "Charge limit (clear)"
+    description: "Clear the limit, so a charge it had ended or would have ended can continue. 404 when there is none. After the write, read back through GET /override or GET /status."
+  - method: "GET"
+    path: "/schedule"
+    name: "Schedule (list)"
+    description: "All schedule events, as a JSON array of {id, state, time, days}."
+  - method: "POST"
+    path: "/schedule"
+    name: "Schedule (batch update)"
+    description: "Set several schedule events: a JSON array of {id, state, time, days}. An event with state active starts charging at its time. Read back with GET /schedule."
+    request_body:
+      content_type: "application/json"
+      example: '[{"id":1,"state":"active","time":"07:00:00","days":["monday"]}]'
+  - method: "GET"
+    path: "/schedule/{id}"
+    name: "Schedule event (read)"
+    description: "One schedule event. id is an integer."
+  - method: "POST"
+    path: "/schedule/{id}"
+    name: "Schedule event (update)"
+    description: "Update one schedule event. An event with state active starts charging at its time. Read back with GET /schedule."
+  - method: "DELETE"
+    path: "/schedule/{id}"
+    name: "Schedule event (remove)"
+    description: "Remove one schedule event."
+  - method: "GET"
+    path: "/schedule/plan"
+    name: "Schedule plan"
+    description: "Planned events by day and the scheduler's current state."
+  - method: "POST"
+    path: "/restart"
+    name: "Restart"
+    description: "Restart the Wi-Fi gateway or the charge controller."
+    request_body:
+      content_type: "application/json"
+      fields:
+        - {name: "device", type: "string", required: true, enum: ["gateway", "evse"]}
+      example: '{"device":"gateway"}'
+  - method: "GET"
+    path: "/ws"
+    name: "Status WebSocket"
+    description: "A WebSocket, not a plain GET: see the websocket block. Each frame is JSON with only the status fields that changed; read GET /status first for the full state."
+    status: "placeholder"
+  - method: "GET"
+    path: "/boost"
+    name: "Boost (read)"
+    description: "6.x only. The active boost (type, value, remaining, started), or {} when idle. Treat any reply that is not 200 with JSON as unsupported."
+  - method: "POST"
+    path: "/boost"
+    name: "Boost (start)"
+    description: "6.x only. Start charging now until a target is reached, then release control. Replaces any active boost. The current limit already in force applies. After the write, read back through GET /override or GET /status."
+    request_body:
+      content_type: "application/json"
+      fields:
+        - {name: "type", type: "string", required: true, enum: ["time", "energy", "soc", "range"], description: "What ends the boost."}
+        - {name: "value", type: "integer", required: true, min: 1, description: "time: seconds, clamped to 604800 (not minutes, unlike /limit); energy: Wh added since activation; soc: absolute percent; range: absolute distance. soc and range need vehicle data, else 422."}
+      example: '{"type":"time","value":3600}'
+  - method: "DELETE"
+    path: "/boost"
+    name: "Boost (cancel)"
+    description: "6.x only. Cancel the active boost; 404 when there is none. Control returns to the previous claim or schedule, which may keep charging. After the write, read back through GET /override or GET /status."
+
+websocket:
+  connect:
+    port: 80
+    scheme: "ws"
+    path: "/ws"
+  channels:
+    - name: "status"
+      default: true
+      direction: "receive"
+      encoding: "json"
+      description: "JSON with only the /status fields that changed. The device pushes; control stays on HTTP."
+  notes: >
+    With a login set, firmware that has upstream's WebSocket-auth fix answers 401
+    unless the handshake carries HTTP Basic credentials; send them whenever the
+    owner has set a login. Older firmware does not check them (see
+    device.pairing.pin).
 
 mqtt_topics:
   - topic: "openevse-{id}/amp"
     name: "Charging current"
-    direction: "publish"
+    direction: "subscribe"
     description: "Charging current in milliamps, published ~every 30 s."
     payload_format:
       encoding: "string"
   - topic: "openevse-{id}/status"
     name: "Charger state"
-    direction: "publish"
+    direction: "subscribe"
     description: "Charger state string."
     payload_format:
       encoding: "string"
   - topic: "openevse-{id}/override/set"
     name: "Set override"
-    direction: "subscribe"
-    description: "Set a manual override (JSON payload: state, charge_current). Write topic: treat as advanced; clamp current to installation and device limits; read back via GET /override or /status. state disabled is the ordinary force-stop."
+    direction: "publish"
+    description: "Set a manual override (JSON payload: state, charge_current), or send the literal payload toggle to toggle it or clear to clear it; each of these can start charging. Write topic: treat as advanced; clamp current to installation and device limits; read back via GET /override or /status. state disabled is the ordinary force-stop."
     payload_format:
       encoding: "json"
   - topic: "openevse-{id}/rapi/in/{command}"
     name: "RAPI bridge (in)"
-    direction: "subscribe"
-    description: "Send a RAPI command (e.g. $SC 13 to set 13 A); replies on openevse-{id}/rapi/out/#. Write topic: treat as advanced; clamp current to installation and device limits; read back the result."
+    direction: "publish"
+    description: "Send a RAPI command (e.g. $SC 13 to set 13 A); replies on openevse-{id}/rapi/out/#. Write topic: treat as advanced; clamp current to installation and device limits; read back the result. $SC without V saves to EEPROM; see protocol_details.rapi."
     payload_format:
       encoding: "string"
+  - topic: "openevse/announce/{id}"
+    name: "Announce"
+    direction: "subscribe"
+    description: "Retained message published at startup; id is the last 4 characters of the device ID. Subscribe to openevse/announce/# to discover stations. The same message with state disconnected is the last will. The topic is configurable (config key mqtt_announce_topic)."
+    payload_format:
+      encoding: "json"
+      fields:
+        - {name: "state", type: "string", description: "connected or disconnected."}
+        - {name: "id", type: "string", description: "Full device ID."}
+        - {name: "name", type: "string", description: "Hostname, openevse-xxxx."}
+        - {name: "mqtt", type: "string", description: "Base topic, which replaces openevse-{id} in the topics below."}
+        - {name: "http", type: "string", description: "Device URL, http://<ip>/."}
+  - topic: "openevse-{id}/wh"
+    name: "Energy"
+    direction: "subscribe"
+    description: "Energy in Wh, published ~every 30 s. Upstream does not say whether it is the session or lifetime figure."
+    payload_format:
+      encoding: "string"
+  - topic: "openevse-{id}/temp1"
+    name: "Temperature 1"
+    direction: "subscribe"
+    description: "Temperature sensor 1, published ~every 30 s. The /status field of the same name is tenths of a degree C with -2560 for no sensor; the MQTT scaling is not separately documented."
+    payload_format:
+      encoding: "string"
+  - topic: "openevse-{id}/temp2"
+    name: "Temperature 2"
+    direction: "subscribe"
+    description: "Temperature sensor 2, published ~every 30 s. The /status field of the same name is tenths of a degree C with -2560 for no sensor; the MQTT scaling is not separately documented."
+    payload_format:
+      encoding: "string"
+  - topic: "openevse-{id}/temp3"
+    name: "Temperature 3"
+    direction: "subscribe"
+    description: "Temperature sensor 3, published ~every 30 s. The /status field of the same name is tenths of a degree C with -2560 for no sensor; the MQTT scaling is not separately documented."
+    payload_format:
+      encoding: "string"
+  - topic: "openevse-{id}/pilot"
+    name: "Pilot current"
+    direction: "subscribe"
+    description: "Current advertised to the vehicle, in amps, published ~every 30 s."
+    payload_format:
+      encoding: "string"
+  - topic: "openevse-{id}/override"
+    name: "Manual override"
+    direction: "subscribe"
+    description: "The manual override. {\"state\": \"null\"} when there is none."
+    payload_format:
+      encoding: "json"
+  - topic: "openevse-{id}/claim"
+    name: "MQTT claim"
+    direction: "subscribe"
+    description: "The claim held by the MQTT service. {\"state\": \"null\"} when there is none."
+    payload_format:
+      encoding: "json"
+  - topic: "openevse-{id}/schedule"
+    name: "Schedule"
+    direction: "subscribe"
+    description: "Scheduler data. {\"state\": \"null\"} when there is none."
+    payload_format:
+      encoding: "json"
+  - topic: "openevse-{id}/limit"
+    name: "Charge limit"
+    direction: "subscribe"
+    description: "The charge limit. Present in v5.1.5, absent in v4.2.2. {\"state\": \"null\"} when there is none."
+    payload_format:
+      encoding: "json"
+  - topic: "openevse-{id}/config"
+    name: "Configuration"
+    direction: "subscribe"
+    description: "The configuration as a JSON object. Present in v5.1.5, absent in v4.2.2."
+    payload_format:
+      encoding: "json"
+  - topic: "openevse-{id}/config_version"
+    name: "Configuration version"
+    direction: "subscribe"
+    description: "Counter incremented on each configuration change; resets on reboot. Present in v5.1.5, absent in v4.2.2."
+    payload_format:
+      encoding: "string"
+  - topic: "openevse-{id}/boost"
+    name: "Boost"
+    direction: "subscribe"
+    description: "6.x only. Retained boost data, {} when idle. A snapshot taken when the boost starts or ends, not a countdown."
+    payload_format:
+      encoding: "json"
+  - topic: "openevse-{id}/claim/set"
+    name: "Set MQTT claim"
+    direction: "publish"
+    description: "Set or update the MQTT claim (JSON payload: state, charge_current, max_current, auto_release; send only the fields to change, or \"clear\" as a value to remove one), or send the literal payload release to release it. Can start charging and change its current. Write topic: treat as advanced; clamp current to installation and device limits; read back via GET /override or /status."
+    payload_format:
+      encoding: "json"
+  - topic: "openevse-{id}/schedule/set"
+    name: "Set schedule"
+    direction: "publish"
+    description: "Set or update schedule events (same JSON as POST /schedule). An active event starts charging at its time. Write topic: treat as advanced; clamp current to installation and device limits; read back via GET /override or /status."
+    payload_format:
+      encoding: "json"
+  - topic: "openevse-{id}/schedule/clear"
+    name: "Remove schedule event"
+    direction: "publish"
+    description: "Remove one schedule event; the payload is its id. Read back on openevse-{id}/schedule."
+    payload_format:
+      encoding: "string"
+  - topic: "openevse-{id}/limit/set"
+    name: "Set charge limit"
+    direction: "publish"
+    description: "Set the charge limit (same JSON as POST /limit), or send the literal payload clear to clear it, which can let charging continue. Present in v5.1.5, absent in v4.2.2. Write topic: treat as advanced; clamp current to installation and device limits; read back via GET /override or /status."
+    payload_format:
+      encoding: "json"
+  - topic: "openevse-{id}/boost/set"
+    name: "Set boost"
+    direction: "publish"
+    description: "6.x only. Start charging now (same JSON as POST /boost), or send the literal payload off to cancel. Write topic: treat as advanced; clamp current to installation and device limits; read back via GET /override or /status."
+    payload_format:
+      encoding: "json"
+  - topic: "openevse-{id}/divertmode/set"
+    name: "Set solar divert mode"
+    direction: "publish"
+    description: "1 = normal, 2 = eco. Can change when and how fast the vehicle charges."
+    payload_format:
+      encoding: "string"
+  - topic: "openevse-{id}/shaper/set"
+    name: "Set current shaper"
+    direction: "publish"
+    description: "1 = enable, 0 = disable, until the next reboot. The shaper holds charging back to keep the household load under its limit; disabling it removes that protection."
+    payload_format:
+      encoding: "string"
+  - topic: "openevse-{id}/restart"
+    name: "Restart"
+    direction: "publish"
+    description: "Restart a module: {\"device\": \"gateway\"} or {\"device\": \"evse\"}."
+    payload_format:
+      encoding: "json"
 
 commands:
   set_current:
@@ -306,8 +626,46 @@ commands:
       limits first; use pause to force-stop and verify the result through
       GET /override or GET /status.
     verification: "reported"
+  clear_override:
+    description: >
+      Clear the manual override. This returns control to the schedule, other
+      claims or the default state, so it may start charging; it is not a stop
+      (use pause). After the write, readback through GET /override or GET /status
+      is required; GET /override answers 404 when no override is set.
+    transport: "http"
+    method: "DELETE"
+    path: "/override"
+    verification: "reported"
 
 protocol_details:
+  rapi:
+    verification: "reported"
+    basis: "The RAPI header rapi_proc.h and the gateway's RAPI documentation."
+    deprecation: >
+      Upstream advises against RAPI when a Wi-Fi gateway is fitted, because it
+      conflicts with the gateway, and plans to remove user RAPI or limit it to
+      $Gx commands. Prefer the HTTP API.
+    response_format:
+      v2_0_0_and_later: "Responses end in ^xk: 2 hex digits, 8-bit XOR of all characters before '^'. Earlier versions send no response checksum."
+      v3_0_0_and_later: "A response echoes the command's sequence id as :ss before the checksum, only if one was sent. Id 00 is reserved as invalid; never send it."
+    asynchronous_frames:
+      notes: "Sent unprompted, so they can arrive between a command and its response. From v2.0.1 they carry the XOR checksum."
+      "$AB": "Boot: postcode (hex; 00 OK, 07 bad ground, 08 stuck relay, 09 GFI test failed), firmware revision."
+      "$AT": "State change: EVSE state (hex), pilot state (hex), current capacity (decimal A), flags (hex)."
+      "$AN": "Button press: 0 short, 1 long. Only on builds with the button option."
+      "$WF": "Wi-Fi mode request to the gateway: 0 AP, 1 client, 2 default AP. Only on builds with the Wi-Fi option."
+    additional_commands:
+      "$GV": "Version: firmware version, protocol version (deprecated; ignore it)."
+      "$GF": "Fault counters: GFI trips, no-ground trips, stuck-relay trips. All hex, maximum FF."
+      "$GP": "Temperatures: DS3231, MCP9808, TMP007, in tenths of a degree C; -2560 means no sensor."
+      "$SY": "Heartbeat supervision. `$SY interval limit` sets the interval (seconds, 0 disables) and the current limit (A) applied when a pulse is missed; `$SY` alone is the pulse; `$SY 165` acknowledges a missed one. $NK to a pulse means an earlier one was missed and not acknowledged."
+    set_current_warning: >
+      `$SC amps` saves the new current to EEPROM for the active service level.
+      `$SC amps V` is volatile and lasts until the next reboot; prefer it.
+      `$SC amps M` sets the unit's maximum L2 current in EEPROM once: RAPI cannot
+      change or erase it afterwards, so do not send it to try it out. An amps
+      value outside the allowed range is clamped, and the reply is $NK with the
+      value actually set, so $NK here does not mean nothing changed.
   override_safety:
     post_write_readback:
       required: true
@@ -317,7 +675,7 @@ protocol_details:
         - method: "GET"
           path: "/status"
       requirement: >
-        After every POST /override, read the resulting override or charger state
+        After every write to /override, read the resulting override or charger state
         and current before reporting success or retrying. An HTTP 200 response
         alone does not confirm that the requested state was applied.
     charge_current_capacity:
@@ -340,7 +698,7 @@ entities:
     device_class: "energy"
     unit: "Wh"
     state_endpoint: "/status"
-    notes: "wh field."
+    notes: "session_energy field, in Wh. (`wh` is an MQTT subtopic, not a /status key.)"
   - platform: "number"
     name: "Charge Current Limit"
     min: 6

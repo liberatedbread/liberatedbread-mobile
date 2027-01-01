@@ -41,7 +41,7 @@ device:
   notes: >
     SCOPE: only a second-generation June Oven on the NVIDIA Tegra K1/APX
     platform, converted with Project July installer **0.9.1**. Gen 1 support is
-    still being evaluated by Project July; Gen 3 (JCH03/meerkat, MediaTek) is
+    still being evaluated by Project July; Gen 3 (JCH03, MediaTek) is
     blocked and has no compatible installer. The older shared June cloud
     protocol does not establish support for either generation. This spec does
     not apply to stock firmware, whose absence of a known local API is recorded
@@ -291,8 +291,12 @@ device:
         - "oven_id from GET /2/devices/{device_id}/associated"
         - "Public install CA certificate (trust material, not a private key)"
       notes: >
-        The Ed25519 seed and bearer material authorize cook commands; store them
-        in platform key storage. The per-install update token authorizes update
+        The Ed25519 seed authorizes cook commands, because the oven checks the
+        signature. The bearer token does not: July's relay checks neither the
+        registration password nor any bearer token, and clients send the header
+        only by convention (protocol_details.relay_access). Store both in
+        platform key storage all the same, and keep the oven on a trusted LAN
+        or VLAN. The per-install update token authorizes update
         controls but is not the release signing key. Keep both out of logs and
         fixtures. Never disable TLS verification as a substitute for installing
         the CA. Plain HTTP exposes camera and telemetry traffic to the LAN even
@@ -335,6 +339,11 @@ device:
             - action: "Open Connect on the oven, select the companion to remove, and confirm removal."
               actor: "user"
               expect: "Only that companion loses authorization; deleting an app's local entry alone does not revoke the oven-side key."
+      notes: >
+        There is also a protocol route. Message 11012 with
+        data.companion_id makes the oven delete that companion, and the oven
+        accepts it without a signature
+        (protocol_details.messaging.signature_exempt).
     enter_pairing_mode:
       required: true
       window_seconds: 300
@@ -357,7 +366,8 @@ device:
     notes: >
       Pairing uses the original June cryptography locally: inverted SRP-6a
       roles, secretbox-sealed companion/oven information and Ed25519-signed
-      command frames. The oven, not the relay, decides authorization. Exact
+      command frames. The oven, not the relay, decides authorization, and it
+      exempts a few codes, including unpair, from the signature check. Exact
       algorithms are in protocol_details.pairing and messaging.
 
   variants:
@@ -453,8 +463,10 @@ http_endpoints:
     path: "/1/messaging/device/{oven_id}/status"
     name: "Full Oven Status"
     description: >
-      Original June status route served locally. Send Authorization: Bearer
-      {access_token} from registration and substitute the associated oven_id
+      Original June status route served locally. Clients send Authorization:
+      Bearer {access_token} from registration by convention; the July server
+      does not check it and answers without it. Do not treat the route as
+      protected, and substitute the associated oven_id
       returned by /2/devices/{device_id}/associated. Credential mappings are in
       protocol_details.status.authentication. Parse cloud and July aliases using
       protocol_details.status, never first-key-wins without precedence.
@@ -574,8 +586,10 @@ camera:
       url_template: "https://{address}/media/stream.mjpg"
       default_port: 443
       served_by: "device"
-      auth: "bearer"
+      auth: "none"
       notes: >
+        Clients send the bearer header by convention, but the July server does
+        not check it: anyone who can reach the oven on the LAN can watch.
         Multipart/x-mixed-replace; new stock frames are about 1 fps and
         duplicates are suppressed. An open viewer refreshes the camera gate
         for about 15 seconds beyond disconnect. Close the stream when the
@@ -586,8 +600,9 @@ camera:
       default_port: 443
       served_by: "device"
       target_fps: 1
-      auth: "bearer"
+      auth: "none"
       notes: >
+        No credential is checked, as for the live view.
         Fallback only. POST /internal/camera/on?seconds=120 when watching,
         refresh about every 100 seconds, and POST /internal/camera/off when
         done. During cooks, stock cook-time frames normally arrive through the
@@ -700,7 +715,7 @@ protocol_details:
       required: true
     server_code_digits: 5
     shown_pin: "five-digit server pin.code + two random decimal digits + one Damm check digit = eight digits; the complete shown PIN is the SRP password"
-    bearer: "After registration, every pairing REST call and the companion WSS handshake carries Authorization: Bearer <token.access_token>. Registration itself has no bearer header."
+    bearer: "After registration, every pairing REST call and the companion WSS handshake carries Authorization: Bearer <token.access_token>. Registration itself has no bearer header. This is client convention: the July server does not check the token (relay_access)."
     sequence:
       - step: "register"
         request: "POST /2/devices/register with fresh device_id/password and published companion constants"
@@ -736,6 +751,39 @@ protocol_details:
       frame signature live in mvanhorn/printing-press-library
       (internal/june/testdata/vectors.json); implement against those first,
       hardware never. These are the same stock signed vectors, not replacements.
+    roster_sync: >
+      Each time the oven's messaging socket connects, the oven requests its own
+      GET /2/devices/{oven_id}/associated list. If the call succeeds, it deletes
+      every stored companion that is not in the reply; if the call fails it
+      changes nothing. July's server therefore answers the oven with every
+      registered companion; its source records that returning only the newest
+      one locked out the other phones after a reboot.
+    key_custody: >
+      The phone generates a new Ed25519 signing key and a new Curve25519
+      encryption key for each pairing. The sealed blobs carry public keys only.
+      No SRP evidence messages (M1/M2) are exchanged: opening the sealed box is
+      what confirms that both sides hold the same secret. Static analysis of
+      stock firmware shows the oven's own keypairs generated in software and
+      stored in a database on its data partition. Comments in July's source
+      instead place the signing key in the board's ATECC508A chip; neither
+      claim has been checked on hardware.
+    verification: "reported"
+
+  relay_access:
+    checks: >
+      July's server reads no Authorization header on any pairing, status, media
+      or WebSocket route. It registers any device_id, ignores the registration
+      password, and decides whether a socket belongs to the oven or to a
+      companion from the URL path alone. It listens on all interfaces, ports
+      443 and 80, by default. Only the wireless-update controls check a token.
+    client_behaviour: "Maintained clients send Authorization: Bearer <access_token> anyway. Keep sending it, but do not rely on it."
+    consequence: >
+      Cook commands are still protected by the oven's own signature check.
+      Status and camera are open to anyone who can reach the oven, and the
+      frames in messaging.signature_exempt, including unpair, need no
+      signature. Keep the oven on a trusted LAN or VLAN and never expose these
+      ports to the internet. That a stranger on the LAN could unpair a
+      companion this way is inferred from source and has not been tested.
     verification: "reported"
 
   messaging:
@@ -754,6 +802,14 @@ protocol_details:
       base64, not url-safe. A wrong signature is SILENTLY DROPPED — no ack, no
       error — so a client must treat absence of an ack as a distinct,
       timeout-bounded state rather than a hang.
+    signature_exempt:
+      codes: [11012, 11025, 11027, 11030, 12001]
+      notes: >
+        The oven accepts these codes without checking a signature: unpair,
+        pairing key exchange, pairing code cancelled, feature update and log
+        upload. From static analysis of stock firmware; the relay forwards
+        them unchanged.
+      verification: "reported"
     byte_preservation: >
       The local relay parses only for routing and state, then forwards the
       ORIGINAL frame bytes. Signature verification depends on exact key order
@@ -772,7 +828,7 @@ protocol_details:
       11006: "SetTimer — {plan_id: ACTUAL id, duration ms}; after start, wait for the new plan rather than naming the old one."
       11007: "SetTemperatureTargetProbe"
       11011: "Ping/keepalive about every 7 s — {}"
-      11012: "Unpair"
+      11012: "Unpair — {companion_id}. The oven deletes that companion. Not signature-checked (signature_exempt)."
       11013: "KeepCooking"
       11015: "SetCookMode"
       11016: "StartCookPlan (guided cook; requires installed preset content)"
@@ -826,7 +882,7 @@ protocol_details:
         access_token:
           source: "credential:access_token"
           issued_by: "POST /2/devices/register, reading token.access_token and storing it in platform key storage"
-      notes: "The Full Oven Status request substitutes oven_id in its path and sends this bearer header; local status/cook discovery does not imply those routes are unauthenticated."
+      notes: "The Full Oven Status request substitutes oven_id in its path and sends this bearer header; the header is client convention only. The July server does not check it, so this route, like local status and cook, is readable by anyone who can reach the oven (relay_access)."
       verification: "reported"
     connection_precedence:
       - {field: "ha_connection_state", values: {online: true, offline: false}}

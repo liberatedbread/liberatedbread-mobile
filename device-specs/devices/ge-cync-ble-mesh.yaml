@@ -21,8 +21,9 @@
 #     addressing, generic Telink opcode names). Facts only; no code copied.
 #   - Cync support: factory reset for Bluetooth and direct-connect bulbs.
 #   - Static reading of the Cync Android app (com.ge.cbyge) 6.20.0.54634, for
-#     what its own scanner reads out of an advertisement and the mesh
-#     credentials it falls back to. Behaviour only; nothing copied.
+#     what its own scanner reads out of an advertisement, the mesh
+#     credentials it falls back to, the chips and mesh kind it declares per
+#     device type, and how it fetches and writes firmware. Behaviour only; nothing copied.
 #
 # Scope: the phone-direct Telink BLE mesh only. Every mesh name, password,
 # random, session key, MAC, address and sequence in this file is invented.
@@ -55,6 +56,12 @@ device:
       role: "primary"
       platform: "android"
       notes: "The Play listing calls it the new name of C by GE. It creates the mesh, holds the mesh credentials in the owner's account, and pushes firmware."
+    - name: "Cync"
+      package: "com.ge.cbyge1"
+      role: "primary"
+      platform: "ios"
+      url: "https://apps.apple.com/us/app/cync-the-new-name-of-c-by-ge/id1082828238"
+      notes: "iOS edition; bundle identifier from the App Store listing. Not analysed here."
   openness:
     status: "undocumented"
     reverse_engineered: true
@@ -73,12 +80,28 @@ device:
     cloud at run time, only the mesh credentials, which exist in the owner's
     Cync account.
 
-    SCOPE: the phone-direct Telink BLE mesh only. Cync Wi-Fi ("Direct
-    Connect") products also have this BLE radio and join the same mesh, and
-    that BLE side is covered. Their Wi-Fi path is NOT covered: it talks TLS to
-    the Cync cloud, and a local replacement needs a LAN server that
-    impersonates the cloud plus a DNS override (see baudneo/cync-lan). That
-    belongs in a separate spec.
+    SCOPE: the phone-direct Telink BLE mesh only. That covers types with a
+    Telink radio: the Bluetooth-only types, and the older Wi-Fi ("Direct
+    Connect") types that pair a Telink chip with a Wi-Fi chip. It is NOT
+    established for the newer single-chip Wi-Fi types. The vendor app marks
+    nearly all of those as Bluetooth SIG mesh, a different mesh; it still
+    opens BLE to them through the same service and login, but whether they
+    join or relay the Telink mesh is unknown (an earlier version of this spec
+    said that all Wi-Fi products do). The type numbers concerned are in
+    protocol_details.device_types.note.
+
+    The Wi-Fi path is NOT covered: it talks TLS to the Cync cloud, and a
+    local replacement needs a LAN server that impersonates the cloud plus a
+    DNS override (see baudneo/cync-lan). The vendor app is configured with
+    the messaging server cm.gelighting.com, TCP port 23779; the framing on
+    that port is not researched here. That belongs in a separate spec.
+
+    CHIPS, as the vendor app declares them per device type (static reading of
+    6.20.0, not a teardown): Bluetooth-only types use a Telink TLSR8269 or
+    TLSR8258; two-chip Wi-Fi types add a Realtek RTL8711AM, RTL8710BX or
+    RTL8720 to one of those; newer single-chip types use a Realtek RTL8720CM
+    or an Espressif ESP32-C3; C-Reach and Sol pair a Telink TLSR8267 with a
+    MediaTek MT7688AN.
 
     How it works, in one paragraph. Connect to ANY node of the mesh by its BLE
     address; that one connection reaches every node, because the node relays
@@ -475,9 +498,11 @@ services:
         properties: ["write", "write_without_response"]
         role: "bulk"
         notes: >
-          Telink mesh firmware channel, from the AwoX client; not shown to be
-          used by the Cync app. Never write it from a control client. See
-          features.
+          Telink mesh firmware channel. The Cync app requires it when it
+          connects, and writes firmware to it, without response, for
+          Bluetooth-only device types (static reading of 6.20.0). Never write
+          it from a control client. See features and
+          protocol_details.firmware_transfer.
       - uuid: "00010203-0405-0607-0809-0a0b0c0d1914"
         name: "Pairing / login"
         properties: ["read", "write"]
@@ -648,7 +673,26 @@ protocol_details:
     on_off_only_switches: [38, 39, 40, 51, 52, 53, 54, 57, 58, 59, 61, 62, 63]
     fan: [81]
     multi_element: {67: 2}
-    note: "Plugs and on_off_only_switches take power_on/power_off only; dimmable_only adds set_brightness. Types 37, 49 and 54 also carry motion and ambient-light sensors, which this spec does not cover. The table is the clients' knowledge, not GE's, and new products are missing from it."
+    note: "Plugs and on_off_only_switches take power_on/power_off only; dimmable_only adds set_brightness. Types 37, 49 and 54 also carry motion and ambient-light sensors, which this spec does not cover. The table is the clients' knowledge, not GE's, and new products are missing from it. These listed types are marked SIG mesh by the vendor app (6.20.0), so whether they join the Telink mesh this spec describes is not established: 36, 37, 38, 39, 40, 68, 134-154, 156, 158-165."
+  firmware_transfer:
+    verification: "reported"
+    basis: "Static reading of how the vendor app 6.20.0.54634 writes an image. No transfer was run or captured."
+    applies_to: "Bluetooth-only device types. The app updates Wi-Fi types another way, not described here."
+    characteristic: "00010203-0405-0607-0809-0a0b0c0d1913"
+    write: "without response, on a connection that has completed the mesh login; packets are not mesh-encrypted"
+    data_packet:
+      - {offset: 0, length: 2, name: "index", type: "uint16", endianness: "little", notes: "Counts packets from 0."}
+      - {offset: 2, length: 16, name: "image_bytes", type: "bytes", notes: "The next 16 bytes of the image. A short last chunk is padded with 0x00 (AwoX pads with 0xff)."}
+      - {offset: 18, length: 2, name: "crc", type: "uint16", endianness: "little", notes: "CRC-16 over bytes 0-17."}
+    end_packet:
+      - {offset: 0, length: 2, name: "index", type: "uint16", endianness: "little", notes: "The number of data packets sent."}
+      - {offset: 2, length: 2, name: "crc", type: "uint16", endianness: "little", notes: "CRC-16 over bytes 0-1."}
+    crc16: {polynomial_reflected: 0xa001, init: 0xffff, reflected: true, xor_out: 0x0000, check_123456789: 0x4b37}
+    example_note: "Invented data built from the rules above; not captures."
+    examples:
+      - {index: 0, image_bytes_hex: "000102030405060708090a0b0c0d0e0f", packet_hex: "0000000102030405060708090a0b0c0d0e0f7bf3"}
+      - {end_after_packets: 2, packet_hex: "020000d0"}
+    warning: "Documented for repair, not as a control. No stock image is available to restore a node; see features."
   colour_temperature_scale:
     wire: "1-100, 1 = warmest"
     cync2mqtt_mapping: "linear in mireds, 1 -> 500 mired (2000 K), 100 -> 143 mired (7000 K); its own assumption"
@@ -681,33 +725,44 @@ protocol_details:
 features:
   - type: "firmware_update"
     dfu:
-      mechanisms: ["unknown"]
+      mechanisms: ["telink_ota"]
       transport: "ble"
       image:
         signing: "unknown"
         source: "vendor_cloud"
         notes: >
           The Cync app checks for and pushes firmware (its support pages tell
-          owners to update before retrying a reset). How the image reaches a
-          node is not documented by any source used here. No public image is
-          known.
+          owners to update before retrying a reset). It asks
+          https://api.gelighting.com/v2/upgrade/firmware/check/<id>/geapp?useHttps=true
+          with type, identify, product_id and current_version; the reply
+          gives a from-version and a target version, each with a URL, size and
+          MD5. There is no signature field. After the download the app
+          compares only the size, not the MD5. Whether the node verifies more
+          is unknown, and so is whether the call needs a login. The Android
+          app permits plain HTTP to ota.gelighting.com; no image URL has been
+          seen, so whether images ever travel unencrypted is unverified. No
+          public image is known. All from a static reading of 6.20.0.
       enter:
-        how: "unknown"
+        how: "in_place"
         notes: >
-          The Telink mesh service carries an OTA characteristic,
-          00010203-0405-0607-0809-0a0b0c0d1913. The AwoX client writes an
-          image to it in place after login, as packets of a 2-byte
-          little-endian index, 16 image bytes (0xff-padded) and a CRC-16
-          (poly 0xa001, init 0xffff, little-endian), ending with an
-          index-only packet. Whether Cync uses that channel, Telink's other
-          OTA service, or a mesh-relayed update (Telink opcode 0xc6) is not
-          known.
+          For Bluetooth-only device types the app writes the image to
+          00010203-0405-0607-0809-0a0b0c0d1913 after the mesh login, without
+          response: packets of a 2-byte little-endian index from 0, 16 image
+          bytes and a little-endian CRC-16 over both (reflected poly 0xa001,
+          init 0xffff). A short last chunk is padded with 0x00. A 4-byte end
+          packet carries the packet count as its index, no data, and the
+          CRC. The AwoX client uses the same framing but pads with 0xff.
+          Fields and examples: protocol_details.firmware_transfer. Wi-Fi types
+          are updated another way, not described here. What Telink opcode 0xc6
+          does on Cync is not known.
       dfu_mode:
         notes: "Not established. On stock Telink OTA a node keeps its name and address while it takes an image."
       recovery:
         interrupted: "unknown"
-        notes: "Not established for Cync."
-      verification: "hypothesis"
+        notes: >
+          Not established for Cync. No stock image is available to restore a
+          node, and no replacement firmware is known to work on any Cync board.
+      verification: "reported"
       notes: >
         A firmware update may change the mesh behaviour this spec relies on,
         and nothing documents a rollback. A control client must never write
@@ -739,7 +794,8 @@ local_access:
     - "Brightness, white colour temperature and RGB on capable bulbs"
     - "Status reports for every node, including changes made elsewhere"
   not_covered:
-    - "Cync Wi-Fi cloud/LAN path (needs a cloud-impersonating LAN server and DNS override)"
+    - "Cync Wi-Fi cloud/LAN path (the vendor app is configured with cm.gelighting.com, TCP port 23779; local use needs a cloud-impersonating LAN server and DNS override)"
+    - "Newer single-chip Wi-Fi types, unless one is shown to join the Telink mesh (the vendor app marks nearly all of them as Bluetooth SIG mesh)"
     - "Adding new devices, groups, scenes, schedules and firmware update"
     - "Motion and ambient-light sensors, fans and multi-element devices"
   notes: "Needs a one-time export of the mesh credentials from the owner's account; see setup.credentials.notes for when that is no longer possible."
@@ -782,7 +838,7 @@ evidence:
     - type: "app_analysis"
       artifact: "Cync Android app com.ge.cbyge 6.20.0.54634"
       sha256: "3d57c08b5c180bf7872c91186a78dc60e2684fb92796feb78ac9163bf33ec06c"
-      description: "Static reading 2026-12-28: company id, record position, device-type byte and Wi-Fi address in a scan result; the mesh name as the advertised name; the default login."
+      description: "Static reading 2026-12-28: company id, record position, device-type byte and Wi-Fi address in a scan result; the mesh name as the advertised name; the default login. Static reading 2026-12-30: chips and mesh kind declared per device type; the firmware check and the image packets."
   documentation_review: >
     Reviewed 2026-11-29. The crypto was checked line by line across dimond,
     cync2mqtt, AwoX and telinkpp, which agree. Every vector in
@@ -790,7 +846,7 @@ evidence:
     from the stated rules with a stdlib AES checked against FIPS-197.
   open_questions: >
     Whether a real node's advertisement matches what the vendor app expects;
-    whether the 0xda query gets a 0xdb reply; Cync group ids; how firmware is delivered; whether the login reply's bytes 9-16 are a device proof.
+    whether the 0xda query gets a 0xdb reply; Cync group ids; whether a node verifies an image beyond the packet CRC, and what it does after an interrupted transfer; whether newer single-chip Wi-Fi types join the Telink mesh; whether the login reply's bytes 9-16 are a device proof.
 
 remaining_unknowns:
   - "The advertisement layout comes from how the vendor app reads one; no capture of a real node confirms it, and four bytes of the record are unexplained."
@@ -800,7 +856,8 @@ remaining_unknowns:
   - "Whether Cync answers opcode 0xda with a 0xdb reply, and that reply's layout."
   - "The kelvin range behind the 1-100 colour-temperature scale, per product."
   - "Whether a reset Cync bulb takes the app's default login (telink_mesh1 / 123) and then the generic Telink re-provisioning records."
-  - "How firmware reaches a node; whether ...1913 is used."
+  - "Whether a node verifies an image beyond the packet CRC, and what it does after an interrupted transfer."
+  - "Whether the types the vendor app marks as Bluetooth SIG mesh join or relay the Telink mesh, and what a login on one node reaches in a home that mixes both."
   - "Opcodes for sensors, fans, multi-element switches and scenes."
   - "Whether a node accepts a second central while the Cync app is connected."
   - "No Cync hardware was used by this project."

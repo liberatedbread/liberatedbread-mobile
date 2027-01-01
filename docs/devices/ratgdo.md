@@ -71,7 +71,22 @@ server for a first cut.
 ## Caveats
 
 - **Security+ 1.0** openers have no stop/position — expose those only for
-  Sec+ 2.0.
+  Sec+ 2.0. Security+ 1.0 builds (`secplusv1` in `project_name`) also have no
+  openings counter, paired-devices count, Learn switch or motor sensor.
+- **Dry-contact** builds (`drycontact` in `project_name`) have the door,
+  obstruction and a few housekeeping entities only: no light, remote lock-out,
+  motion or openings. Hide those controls there.
+- `_enc` in a `project_name` means a door-position encoder, not encryption.
+- **No factory reset in stock firmware.** No published ESPHome release image
+  contains a reset entity; `Safe mode boot` is a recovery boot, not a reset.
+- **Firmware uploads are open by default.** The web server accepts them at
+  `/update`, so without `web_server` auth anyone on the LAN can replace the
+  firmware.
+- **Wi-Fi setup varies by board.** Improv over USB serial works on every build,
+  Improv over BLE is on ESP32 builds only, and only some boards serve a Wi-Fi
+  form on their own setup AP.
+- Boards running the project's MQTT or HomeKit firmware are not found by this
+  spec: neither advertises `_esphomelib._tcp`.
 - Door commands move a heavy motorised door — confirm before sending and surface
   obstruction/state.
 

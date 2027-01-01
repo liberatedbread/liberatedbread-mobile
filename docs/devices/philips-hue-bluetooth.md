@@ -33,12 +33,19 @@ them.
 | Confidence | medium (open clients do it; not replayed) |
 
 1. Switch the light off and on again. It takes a new bond only for a while after
-   that.
+   that. On a Hue Go, hold the button on the bottom for 10 seconds until the
+   light blinks, then press it again. Unplug a smart plug and plug it back in.
 2. Stay within a metre and connect.
 3. Bond. There is no PIN. If the system asks for confirmation, accept.
 
 If the control values refuse to be read, there is no bond. The light may still
 belong to another phone or a voice assistant: reset it from there and try again.
+
+Signify's support article also gives resets that need no paired app: power-cycle
+the light, then within 30 minutes hold a Hue dimmer switch (top and bottom
+buttons) or a Tap dial switch (Setup button) close to it for at least 10 seconds,
+until the light flashes. The Hue app can also reset a light by the serial number
+printed on it. None of these has been tried by this project.
 
 ## Controls
 
@@ -52,7 +59,7 @@ All are in service `932c32bd-0000-47a2-835a-a8d455b859dd`.
 | `…0005` | Colour | CIE x and y, each × 65535, little-endian |
 | `…0007` | All of these, plus fades and effects | Type, length, value entries |
 
-White-only lights have no `0004` or `0005`. Subscribe to `0007`: every report
+White-only lights have no `0004` or `0005`. A smart plug is on and off only. Subscribe to `0007`: every report
 carries the whole state.
 
 ## Not known yet

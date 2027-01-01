@@ -33,14 +33,15 @@ device:
     - TP922 (deviceType 22, its own per-family BLE config in the app): service
       baaafff0-0001-4e6e-886a-57d347c919fe, write BAAAFFF1-…, notify
       BAAAFFF2-….
-    - TP940 (deviceType 24) and TempSpike TP960 (deviceTypes 30/31):
-      service 93bb7cab-eb14-c5a9-2354-a24f4df9330f with roles REVERSED —
+    - TP940 (deviceType 24), TempSpike TP96x/TP97x (deviceTypes 30/31)
+      and TP980 (deviceType 40): service 93bb7cab-eb14-c5a9-2354-a24f4df9330f with roles REVERSED —
       write = FF02, notify = FF01 — plus a read characteristic FF03.
     - TP426 infrared (deviceType 50): service
       0f86fff0-63e8-4762-9dfb-7b6fe113376a, write FFF1, notify FFF2.
-    - Default (all other deviceTypes, incl. TP920/TP25W and TP980,
-      the app's default BLE config): service 1086fff0-3343-4817-8bb2-b32206336ce8, write
-      FFF1, notify FFF2.
+    - Default (all other deviceTypes, incl. TP920/TP25W, the app's default
+      BLE config): service 1086fff0-3343-4817-8bb2-b32206336ce8, write
+      FFF1, notify FFF2. An earlier revision put TP980 here; the app's
+      bytecode sends TP980R to 93bb7cab-….
     Clients must identify the family (advertised name, per the app's scan
     config)
     before choosing a service; 1086FFF0 is the fallback, not the universal
@@ -53,9 +54,9 @@ device:
     offset 1. TP920/TP25W-family frames have NO 0xAA/0xFF wrapper and a
     trailing checksum that INCLUDES the opcode byte
     (the app's TP920 checksum helper); this family additionally expects a
-    fixed init handshake write (starting 01 09 8a 7a ...) plus a
-    timestamp-sync command 0x28 after connect (thermopro-cli
-    create_handshake_command). TP940, TP960 (TempSpike) and TP980 send raw
+    fixed init handshake write (01 09 8a 7a 13 b7 3e d6 8b 67 c2 a0) plus a
+    timestamp-sync command 0x28 after connect (see the TP920 / TP25W
+    variant). TP940, TP960 (TempSpike) and TP980 send raw
     opcode-prefixed frames with NO wrapper and NO checksum at all
     (the app's TP940, TP960 and TP980 command builders emit the opcode
     bytes as-is).
@@ -69,14 +70,15 @@ device:
     temperatures and battery voltage in BLE advertisement manufacturer data
     (company id prepended LE by the parser) — fully decodable without
     connecting (Bluetooth-Devices/thermopro-ble parser.py, actively
-    maintained). This is the cheapest integration path for those models and
+    maintained). Pick the layout by payload length, not by name: TP970
+    shares the TP96x layout. This is the cheapest integration path for those models and
     obviates most of the setup below. TWO DIFFERENT LAYOUTS EXIST; exact
     machine-readable contracts are in payload_formats:
-    - TP96x (7-byte payload, or 13 bytes with a reversed base-station MAC at
+    - TP96x and TP970 (7-byte payload, or 13 bytes with a reversed base-station MAC at
       7-12 to ignore): probe_index u8 @0, internal u16 LE @1, battery mV
       u16 LE @3, ambient u16 LE @5. Both temperatures are integer °C with a
       -30 offset (raw - 30), NOT °F.
-    - TP97x (23-byte payload): probe_index u8 @0, ambient u16 LE @1,
+    - 23-byte payload (the parser attributes it to TP972): probe_index u8 @0, ambient u16 LE @1,
       battery mV u16 LE @3, three float32 LE internal temperatures
       (tip/center/end) @5/@9/@13, and three ignored u16 fields @17/@19/@21.
       The internal floats are °F + 54: celsius = (raw - 54 - 32) * 5/9.
@@ -107,6 +109,10 @@ device:
 
     ThermoPro is rebranding to "TempPro" (announced ~April 2026; temppro.com);
     the app already references both buythermopro.com and temppro.com.
+
+    FCC grantee: Shenzhen ECare Electronics Co., Ltd. (2AATP), with IDs
+    2AATP-TP-25, 2AATP-TP961, 2AATP-TP962, 2AATP-TP970, 2AATP-TP980PB and
+    2AATP-TP960B.
 
   identification:
     # The vendor app's scan config compares exact names. Broad TP9/TP2/P9
@@ -170,12 +176,13 @@ device:
           Scan for the advertised name (TP940R, TP980R, TP960R, Thermopro,
           SmartBBQ, ... per the app's scan config), identify the family from the
           name, connect to the family's service (see the five configs in
-          device.notes — 1086FFF0-… is only the default for TP920/TP980 and
-          others, write FFF1 / notify FFF2; TP940/TP960 use
+          device.notes — 1086FFF0-… is only the default for TP920 and
+          others, write FFF1 / notify FFF2; TP940/TP960/TP980 use
           93bb7cab-… with write FF02 / notify FF01; TP9012-family uses
           0B863E05-…), enable notifications, and — on the TP920/TP25W/TP904
-          family — write the fixed handshake (01 09 8a 7a ...) plus
-          timestamp sync (command 0x28) before issuing commands.
+          family — write the fixed handshake (01 09 8a 7a 13 b7 3e d6 8b 67 c2 a0) plus
+          timestamp sync (command 0x28; the app skips it on TP903/TP904)
+          before issuing commands.
         verified: false
         ble:
           pairing_required: false
@@ -189,37 +196,62 @@ device:
           - action: Exchange commands in the family's framing (0xAA|payload|checksum|0xFF only on TP9012; checksum-including-opcode on TP920; raw opcodes on TP940/TP960/TP980) — or, on TempSpike models, just parse the advertisements.
             actor: client
     factory_reset:
-      applicable: false
+      applicable: true
       confidence: low
       effect: >
-        No factory reset is documented for the probe or its transmitter, and
-        there is little for one to clear: the pair holds no credentials and no
-        bond, and the probe is a sealed wireless unit that charges in its
-        transmitter. Removing the probe from the transmitter and re-seating it
-        is the only state change available.
+        Resets the booster (the base station). The vendor leaflets do not say
+        what is cleared.
       description: >
-        `false` rather than `unknown`, but with low confidence, and the
-        distinction is worth stating: the answer here is that the vendor
-        documents no reset and the hardware exposes no control that could be
-        one, not that a reset was found and ruled out. If a TempSpike ever
-        turns out to have a service gesture, this should become `true`.
+        The current vendor leaflets document a booster reset for TP960, TP962
+        and TP970, and the TP980 leaflet labels a RESET control without
+        explaining it. None has been tried here. An earlier revision of this
+        spec said no reset existed; that was wrong. No reset is known for the
+        TP9012, TP920 or TP940 families.
 
-        The pairing between the probe and its own transmitter is a separate
-        matter from the BLE link this spec documents, and re-seating the probe
-        in the transmitter is what re-establishes it.
+        Pairing a probe to its booster is a separate matter from both the
+        reset and the BLE link this spec documents: the TP960 and TP970
+        leaflets give a 3-second hold of the same S button for it, so a hold
+        released early pairs instead of resetting.
+      procedures:
+        - name: "Hold the booster's S button (TP960, TP970)"
+          verified: false
+          basis: "Vendor leaflets for TP960 and TP970 (2026 editions)."
+          applies_to: ["TP960 (TempSpike)"]
+          hold_seconds: 10
+          steps:
+            - action: "Press and hold the S button on the booster for 10 seconds."
+              actor: user
+        - name: "Remove both probes, then hold the S button (TP962)"
+          verified: false
+          basis: "Vendor leaflet for TP962 (2026 edition), offered for a booster that will not connect or shows no probe temperatures."
+          applies_to: ["TP962 / TP968 (TempSpike variants)"]
+          hold_seconds: 10
+          steps:
+            - action: "Take both probes out of the booster."
+              actor: user
+            - action: "Press and hold the S button on the booster for 10 seconds."
+              actor: user
+        - name: "RESET control on the back of the booster (TP980)"
+          verified: false
+          basis: "Labelled in the feature drawing of the vendor's TP980 leaflet (2026 edition), which gives no press duration and no effect."
+          applies_to: ["TP980"]
+          description: "How long to press it, and what it does, are not documented."
+          steps:
+            - action: "Press the RESET control on the back of the booster."
+              actor: user
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
       notes: >
         Nothing binds the thermometer to a BLE client: no keys, no pairing, no
         account. Switching controllers is scanning and connecting from the new
-        one. (The WiFi families — TP980 and TP920/TP25W — additionally hold
+        one. (The WiFi families — TP980 and TP922/TP923/TP924 — additionally hold
         WiFi credentials and a vendor-cloud binding for their uplink — that
         binding is between the device and the cloud, not the BLE client.)
     credentials:
       wifi_passphrase_protection: unknown
       stored_on_device:
-        - "WiFi families (TP980, TP920/TP25W): WiFi credentials + 18-char device id (did) / cloud binding"
+        - "WiFi families (TP980, TP922/TP923/TP924): WiFi credentials + 18-char device id (did) / cloud binding"
       issued_to_client: []
       notes: >
         No credential protects the BLE link itself — any central can connect
@@ -228,11 +260,13 @@ device:
         opcodes decimal 80-84 = 0x50-0x54 (an earlier revision of this spec
         wrote "0x80-0x84", confusing decimal with hex) for
         wifi-scan/wifi-connect/wifi-check and cloud binding, returning the WiFi
-        MAC, an 18-char device did and the bound-user field; the TP920/TP25W
-        family has the same capability on opcodes 0x60-0x67 (writes: scan-wifi
+        MAC, an 18-char device did and the bound-user field; TP922/TP923/TP924
+        (service baaafff0-…, TP920-style frames) have the same capability on
+        opcodes 0x60-0x67, which the app never sends to a TP920 or TP25 as an
+        earlier revision claimed (writes: scan-wifi
         0x60, connect-wifi 0x62, check-wifi 0x63, unbind 0x64, check-did 0x66;
         notifications: wifi-scan-return 0x61, wifi-connect-return 0x63/0x67,
-        bound-notification 0x65, check-did-return 0x66 — from the app's TP920
+        bound-notification 0x65, check-did-return 0x66 — from the app's
         command and parse code). Unlike the TP980 set, no decimal/hex
         confusion applies to these: the literals in the app are decimal
         96-103, which equal hex 0x60-0x67 exactly as written here. The
@@ -256,7 +290,8 @@ device:
       required: false
   variants:
     - model: TP9012
-      description: Basic 2-probe BBQ thermometer (app code family — "TP9012" may be an internal/OEM designation; no retail page found)
+      description: >-
+        Basic 2-probe BBQ thermometer (app code family — "TP9012" may be an internal/OEM designation; no retail page found). The app maps the scan names TP901 (1 probe) and TP902 (2 probes) to it, unless the first advertised service UUID is 1086fff0-3343-4817-8bb2-b32206336ce8, in which case the unit is a newer TP901/TP902 and belongs to the TP920 / TP25W family.
       probe_count: 2
       temperature_encoding: nibbles
       temperature_encoding_detail: "(byteHigh << 4) + byteLow °C — the app's TP9012 probe-temperature decoder, NO /10. Sentinels: 0xFF,0x9C → -999.0; 0xDD,0xDD → -100.0; 0xEE,0xEE → 666.0"
@@ -302,6 +337,63 @@ device:
             size: 1
             name: alarm_flags
 
+    - model: TP920 / TP25W
+      description: >-
+        Wired-probe Bluetooth BBQ thermometers on the default 1086fff0
+        service (scan names Thermopro, TP25, TP903, TP904, TP910, TP920,
+        TP930, TP938, TP939, P900, and the newer TP901/TP902 that advertise
+        1086fff0). One to four probes, by model code.
+      temperature_encoding: bcd
+      temperature_encoding_detail: >
+        Two bytes, high then low: °C = ((b1 >> 4) & 0x07)*100 +
+        (b1 & 0x0F)*10 + (b2 >> 4) + (b2 & 0x0F)*0.1, negated when bit 0x80
+        of b1 is set. Example: 02 57 = 25.7 °C, 82 57 = -25.7 °C. Sentinels:
+        0xFF,0xFF → -999.0; 0xDD,0xDD → -100.0; 0xEE,0xEE → 666.0. This is
+        not TP940's sign and sentinel scheme. Neither the app's
+        parser nor thermopro-cli converts by the unit byte: both take the
+        wire value as °C.
+      command_opcodes:
+        - {code: 0x01, name: HANDSHAKE, description: "Init frame, and the model reply"}
+        - {code: 0x20, name: SET_UNIT, description: "Set the display unit: 0x0C = C, 0x0F = F"}
+        - {code: 0x23, name: SET_PROBE_TARGET, description: "Set one probe's target temperature or range"}
+        - {code: 0x24, name: READ_PROBE_TARGET, description: "Read one probe's target setting"}
+        - {code: 0x25, name: READ_TEMPERATURES, description: "Read current temperatures"}
+        - {code: 0x26, name: READ_UNIT_AND_BATTERY, description: "Read the display unit and battery"}
+        - {code: 0x27, name: STOP_ALARM, description: "Stop a sounding alarm"}
+        - {code: 0x28, name: SYNC_TIME, description: "Set the clock"}
+        - {code: 0x30, name: TEMPERATURE_REPORT, description: "Pushed temperatures; acknowledge with 30 00 30"}
+        - {code: 0x32, name: TARGETS_CHANGED, description: "Pushed target settings for probes 1 and 2; the app writes the received frame back"}
+        - {code: 0x41, name: READ_VERSION, description: "Read firmware version and model code"}
+        - {code: 0xE0, name: ERROR, description: "Error notification; the app disconnects on it"}
+      protocol_notes: |
+        Reported: static analysis of the vendor app (parsers, command builders
+        and bytecode) plus the open thermopro-cli client; not run here.
+        Frame, both directions: opcode u8 | payload length u8 | payload |
+        checksum u8, where checksum = sum of all preceding bytes & 0xFF.
+        Commands are on 1086fff1; reply layouts are the TP920_* entries in
+        payload_formats.
+        Sequence: subscribe to 1086fff2; write the handshake; on the 0x01
+        reply write 41 00 41; on the 0x41 reply write the time sync; on the
+        0x28 reply write the unit. The app skips the time sync for model
+        codes 0x25/0x55 (TP903) and 0x26/0x56 (TP904), for a model code it
+        does not know, and for legacy 4-probe units of version 2.1 or below.
+        The handshake is always the same frame. Bytes 5-10 are table lookups
+        keyed by bytes 2-4, which the app draws from a generator with a
+        constant seed.
+        Model code → probes: 0x02 → 2, 0x04 → 4 (TP930), 0x06 → 2 (TP910),
+        0x12 → 2, 0x14 → 4, 0x21/0x53 → 1 (newer TP901), 0x22/0x54 → 2
+        (newer TP902), 0x24 → 4, 0x25/0x55 → 1 (TP903), 0x26/0x56 → 2
+        (TP904), 0x32 → 2 (P900), 0x41 → 1 (TP938), 0x43 → 3 (TP939),
+        0x52/0x58 → 2 (TP920), 0x62 → TP922/TP924 (2) or TP923 (1). The app
+        accepts the codes 0x53-0x56 and 0x58 only in the 0x41 reply. 0x62
+        units use this framing on service baaafff0.
+        WHERE THE PROBE TEMPERATURES SIT DEPENDS ON THE MODEL CODE. On the
+        2-probe codes 0x02, 0x06, 0x12 and 0x52/0x58, which include TP910 and
+        TP920, use the TP920_*_Spaced layouts; everything else is contiguous.
+        thermopro-cli reads 0x30 byte 4 as a probe count with 0 meaning 4;
+        the app reads it as alarm flags and takes the count from the model
+        code.
+
     - model: TP940
       description: 4-probe (+ambient slot) BBQ thermometer with meat temperature settings
       probe_count: 4
@@ -333,7 +425,10 @@ device:
         TP9012 formula (100 − 33×raw).
 
     - model: TP960 (TempSpike)
-      description: TempSpike wireless single-probe spike + base station — the current retail focus (scan names TP960R, TP960W, I61, I61W)
+      description: >-
+        TempSpike wireless single-probe spike + base station — the current
+        retail focus. Sold as TP960 "TempSpike CORE" and TP970 "TempSpike
+        Plus" (scan names TP960R, TP960W, I61, I61W, TP965R, TP970R, TP973R)
       probe_count: 1
       temperature_encoding: u16le_minus_30
       temperature_encoding_detail: >
@@ -366,10 +461,13 @@ device:
         (see device.notes), not either connected-mode conversion.
 
     - model: TP962 / TP968 (TempSpike variants)
-      description: TempSpike multi-probe variants (scan names TP962R, TP963, TP965R, TP966R)
+      description: >-
+        TempSpike multi-probe variants. TP962 is sold as "TempSpike PLUS",
+        a name the TP970 also carries (scan names TP962R, TP963, TP966R,
+        TP971R, TP972R; TP971S and TP972S use the TP968 parser)
       probe_count: 2
       temperature_encoding: u16le_minus_30
-      temperature_encoding_detail: "Same u16 LE − 30 °C encoding as TP960 (per the app's TP962/TP968 parsers); sentinel 0xFF,0xFF → -999.9."
+      temperature_encoding_detail: "Same u16 LE − 30 °C encoding as TP960 (per the app's TP962/TP968 parsers); sentinel 0xFF,0xFF → -999.9. Exception: on TP971S/TP972S opcodes 0x11 and 0x20 carry TP980-style float32 LE Fahrenheit+54 values, see protocol_notes."
       features:
         - passive_advertisement_decoding
         - sequential_multi_probe_read
@@ -383,9 +481,17 @@ device:
         0x19 temp unit change, 0x1A probe color check. Base-station/box
         battery uses byte 1 × 33 percent as on TP960; probe millivolt bands
         remain separate.
+        TP971S/TP972S only: 0x11 (temperature return, not a low-battery
+        frame) and 0x20 (temperature auto-return) use the TP980 offsets and
+        Fahrenheit+54 floats, i.e. payload_formats.TP980_TempReturn and
+        TP980_TempAutoReturn. Their 0x10 frame stays u16 LE − 30.
 
     - model: TP980
-      description: Pro-grade 4-probe thermometer with history upload and WiFi uplink (TP980/TP980W sold as Wi-Fi + Bluetooth models)
+      description: >-
+        Pro-grade 4-probe thermometer with history upload and WiFi uplink
+        (TP980/TP980W sold as Wi-Fi + Bluetooth models; scan name TP980R).
+        Named "TempSpike Pro" in the FCC manual and "TempSpike ELITE" on the
+        current vendor leaflet
       probe_count: 4
       temperature_encoding: float32le_and_u16le_fahrenheit_plus_54
       temperature_encoding_detail: >
@@ -402,6 +508,7 @@ device:
         - sequential_multi_probe_read
         - wifi_uplink_and_cloud_binding
       protocol_notes: |
+        Service 93bb7cab-…, write FF02 / notify FF01, as on TP960.
         History upload: multi-chunk transfer with a first frame (opcode 0x02)
         and continuation frames, 6 bytes/record. Probe reading uses the
         sequential per-probe target-temp / read-next-probe state machine.
@@ -418,7 +525,7 @@ device:
 payload_formats:
   TP96x_Advertisement:
     description: >
-      Seven-byte TP96x manufacturer-data payload; a 13-byte variant appends
+      Seven-byte TP96x manufacturer-data payload, shared by TP970; a 13-byte variant appends
       the reversed base-station MAC at bytes 7-12. All multibyte values are
       little-endian. Layout from the open parser and app review (reported).
     fields:
@@ -433,7 +540,10 @@ payload_formats:
 
   TP97x_Advertisement:
     description: >
-      Twenty-three-byte TP97x manufacturer-data payload. The three internal
+      Twenty-three-byte manufacturer-data payload, which the open parser
+      attributes to TP972. It does not cover all of TP97x: TP970 sends the
+      TP96x_Advertisement layout, so choose by payload length, not by name.
+      The three internal
       temperatures are float32 LE Fahrenheit+54; ambient is a separate integer
       u16 LE Fahrenheit+54 value, NOT a float. All multibyte integers are LE.
       The reference converts ambient to °C, rounds to one decimal place, then
@@ -454,7 +564,7 @@ payload_formats:
       - "battery_percent = clamp(52.317286 * tanh(battery_voltage / 273.624277936 - 8.76485439394) + 51.06925, 0, 100)."
 
   TP980_TempReturn:
-    description: "Opcode 0x11 notification, at least 17 bytes: scalar u16 Fahrenheit+54 plus three float32 LE Fahrenheit+54 temperatures and probe battery (reported)."
+    description: "TP980 (also TP971S/TP972S) opcode 0x11 notification, at least 17 bytes: scalar u16 Fahrenheit+54 plus three float32 LE Fahrenheit+54 temperatures and probe battery (reported)."
     fields:
       - {name: "opcode", offset: 0, length: 1, type: "uint8", values: {17: "temperature return"}}
       - {name: "scalar_temperature", offset: 1, length: 2, type: "uint16", endianness: "little", unit: "C", scale: 0.5555555555555556, value_offset: -47.77777777777778, description: "0xFFFF = unavailable; otherwise °C = (raw - 86) * 5/9."}
@@ -467,7 +577,7 @@ payload_formats:
       - "Scalar 0xFFFF is unavailable. Any scalar or float whose converted value is <= -30 °C is unavailable, not a measurement."
 
   TP980_TempAutoReturn:
-    description: "Opcode 0x20 notification, at least 18 bytes; scalar and float offsets differ from 0x11 and must not be shared (reported)."
+    description: "TP980 (also TP971S/TP972S) opcode 0x20 notification, at least 18 bytes; scalar and float offsets differ from 0x11 and must not be shared (reported)."
     fields:
       - {name: "opcode", offset: 0, length: 1, type: "uint8", values: {32: "temperature auto-return"}}
       - {name: "probe_index", offset: 1, length: 1, type: "uint8", description: "Probe index reported by auto-return; numbering base is not asserted."}
@@ -494,23 +604,173 @@ payload_formats:
     parse_rules:
       - "battery_percent = 0 if byte_1 > 0 else 100."
 
+  TP920_ConnectReply:
+    description: "Opcode 0x01 reply to the handshake (reported)."
+    fields:
+      - {name: "opcode", offset: 0, length: 1, type: "uint8", values: {1: "connect reply"}}
+      - {name: "payload_length", offset: 1, length: 1, type: "uint8", description: "1 marks the legacy 4-probe form, which carries no model code."}
+      - {name: "accepted", offset: 2, length: 1, type: "uint8", values: {10: "accepted"}, description: "The app disconnects on any other value."}
+      - {name: "model_code", offset: 3, length: 1, type: "uint8", description: "Absent when payload_length is 1. Codes are listed in the TP920 / TP25W variant."}
+    parse_rules:
+      - "On accepted = 0x0A, write the version read 41 00 41."
+
+  TP920_VersionReply:
+    description: "Opcode 0x41 reply to 41 00 41 (reported)."
+    fields:
+      - {name: "opcode", offset: 0, length: 1, type: "uint8", values: {65: "version"}}
+      - {name: "payload_length", offset: 1, length: 1, type: "uint8", description: "2 marks the legacy 4-probe form, which carries no model code."}
+      - {name: "version", offset: 2, length: 1, type: "uint8", description: "High nibble . low nibble: 0x21 is version 2.1."}
+      - {name: "model_code", offset: 4, length: 1, type: "uint8", description: "Absent when payload_length is 2. Codes are listed in the TP920 / TP25W variant."}
+
+  TP920_TempReport:
+    description: "Opcode 0x30 notification, contiguous layout: every model code except 0x02, 0x06 (TP910), 0x12 and 0x52/0x58 (TP920) (reported)."
+    fields:
+      - {name: "opcode", offset: 0, length: 1, type: "uint8", values: {48: "temperature report"}}
+      - {name: "battery", offset: 2, length: 1, type: "uint8", unit: "%", description: "Shown as percent by the open client; the app stores the raw byte."}
+      - {name: "display_unit", offset: 3, length: 1, type: "uint8", values: {12: "C", 15: "F"}}
+      - {name: "alarm_flags", offset: 4, length: 1, type: "uint8", description: "Alarm flags, not a probe count. The bit meanings are not established."}
+      - {name: "probe_1_temperature", offset: 5, length: 2, type: "bytes", unit: "C", description: "BCD °C, decoded as in the TP920 / TP25W variant."}
+      - {name: "probe_2_temperature", offset: 7, length: 2, type: "bytes", unit: "C", description: "BCD °C, decoded as in the TP920 / TP25W variant. Present when the model has 2 or more probes."}
+      - {name: "probe_3_temperature", offset: 9, length: 2, type: "bytes", unit: "C", description: "BCD °C, decoded as in the TP920 / TP25W variant. Present when the model has 3 or more probes."}
+      - {name: "probe_4_temperature", offset: 11, length: 2, type: "bytes", unit: "C", description: "BCD °C, decoded as in the TP920 / TP25W variant. Present when the model has 4 or more probes."}
+    parse_rules:
+      - "Acknowledge every 0x30 by writing 30 00 30. Take the probe count from the model code."
+
+  TP920_TempReport_Spaced:
+    description: "Opcode 0x30 notification on the 2-probe model codes 0x02, 0x06 (TP910), 0x12 and 0x52/0x58 (TP920) (reported)."
+    fields:
+      - {name: "opcode", offset: 0, length: 1, type: "uint8", values: {48: "temperature report"}}
+      - {name: "battery", offset: 2, length: 1, type: "uint8", unit: "%", description: "Shown as percent by the open client; the app stores the raw byte."}
+      - {name: "display_unit", offset: 3, length: 1, type: "uint8", values: {12: "C", 15: "F"}}
+      - {name: "alarm_flags", offset: 4, length: 1, type: "uint8", description: "Alarm flags, not a probe count. The bit meanings are not established."}
+      - {name: "probe_1_temperature", offset: 7, length: 2, type: "bytes", unit: "C", description: "BCD °C, decoded as in the TP920 / TP25W variant."}
+      - {name: "probe_2_temperature", offset: 11, length: 2, type: "bytes", unit: "C", description: "BCD °C, decoded as in the TP920 / TP25W variant."}
+    parse_rules:
+      - "Acknowledge every 0x30 by writing 30 00 30. Take the probe count from the model code."
+      - "Bytes 5-6 and 9-10 are not read by the app; their meaning is not established."
+
+  TP920_CurrentTemps:
+    description: "Opcode 0x25 reply to 25 00 25, contiguous layout: every model code except 0x02, 0x06 (TP910), 0x12 and 0x52/0x58 (TP920). One byte earlier than 0x30 (reported)."
+    fields:
+      - {name: "opcode", offset: 0, length: 1, type: "uint8", values: {37: "current temperatures"}}
+      - {name: "alarm_flags", offset: 3, length: 1, type: "uint8", description: "Alarm flags. The bit meanings are not established."}
+      - {name: "probe_1_temperature", offset: 4, length: 2, type: "bytes", unit: "C", description: "BCD °C, decoded as in the TP920 / TP25W variant."}
+      - {name: "probe_2_temperature", offset: 6, length: 2, type: "bytes", unit: "C", description: "BCD °C, decoded as in the TP920 / TP25W variant. Present when the model has 2 or more probes."}
+      - {name: "probe_3_temperature", offset: 8, length: 2, type: "bytes", unit: "C", description: "BCD °C, decoded as in the TP920 / TP25W variant. Present when the model has 3 or more probes."}
+      - {name: "probe_4_temperature", offset: 10, length: 2, type: "bytes", unit: "C", description: "BCD °C, decoded as in the TP920 / TP25W variant. Present when the model has 4 or more probes."}
+
+  TP920_CurrentTemps_Spaced:
+    description: "Opcode 0x25 reply on the 2-probe model codes 0x02, 0x06 (TP910), 0x12 and 0x52/0x58 (TP920) (reported)."
+    fields:
+      - {name: "opcode", offset: 0, length: 1, type: "uint8", values: {37: "current temperatures"}}
+      - {name: "alarm_flags", offset: 3, length: 1, type: "uint8", description: "Alarm flags. The bit meanings are not established."}
+      - {name: "probe_1_temperature", offset: 6, length: 2, type: "bytes", unit: "C", description: "BCD °C, decoded as in the TP920 / TP25W variant."}
+      - {name: "probe_2_temperature", offset: 10, length: 2, type: "bytes", unit: "C", description: "BCD °C, decoded as in the TP920 / TP25W variant."}
+
+  TP920_UnitAndBattery:
+    description: "Opcode 0x26 reply to 26 00 26 (reported)."
+    fields:
+      - {name: "opcode", offset: 0, length: 1, type: "uint8", values: {38: "unit and battery"}}
+      - {name: "display_unit", offset: 2, length: 1, type: "uint8", values: {12: "C", 15: "F"}}
+      - {name: "battery", offset: 4, length: 1, type: "uint8", unit: "%", description: "Same raw battery byte as in 0x30."}
+
+  TP920_ProbeTarget:
+    description: "Opcode 0x24 reply: one probe's target setting (reported)."
+    fields:
+      - {name: "opcode", offset: 0, length: 1, type: "uint8", values: {36: "probe target"}}
+      - {name: "probe", offset: 2, length: 1, type: "uint8", description: "Probe number, counted from 1."}
+      - {name: "target_type", offset: 3, length: 1, type: "uint8", description: "0 = no target, 1-127 = one target temperature, 128-255 = a range."}
+      - {name: "max_temperature", offset: 4, length: 2, type: "bytes", unit: "C", description: "The target, or the top of a range. BCD °C, decoded as in the TP920 / TP25W variant."}
+      - {name: "min_temperature", offset: 6, length: 2, type: "bytes", unit: "C", description: "Bottom of a range; read only when target_type is 128 or more. BCD °C, decoded as in the TP920 / TP25W variant."}
+
+  TP920_TargetsChanged:
+    description: "Opcode 0x32 notification: target settings for probes 1 and 2 (reported)."
+    fields:
+      - {name: "opcode", offset: 0, length: 1, type: "uint8", values: {50: "targets changed"}}
+      - {name: "probe_1_target_type", offset: 2, length: 1, type: "uint8", description: "As TP920_ProbeTarget.target_type."}
+      - {name: "probe_1_max_temperature", offset: 3, length: 2, type: "bytes", unit: "C", description: "BCD °C, decoded as in the TP920 / TP25W variant."}
+      - {name: "probe_1_min_temperature", offset: 5, length: 2, type: "bytes", unit: "C", description: "Read only for a range. BCD °C, decoded as in the TP920 / TP25W variant."}
+      - {name: "probe_2_target_type", offset: 7, length: 1, type: "uint8", description: "As TP920_ProbeTarget.target_type."}
+      - {name: "probe_2_max_temperature", offset: 8, length: 2, type: "bytes", unit: "C", description: "BCD °C, decoded as in the TP920 / TP25W variant."}
+      - {name: "probe_2_min_temperature", offset: 10, length: 2, type: "bytes", unit: "C", description: "Read only for a range. BCD °C, decoded as in the TP920 / TP25W variant."}
+    parse_rules:
+      - "The app answers by writing the received frame back unchanged."
+
 services:
-  # DEFAULT family config (the app's default BLE config) — TP920/TP25W, TP980 and all
+  # DEFAULT family config (the app's default BLE config) — TP920/TP25W and all
   # deviceTypes without a dedicated config. NOT universal: the TP9012,
-  # TP922, TP940/TP960 and TP426 families below use different UUIDs.
+  # TP922, TP940/TP960/TP980 and TP426 families below use different UUIDs.
   - uuid: "1086fff0-3343-4817-8bb2-b32206336ce8"
-    name: ThermoPro Vendor Service (default — TP920/TP25W, TP980, others)
+    name: ThermoPro Vendor Service (default — TP920/TP25W, others)
     characteristics:
       - uuid: "1086fff1-3343-4817-8bb2-b32206336ce8"
         name: Command Write
         properties: ["write"]
         description: >
-          Client → device command channel. Framing is per-family: on TP920
-          frames carry a trailing checksum that INCLUDES the opcode (no
-          0xAA/0xFF wrapper); on TP980 frames are raw opcode bytes with no
-          checksum. This is a custom vendor service — NOT the BLE Mesh
+          Client → device command channel for the TP920/TP25W family. Frames
+          carry a trailing checksum that INCLUDES the opcode (no 0xAA/0xFF
+          wrapper). This is a custom vendor service — NOT the BLE Mesh
           Proxy service (that would be 0x1828); there is no mesh anywhere
           in this product.
+        commands:
+          handshake:
+            description: "Fixed init frame, written once after subscribing to notifications."
+            value: [0x01, 0x09, 0x8a, 0x7a, 0x13, 0xb7, 0x3e, 0xd6, 0x8b, 0x67, 0xc2, 0xa0]
+            notes: "The app sends exactly this frame every time. Answered by an 0x01 notification."
+            verification: "reported"
+          read_version:
+            description: "Read firmware version and model code."
+            value: [0x41, 0x00, 0x41]
+            verification: "reported"
+          sync_time:
+            description: "Set the clock. Sent after the version reply."
+            template: [0x28, 0x04, "{device_time}", "{checksum}"]
+            parameters:
+              device_time: {type: "uint32", endianness: "big", unit: "s", description: "Unix time minus 1577808000. The epoch is 2019-12-31T16:00:00Z, which is midnight on 2020-01-01 at UTC+8, not at UTC."}
+              checksum: {type: "uint8", auto: "checksum", checksum_start: 0, description: "Sum of every byte before it."}
+            verification: "reported"
+          set_unit_celsius:
+            description: "Show Celsius on the device."
+            value: [0x20, 0x01, 0x0c, 0x2d]
+            verification: "reported"
+          set_unit_fahrenheit:
+            description: "Show Fahrenheit on the device."
+            value: [0x20, 0x01, 0x0f, 0x30]
+            verification: "reported"
+          read_temperatures:
+            description: "Read current temperatures."
+            value: [0x25, 0x00, 0x25]
+            verification: "reported"
+          read_unit_and_battery:
+            description: "Read the display unit and battery."
+            value: [0x26, 0x00, 0x26]
+            verification: "reported"
+          stop_alarm:
+            description: "Stop a sounding alarm."
+            value: [0x27, 0x00, 0x27]
+            verification: "reported"
+          acknowledge_temperature_report:
+            description: "Acknowledge an 0x30 temperature report."
+            value: [0x30, 0x00, 0x30]
+            verification: "reported"
+          read_probe_target:
+            description: "Read one probe's target setting."
+            template: [0x24, 0x01, "{probe}", "{checksum}"]
+            parameters:
+              probe: {type: "uint8", min: 1, max: 4, description: "Probe number, counted from 1."}
+              checksum: {type: "uint8", auto: "checksum", checksum_start: 0, description: "Sum of every byte before it."}
+            verification: "reported"
+          set_probe_target:
+            description: "Set one probe's target temperature or range."
+            template: [0x23, 0x06, "{probe}", "{target_type}", "{max_temperature}", "{min_temperature}", "{checksum}"]
+            parameters:
+              probe: {type: "uint8", min: 1, max: 8, description: "Probe number, counted from 1."}
+              target_type: {type: "uint8", min: 0, max: 255, description: "0 = clear the target, 1-127 = one target temperature, 128-255 = a range."}
+              max_temperature: {type: "bytes", min_length: 2, max_length: 2, description: "The target, or the top of a range. BCD °C as in the TP920 / TP25W variant; ff ff when target_type is 0."}
+              min_temperature: {type: "bytes", min_length: 2, max_length: 2, description: "Bottom of a range, same BCD; 00 00 for one target, ff ff when target_type is 0."}
+              checksum: {type: "uint8", auto: "checksum", checksum_start: 0, description: "Sum of every byte before it."}
+            notes: "The app sends type 10 for a single target. Legacy 4-probe units (no model code, version 2.1 or below) take twice the probe number: 2, 4, 6, 8."
+            verification: "reported"
       - uuid: "1086fff2-3343-4817-8bb2-b32206336ce8"
         name: Notification
         properties: ["notify"]
@@ -548,10 +808,11 @@ services:
         properties: ["notify"]
         description: "Device → client notifications."
 
-  # TP940 (deviceType 24) and TempSpike TP960 (deviceTypes 30/31) —
+  # TP940 (deviceType 24), TempSpike TP96x/TP97x (deviceTypes 30/31) and
+  # TP980 (deviceType 40) —
   # write/notify roles are REVERSED relative to the other families.
   - uuid: "93bb7cab-eb14-c5a9-2354-a24f4df9330f"
-    name: ThermoPro TP940 / TempSpike TP960 Service
+    name: ThermoPro TP940 / TempSpike TP960 / TP980 Service
     characteristics:
       - uuid: "0000ff02-0000-1000-8000-00805f9b34fb"
         name: Command Write
@@ -703,4 +964,4 @@ helpful_urls:
     url: "https://www.manualslib.com/products/Thermopro-Tp960-13097163.html"
     kind: "manual"
     description: >
-      Vendor manuals for the TempSpike. They document setup and the probe-in-charger pairing, and no factory reset — which is the basis for this spec's `applicable: false`.
+      Vendor manuals for the TempSpike. They document setup and the probe-in-charger pairing. The booster reset in `factory_reset` comes from the vendor's newer 2026 leaflets, not from these.

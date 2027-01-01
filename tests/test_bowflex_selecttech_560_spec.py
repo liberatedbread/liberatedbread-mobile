@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Independent checks of the BowFlex SelectTech 560 spec (stdlib + yaml only).
 
-The spec carries no byte formats, so there is no codec to transcribe. What it
-does state as fact is checked here from first principles:
+The spec's value formats and commands come from static analysis of the vendor
+app and have never been tried on a sensor. The checks here:
 
 - every UUID is canonical lowercase and the GATT table is the thirteen
   characteristics on one vendor service;
@@ -10,8 +10,11 @@ does state as fact is checked here from first principles:
   standard library's ``uuid`` module, including the claim that the
   challenge-key characteristic is about fourteen months newer than the rest;
 - the 16 weight steps are internally consistent (lb to kg);
-- nothing in the spec invents an opcode, parser or entity, and no vendor
-  codename survives in the spec or its page.
+- the formats and commands are exactly those the app decodes and sends, every
+  command is advanced and only "reported", and the characteristics the app
+  never uses declare nothing;
+- no entity or initialization is declared, the challenge key's value is not
+  printed, and no vendor codename survives in the spec or its page.
 """
 
 import datetime
@@ -62,7 +65,7 @@ def test_one_vendor_service_with_thirteen_characteristics():
 def test_characteristics_are_named_by_role():
     names = {c["name"] for c in vendor_service()["characteristics"]}
     assert names == {
-        "App command", "Battery level", "Challenge key", "Countdown",
+        "App command", "Battery state", "Challenge key", "Countdown",
         "Event", "Idle timeout", "Play sound", "Position", "Rep count",
         "Selected weight", "Set-start countdown", "Sleep timeout",
         "Sound state",
@@ -111,14 +114,86 @@ def test_weight_steps_are_consistent():
         assert abs(pounds * 0.45359237 - kilos) <= 0.35, (pounds, kilos)
 
 
+# What the app's code does with each characteristic: (properties it relies on,
+# command names, format field names). Anything else in the spec is invented.
+APP_USE = {
+    "App command": (["write"], {
+        "start_set", "stop_set", "count_flash_on", "count_flash_off",
+        "countdown_started", "go_to_sleep", "stay_awake"}, []),
+    "Battery state": (["read", "notify"], set(), ["battery_state"]),
+    "Challenge key": (["write"], set(), []),
+    "Countdown": (["write"], {"set_countdown"}, []),
+    "Event": (["notify"], set(), ["event"]),
+    "Idle timeout": (["write"], {"set_idle_timeout"}, []),
+    "Play sound": (["write"], {"play_sound"}, []),
+    "Position": ([], set(), ["position_raw"]),
+    "Rep count": (["notify"], set(), ["rep_count"]),
+    "Selected weight": (["read", "notify"], set(), ["selected_weight_step"]),
+    "Set-start countdown": ([], set(), []),
+    "Sleep timeout": ([], set(), []),
+    "Sound state": ([], set(), []),
+}
+
+
+def by_name(name):
+    (char,) = [c for c in vendor_service()["characteristics"] if c["name"] == name]
+    return char
+
+
 def test_nothing_is_invented():
-    """No opcode, parser, entity or initialization without a known format."""
+    """No opcode, parser, entity or initialization the app does not evidence."""
     for char in vendor_service()["characteristics"]:
-        assert char["properties"] == [], char["name"]
-        for key in ("commands", "format", "format_match"):
-            assert key not in char, (char["name"], key)
+        properties, commands, fields = APP_USE[char["name"]]
+        assert char["properties"] == properties, char["name"]
+        assert set(char.get("commands", {})) == commands, char["name"]
+        assert [f["name"] for f in char.get("format", [])] == fields, char["name"]
+        assert "format_match" not in char, char["name"]
     for key in ("commands", "entities", "initialization", "payload_formats"):
         assert key not in SPEC, key
+
+
+def test_every_command_is_advanced_and_only_reported():
+    seen = 0
+    for char in vendor_service()["characteristics"]:
+        for name, command in char.get("commands", {}).items():
+            seen += 1
+            assert command["advanced"] is True, name
+            assert command["advanced_reason"], name
+            assert command["verification"] == "reported", name
+    assert seen == 10
+
+
+def test_command_codes_and_value_widths():
+    codes = {n: c["value"] for n, c in by_name("App command")["commands"].items()}
+    # Code 3 is undefined in the app.
+    assert codes == {
+        "start_set": [1], "stop_set": [2], "count_flash_on": [4],
+        "count_flash_off": [5], "countdown_started": [6],
+        "go_to_sleep": [7], "stay_awake": [8],
+    }
+    for char, command in (("Countdown", "set_countdown"),
+                          ("Idle timeout", "set_idle_timeout"),
+                          ("Play sound", "play_sound")):
+        (param,) = by_name(char)["commands"][command]["parameters"].values()
+        assert (param["type"], param["endianness"]) == ("uint16", "little"), char
+
+
+def test_value_tables():
+    (event,) = by_name("Event")["format"]
+    assert event["values"] == {
+        1: "single_press", 2: "double_press", 3: "envelope_definition_start",
+        4: "envelope_definition_done", 5: "factory_reset", 6: "going_to_sleep",
+        7: "triple_press", 8: "idle_timeout",
+    }
+    (battery,) = by_name("Battery state")["format"]
+    assert battery["values"] == {0: "ok", 1: "low"}
+    (weight,) = by_name("Selected weight")["format"]
+    assert (weight["offset"], weight["length"], weight["mask"]) == (0, 1, 0x0F)
+    assert weight["values"] == {
+        i: f"{lb} lb" for i, lb in enumerate(DETAILS["weight_steps"]["lb"])
+    }
+    # A high-nibble bit is never a 560 setting.
+    assert list(weight["no_reading"]["bits"]) == [0xF0]
 
 
 def test_identify_only_untested_and_no_actuation():
@@ -126,9 +201,16 @@ def test_identify_only_untested_and_no_actuation():
     assert device["integration"] == "identify_only"
     assert device["testing"]["status"] == "untested"
     assert device["pairing"]["required"] == "unknown"
-    assert DETAILS["challenge_handshake"]["status"] == "unknown"
+    # The app's write is known; whether the sensor enforces it is not, and the
+    # spec says the value is left out.
+    handshake = DETAILS["challenge_handshake"]
+    assert handshake["status"] == "reported"
+    assert handshake["key_length_bytes"] == 20
+    assert "Whether the sensor checks the key" in handshake["unknown"]
+    assert "deliberately omitted" in handshake["known"]
+    assert "key" not in handshake and "value" not in handshake
     # The selector is mechanical: no weight-change command exists to flag
-    # advanced, and test_nothing_is_invented shows no command is declared.
+    # advanced, and test_nothing_is_invented shows none is declared.
     assert "NO ACTUATION" in device["notes"]
 
 
@@ -136,6 +218,6 @@ def test_shared_suffix_is_never_a_matcher():
     ident = SPEC["device"]["identification"]
     assert ident["service_uuids"] == [SERVICE]
     for method in SPEC["device"]["discovery"]["methods"]:
-        assert method["verification"] == "hypothesis"
+        assert method["verification"] == "reported"  # app scan filter, never captured
         for value in method["ble"].get("service_uuids", []):
             assert value == SERVICE

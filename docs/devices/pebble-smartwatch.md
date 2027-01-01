@@ -20,9 +20,26 @@ Every Pebble Protocol frame is:
 | 4 | `body_length` | Endpoint-specific body |
 
 Fields inside bodies are big-endian by default unless their message definition
-overrides that. Direct Bluetooth serial uses **115200 baud**. A port-9000
+overrides that. Direct Bluetooth serial uses **115200 baud**, over
+RFCOMM on the standard Serial Port Profile UUID
+`00001101-0000-1000-8000-00805f9b34fb`; that is the original, Steel, Time, Time
+Steel and Time Round, while the vendor app treats Pebble 2 as a BLE watch. A port-9000
 WebSocket developer connection and QEMU are alternative libpebble2 transports.
 Only one connection is supported at a time.
+
+### Pairing service (BLE)
+
+Before PPoGATT, the vendor app uses service
+`0000fed9-0000-1000-8000-00805f9b34fb` to read the watch's pairing state and
+start pairing. Its characteristics are on the Pebble base shown below. This
+comes from reading the vendor's Android app, not from a watch.
+
+| Characteristic | Use |
+|----------------|-----|
+| `00000001-…` | Connectivity status notifications: connected / paired / encrypted flags and a pairing error code |
+| `00000002-…` | Pairing trigger, a one-byte flag write |
+| `00000003-…` | MTU negotiation, for hosts that cannot request an ATT MTU |
+| `00000005-…` | Connection parameters; missing on older firmware |
 
 ### PPoGATT transports
 

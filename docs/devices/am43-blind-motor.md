@@ -2,8 +2,8 @@
 
 > **Status**: Spec Available (unverified)
 > **Protocol**: BLE
-> **Manufacturer**: A-OK (Shenzhen); rebadged as Zemismart AM43 and others
-> **Manufacturer Status**: Unsupported — vendor app status unclear, best-known Homebridge plugin archived 2025
+> **Manufacturer**: Guangdong A-OK Technology Development Co., Ltd. (Huizhou); rebadged as Zemismart AM43 and others
+> **Manufacturer Status**: Unsupported — vendor app gone from Google Play and the US App Store (checked 2026-11-02), best-known Homebridge plugin archived 2025
 
 ## Overview
 
@@ -28,19 +28,24 @@ are not covered here.
 | Confidence | medium (six open-source clients agree) |
 
 **Travel limits** — the fully-up and fully-down stops — must be set before
-positions mean anything. No public source documents a BLE command that sets
-them; status bits say whether each is set, and command `0x22` resets them.
+positions mean anything; until then the motor reports position `0xff`. Set them
+with the buttons, or over BLE with command `0x22`, as the vendor app does: enter
+limit mode, jog with open / close / stop, save. Watch the blind while doing it.
+Status bits say whether each limit is set. The BLE sequence comes from the
+vendor app's code and has not been tried on hardware here.
 
 **Factory reset**: hold **SET** on the motor head. The LED goes solid red after
 about 3 s; keep holding until it flashes red (about 10 s in total), then
 release. Limits and settings are cleared. From the A-OK manual; not replayed.
+The vendor app's factory-default reset does it over BLE (`0x22`, data
+`00 00 01`). Whether either clears a changed PIN is unknown.
 
 ## Pairing
 
 | Property | Value |
 |----------|-------|
 | Pairing required | No |
-| Security mode | `app_layer` (optional PIN frame, default 8888) |
+| Security mode | `app_layer` (optional PIN frame; community clients report 8888 as the default) |
 | Bonding | `none` |
 | One central at a time | Yes — close the vendor app or stop the hub holding it |
 | Confidence | medium |
@@ -54,7 +59,8 @@ release. Limits and settings are cleared. From the A-OK manual; not replayed.
 
 **Request**: `00 ff 00 00 | 9a | cmd | len | data | chk`, where `chk` is the XOR
 of every byte from `9a` on. **Reply**: `9a | cmd | len | data | chk`, XOR of all
-bytes = 0. For acting commands, reply byte 3 is `5a` (accepted) or `a5`
+bytes = 0. A reply can span notifications, so reassemble on `len` (total is
+`len` + 4), never on `9a`. For acting commands, reply byte 3 is `5a` (accepted) or `a5`
 (rejected).
 
 | cmd | Meaning | Example frame |
@@ -62,9 +68,17 @@ bytes = 0. For acting commands, reply byte 3 is `5a` (accepted) or `a5`
 | `0a` | Move: `dd` open, `ee` close, `cc` stop | `00ff00009a0a01cc5d` (stop) |
 | `0d` | Set position, percent **closed** (0 = open) | `00ff00009a0d0132a4` (50 %) |
 | `17` | PIN login, big-endian uint16 | `00ff00009a170222b815` (8888) |
-| `a7` | Status: flags, rpm, position, length, diameter | `00ff00009aa701013d` |
+| `18` | Change PIN (advanced) | `00ff00009a180204d256` (1234) |
+| `22` | Limits: `00` enter, `20` save, `40` exit; `000001` = factory reset (advanced) | `00ff00009a2203000100ba` (enter upper) |
+| `11` | Write all settings (advanced; flags differ from the `a7` reply) | `00ff00009a1106361e00000012b7` |
+| `14` | Set clock: weekday (0 = Sunday), hour, minute, second | `00ff00009a140401071e0092` |
+| `15` | Timers: four slots | `00ff00009a1507010001643e071ecb` |
+| `16` | Summer / winter light-sensor program | `00ff00009a16080001113708001200b9` |
+| `35` | Rename | `00ff00009a3505426c696e64e7` ("Blind") |
+| `a7` | Status: flags, rpm, position, length, diameter; `a8` (timers) and `a9` (season programs) replies follow | `00ff00009aa701013d` |
 | `a2` | Battery (% at reply byte 7) | `00ff00009aa2010138` |
-| `aa` | Light level (raw step at reply byte 4) | `00ff00009aaa010130` |
+| `aa` | Light level (raw step at reply byte 4; byte 3 = 1 when a sensor is fitted) | `00ff00009aaa010130` |
+| `a1` | Pushed by the motor on a position change (position at byte 4) | no request |
 
 `tests/test_am43_spec.py` checks every frame in the spec against the XOR rule
 and against the literal frames in am43-ctrl.

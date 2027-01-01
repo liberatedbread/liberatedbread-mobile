@@ -1,4 +1,5 @@
 # BowFlex SelectTech 560 Smart Dumbbells — Device Spec (research note)
+# SUPERSEDED by device-specs/devices/bowflex-selecttech-560.yaml, which has the value formats and commands.
 # From static analysis of com.veuxlabs.titan.android v2.1.1 (Veux Labs "Titan" app for Nautilus/BowFlex)
 # APK source: apkeep (apk-pure), fetched 2026-08-07; delisted from Google Play (404)
 # XAPK SHA-256: b6a7b64df55d1e6bd9c1358133166e8e622a1e9f314c05bdf6d031a4c6d2274f (complete re-fetch; first download was truncated)

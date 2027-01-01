@@ -22,9 +22,13 @@
 #     #326, #345)
 #   - Philips support: "I cannot connect my Philips Air Purifier with the
 #     App" (pairing requirements, account-reset button hold); AC0850/20 user
-#     manual (pairing-mode hold, filter counter reset)
+#     manual (pairing-mode hold, filter counter reset); AC1715 and AC0850
+#     user manuals (Bluetooth LE radio); AC1214 and AC3829 user manuals (the
+#     Air Matters app); the Air+ app page (app naming, account FAQ)
+#   - Philips Air+ Android app 3.19.0: static analysis, derived facts only
+#     (local CoAP client, LAN search, BLE Wi-Fi setup route, cloud hosts)
 # Nothing here was driven against a purifier by this project. No Philips app
-# internals are used or named.
+# internals are named.
 
 device:
   name: "Philips Wi-Fi Air Purifiers and Humidifiers (encrypted CoAP)"
@@ -83,18 +87,27 @@ device:
     LOCAL ACCESS IS FRAGILE. The integration's README warns that some models
     have newer firmware that no longer allows local connections, and that
     even working units drop the CoAP session and need a power cycle.
-    Philips's current app ("Air+", and the "Clean Home+" app for newer
-    lines) uses the vendor cloud, not this path. See cloud and
-    remaining_unknowns.
+    Philips documents no local API, but its own app has a client for this
+    one: static analysis of Air+ 3.19.0 found the same sync, status and
+    control paths and the same envelope, and for the appliances it handles
+    this way the app opens a LAN and a cloud connection and prefers the LAN
+    one for commands when it is up. That was read from the app, not
+    observed on the wire, and some appliances get a different transport, so
+    it is not established for every model. See cloud and remaining_unknowns.
+
+    APP NAMES. Air+ is the current app and was formerly called Clean Home+;
+    manuals name whichever was current. Older manuals (AC1214, AC3829)
+    point to a separate app, Air Matters.
 
   openness:
     status: "undocumented"
     reverse_engineered: true
     notes: >
-      Philips publishes no local API. The encrypted-CoAP envelope was
-      reverse engineered by Radoslav Gerganov (py-air-control, blog post
-      "Controlling the air purifier", xakcop.com) and re-implemented by
-      aioairctrl; the per-model key tables have been crowd-sourced through
+      Philips publishes no local API. The encrypted-CoAP envelope comes from
+      Radoslav Gerganov's py-air-control (pyairctrl/coap_client.py) and was
+      re-implemented by aioairctrl. His blog post "Controlling my Air
+      Purifier" (https://xakcop.com/post/ctrl-air-purifier/) covers only the
+      older HTTP generation, not this envelope. The per-model key tables have been crowd-sourced through
       the kongo09 Home Assistant integration's issue tracker. The shared
       key-derivation string is a published constant of those projects.
 
@@ -117,9 +130,10 @@ device:
         confidence: "low"
         notes: "DHCP matcher in the same manifest; shared."
     notes: >
-      The encrypted-CoAP units advertise no mDNS service and answer no SSDP
-      search that the clients rely on (py-air-control refuses to autodetect
-      for CoAP). The Home Assistant integration finds them from DHCP leases:
+      No mDNS service or SSDP answer is known for the encrypted-CoAP units
+      (py-air-control refuses to autodetect for CoAP). The vendor app has a
+      multicast CoAP search that nobody has tested here; see
+      remaining_unknowns. The Home Assistant integration finds them from DHCP leases:
       the MAC prefixes above, or a DHCP hostname beginning "mxchip" (the
       Wi-Fi module vendor), then confirms by completing a sync and reading
       the status. The decisive identification is therefore a successful
@@ -133,9 +147,10 @@ device:
       stable_keys: ["DeviceId"]
       display: "name"
     none: >
-      The encrypted-CoAP units advertise nothing a client can browse for: no
-      mDNS service, and no SSDP answer that the clients use (py-air-control
-      refuses to autodetect for CoAP). A client either takes the address from
+      No mDNS service or SSDP answer is known for the encrypted-CoAP units
+      (py-air-control refuses to autodetect for CoAP). The vendor app
+      searches by multicast CoAP, but whether any unit answers is untested
+      (see remaining_unknowns). A client either takes the address from
       the user or watches DHCP for the MAC prefixes / "mxchip" hostname in
       device.identification, as the Home Assistant integration does, then
       confirms with a sync. A DHCP reservation is recommended; the
@@ -164,10 +179,14 @@ device:
     required: true
     confidence: "low"
     notes: >
-      Wi-Fi onboarding is done by the Philips app with a Philips account;
-      no open-source client implements it for the encrypted-CoAP
-      generation (py-air-control's Wi-Fi setter works only on the HTTP
-      generation). Once the unit is on the LAN, the local CoAP path needs
+      Wi-Fi onboarding is done by the Philips app; no open-source client
+      implements it for the encrypted-CoAP generation (py-air-control's
+      Wi-Fi setter works only on the HTTP generation). A Philips account is
+      not mandatory according to the vendor's Air+ FAQ, though this may vary
+      by model. The AC1715 and AC0850 manuals list a Bluetooth LE radio (5.0
+      and 5.2), and the app can send the Wi-Fi details over BLE as well as
+      over the PHILIPS Setup access point; which models use BLE is not
+      established (see remaining_unknowns). Once the unit is on the LAN, the local CoAP path needs
       no credential, token or pairing: setup for a local client is just
       knowing the address.
     methods:
@@ -178,8 +197,9 @@ device:
         description: >
           Two steps in order: put the purifier into Wi-Fi pairing mode on
           the device, then let the Philips app (Air+ for the models in this
-          spec; a Philips account is required) push the home Wi-Fi
-          credentials. The app is needed only for this; local control then
+          spec, formerly Clean Home+) push the home Wi-Fi credentials. The
+          vendor's Air+ FAQ says a Philips account is not mandatory; some
+          models may still ask for one. The app is needed only for this; local control then
           works without it while the firmware still allows it.
         cloud:
           provider: "Philips account (Air+ app, Versuni)"
@@ -208,9 +228,10 @@ device:
             name: "Provision Wi-Fi from the Philips app"
             verified: false
             description: >
-              The app signs in to the Philips account, joins the PHILIPS
-              Setup network and hands over the home network's SSID and
-              passphrase. Philips support requires a 2.4 GHz network and a
+              The app joins the PHILIPS Setup network and hands over the home
+              network's SSID and passphrase. Signing in to a Philips account
+              is not mandatory per the vendor's Air+ FAQ, though this may
+              vary by model. Philips support requires a 2.4 GHz network and a
               passphrase of at most 63 characters without special symbols.
               The provisioning exchange of this generation is not
               documented by any source read (see remaining_unknowns).
@@ -298,8 +319,9 @@ device:
       The SHA-256 trailer is an unkeyed hash. The envelope therefore looks
       like a session key but authenticates no one: any host on the LAN can
       read and control the unit, with no account, token or button. The
-      Philips account matters only for onboarding, so the vendor cloud going
-      away would not touch this path. Firmware is what can close it:
+      Philips app matters only for onboarding (an account is not mandatory
+      even there, per the vendor's Air+ FAQ), so the vendor cloud going away
+      would not touch this path. Firmware is what can close it:
       kongo09/philips-airpurifier-coap warns that newer firmware on some
       models no longer allows local connections. Sources: py-air-control,
       aioairctrl and that integration; nothing replayed here.
@@ -1199,14 +1221,24 @@ features:
 
 cloud:
   required: false
-  vendor_service: "Philips Air+ / Clean Home+ cloud (Versuni), AWS IoT based per the WifiVersion strings"
+  vendor_service: "Philips Air+ (formerly Clean Home+) cloud (Versuni), AWS IoT based per the WifiVersion strings"
   failure_mode: >
-    Onboarding (Wi-Fi provisioning) needs the Philips app and account. The
-    local CoAP path documented here works without the cloud on firmware
-    that still exposes it.
+    Onboarding (Wi-Fi provisioning) needs the Philips app; an account is
+    not mandatory per the vendor's Air+ FAQ, though this may vary by model.
+    Whether onboarding works with the cloud down is unknown. The local CoAP
+    path documented here works without the cloud on firmware that still
+    exposes it.
   notes: >
-    The cloud is the official control route and the one Philips's own app
-    uses; local CoAP is unofficial and some firmware no longer offers it.
+    Philips documents only its app, not local CoAP, and some firmware no
+    longer offers the local path. The app itself is not cloud-only: static
+    analysis of Air+ 3.19.0 shows that for this appliance family it opens
+    both a local encrypted-CoAP connection and a cloud one and tries the
+    local one first (reported; not observed on the wire, not established for
+    every model). The same app version contains the hosts
+    prod.global-da.iot.versuni.com (configuration),
+    air.prod.eu-da.iot.versuni.com (API) and www.api.air.philips.com (Alexa
+    account linking). Whether encrypted-CoAP models depend on any of them is
+    not established.
 
 local_access:
   status: "native"
@@ -1238,6 +1270,9 @@ evidence:
     device captures (an AC0850/11 dashed-key status and an AC2729/10
     classic-key status), which confirms the envelope against devices; those
     captures are not reproduced here because they carry real device ids.
+    Added 2026-12-30 from static analysis of the Air+ Android app 3.19.0
+    (reported, nothing captured): its local CoAP client, multicast search,
+    BLE Wi-Fi setup route and cloud hosts.
   status_correction: >
     The backlog note expected an HMAC-SHA-256 trailer. Every client computes
     a plain SHA-256 over counter + ciphertext hex; no key is involved.
@@ -1256,6 +1291,8 @@ remaining_unknowns:
   - "The compact-key mode table is per model: the integration's AC22xx, AC0850 Combo and HU classes send D0310C alone (compact_set_mode), while AC0950 and AC3420 also send D0310D (compact_set_mode_pair). The compact Mode entity is read-only until variants can be told apart by model value (a variant whose identification excludes a model, or a per-model command table); the schema has no such negative match today."
   - "Value types for classic writes are inconsistent between clients: py-air-control sends om, pwr, mode, uil and ddp as strings and rhset, aqil, dt as integers, matching what the status reports; which the firmware strictly requires is unverified."
   - "Wi-Fi passphrase protection during provisioning is unknown."
+  - "LAN discovery: the vendor app (Air+ 3.19.0, static analysis) sends CoAP GETs to multicast 224.0.1.187, UDP 5683, on /sys/dev/info and /sys/dev/info/encryption, and takes each unit's address from the source of its JSON reply. Whether any unit answers, and which, is untested; no open-source client uses it."
+  - "Bluetooth LE setup: the AC1715 and AC0850 manuals list a BLE radio (5.0 and 5.2), and the vendor app has a route that sends the Wi-Fi details as JSON over BLE beside the PHILIPS Setup access point. Which models use it, and the BLE services and exchange, are not documented here. Do not assume BLE on other models; the AC4236 manual (classic keys), for one, lists only Wi-Fi."
   - "The HTTP generation (SSDP, Diffie-Hellman, /di/v1) and the plain-CoAP generation are named in protocol_details.other_generations but not specified."
   - "Schema gaps: there is no CoAP transport block (commands use transport coap with method/path and the session rules live in protocol_details, plus a placeholder http_endpoints entry), no declarative envelope or framing scheme for an encrypted CoAP body (hence protocol_handler philips_air_coap), no DHCP discovery method (the MAC/hostname matchers live in identification notes), and no way to say a command's body is a key-set dialect beyond variants."
 

@@ -30,21 +30,22 @@ Key endpoints:
 - `GET  /tstat` — full state; `POST /tstat` with e.g.
   `{"tmode":1}` (0=off,1=heat,2=cool,3=auto), `{"t_heat":70}`,
   `{"t_cool":76}`, `{"a_heat":X}`/`{"a_cool":X}` (absolute program setpoints),
-  `{"fmode":0|1|2}`, `{"hold":0|1}`, `{"override":0|1}`
+  `{"fmode":0|1|2}`, `{"hold":0|1}` (`override` is read-only status)
 - `GET /tstat/temp`, `/tstat/model`, `/tstat/version`, `/tstat/humidity` (CT80)
 - `POST /tstat/led` `{"energy_led":0|1|2|4}`; CT80 display text:
   `POST /tstat/uma {"line":0,"message":"..."}`
 - `GET/POST /sys/...` — name, network config, reboot
   (`POST /sys/command {"command":"reboot"}`), `/sys/system` lists all
   httpd handlers, `/cloud` exposes the cloud auth key
-- Discovery: none documented — use DHCP reservation / ARP scan.
+- Discovery: Marvell WM-DISCOVER, a UDP multicast to 239.255.255.250:1900
+  (vendor API document v1.3). It is not SSDP; a normal SSDP search finds nothing.
 
 ## Cloud steps required
 None for control. **Caveat: initial Wi-Fi provisioning** of a fresh/reset
 unit was originally done via the app or radiothermostat.com flow
 (Hubitat user reports, 2022-12). The module can be re-joined locally:
-USNAP Wi-Fi modules expose an AP/ provisioning mode and the network config
-is also writable via `POST /sys/network` once on the LAN — but a fully
+USNAP Wi-Fi modules expose an AP/ provisioning mode and `POST /sys/mode {"mode":0}` returns a module on the LAN to it (the vendor
+document gives no request body for `POST /sys/network`) — but a fully
 offline first-time join path is not cleanly documented; treat provisioning
 as the one rough edge for rescued units.
 

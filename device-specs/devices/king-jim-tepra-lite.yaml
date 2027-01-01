@@ -47,10 +47,17 @@ device:
     optional ESP32 project is a user-hosted convenience bridge, not a printer
     dependency.
 
-    SCOPE. LR30 only. The vendor app also accepts the name LR30SG, but no
-    LR30SG wire capture or client result establishes compatibility; an LR30
-    prefix match is therefore only a discovery candidate, not a compatibility
-    claim. LR5 is excluded. No firmware-update mechanism, firmware image, or
+    HARDWARE. Thermal printer on four AAA alkaline cells, with a manual
+    cutter; the vendor manual says it is for use in Japan only. The orange
+    battery LED blinking is the documented low-battery indication, so go by
+    that rather than by the uncalibrated Battery Level value.
+
+    SCOPE. LR30 only. LR30SG is a character edition whose manual prints the
+    same specification table but directs owners to a separate companion app,
+    "Sumikko Gurashi TEPRA Lite". The plain vendor app also accepts the name
+    LR30SG, but no LR30SG wire capture or client result establishes
+    compatibility; an LR30 prefix match is therefore only a discovery
+    candidate, not a compatibility claim. LR5 is excluded. No firmware-update mechanism, firmware image, or
     bootloader entry is established, so no update feature is declared.
 
     TRANSPORT. Custom service 0000fff0-0000-1000-8000-00805f9b34fb carries
@@ -121,7 +128,7 @@ device:
         steps:
           - action: "Power on the LR30."
             actor: "user"
-            expect: "An advertisement whose local name begins LR30 or TepraBLE."
+            expect: "The white Bluetooth LED blinks slowly (on, waiting for a connection), and an advertisement whose local name begins LR30 or TepraBLE appears."
           - action: "Scan for either documented name prefix and connect to the LR30."
             actor: "client"
             expect: "A BLE GATT connection with FFF0, FFF1 and FFF2 present."
@@ -137,6 +144,19 @@ device:
           - symptom: "FFF1 notification subscription is unavailable on Linux/BlueZ."
             causes:
               - "The direct client documents that bluetoothd hides the FFF1 descriptor. Use the documented alternate Bumble/HCI host path or Windows; do not send blind FFF2 writes without the reply channel."
+          - symptom: "The printer stops advertising, or cannot be found or connected to."
+            causes:
+              - "White LED off: the printer is off. It switches itself off after about 10 minutes idle; press the power button again."
+              - "White LED steady: another phone or computer is already connected, and the printer accepts only one at a time. Disconnect that client; a slow blink means it is free."
+              - "Depleted, reversed or manganese cells. Fit four new AAA alkaline cells."
+              - "Out of range (about 10 m), or metal, a person or a wall in between."
+          - symptom: "An orange LED is lit or blinking."
+            causes:
+              - "Orange battery LED blinking: the cells are running low; replace them."
+              - "Orange error LED steady: a printer error. Check that the tape cover and tape are seated, then switch the printer off and on."
+          - symptom: "Nothing prints, and it is unclear whether the printer or the BLE client is at fault."
+            causes:
+              - "Run the built-in demo print, which needs no phone: with the power on, press the power button quickly 4 times. If the demo does not print, the fault is in the printer, tape or cells rather than the BLE client. While a job prints, the white LED blinks."
     factory_reset:
       applicable: "unknown"
       confidence: "low"
@@ -148,7 +168,9 @@ device:
         claimed to restore factory settings.
       description: >
         Do not infer a button sequence from another TEPRA model. The open
-        clients and public capture establish no reset command or gesture.
+        clients and public capture establish no reset command or gesture, and
+        the vendor's LR30 and LR30SG manuals describe only switching the
+        printer off and on when it misbehaves.
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -175,9 +197,9 @@ device:
       clears: "Nothing: the documented flow creates no bond or per-client authorization record."
       notes: "Disconnecting is sufficient. There is no device-side bond to revoke, and no factory reset is required to adopt another host."
     exclusivity:
-      single_connection: "unknown"
+      single_connection: true
       single_bond: "unknown"
-      recovery: "If another central holds the connection, close that client or power-cycle the printer, then reconnect; simultaneous-central behavior was not established."
+      recovery: "The vendor manual says the printer cannot connect to more than one terminal at a time. The white LED blinks slowly when it is free and is steady while a client is connected. Close the other client or power-cycle the printer, then reconnect."
     notes: >
       Basis: both open clients use an unpaired GATT connection and no PIN or
       application authentication, and the reviewed public capture has no SMP
@@ -219,6 +241,7 @@ features:
     max_palette_colors: 2
     session_open: ["prepare", "set_print_depth"]
     print_geometry:
+      dpi: 180
       bytes_per_row: 8
       head_dots: 64
       min_length_dots: 84
@@ -227,8 +250,10 @@ features:
       labels: ["-3", "-2", "-1", "0", "+1", "+2", "+3"]
       default: 0
       command: "set_print_depth"
-    # The maximum feed-direction length, tape media table and DPI are not
-    # established, so no max_height, media or dpi values are invented.
+    # dpi is the vendor manual's print-width figure (about 9 mm, 180 dpi, 64
+    # dots). The feed-axis pitch has not been measured, so no dpi_feed is given.
+    # The maximum feed-direction length and tape widths are not established, so
+    # no max_height or media values are invented.
   - type: "raster_print"
 
 protocol_handler: "king_jim_tepra_lite"
@@ -353,7 +378,11 @@ services:
               four-byte F1 5E reply is 01 (busy). Capture: F1 5E 01 00 while
               busy and F1 5E 00 00 when complete. Treat other byte-2 values as
               unknown rather than declaring success. The older prose's F1 5D
-              poll id is contradicted by its own capture.
+              poll id is contradicted by its own capture. Completion does not
+              show that a label came out: the vendor manual says the printer
+              does not detect the end of the tape and keeps printing past it.
+              It also says the printed length may differ from the length its
+              app shows.
             value: [0xF0, 0x5E]
             observed: true
             verification: "reported"
@@ -555,6 +584,23 @@ evidence:
         and name aliases. Vendor implementation symbols are deliberately not
         reproduced. Static analysis remains reported evidence, not hardware
         verification.
+    - type: "vendor_documentation"
+      artifact: "KING JIM TEPRA Lite LR30 user manual (Japanese), lr30.pdf"
+      sha256: "87e996585a56dce5c6a9648d3123c4b3ff751665c8a81af7ada275773e1ae422"
+      url: "https://www.kingjim.co.jp/resource-files/download/manual/tepra/lr30.pdf"
+      description: >
+        Print width and 180 dpi, supported tapes, cell type, LED meanings, auto
+        power-off, range, the one-terminal limit, the demo print and the lack
+        of tape-end detection. It describes no reset procedure.
+    - type: "vendor_documentation"
+      artifact: "KING JIM TEPRA Lite LR30SG user manual (Japanese), lr30sgm.pdf"
+      sha256: "8559ee16700caf1204d3aada6fd2b2171c7f3e3df9db26a43146b6690d022406"
+      url: "https://www.kingjim.co.jp/resource-files/download/manual/tepra/lr30sgm.pdf"
+      description: >
+        The same specification table, LED meanings and one-terminal limit as
+        the LR30 manual, with a separate companion app named. It adds that
+        depleted cells can stop tape feed and prevent a connection. No
+        protocol detail, so it does not establish wire compatibility.
   capture_review: >
     The capture was read as ATT values, not inferred solely from the written
     reverse-engineering note. That distinction matters for poll_print_status:
@@ -569,8 +615,10 @@ evidence:
     - "The variable F1 5C payload, F1 5A/F1 5B fields, non-busy F1 5E values and the final F1 5E byte need status captures."
 
 remaining_unknowns:
-  - "No hardware reset procedure, settings-clearing behavior, optional bonding behavior or simultaneous-central limit is established."
-  - "The maximum feed-direction image width, physical DPI, supported tape-media table and behavior above the clients' 84-pixel minimum are not established."
+  - "No hardware reset procedure, settings-clearing behavior or optional bonding behavior is established."
+  - "The maximum feed-direction image width the printer accepts is not established; the vendor app caps its own labels at 400 mm, which is an app limit."
+  - "The feed-axis dot pitch has not been measured; the manual's 180 dpi is given for the print width."
+  - "TEPRA Lite and Koharu thermal tapes are the documented stock; their widths and a dot-exact media table are not established."
   - "The exact threshold behavior of arbitrary non-1-bit image input is a renderer choice; the protocol here accepts an already monochrome canvas."
   - "The meaning of F1 5C's four variable bytes, F1 5A/F1 5B non-prefix fields, F1 5E byte 3 and poll values other than 00/01 is unknown."
   - "Battery Level is a raw SIG percentage whose LR30 calibration is unresolved; one public client reports that it stays at 99 percent."

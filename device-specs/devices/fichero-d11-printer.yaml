@@ -65,7 +65,9 @@ device:
     The L13 sibling (sold by Lidl as Silvercrest, same OEM) was independently
     reverse-engineered by atctwo and confirms the command family on real
     hardware: YiChip YC3121-D MCU, FCC ID 2A6FW-L13, and a USB-C port that
-    doubles as a USB printer device. An AiYin OTA firmware-update protocol
+    doubles as a USB printer device. The manufacturer's FCC grant 2A6FW-L11
+    (2023-11-19) lists D11 and D110 among its model names; it does not list
+    the D11s. That D110 is not NIIMBOT's printer of the same name. An AiYin OTA firmware-update protocol
     (10 FF E0 AA AA to enter update mode, then 1B 10-framed 256-byte
     chunks) is documented in 0xMH's PROTOCOL.md; that writeup is an
     accurate transcription of the vendor app's update flow (app-confirmed
@@ -74,9 +76,13 @@ device:
     firmware images exist.
 
   identification:
-    local_name_prefixes: ["FICHERO", "D11s_"]
+    local_name_prefixes: ["FICHERO_5836", "D11s_"]
     notes: >
       By name only. Many thermal printers, and Vgate OBD adapters, use 0x18F0.
+      A D11s has been seen advertising as FICHERO_5836_BLE. Do not match on
+      "FICHERO" alone: the number is the model, and the vendor app drives
+      other Fichero-branded printers (6181, 5622, 5655, 4437, 3561, 4575)
+      with a different print width, the Lujiang enable/stop pair, or both.
 
   discovery:
     methods:
@@ -84,7 +90,7 @@ device:
         ble:
           local_name:
             match: "prefix"
-            values: ["FICHERO", "D11s_"]
+            values: ["FICHERO_5836", "D11s_"]
     identity:
       stable_keys: ["address"]
       display: "local_name"
@@ -102,7 +108,7 @@ device:
       - type: "ble_direct"
         verified: false
         description: >
-          Scan for "FICHERO" or "D11s_" BLE advertisement, connect, and
+          Scan for a "FICHERO_5836" or "D11s_" BLE advertisement, connect, and
           follow the documented print sequence.
         ble:
           pairing_required: false
@@ -113,7 +119,7 @@ device:
               protocol: "ble_gatt"
           - action: "Connect to service 0xFF00 (as the vendor app does) or 0x18F0 (as third-party clients do); any of the 4 UART services works."
             actor: "client"
-          - action: "Subscribe to notifications on 0x2AF0."
+          - action: "Subscribe to notifications on the chosen service's notify characteristic: 0xFF01 on 0xFF00, 0x2AF0 on 0x18F0."
             actor: "client"
     factory_reset:
       confidence: "high"
@@ -123,7 +129,7 @@ device:
       procedures:
         - name: "Command reset"
           steps:
-            - action: "Send 10 FF 04 to write characteristic 0x2AF1."
+            - action: "Send 10 FF 04 to the chosen service's write characteristic: 0xFF02 on 0xFF00, 0x2AF1 on 0x18F0."
               actor: "client"
               expect: "Device responds with OK."
         - name: "Power cycle"
@@ -151,7 +157,7 @@ device:
   variants:
     - model: "D11s (Fichero)"
       identification:
-        local_name_prefix: "FICHERO"
+        local_name_prefix: "FICHERO_5836"
     - model: "D11s (generic)"
       identification:
         local_name_prefix: "D11s_"
@@ -207,8 +213,12 @@ features:
         sent in 1B 10-framed 256-byte chunks. Documented in
         0xMH/fichero-printer's PROTOCOL.md and app-confirmed in the current
         app's firmware-update and response-parsing paths; not
-        hardware-tested. The chunk header beyond 1B 10 and the response
-        codes are not transcribed here.
+        hardware-tested. Order: enter_update_mode; wait 1000 ms; handshake
+        10 FF FF nn (nn random); query (type 2) until the reply is type 2;
+        prepare erase (3); send data (4) once per chunk, waiting for each
+        reply; verify (6); query (2); reboot (7). The packet layout, type
+        codes, payloads, checksum and verify rule are under
+        protocol_details.firmware_update_framing.
 
 protocol_handler: "fichero_d11"
 
@@ -250,7 +260,7 @@ services:
             verification: "reported"
             value: [0x10, 0xFF, 0xFE, 0x01]
           stop_print:
-            description: "10 FF FE 45 — AiYin-class 'end print job' (step 7). Wait for a reply of 0xAA or the ASCII 'OK' on the notify characteristic, with a 60 s timeout; the label is cut/positioned when it arrives."
+            description: "10 FF FE 45 — AiYin-class 'end print job' (step 7). Wait for a reply of 0xAA or the ASCII 'OK' on the notify characteristic, with a 60 s timeout; the label is cut/positioned when it arrives. A two-byte FF nn instead is an error (protocol_details.error_bits)."
             verification: "reported"
             value: [0x10, 0xFF, 0xFE, 0x45]
           set_density:
@@ -303,7 +313,7 @@ services:
                 min: 1
                 max: 12
                 default: 12
-                description: "Row width in bytes; 12 (96 dots) on the D11s — the set-width command is ignored by this model."
+                description: "Row width in bytes; 12 (96 dots) on the D11s — the set-width command (10 FF 15 LL HH) got no response on this model."
               height_rows:
                 type: "uint16"
                 endianness: "little"
@@ -350,8 +360,24 @@ services:
             description: "10 FF 20 F2 — ASCII serial number."
             verification: "reported"
             value: [0x10, 0xFF, 0x20, 0xF2]
+          get_boot_version:
+            description: "10 FF 20 EF — ASCII boot version ('V1.00')."
+            verification: "reported"
+            value: [0x10, 0xFF, 0x20, 0xEF]
+          get_density:
+            description: "10 FF 11 — three bytes, e.g. 01 14 01. What each byte means is not decoded."
+            verification: "reported"
+            value: [0x10, 0xFF, 0x11]
+          get_shutdown_time:
+            description: "10 FF 13 — auto power-off delay in minutes, uint16 BIG-endian, e.g. 00 14 = 20 minutes."
+            verification: "reported"
+            value: [0x10, 0xFF, 0x13]
+          get_all_info:
+            description: "10 FF 70 — one ASCII string of six '|'-separated fields: Bluetooth name, Classic MAC, BLE MAC, firmware version, serial number, battery percent. E.g. FICHERO_5836|aa:bb:cc:dd:ee:ff|aa:bb:cc:dd:ee:ff|2.4.6|<serial>|86."
+            verification: "reported"
+            value: [0x10, 0xFF, 0x70]
           set_shutdown_time:
-            description: "10 FF 12 HH LL — auto power-off delay in minutes, uint16 BIG-endian; replies 'OK'. 10 FF 13 reads it back."
+            description: "10 FF 12 HH LL — auto power-off delay in minutes, uint16 BIG-endian; replies 'OK'. get_shutdown_time reads it back."
             verification: "reported"
             template: [0x10, 0xFF, 0x12, "{minutes}"]
             parameters:
@@ -390,6 +416,10 @@ services:
           Notification channel for responses. Subscribe before sending
           commands. Responses are ASCII strings
           or binary status bytes.
+          A two-byte notification FF nn is an error, whichever command came
+          before it: nn bit0 overheated, bit1 cover open, bit2 out of paper,
+          bit3 low battery (protocol_details.error_bits). The bit order is
+          not that of the get_status byte.
       - uuid: "0000ff03-0000-1000-8000-00805f9b34fb"
         name: "Notify (Credit/MTU)"
         properties: ["notify"]
@@ -435,6 +465,10 @@ services:
         notes: >
           Notification channel for responses. Subscribe before sending
           commands. Responses are ASCII strings or binary status bytes.
+          A two-byte notification FF nn is an error, whichever command came
+          before it: nn bit0 overheated, bit1 cover open, bit2 out of paper,
+          bit3 low battery (protocol_details.error_bits). The bit order is
+          not that of the get_status byte.
 
   - uuid: "e7810a71-73ae-499d-8c15-faa9aef0c3f2"
     name: "Fichero UART Service (Alternate 1)"
@@ -491,6 +525,39 @@ protocol_details:
       0x10: "overheated"
       0x20: "charging"
       0x40: "overheated"
+  error_bits:
+    verification: "reported"
+    basis: "0xMH/fichero-printer, docs/PROTOCOL.md, and the vendor app's error parser for this device class. 0xMH does not mark it hardware-verified."
+    match: "a notification of exactly two bytes, FF nn, at any time; the bits below are of nn"
+    bits:
+      0x01: "overheated"
+      0x02: "cover open"
+      0x04: "out of paper"
+      0x08: "low battery"
+    notes: "Not the bit order of status_bits."
+  firmware_update_framing:
+    verification: "reported"
+    basis: "0xMH/fichero-printer, docs/PROTOCOL.md, and the vendor app's update flow. Not hardware-tested."
+    packet:
+      endianness: "big"
+      layout:
+        - { offset: 0, length: 2, value: "1B 10" }
+        - { offset: 2, length: 2, field: "outer length", value: "data length + 6" }
+        - { offset: 4, length: 2, value: "00 00" }
+        - { offset: 6, length: 1, field: "type" }
+        - { offset: 7, length: 3, value: "00 00 00" }
+        - { offset: 10, length: 2, field: "data length" }
+        - { offset: 12, length: "data length", field: "data" }
+        - { offset: "12 + data length", length: 1, field: "checksum", value: "sum of every preceding byte, modulo 256" }
+      example: "query with no data: 1B 10 00 06 00 00 02 00 00 00 00 00 33"
+    types:
+      2: { name: "query", data: "none" }
+      3: { name: "prepare erase", data: "flash select (1 byte, 0), start address (uint32), end address (uint32, start + image length in bytes)" }
+      4: { name: "send data", data: "flash select (1 byte, 0), packet index (uint32, from 0), chunk length in bytes (uint16), then the chunk: 256 image bytes, fewer in the last one" }
+      6: { name: "verify", data: "same as type 3" }
+      7: { name: "reboot", data: "none" }
+    start_address: 0x01020000
+    replies: "Same framing, echoing the request's type. The verify reply's data is 00, then a uint32 that must equal the sum of all image bytes."
 
 entities:
   - platform: "cover"
@@ -504,10 +571,11 @@ remaining_unknowns:
   - "No command byte here has been run against hardware by this project: every `verification: reported` rests on 0xMH/fichero-printer (hardware-tested on a D11s, fw 2.4.6) and the vendor app's builders."
   - "Whether the print_raster stream tolerates the credit-paced 20-byte writes of 0xFF02 without the 0xMH 20 ms gap is app-inferred, not measured."
   - "10 FF C0 nn (set speed) answers four bytes nobody has decoded; it is left out of `commands` rather than declared with a guessed range."
+  - "Five commands got no response from a D11s on fw 2.4.6, per 0xMH: 10 FF 20 A0 (get speed), 10 FF B0 (get time format), 10 FF 15 LL HH (set width), 1F 70 01 nn (set heating) and 1F 11 11 nn (reverse feed). Do not add them from a sibling's spec. For the set commands silence alone does not prove they have no effect: the vendor app expects no reply to set width or reverse feed."
 
 helpful_urls:
-  - title: "NIIMBOT D11 wireless label printer manual (Internet Archive)"
-    url: "https://web.archive.org/web/20250316042638/https://manuals.plus/niimbot/d11-wireless-label-printer-manual"
+  - title: "AiYin D11 / D11 Pro instruction manual"
+    url: "https://www.aiyin.com/vendor/download.php?file=D11%20Pro%20Manual.pdf"
     kind: "manual"
     description: >
-      Manual for the D11 platform this printer is built on — the Fichero is an AiYin D11s underneath. Archived because the live host refuses automated requests.
+      AiYin's manual for the closely related D11 and D11 Pro. It does not name the D11s, so details such as battery capacity may differ.

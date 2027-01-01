@@ -68,7 +68,8 @@ synthetic boundary vectors, signed values, invalid ranges and both packet length
 
 The 22-byte record's additional semantics, connected history/settings/calibration,
 all writes, TomatoClock and any guessed numeric-ID-to-retail-model mapping. No
-standalone official manual was verified.
+standalone official WS03 or WS08 manual was verified; a SensorBlue WS07 user guide
+was reviewed.
 
 ## References
 

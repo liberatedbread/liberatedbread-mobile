@@ -40,10 +40,11 @@ verification.
 | Cloud/account | Not needed for local status or printing |
 | Confidence | Medium: public protocol and client, not replayed here |
 
-1. Switch the printer on. Close Canon Mini Print and any other client that may
-   hold the single connection.
+1. Press and hold the power button until the status LED lights. Close Canon
+   Mini Print and any other client that may hold the single connection.
 2. Run a Bluetooth **Classic inquiry** (not a BLE-only scan) and select the
-   exact `Canon (XX:XX) Mini Printer` name shape.
+   exact `Canon (XX:XX) Mini Printer` name shape. The full address is on a
+   label inside the printer; its last four digits match `XX:XX`.
 3. **Check SDP before assigning this spec.** The record must contain all four
    services below. The name alone does not establish the generation.
 4. Pair from the host's Bluetooth settings using Just Works. There is no PIN to
@@ -58,6 +59,27 @@ On BlueZ, the public client uses an RFCOMM socket directly. Its author reports
 successful printing with BlueZ 5.82; that is upstream's result, not this
 project's. The documented flow uses a paired, secure socket. Acceptance of an
 unpaired insecure connection is unknown and is not a substitute for pairing.
+
+### Status LED
+
+From the vendor manual; not reproduced by this project.
+
+| Status LED | Meaning |
+|---|---|
+| Flashing white | On, not connected to the app |
+| Solid white | Connected to the app |
+| Glowing white | Preparing to print, or updating firmware |
+| Yellow, white, magenta, white, cyan, white loop | Printing, or processing the blue Smart Sheet |
+| Flashing red | Paper jam, cover open, or no paper for a requested print |
+| Flashing blue | Smart Sheet error |
+| White to red | Battery down to 20%; flashes when not connected to the app |
+| Solid red | Too hot |
+| Solid cyan | Too cold |
+| Glowing cyan | Print head cooling before a print |
+
+The manual does not call flashing white a pairing indication, and how long the
+printer stays discoverable is unknown. For a paper jam, switch the printer off
+and on; do not pull the paper out.
 
 ### SDP generation boundary
 
@@ -80,18 +102,22 @@ PV-223 compatibility.
 
 ### Factory reset, unpairing and rebinding
 
-**Factory reset is unknown.** The public protocol and reviewed research provide
-no model-matched factory-reset procedure or reset command. Do not borrow a
-button sequence from another Canon generation. Whether any reset clears the
-persistent auto-off value or pairing records is also unknown. Power-cycling
-and removing a host bond are not factory resets.
+**Factory reset is unknown.** The vendor manual documents a RESET button,
+pressed with a pin, for recovery after electrical interference or static
+discharge. Its drawing shows the button between the USB-C port and the power
+button. The manual gives no hold time and does not say whether the auto-off
+value or pairing records are cleared, so this is not an established factory
+reset. The public protocol documents no reset command. Do not borrow a button
+sequence from another Canon generation. Power-cycling and removing a host bond
+are not factory resets.
 
 To move to a new host, close the old client and pair the new host directly; no
 factory reset or cloud account is needed. If a bond has gone stale, remove the
 printer in that host's OS Bluetooth settings and pair again. The public client
-reports that pairing with other devices can make a printer forget an earlier
-host, but bond capacity and eviction rules are unknown. No printer-side way to
-delete just one bond is documented.
+reports that the printer may keep a few pairings and can forget an earlier host
+when paired elsewhere, while the vendor manual says one printer can be paired
+with only one iOS or Android device. Bond capacity and eviction rules are
+untested. No printer-side way to delete just one bond is documented.
 
 The printer normally closes the link about **20 seconds after a print**.
 Reconnect and run `START_SESSION` for the next operation; multiple prints in
@@ -212,6 +238,12 @@ bytes at `p[1–3]` (displayed decimal `a.b.c`), TMD version at `p[5]`
 Calibration sheets do not increment that counter. The remaining fields are
 recorded but uncertain in the spec. A successful auto-off write returns the
 full settings with the new value already applied; no commit command follows.
+The vendor manual gives 3 minutes as the default and says the printer does not
+switch itself off while the app is in use.
+
+The product code in each reply is `0x20`, `0x21` or `0x22`. The vendor's update
+service labels `0x21` as `PV-223(1.0)` and `0x22` as `PV-223(2.0)`, and rejected
+`0x20` as invalid (US region, 2026-11-27). Those labels are not retail names.
 
 ## JPEG transfer and completion
 
@@ -232,8 +264,9 @@ it for you.
    other dimensions are untested. Maximum file size is unknown; files over
    1 MiB are reported accepted.
 
-The horizontal resolution is 320 dpi and feed-axis resolution 536 dpi, giving
-the non-square-pixel ratio 1.675. Optional shadow/midtone lifting and light
+The horizontal resolution is about 320 dpi and feed-axis resolution about
+536 dpi, giving the non-square-pixel ratio 1.675. The vendor manual's nominal
+figure is 313 × 512 dpi; do not substitute it in the crop recipe. Optional shadow/midtone lifting and light
 sharpening can improve ZINK output, but are rendering choices rather than wire
 requirements.
 
@@ -273,24 +306,31 @@ Then run this session:
 **This specification declares no firmware-update feature and no update
 commands.** The public protocol labels `0x0201`–`0x0203` as undocumented update
 opcodes, warns never to send them, and its emulator refuses them. Do not send
-them. No image mapping, file format, signature check, bootloader identity,
-entry sequence or interrupted-update recovery is established. File names
-present in research are not proof that an image fits or can safely update a
-printer.
+them. No transfer procedure, signature check, bootloader identity, entry
+sequence or interrupted-update recovery is established. File names present in
+research are not proof that an image fits or can safely update a printer.
+
+For information only: on 2026-11-27 the vendor's update service (US region)
+offered firmware 1.4.13, paired with TMD 0.0.23, for both `0x21` and `0x22`,
+with the same digest and length. The image is not encrypted; whether it is
+signed is unknown. To update, use Canon's own app, which needs internet access
+on the phone and at least 50% printer battery.
 
 ## Remaining evidence gaps
 
 The highest-value next evidence is one owner-controlled SDP/frame capture per
 regional PV-223 alias, plus separate captures for the excluded generations.
-Other open items are product-code mapping for `0x20`/`0x22`, exact `0xFFFF`
-chunk semantics, the uncertain payload fields, bond/reset behaviour, iOS
-transport, alternative JPEG acceptance and multiple prints per session.
+Other open items are the retail names behind `0x20`/`0x22`, exact `0xFFFF`
+chunk semantics, the uncertain payload fields, bond capacity, what the RESET
+button clears, iOS transport, alternative JPEG acceptance and multiple prints per session.
 Scrub the unit's address and serial from any published capture.
 
 ## References
 
 - [Pinned public protocol](https://github.com/m4mmon/canon_zoemini2/blob/ccd2d7a4eed0255157a1a88b26ac5b535f917e75/protocol.md)
 - [Pinned public client, CUPS path and emulator](https://github.com/m4mmon/canon_zoemini2/tree/ccd2d7a4eed0255157a1a88b26ac5b535f917e75)
+- Canon Mini Photo Printer 2nd Generation (PV-223) user manual, US English,
+  document code PV-223-UEN-202501. No EU or JP edition was found.
 - [Canon Mini Print support overview](https://en.canon-cna.com/apps/canon-mini-print/)
 - [Common Bluetooth Classic Patterns](../protocols/bluetooth-classic-common.md)
 - [Pairing, Bonding and Unpairing](../protocols/pairing.md)

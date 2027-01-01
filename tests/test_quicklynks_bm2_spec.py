@@ -66,6 +66,19 @@ def test_active_ciphertext_and_packed_values():
     assert decode_active(block) == (12.88, 80, 2)
 
 
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("active_gatt_captured_1", (12.88, 100, 1)), ("active_gatt_captured_2", (12.87, 100, 1))],
+)
+def test_published_captures_decode(name, expected):
+    vector = VECTORS[name]
+    block = bytes.fromhex(vector["ciphertext_hex"])
+    assert vector["constructed"] is False
+    assert decrypt(block).hex() == vector["plaintext_hex"]
+    assert decode_active(block) == expected
+    assert (vector["voltage_v"], vector["battery_percent"], vector["status"]) == expected
+
+
 def test_enhanced_reconstruction_and_values():
     vector = VECTORS["enhanced_advertisement"]
     body = bytes.fromhex(vector["manufacturer_body_hex"])

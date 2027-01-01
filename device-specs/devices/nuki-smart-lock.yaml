@@ -20,8 +20,9 @@ device:
     - model: "Smart Lock 1.0"
     - model: "Smart Lock 2.0"
     - model: "Smart Lock 3.0"
+    - model: "Smart Lock 3.0 Pro"
     - model: "Smart Lock 4.0"
-    - model: "Smart Lock Pro"
+    - model: "Smart Lock Pro (4th gen)"
     - model: "Smart Lock Ultra"
     - model: "Smart Lock (5th gen)"
     - model: "Smart Lock Pro (5th gen)"
@@ -33,7 +34,8 @@ device:
 
     Protocol: encrypted BLE GATT with challenge-response authentication
     (public key exchange, nonce, authorization IDs). Lock actions are
-    CRC-16 authenticated. All multi-byte values are little-endian.
+    authenticated by the encryption envelope and a challenge nonce; the
+    CRC-16 is only an integrity check. All multi-byte values are little-endian.
 
     The app supports multiple Nuki device types (Smart Lock, Opener, Door
     Sensor, Keypad, Fob, Box, Bridge) each with their own BLE service UUIDs
@@ -55,6 +57,17 @@ device:
     (4th-gen Pro/Ultra/5th-gen support Matter; Ultra/Pro have built-in
     WiFi, no bridge needed).
 
+    Local LAN APIs (vendor-documented, not modelled in this BLE spec):
+    the Bridge HTTP API V1.13.3 (2024-10-24) is served by the separate Nuki
+    Bridge, default TCP port 8080, not by any lock. The MQTT API V1.4
+    (2023-02-23) is spoken by a Wi-Fi lock itself: it connects out to the
+    owner's broker, unencrypted, port 1883 only, and accepts lock actions
+    over it only if "Allow locking" was enabled when MQTT was set up. The
+    MQTT document warns that the 3.0's Wi-Fi reconnect logic depends on
+    reaching Nuki's own server, so blocking the lock from the internet
+    causes repeated Wi-Fi and MQTT drops. Both documents are published in
+    the API section of developer.nuki.io.
+
   safety_advisory:
     severity: "warning"
     summary: "Lock Action (command id 13) turns a real cylinder: unlock, unlatch and Lock 'n' Go open the door, and the same command on the Nuki Opener buzzes a building door open. Send each as one deliberate, attended action."
@@ -73,10 +86,9 @@ device:
     # any consumer reads -- the schema's identification is `device.identification`
     # and this spec had none, so nothing could match a Nuki at all.
     local_name_prefixes:
+      # Longer per-product prefixes listed by earlier revisions had no
+      # source, and this one covers them anyway.
       - "Nuki_"
-      - "Nuki_SL_"
-      - "Nuki_Opener_"
-      - "Nuki_Door_Sensor_"
     # What a Nuki advertises depends on its state (the app's scanner, and
     # the official BLE API for the keyturner): the x000 Initialization UUID
     # while uninitialized, the x100 Pairing Service while in pairing mode,
@@ -144,10 +156,14 @@ device:
       Unlike most devices in this repo, the Nuki lock genuinely must be
       provisioned before it will do anything: every command after pairing
       carries an authorization ID that only the pairing exchange can issue.
-      Pairing is public-key based (CMD 3 PublicKeyRequest, CMD 4/5
-      challenge-response) and gated by a security PIN the owner sets on
-      first setup — 4 digits on Smart Lock 1.0-4.0, widened to 6 digits
-      with Smart Lock Ultra (6-digit on Ultra/5th-gen/Go/Pro).
+      Pairing is a public-key exchange (0x0003) followed by a
+      challenge-response (0x0004/0x0005) and an authorization record
+      (0x0006/0x0007), and it differs by generation. Smart Lock 1st-4th gen:
+      no PIN anywhere in the exchange; pairing mode is the only gate. 5th
+      gen (Ultra, Go, Pro 5th gen): the 6-digit security PIN travels inside
+      the encrypted 0x0006. Earlier revisions of this spec put a PIN check
+      (0x0020) into pairing on every model; that command is a separate one
+      for already-paired clients.
 
       The lock is put into pairing mode physically, by holding its button. That
       is deliberate: it means possession of the door, not proximity to it, is
@@ -158,107 +174,222 @@ device:
       here. Treat the step ordering as documented rather than observed.
     methods:
       - type: ble_provisioning
+        name: "Pairing, Smart Lock 1st-4th generation"
+        role: primary
         description: >
-          Pair over BLE by exchanging public keys, answering the
-          challenge-response, and verifying the security PIN. On success the
-          lock issues an authorization ID that authenticates all later commands.
+          Smart Lock 1.0 to 4th generation, including 3.0 Pro and Pro (4th
+          gen): the lock advertises pairing service
+          a92ee100-5501-11e4-916c-0800200c9a66. Every message is unencrypted
+          on the pairing characteristic, and no PIN is asked for. On success
+          the lock issues an authorization ID that identifies the client in
+          all later messages. Message layouts and authenticator inputs are in
+          protocol_details.command_protocol.pairing.
         verified: false
         ble:
-          pairing_required: true
+          service_uuid: "a92ee100-5501-11e4-916c-0800200c9a66"
+          write_characteristic: "a92ee101-5501-11e4-916c-0800200c9a66"
+          read_characteristic: "a92ee101-5501-11e4-916c-0800200c9a66"
+          pairing_required: false
         steps:
           - action: >
-              Put the lock into pairing mode by holding its button until the
-              ring LED indicates it is discoverable.
+              Put the lock into pairing mode by holding its button for 5
+              seconds, until the whole LED ring glows permanently.
             actor: user
-          - action: "Connect over BLE and discover the keyturner pairing service."
+            expect: "The whole LED ring glows permanently."
+          - action: "Connect over BLE and enable indications on the pairing characteristic."
             actor: client
-          - action: "Exchange public keys (CMD 3: PublicKeyRequest / PublicKeyResponse)."
+          - action: "Send Request Data (0x0001) asking for command 0x0003: bytes 01 00 03 00 27 A7."
             actor: client
+            expect: "Public Key (0x0003) with the lock's 32-byte public key."
+          - action: "Generate a keypair, send the client's Public Key (0x0003) and derive the shared key."
+            actor: client
+            expect: "Challenge (0x0004) with a 32-byte nonce."
+          - action: "Send Authorization Authenticator (0x0005) over client key, lock key and that nonce."
+            actor: client
+            expect: "A second Challenge (0x0004) with a new nonce."
+          - action: "Send Authorization Data (0x0006): authenticator, ID type, app ID, name, client nonce."
+            actor: client
+            expect: "Authorization-ID (0x0007): authenticator, authorization ID, lock UUID, lock nonce."
           - action: >
-              Complete challenge-response authentication (CMD 4:
-              ChallengeResponse, CMD 5: AuthorizationAuthenticatorRequest).
-            actor: client
-          - action: "Enter the security PIN (4-digit on SL 1.0-4.0, 6-digit on Ultra/5th-gen/Go/Pro) when the client asks for it."
-            actor: user
-          - action: "Verify the PIN (CMD 32: VerifySecurityPinRequest)."
+              Verify the lock's authenticator, store the authorization ID with
+              the shared key, and send Authorization-ID Confirmation (0x001E).
             actor: client
             expect: >
-              The lock returns an authorization ID. Store it with the keypair —
-              losing it means re-pairing.
+              Status COMPLETE (0x000E, value 0x00). Losing the shared key or
+              the authorization ID means re-pairing.
+      - type: ble_provisioning
+        name: "Pairing, Smart Lock 5th generation"
+        role: variant
+        description: >
+          Smart Lock Ultra, Go and Pro (5th gen): the lock advertises pairing
+          service a92ee300-5501-11e4-916c-0800200c9a66. The exchange matches
+          the older one up to the Authorization Authenticator; then the lock
+          reports whether a security PIN is set, and the last two messages are
+          encrypted with the derived key and carry the 6-digit PIN. There is
+          no Authorization-ID Confirmation. What the lock does with the PIN
+          when none has been set yet is not stated by the vendor document.
+        verified: false
+        ble:
+          service_uuid: "a92ee300-5501-11e4-916c-0800200c9a66"
+          write_characteristic: "a92ee301-5501-11e4-916c-0800200c9a66"
+          read_characteristic: "a92ee301-5501-11e4-916c-0800200c9a66"
+          pairing_required: true
+          pin_source: "The lock's 6-digit security PIN, chosen by the owner."
+        steps:
+          - action: >
+              Put the lock into pairing mode by holding its button for 5
+              seconds, until the whole LED ring glows permanently.
+            actor: user
+            expect: "The whole LED ring glows permanently."
+          - action: "Connect over BLE and enable indications on the pairing characteristic."
+            actor: client
+          - action: "Send Request Data (0x0001) asking for command 0x0003: bytes 01 00 03 00 27 A7."
+            actor: client
+            expect: "Public Key (0x0003) with the lock's 32-byte public key."
+          - action: "Generate a keypair, send the client's Public Key (0x0003) and derive the shared key."
+            actor: client
+            expect: "Challenge (0x0004) with a 32-byte nonce."
+          - action: "Send Authorization Authenticator (0x0005) over client key, lock key and that nonce."
+            actor: client
+            expect: "Authorization Info (0x004C): one byte, whether a security PIN is set."
+          - action: "Enter the 6-digit security PIN when the client asks for it."
+            actor: user
+          - action: >
+              Send Authorization Data (0x0006) encrypted with the shared key
+              and authorization ID 0x7FFFFFFF in the envelope: app ID, name,
+              PIN.
+            actor: client
+            expect: >
+              Authorization-ID (0x0007), encrypted: authorization ID and lock
+              UUID. Store the ID with the shared key; losing either means
+              re-pairing.
     factory_reset:
       applicable: true
-      confidence: low
+      confidence: medium
       effect: >
-        Clears every authorization, the security PIN and the door calibration.
-        The lock must be re-taught its door afterwards and every client
-        re-paired — including yours, so do not do this to a door you need to
-        use in the next half hour.
+        Factory reset permanently deletes all settings and user data: every
+        authorization, the security PIN and the door calibration. The lock
+        must be re-taught its door afterwards and every client re-paired —
+        including yours, so do not do this to a door you need to use in the
+        next half hour.
       description: >
-        Nuki documents a reset in their own support portal and the shape of it
-        is consistent across the summaries available here: a recessed button
-        reached with a straightened paperclip, held until the ring LED flashes
-        red and blue alternately, after which the lock erases its
-        configuration and finally settles to a steady blue — pairing mode,
-        ready to be set up again. Allow a further quarter of a minute or so for
-        the motor to recalibrate.
+        The reset is carried out by the Nuki app over Bluetooth; no button
+        sequence erases the lock by itself. With access to the lock in the
+        app, use Settings > Features & Configuration > General > Reset Smart
+        Lock and choose between "Restore default settings" (keeps the security
+        code, device name, permissions, entry codes and activity log; all
+        other settings including the calibrated position are lost) and
+        "Factory reset" (erases everything; the security code is not needed).
 
-        Confidence is deliberately LOW. The detail above comes from
-        third-party reproductions of Nuki's support article rather than from
-        the article itself, which could not be retrieved directly, and hold
-        times differ between generations. On a door lock that is the
-        difference between a procedure and a guess: read Nuki's own page for
-        the exact model before starting, and treat the LED as the authority
-        rather than any number quoted here.
+        Without access, use Help > Factory reset in the app menu. That route
+        first needs the lock in maintenance mode, entered with its ordinary
+        button as in the procedures below, which differ between built-in and
+        removable batteries. The button only enters maintenance mode; the app
+        then sends the reset. To back out of maintenance mode without
+        resetting, hold the button for 5 seconds (built-in batteries) or
+        reinsert the battery compartment (removable batteries).
+
+        Taken from Nuki's reset and LED support articles and the app's own
+        instructions; not replayed against a lock. Earlier revisions of this
+        spec described a recessed paperclip button, red and blue flashing and
+        a steady blue end state: no vendor source supports any of that.
       procedures:
-        - name: "Recessed reset button held until the ring LED alternates red and blue"
+        - name: "Maintenance mode, then app reset (built-in batteries)"
           verified: false
           basis: >
-            Third-party guides reproducing Nuki's support article on resetting
-            the Smart Lock; Nuki's own page is the authority and should be
-            checked for the specific generation. Not replayed against a lock.
+            The vendor app's factory-reset instructions (version 2026.7.1);
+            the LED support article gives the same maintenance-mode signal
+            (top ring segment permanently lit). Not replayed against a lock.
+          applies_to:
+            - "Smart Lock Ultra"
+            - "Smart Lock Pro (5th gen)"
           hold_seconds: 10
           power_state: "on"
-          glyph: "generic/pinhole-reset.svg"
-          indicator: "Ring LED flashing red and blue alternately, then steady blue when the lock reaches pairing mode."
-          indicator_glyph: "devices/nuki-smart-lock/ring-led-pairing.svg"
+          glyph: "generic/hold-button.svg"
+          indicator: "Top segment of the LED ring glows permanently white (maintenance mode); the LED goes out when the reset is complete."
           steps:
-            - action: "Straighten a paperclip and press the recessed reset button on the lock body."
+            - action: "In the Nuki app menu open Help > Factory reset and choose the lock with built-in batteries."
               actor: "user"
-            - action: "Hold until the ring LED starts flashing red and blue alternately, then release — continuing to hold can interrupt the sequence."
+            - action: "Press and hold the button on the lock for at least 10 seconds."
               actor: "user"
-              expect: "Alternating red/blue flashing."
-            - action: "Leave the lock alone while it erases its configuration."
+              glyph: "generic/hold-button.svg"
+              expect: "The whole LED ring glows white first, then the top segment lights up red."
+            - action: "As soon as the top segment is red, release the button briefly, then quickly press and hold it again."
+              actor: "user"
+              expect: "The top segment glows permanently white: the lock is in maintenance mode."
+            - action: "Continue in the app and confirm the reset, staying within Bluetooth range."
+              actor: "user"
+            - action: "Wait while the lock erases itself."
               actor: "device"
               timeout_seconds: 120
-              expect: "The LED settles to steady blue: the lock is in pairing mode."
-            - action: "Allow a further fifteen to twenty seconds for the motor to recalibrate before setting it up again."
+              expect: "The LED is no longer lit. The lock can be set up again."
+        - name: "Maintenance mode, then app reset (removable batteries)"
+          verified: false
+          basis: >
+            The vendor app's factory-reset instructions (version 2026.7.1);
+            the LED support article gives the same maintenance-mode signal
+            (top ring segment permanently lit). Not replayed against a lock.
+          applies_to:
+            - "Smart Lock 1.0"
+            - "Smart Lock 2.0"
+            - "Smart Lock 3.0"
+            - "Smart Lock 3.0 Pro"
+            - "Smart Lock 4.0"
+            - "Smart Lock Pro (4th gen)"
+            - "Smart Lock Go"
+          power_state: "booting"
+          glyph: "generic/hold-button-while-powering-on.svg"
+          indicator: "Top segment of the LED ring glows permanently (maintenance mode); the LED goes out when the reset is complete."
+          steps:
+            - action: "In the Nuki app menu open Help > Factory reset and choose the lock with removable batteries."
+              actor: "user"
+            - action: "Remove the battery compartment."
+              actor: "user"
+            - action: "Press and hold the button on the lock, and reinsert the battery compartment while holding it."
+              actor: "user"
+              glyph: "generic/hold-button-while-powering-on.svg"
+            - action: "Keep holding until the top segment of the LED ring glows permanently, then release."
+              actor: "user"
+              expect: "The top segment glows permanently: the lock is in maintenance mode."
+            - action: "Continue in the app and confirm the reset, staying within Bluetooth range."
+              actor: "user"
+            - action: "Wait while the lock erases itself."
               actor: "device"
-              timeout_seconds: 60
+              timeout_seconds: 120
+              expect: "The LED is no longer lit. The lock can be set up again."
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
       notes: >
-        A previously paired client rejoins with its stored keypair and
+        A previously paired client rejoins with its stored shared key and
         authorization ID; no reset is needed. A reset is only required to revoke
         an authorization that can no longer be removed through the app — for
-        example after losing the phone that held it. The optional WiFi bridge is
-        provisioned separately and is not part of this flow.
+        example after losing the phone that held it. Changing the Wi-Fi network
+        of a lock with built-in Wi-Fi is done from the app (Settings >
+        Features & Configuration > Built-in Wi-Fi); it is not part of BLE
+        pairing. The separate Nuki Bridge has its own provisioning.
     credentials:
-      # No WiFi passphrase exists here: the lock is BLE-only and the optional
-      # bridge handles network credentials separately. The secrets that do cross
-      # this link are recorded below and in `notes`.
-      wifi_passphrase_protection: not_applicable
+      # Models with built-in Wi-Fi are given the passphrase by the app. How it
+      # is protected on the way to the lock has not been researched. The
+      # secrets of the pairing itself are recorded below and in `notes`.
+      wifi_passphrase_protection: unknown
       stored_on_device:
         - "Client public keys and their authorization IDs"
-        - "Security PIN (4-digit on SL 1.0-4.0; 6-digit on Ultra/5th-gen/Go/Pro)"
+        - "Security PIN (4-digit on 1st-4th gen; 6-digit on 5th gen: Ultra, Go, Pro 5th gen)"
+        - "Wi-Fi passphrase, on models with built-in Wi-Fi once configured"
       issued_to_client:
         - "Authorization ID, issued on successful pairing"
         - "Lock public key, from the key exchange"
+        - "Long-term shared key, derived by both sides from the key exchange and never transmitted"
       notes: >
-        No WiFi passphrase crosses this link — the lock itself is BLE-only, and
-        the separate WiFi bridge handles network credentials on its own. The
-        security PIN is user-chosen and verified over the encrypted channel
-        established by the key exchange.
+        Smart Lock 3.0 Pro, Pro (4th gen), Pro (5th gen), Ultra and Go have
+        built-in Wi-Fi: the owner picks the network and types its password in
+        the vendor app, which saves it to the lock. The other models reach
+        the network only through a separate Nuki Bridge (or Thread on the
+        4th gen). The security PIN is user-chosen. On 5th gen it is sent,
+        encrypted, during pairing; on 1st-4th gen pairing does not involve it
+        and it is only sent afterwards, inside encrypted administrative
+        commands.
 
   pairing:
     required: true
@@ -272,13 +403,17 @@ device:
     pin:
       source: "user_chosen"
       notes: >
-        The security PIN is set by the owner at first setup and verified over
-        the channel the key exchange established (CMD 32), not by the BLE
-        pairing procedure. Four digits on Smart Lock 1.0-4.0; six on
-        Ultra/5th-gen/Go/Pro, so a client must not hardcode the length. There
-        is a factory default on an unconfigured lock; it is not reproduced
-        here because a working default PIN for a door lock is a key, and the
-        owner sets their own during setup in any case.
+        The security PIN is set by the owner and is never a BLE pairing PIN.
+        On 5th gen (Ultra, Go, Pro 5th gen) it is part of the lock's own
+        pairing exchange, inside the encrypted Authorization Data (0x0006).
+        On 1st-4th gen pairing needs no PIN; it is sent afterwards with
+        administrative commands (config changes, authorization management),
+        and Verify Security PIN (0x0020) merely checks it. Four digits
+        (uint16) on 1st-4th gen; six (uint32) on 5th gen, so a client must
+        not hardcode the length. There is a factory default on an
+        unconfigured lock; it is not reproduced here because a working
+        default PIN for a door lock is a key, and the owner sets their own
+        during setup in any case.
     exclusivity:
       single_connection: true
       single_bond: false
@@ -293,7 +428,7 @@ device:
         operation on the authorization list, not a re-pairing.
     enter_pairing_mode:
       required: true
-      indicator: "The ring LED lights to show the lock is discoverable and will accept a new pairing."
+      indicator: "The whole LED ring glows permanently: the lock is discoverable and will accept a new pairing."
       indicator_glyph: "devices/nuki-smart-lock/ring-led-pairing.svg"
       notes: >
         Pairing mode is entered at the hardware, by holding the lock's button.
@@ -301,25 +436,32 @@ device:
         makes possession of the door, not proximity to it, the thing that
         authorises a new client. A consumer should say so when it asks the
         user to go and press the button.
+
+        The button route can be switched off: app setting "Bluetooth Pairing"
+        (Settings > Features & Configuration > Button & LED), the "pairing
+        enabled" flag in Set Config (0x0013) and Config (0x0015). With it off,
+        holding the button does not open pairing and new users can only join
+        with an invitation code.
       procedures:
-        - name: "Hold the lock button until the ring LED indicates it is discoverable"
+        - name: "Hold the lock button for 5 seconds until the whole LED ring glows"
           verified: false
           basis: >
             Nuki's public BLE API documentation and the vendor app's own
-            instructions. Hold time is not restated here because it differs by
-            hardware generation and the ring LED is the authoritative signal;
+            instructions, plus the vendor's setup and LED support articles.
+            All give 5 seconds and the same LED signal for every generation;
             not replayed against a lock here.
+          hold_seconds: 5
           power_state: "on"
           glyph: "devices/nuki-smart-lock/pairing-button-hold.svg"
-          indicator: "Ring LED indicates the lock is discoverable."
+          indicator: "The whole LED ring glows permanently."
           indicator_glyph: "devices/nuki-smart-lock/ring-led-pairing.svg"
           steps:
             - action: "Press and hold the button on the face of the lock."
               actor: "user"
               glyph: "devices/nuki-smart-lock/pairing-button-hold.svg"
-            - action: "Keep holding until the ring LED changes to the discoverable pattern, then release."
+            - action: "Keep holding for 5 seconds, until the whole LED ring glows permanently, then release."
               actor: "user"
-              expect: "The ring LED indicates the lock is discoverable."
+              expect: "The whole LED ring glows permanently."
             - action: "Scan and connect while the lock is in this state."
               actor: "client"
     unpair:
@@ -334,7 +476,7 @@ device:
         here — it is done by an already-authorised client, and the commands
         for it live in the command protocol below. The physical route, for a
         lock nobody can still authorise against, is the factory reset in
-        `setup.factory_reset`, which is not established here.
+        `setup.factory_reset`, which erases everything.
 
 ble:
   connection:
@@ -382,8 +524,11 @@ services:
       uninitialized and A92EE100 = pairing mode in the same scan-filter set).
       Not in the official BLE API. Earlier revisions of this spec listed it as
       a pairing-data characteristic; nothing in the app uses it as a
-      characteristic. What maintenance mode is (bootloader/DFU is likely) is
-      unverified.
+      characteristic. Nuki's LED support article defines maintenance mode as
+      the state in which the firmware can be updated or the lock reset to
+      factory settings, shown by the top segment of the LED ring glowing
+      permanently. It is presumably the state Keyturner States reports as
+      Nuki State 0x04; that this UUID announces it is app-derived.
     notes: "App-derived advertisement role only. Whether the device exposes a GATT service with this UUID in maintenance mode, and what characteristics it carries, has not been observed."
     device: "smart_lock"
 
@@ -444,7 +589,7 @@ services:
       - uuid: "a92ee301-5501-11e4-916c-0800200c9a66"
         name: "Keyturner Pairing General Data IO (5th generation)"
         type: "pairing"
-        description: "Unencrypted pairing GDIO for 5th-gen locks (official BLE API V2.3.1: write (long), indicate)."
+        description: "Pairing GDIO for 5th-gen locks (official BLE API V2.3.1: write (long), indicate). Unencrypted except for the last two messages of the exchange, Authorization Data (0x0006) and Authorization-ID (0x0007), which are encrypted with the derived shared key."
         properties: ["write", "indicate"]
 
   - uuid: "a92ee400-5501-11e4-916c-0800200c9a66"
@@ -608,9 +753,6 @@ advertising:
   discovery_method: "ble_scan"
   local_name_prefixes:
     - "Nuki_"
-    - "Nuki_SL_"
-    - "Nuki_Opener_"
-    - "Nuki_Door_Sensor_"
   service_uuids:
     # Per the app's scanner, each family advertises its x000 UUID while
     # uninitialized, x100 in pairing mode, xF00 in maintenance mode, and an
@@ -732,27 +874,103 @@ protocol_details:
         initial: "0xFFFF"
         reflected: false
         xor_out: "0x0000"
-        notes: "MSB-first, non-reflected (NOT the XModem variant — XModem would also imply init 0x0000). Matches the official doc's 'CRC-CCITT, normal (0x1021), initial remainder 0xFFFF' and pyNukiBT's Crc(width=16, poly=0x1021, initvalue=0xffff, reflect_input=False, reflect_output=False). Used on scan response data and message authentication."
+        notes: "MSB-first, non-reflected (NOT the XModem variant — XModem would also imply init 0x0000). Matches the official doc's 'CRC-CCITT, normal (0x1021), initial remainder 0xFFFF' and pyNukiBT's Crc(width=16, poly=0x1021, initvalue=0xffff, reflect_input=False, reflect_output=False). Used on scan response data and as a message integrity check; it authenticates nothing."
 
     message_format:
-      description: >
-        Messages are read from ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN).
-        The base BleResponse class defines:
-          channel (int, set externally) — routing/message type
-          command (short) — command/response identifier
-          payload — variable-length, command-specific data
+      # Official BLE API V2.3.1 section 3, checked against its section 9
+      # examples. All integers little-endian.
+      verification: "reported"
+      unencrypted:
+        layout: "command u16 | payload | crc u16"
+        used_on: "The pairing characteristics (a92ee101; a92ee301 except its encrypted 0x0006/0x0007)."
+        example_hex: "0100030027a7"
+        example_meaning: "Request Data (0x0001) for Public Key (0x0003)"
+      encrypted:
+        clear_header: "nonce[24] | authorization_id u32 | length u16"
+        ciphertext: "secretbox output: 16-byte Poly1305 tag, then the encrypted plaintext"
+        plaintext: "authorization_id u32 | command u16 | payload | crc u16"
+        used_on: "User-Specific Data IO (a92ee202)."
+        notes: >
+          `length` counts the secretbox output including the 16-byte tag: 26
+          for a 10-byte plaintext. The nonce is random per message and must
+          never be reused with the same key.
+      crc_coverage: >
+        Every plaintext byte before the CRC, including the inner
+        authorization ID of an encrypted message. Sent little-endian.
+      notes: >
+        A message longer than one indication arrives as several indications to
+        be concatenated. The vendor document requires a92ee202 to be encrypted
+        and the pairing characteristics to be clear; it states neither for
+        a92ee201.
 
     pairing:
       description: >
-        Nuki uses public-key based pairing with challenge-response authentication:
-        1. BLE connection and service discovery
-        2. Public key exchange (CMD 3: PublicKeyRequest / PublicKeyResponse)
-        3. Challenge-response authentication (CMD 4: ChallengeResponse, CMD 5: AuthorizationAuthenticatorRequest)
-        4. Security PIN verification (CMD 32: VerifySecurityPinRequest)
-        5. On success, the device returns an authorization ID used for subsequent commands
+        Public-key pairing with challenge-response. Common start, on the
+        generation's pairing characteristic: client sends Request Data
+        (0x0001) asking for 0x0003; lock sends Public Key; client sends its
+        Public Key; both derive the shared key; lock sends Challenge (0x0004);
+        client sends Authorization Authenticator (0x0005).
+
+        Smart Lock 1st-4th gen then: lock sends a second Challenge; client
+        sends Authorization Data (0x0006); lock sends Authorization-ID
+        (0x0007); client sends Authorization-ID Confirmation (0x001E); lock
+        sends Status COMPLETE. Everything is unencrypted and no PIN is
+        involved.
+
+        5th gen (Ultra, Go, Pro 5th gen) then: lock sends Authorization Info
+        (0x004C, PIN-set flag); client sends Authorization Data (0x0006)
+        encrypted with the shared key and authorization ID 0x7FFFFFFF; lock
+        returns Authorization-ID (0x0007), encrypted. No second Challenge, no
+        0x001E.
+      messages:
+        # Payloads only: command id, CRC and any encryption envelope come from
+        # message_format. Integers little-endian.
+        gen_1_to_4:
+          authorization_authenticator_0x0005: "authenticator[32]"
+          authorization_data_0x0006: "authenticator[32] | id_type u8 (0 app, 1 bridge, 2 fob, 3 keypad) | app_id u32 | name[32] | client_nonce[32]"
+          authorization_id_0x0007: "authenticator[32] | authorization_id u32 | lock_uuid[16] | lock_nonce[32]"
+          authorization_id_confirmation_0x001e: "authenticator[32] | authorization_id u32"
+        gen_5:
+          authorization_authenticator_0x0005: "authenticator[32]"
+          authorization_info_0x004c: "pin_set u8"
+          authorization_data_0x0006: "app_id u32 | name[32] | security_pin u32 (encrypted, no authenticator)"
+          authorization_id_0x0007: "authorization_id u32 | lock_uuid[16] (encrypted, no authenticator)"
+      crypto:
+        verification: "reported"
+        key_exchange: "Curve25519: k = scalarmult(own private key, peer public key)"
+        key_derivation: "shared_key = HSalsa20(key = k, input = 16 zero bytes, constant = 'expand 32-byte k'), 32 bytes. Same as NaCl crypto_box_beforenm."
+        authenticator: "HMAC-SHA256 keyed with shared_key, 32 bytes"
+        authenticator_input:
+          authorization_authenticator_0x0005: "client_public_key[32] | lock_public_key[32] | challenge[32]"
+          authorization_data_0x0006: "id_type | app_id | name | client_nonce | second_challenge[32]"
+          authorization_id_0x0007: "authorization_id | lock_uuid | lock_nonce | client_nonce"
+          authorization_id_confirmation_0x001e: "authorization_id | lock_nonce from 0x0007"
+        encryption: "XSalsa20-Poly1305 (NaCl crypto_secretbox) with shared_key and a random 24-byte nonce"
+        notes: >
+          The vendor document names the primitives but does not spell out the
+          input order for 0x0006, 0x0007 and 0x001E; those rows were derived
+          by recomputing its 1st-4th gen example.
+        test_vectors:
+          # The vendor's published 1st-4th gen example (documentation keys, no
+          # real lock). Every value was recomputed.
+          # Its 5th-gen example repeats these k and shared_key values, which do
+          # not match the keypairs printed there: do not use it as a fixture.
+          client_private_key: "c11cfb400a3a33414e89f9e6607271c2af076405c5407984297f1de0e7a54b73"
+          client_public_key: "f7a4fe9783c4c936a777963e78bb481533208d4e7d837373ba4b945747d9ba46"
+          lock_public_key: "dc040afe6401550e1f7b20ab50135b80765834b9d898e6da7129f61c62929b78"
+          k: "ab7d99698bf549f9ae80ea4d140d29d9b169c18533e5267d9e276f163b5c0b08"
+          shared_key: "915561587d86815b709edd5819d8c6f2e883da3c86f461f13b84228b84533e04"
+          challenge: "cc5f15190127a3b27d87160ae50d459b1530a50dd93e9d0c3db05a6cfaa5d64a"
+          authenticator_0x0005: "8d8163ef2e9f84bade6bc3a5a5baf613f8bf70f22c4dd7c514b8ece932305fdb"
+          encrypted_request_state:
+            description: "Request Data for Keyturner States from the vendor's 'Read lock state' example, which uses a different shared key."
+            shared_key: "217fcb0f18caf284e9bdea0b94b83b8d10867ed706bfdedbd2381f4cb3b8f730"
+            authorization_id: 2
+            message: "37917f1af31ec5940705f34d1e5550607d5b2f9fe7d496b6020000001a00670d124926004366532e8d927a33fe84e782a9594d39157d065e"
+            plaintext: "0200000001000c00418d"
       nuki_specific:
-        security_pin: "Numeric PIN set during initial setup: 4 digits (uint16) on Smart Lock 1.0-4.0, 6 digits (uint32) on Ultra/5th-gen/Go/Pro"
-        authorization_id: "Integer ID assigned after successful pairing, used to authenticate all commands"
+        security_pin: "Numeric PIN chosen by the owner: 4 digits (uint16) on 1st-4th gen, 6 digits (uint32) on 5th gen (Ultra, Go, Pro 5th gen). Sent during pairing on 5th gen only; on 1st-4th gen only with administrative commands afterwards."
+        authorization_id: "uint32 assigned by the lock at pairing; carried in both the clear header and the plaintext of every encrypted message. Not the app ID the client chooses for itself."
 
     commands:
       # --- Core Keyturner Commands ---
@@ -760,7 +978,14 @@ protocol_details:
         id: 1
         name: "RequestDataRequest"
         direction: "client_to_device"
-        description: "Request device data (serial number, etc.)"
+        description: "Ask the lock to send another command: payload is the u16 id of the wanted command, plus additional data where that command defines some. 0x0003 starts pairing (public key), 0x0004 fetches a challenge nonce, 0x000C fetches Keyturner States (official BLE API V2.3.1)."
+        fields:
+          - name: "commandId"
+            type: "uint16"
+            description: "Identifier of the command wanted in reply"
+          - name: "additionalData"
+            type: "bytes"
+            description: "Optional; depends on commandId"
 
       device_type:
         id: 2
@@ -846,7 +1071,7 @@ protocol_details:
         id: 21
         name: "ConfigResponse (0x0015)"
         direction: "device_to_client"
-        description: "Device configuration response (official BLE API V2.3.0)"
+        description: "Device configuration response (official BLE API V2.3.0). Its 'pairing enabled' flag (uint8) shows whether pairing mode can be used."
 
       request_reboot:
         id: 29
@@ -867,10 +1092,17 @@ protocol_details:
         description: >
           Full device state notification. Returns lock state, battery, door sensor
           state, WiFi/Thread connectivity, night mode, and accessory status.
+          The length varies: the vendor's own examples are 15 bytes, two bytes
+          past the battery byte, so parse the fields that are present.
         fields:
           - name: "nukiState"
             type: "uint8"
             description: "Operational state of the lock"
+            values:
+              0: "UNINITIALIZED"
+              1: "PAIRING_MODE"
+              2: "DOOR_MODE (normal operation)"
+              4: "MAINTENANCE_MODE"
           - name: "lockState"
             type: "uint8"
             description: "LockState enum value (0=uncalibrated, 1=locked, 3=unlocked, etc.) — single byte per official BLE API V2.3.0"
@@ -907,12 +1139,33 @@ protocol_details:
           - name: "nightModeActive"
             type: "bool"
             description: "Night mode is currently active"
+          - name: "accessoryBatteryState"
+            type: "uint8"
+            description: "Bitmask: bit0 = supported by Keypad, bit1 = Keypad battery critical, bit2 = supported by Door Sensor, bit3 = Door Sensor battery critical, bits 4-7 reserved"
+          - name: "remoteAccessStatus"
+            type: "uint8"
+            description: "4th gen onward. Bitmask: bit0 = server uplink available via bridge/WiFi/Thread, bit1 = bridge paired, bit2 = server connection via WiFi, bit3 = server connection established, bit4 = server connection via Thread, bit5 = Thread uplink enabled by user, bit6 = NAT64 available via Thread"
+          - name: "bridgeBleRssi"
+            type: "sint8"
+            description: "4th gen onward. RSSI of the BLE link between Nuki Bridge and lock when below 0; 0 = invalid, 1 = not supported"
+          - name: "wifiRssi"
+            type: "sint8"
+            description: "4th gen onward. RSSI of the lock's WiFi link when below 0; 0 = invalid, 1 = not supported"
+          - name: "wifiConnectionStatus"
+            type: "uint8"
+            description: "4th gen onward. Bits 0-1 WiFi (0 disabled, 1 disconnected, 2 connecting, 3 connected); bits 2-3 server connection (0 suspended, 1 not reachable, 2 connecting, 3 connected); bits 4-7 WiFi quality"
+          - name: "mqttConnectionStatus"
+            type: "uint8"
+            description: "4th gen onward. Bits 0-1 MQTT API (0 disabled, 1 disconnected, 2 connecting, 3 connected); bit 2 transport (0 WiFi, 1 Thread)"
+          - name: "threadConnectionStatus"
+            type: "uint8"
+            description: "4th gen onward. Bits 0-1 (0 Matter disabled, 1 Thread disconnected, 2 connecting, 3 connected); bits 2-3 server connection (0 suspended, 1 not reachable, 2 connecting, 3 connected); bit 4 = Matter commissioning active; bit 5 = WiFi suspended because of the Thread uplink; bits 6-7 reserved"
 
       lock_action:
         id: 13
         name: "LockActionRequest / DoorLockActionRequest"
         direction: "client_to_device"
-        description: "Documentary action for a future dedicated handler: perform a lock/unlock/unlatch/lock-n-go action. Wire format: lockAction u8 + authId u32 + flags u8 + optional 20-byte name suffix + 32-byte nonce (no trigger field — trigger only appears in Keyturner States)."
+        description: "Documentary action for a future dedicated handler: perform a lock/unlock/unlatch/lock-n-go action. Wire format: lockAction u8 + appId u32 + flags u8 + optional 20-byte name suffix + 32-byte nonce (no trigger field — trigger only appears in Keyturner States). Fetch the nonce first with Request Data (0x0001) for 0x0004."
         notes: "Can unlock or unlatch a door, or start lock-n-go. A future dedicated handler must require attended confirmation of the exact lock and action plus an independent way in before sending; this documentary record is not a generic executable command."
         fields:
           - name: "lockAction"
@@ -927,9 +1180,9 @@ protocol_details:
               129: "FOB_ACTION_1 (0x81)"
               130: "FOB_ACTION_2 (0x82)"
               131: "FOB_ACTION_3 (0x83)"
-          - name: "authId"
+          - name: "appId"
             type: "uint32"
-            description: "Authorization ID (assigned during pairing)"
+            description: "The client-chosen App/Bridge/Fob ID sent in Authorization Data (0x0006), not the authorization ID the lock assigned (that goes in the message envelope)"
           - name: "flags"
             type: "uint8"
             description: "Option flags (bit0 = auto-unlock, bit1 = force)"
@@ -938,19 +1191,25 @@ protocol_details:
             description: "Optional 20-byte name suffix"
           - name: "nonce"
             type: "bytes"
-            description: "32-byte nonce"
+            description: "The 32-byte challenge (0x0004) the lock returned to a Request Data for 0x0004 sent just before this command"
 
       status:
         id: 14
         name: "StatusResponse"
         direction: "device_to_client"
-        description: "Simple status response (OK/error)"
+        description: "Status of the most recent command, one uint8. For a lock action: ACCEPTED first, then Keyturner States (0x000C) while the motor runs, then COMPLETE. Failures arrive as Error Report (0x0012)."
+        fields:
+          - name: "status"
+            type: "uint8"
+            values:
+              0: "COMPLETE (finished successfully)"
+              1: "ACCEPTED (final result follows later)"
 
       set_config:
         id: 19
         name: "SetConfigRequest"
         direction: "client_to_device"
-        description: "Write device configuration (auto-lock timer, button enabled, LED brightness, etc.)"
+        description: "Write device configuration (auto-lock timer, button enabled, LED brightness, etc.). Its 'pairing enabled' flag (uint8) controls whether holding the button can activate pairing mode."
 
       request_config:
         id: 20
@@ -962,7 +1221,7 @@ protocol_details:
         id: 25
         name: "SetSecurityPinRequest"
         direction: "client_to_device"
-        description: "Set or change the security PIN (4 digits on SL 1.0-4.0, 6 digits on Ultra/5th-gen/Go/Pro)"
+        description: "Set or change the security PIN (4 digits, uint16, on 1st-4th gen; 6 digits, uint32, on 5th gen: Ultra, Go, Pro 5th gen)"
 
       request_calibration:
         id: 26
@@ -980,7 +1239,7 @@ protocol_details:
         id: 32
         name: "VerifySecurityPinRequest"
         direction: "client_to_device"
-        description: "Verify security PIN to authorize operations"
+        description: "Check the security PIN from an already-paired client: 32-byte challenge nonce (from Request Data for 0x0004) + PIN (uint16 on 1st-4th gen, uint32 on 5th gen). Not part of pairing."
 
       update_time:
         id: 33
@@ -1133,7 +1392,7 @@ protocol_details:
         id: 76
         name: "AuthorizationInfoResponse (0x004C)"
         direction: "device_to_client"
-        description: "Information about the client's own authorization (official BLE API V2.3.0)"
+        description: "One uint8 flag: whether a security PIN is set on the lock. 5th gen only; sent during pairing, after the Authorization Authenticator (official BLE API V2.3.1)."
 
       simple_lock_action:
         id: 256
@@ -1231,7 +1490,7 @@ protocol_details:
       1: "UNLOCK — Unlock the door"
       2: "LOCK — Lock the door"
       3: "UNLATCH — Unlatch (pull back the latch)"
-      4: "LOCK_N_GO — Lock and unlatch (single cycle)"
+      4: "LOCK_N_GO — Unlock, then lock again automatically after the set time"
       5: "LOCK_N_GO_WITH_UNLATCH — Lock-n-Go with unlatch at end"
       6: "FULL_LOCK — Full lock"
       129: "FOB_ACTION_1 (0x81) — Fob action 1"
@@ -1261,6 +1520,26 @@ evidence:
     - type: "public_documentation"
       url: "https://developer.nuki.io/"
       description: "Nuki BLE API (publicly documented)"
+    - type: "vendor_documentation"
+      artifact: "Nuki Smart Lock Bluetooth API V2.3.1 (2026-05-29)"
+      description: >
+        Source of both pairing flows, the message framing, key derivation,
+        Keyturner States layout and status codes. Its 1st-4th gen pairing
+        example and encrypted examples were recomputed and match; the DH and
+        shared keys printed in its 5th-gen example do not match that example's
+        own keypairs.
+    - type: "vendor_documentation"
+      artifact: "Nuki Opener Bluetooth API V1.1.0 (2020-08-07)"
+      description: "Source of the Opener's service layout and characteristic properties."
+    - type: "vendor_documentation"
+      artifact: "Nuki support articles: reset, LED signalization, Smart Lock generations, initial setup, built-in Wi-Fi"
+      description: >
+        Source of the two reset levels, the pairing- and maintenance-mode LED
+        signals, the 5-second pairing hold, and which models have built-in
+        batteries or Wi-Fi.
+    - type: "vendor_documentation"
+      artifact: "Nuki Bridge HTTP API V1.13.3 (2024-10-24) and Nuki MQTT API V1.4 (2023-02-23)"
+      description: "Source of the local LAN API pointers in device.notes; neither protocol is modelled here."
 helpful_urls:
   - title: "Nuki Smart Lock API V2.3.0 (PDF, 2025-01-08)"
     url: "https://developer.nuki.io/uploads/short-url/1qEVXUUpo4xkPvTchbyKbdJLuOV.pdf"
@@ -1289,4 +1568,4 @@ helpful_urls:
     url: "https://web.archive.org/web/20251010130815/https://help.nuki.io/hc/en-001/articles/4407665100177-How-can-I-reset-my-Smart-Lock"
     kind: "vendor_support"
     description: >
-      The authoritative reset article. Archived because Nuki's live help site refuses automated requests; read this before resetting a lock, since hold times differ by generation and this spec's procedure is low confidence.
+      The authoritative reset article: the in-app reset, its two levels, and the Help menu route when the app has no access to the lock. Archived because Nuki's live help site refuses automated requests.

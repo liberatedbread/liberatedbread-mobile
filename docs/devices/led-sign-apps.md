@@ -40,7 +40,7 @@ listed on the product page (or the app already installed on the owner's phone) b
 | Shining Display | — | 12×48 helmet displays | BLE | [TIRO LED Helmet Display](led-helmet-display.md) |
 | XYAO LED | `com.smadom.xyaoled` | 64×16 panels; the handshake is not solved | BLE | [XYAO LED Matrix](xyao-led-matrix.md) |
 | CoolLED1248 | `com.jtkj.led1248` | Car/bike/badge/banner signs sold unbranded | BLE | [CoolLEDX / CoolLED1248](coolledx-led-sign.md) |
-| iDotMatrix | `com.tech.idotmatrix` | Pixel display panels, 10×10 to 64×64 | BLE | [iDotMatrix](idotmatrix.md) |
+| iDotMatrix | `com.tech.idotmatrix` | Pixel display panels, 8×32 to 64×64 | BLE | [iDotMatrix](idotmatrix.md) |
 | Magic Display | `com.tirohk.magicdisplay` | LED shoes, bags, hats (Quintic QPP, AES-128) | BLE | [Magic Display](magic-display.md) |
 | Bluetooth LED Name Badge | `com.yannis.ledcard` | 11×44 mono badges (FOSSASIA "Badge Magic" hardware) | BLE | [Bluetooth LED Name Badge](bluetooth-led-name-badge.md) |
 | Shining Mask | `cn.com.heaton.shiningmask` | LED face masks | BLE | [Shining Mask](shining-mask.md) |

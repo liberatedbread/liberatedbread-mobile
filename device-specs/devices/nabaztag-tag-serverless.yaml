@@ -13,6 +13,11 @@ device:
       vl/api/openapi.yaml version 1.1.0 and README. No rabbit, SoftAP, local
       HTTP route, resource host, NTP service, weather service, or AI relay was
       contacted. Host tests exercise the document, not physical hardware.
+      Authentication, /status fields, NTP, text to speech and the routes missing
+      from OpenAPI were read from the firmware source at the same commit. A
+      newer upstream commit, 28cebfd (2026-10-29), exists; its OpenAPI has not
+      been compared with this one. The hardware is Violet model NA-RTL-002,
+      FCC ID TYR-TAGTAG.
   protocol: "wifi"
   transport: "http"
   category: "robot"
@@ -43,8 +48,8 @@ device:
     http_endpoints. The separate configured platform host supplies firmware and
     resources below /vl; that host is not the rabbit and /vl is not a prefix for
     the rabbit's local action routes. Basic actions are device-local once the
-    replacement firmware and resources are installed. Weather, NTP, AI, and
-    arbitrary resource fetching have separate external dependencies declared in
+    replacement firmware and resources are installed. Weather, NTP, AI, text to
+    speech, and arbitrary resource fetching have separate external dependencies in
     protocol_details.external_dependencies.
   identification:
     ssid_prefix: "Nabaztag"
@@ -52,7 +57,8 @@ device:
     notes: >
       A provisioned rabbit has no documented mDNS/SSDP identity. Find its DHCP
       address at the router or select it manually. The setup AP name is
-      Nabaztag<XX>; do not identify arbitrary stock rabbits as running this
+      Nabaztag<XX>, where XX is the last two characters of the serial number
+      printed under the rabbit; do not identify arbitrary stock rabbits as running this
       replacement firmware without checking their configuration.
   discovery:
     none: "No automatic LAN discovery protocol is documented for this replacement firmware; use the DHCP assignment shown by the router or enter the rabbit address manually."
@@ -65,7 +71,14 @@ device:
       the rabbit at a plain-HTTP platform host. The published flow has not been
       replayed here. Self-hosting the vl directory removes the dependency on
       the project's GitHub Pages resource host but not the need for a resource
-      host during installation and resource updates.
+      host during installation, resource updates, and every boot, when the
+      rabbit fetches its bytecode and Forth files again.
+
+      Wi-Fi security: Violet's Nabaztag:tag leaflet offers only no encryption,
+      WEP or WPA. WPA2 needs the community 0.0.0.13 native firmware (the nabgcc
+      project's wpa2 builds), which is separate from ServerlessNabaztag; use a
+      WPA or mixed-mode network otherwise. Reported from documentation and
+      source, not tried here.
     methods:
       - type: "softap_http"
         name: "Head-button setup AP and platform host"
@@ -130,18 +143,19 @@ device:
       wifi_passphrase_protection: "plaintext"
       stored_on_device:
         - "Wi-Fi and replacement-firmware settings"
-        - "Optional owner-configured web/Telnet login settings, if enabled"
       issued_to_client: []
       notes: >
-        The setup page uses plain HTTP. The README mentions optional simple
-        password protection for web and Telnet but does not specify its API
-        exchange, so no Authorization header, cookie, pairing token, or default
-        credential is invented. The OpenAI API key and TTS signing secret belong
+        The setup page uses plain HTTP. The optional web/Telnet login is not
+        kept in flash: the rabbit loads the user name and an unsalted MD5 of the
+        password from vl/config.forth on its platform host at each boot, over
+        plain HTTP. Anyone who can fetch that file can read the hash, and the
+        API is open until the file has loaded. There is no default password.
+        See device.pairing for the HTTP exchange. The OpenAI API key and TTS signing secret belong
         only on the AI relay, never on the rabbit.
   pairing:
-    required: "unknown"
-    confidence: low
-    security_mode: "unknown"
+    required: false
+    confidence: medium
+    security_mode: "app_layer"
     bonding: "none"
     enter_pairing_mode:
       required: false
@@ -149,16 +163,21 @@ device:
         There is no pairing-mode exchange in the OpenAPI. The setup AP is a
         provisioning state, not proof of client pairing.
     unpair:
-      supported: "unknown"
+      supported: true
       notes: >
-        Revocation for an optional web/Telnet password is not documented.
+        Nothing is bonded. To revoke access, change or remove the md5-password
+        line in config.forth on the platform host and reboot the rabbit.
     notes: >
-      OpenAPI 1.1.0 declares no security scheme, but the README also mentions
-      optional simple password protection without defining its HTTP behavior.
-      Consequently the need for credentials on a configured rabbit is unknown,
-      not an assertion that every route is open. Implement the documented
-      unauthenticated requests only where the owner's configuration permits and
-      do not guess an auth mechanism.
+      Open by default: with no password hash set, which is the compiled default,
+      every route is accepted without credentials. An owner may set a hash, and
+      then every route needs HTTP Basic authentication: realm "Nabaztag", user
+      name "nabaztag" unless changed. The rabbit compares the MD5 of the supplied
+      password with the hash. The check runs before any route is dispatched and
+      failure is a 401 with no body. Once a hash is set, every response carries
+      the WWW-Authenticate header, including successful ones, so use the status
+      code and not that header to detect a refusal. Basic credentials cross the
+      LAN in clear text. Read from the firmware source; OpenAPI 1.1.0 declares no
+      security scheme and the README gives no detail. Not tried on a rabbit.
 
 http_endpoints:
 - method: GET
@@ -260,7 +279,7 @@ http_endpoints:
 - method: GET
   path: /say
   name: Text to speech
-  description: Speak text. The OpenAPI does not define the backing speech service or its availability offline.
+  description: Speak text. The stock Forth hook sends the text to Google Translate over plain HTTP and plays the returned audio, so it does not work offline. Silent while the rabbit is asleep, although it still answers 204.
 - method: GET
   path: /surprise
   name: Surprise action
@@ -280,7 +299,7 @@ http_endpoints:
 - method: GET
   path: /status
   name: Device status
-  description: Return current status as a JSON object. OpenAPI defines no property names, so no field-level entity or secret-free schema is inferred beyond the README's statement that no API credential is exposed.
+  description: Return current status as a JSON object. OpenAPI names no properties; the fields the firmware returns are listed in protocol_details.firmware_source.status_fields. No password or API key is included, but the reply does contain location, SSID, MAC address, and the AI prompt.
   response_body:
     content_type: application/json
 - method: GET
@@ -292,7 +311,7 @@ http_endpoints:
 - method: GET
   path: /update-time
   name: Refresh system time
-  description: Force an update from the configured NTP server; NTP is a separate external dependency and its host is not named in OpenAPI.
+  description: Force an update from the configured NTP server, pool.ntp.org by default. NTP is a separate external dependency.
 - method: GET
   path: /update-weather
   name: Refresh weather
@@ -378,13 +397,13 @@ http_endpoints:
 - method: GET
   path: /tasks
   name: Task status
-  description: Return the task list as an otherwise unspecified JSON object.
+  description: Return the task list. OpenAPI declares a JSON object, but the firmware returns a JSON array; see protocol_details.firmware_source.other_json_responses.
   response_body:
     content_type: application/json
 - method: POST
   path: /forth
   name: Execute Forth
-  description: Execute arbitrary Forth code and return a JSON object. This exposes the full rabbit programming environment, not a restricted action vocabulary.
+  description: Execute arbitrary Forth code and return a JSON object with string fields output and stack. This exposes the full rabbit programming environment, not a restricted action vocabulary.
   advanced: true
   advanced_reason: Arbitrary Forth can move hardware, change settings, access network functions, and run operations outside this spec's safe route catalogue. Require explicit owner intent and review the code.
   request_body:
@@ -465,21 +484,34 @@ entities:
     min: 0
     max: 16
     step: 1
+    state_command: "Device status"
+    state_path: "ears.left.last_position"
     commands: {set_value: "left_ear_forward"}
-    notes: "Write-only forward movement; OpenAPI defines no ear-position read-back field."
+    notes: "Sets forward movement only, and does nothing while the rabbit is asleep. OpenAPI omits the read-back field, but the firmware source returns the last known position in /status."
   - platform: "number"
     name: "Right ear position"
     min: 0
     max: 16
     step: 1
+    state_command: "Device status"
+    state_path: "ears.right.last_position"
     commands: {set_value: "right_ear_forward"}
-    notes: "Write-only forward movement; OpenAPI defines no ear-position read-back field."
+    notes: "Sets forward movement only, and does nothing while the rabbit is asleep. OpenAPI omits the read-back field, but the firmware source returns the last known position in /status."
   - platform: "select"
     name: "Nose status"
     state_mapping:
       options: {0: "code 0", 1: "code 1", 2: "code 2", 3: "code 3", 4: "code 4"}
+    state_command: "Device status"
+    state_path: "info.messages"
     commands: {select_option: "nose_status"}
-    notes: "Write-only numeric codes; the OpenAPI does not assign human labels or a status read-back field."
+    notes: "Numeric codes; OpenAPI assigns no human labels and omits the read-back field, but the firmware source returns the value in /status as info.messages."
+  - platform: "binary_sensor"
+    name: "Asleep"
+    state_command: "Device status"
+    state_path: "sleep_state"
+    state_mapping:
+      on_value: 1
+    notes: "1 while asleep, 0 while awake; the firmware also starts at 1 on boot. Field name from the firmware source, not OpenAPI."
 
 protocol_details:
   openapi:
@@ -487,13 +519,13 @@ protocol_details:
     api_version: "1.1.0"
     server: "http://{nabaztag_ip}; root paths on the rabbit itself"
     documentation_routes:
-      openapi_json: "http://{nabaztag_ip}/openapi.json (README documentation, not an operation declared in the OpenAPI paths object)"
+      openapi_yaml: "http://{nabaztag_ip}/openapi.yaml (not an operation declared in the OpenAPI paths object). The rabbit fetches it from the platform host, so it is a 404 when that host is unreachable. The README names /openapi.json, which the firmware does not serve."
       swagger_ui: "https://andreax79.github.io/ServerlessNabaztag/vl/api/"
     operation_count: 34
     path_count: 33
     route_case: "Case-sensitive; preserve every path and single-letter parameter exactly."
     encoding: "Percent-encode query values and application/x-www-form-urlencoded fields once. In particular, a leading # in an LED color is %23 on the wire. Do not send JSON for the three form operations."
-    response_rule: "Only the declared statuses are asserted: 204 with no documented body for commands, or 200 application/json for /status, /animations, /tasks, and /forth. JSON object properties are intentionally unspecified."
+    response_rule: "Only the declared statuses are asserted: 204 with no documented body for commands, or 200 application/json for /status, /animations, /tasks, and /forth. This transcription leaves JSON properties unspecified because OpenAPI does; the fields and the error replies found in the firmware source are in protocol_details.firmware_source."
     operations:
       - method: GET
         path: /taichi
@@ -1108,11 +1140,65 @@ protocol_details:
                 schema:
                   type: object
     verification: "reported"
+  firmware_source:
+    basis: "Read from the ServerlessNabaztag firmware and Forth sources at commit 63e654955aadffeff82786d03d345cd6e910d230. None of this is in OpenAPI 1.1.0, and none of it was tried on a rabbit."
+    verification: "reported"
+    response_behavior:
+      headers_on_every_reply:
+        Server: "MTL HTTP server"
+        Access-Control-Allow-Origin: "*"
+        Connection: "close"
+      unknown_path: "404, text/plain body 'Not found'"
+      failed_authentication: "401 with no body; see device.pairing"
+      method_check: "None. Routes are dispatched on the path alone. POST arguments are read from the body; for any other method they are read from the query string."
+      asleep: "/left, /right, /taichi, /play, /say, /communication, /ack, /abort and /ministop do nothing while the rabbit is asleep but still answer 204, so a 204 does not prove that anything happened. Check sleep_state in /status."
+      cross_origin_warning: "Actions are plain GETs, every origin is allowed, and no password is set by default. Any web page open in a browser on the same LAN can therefore drive the rabbit and read /status."
+    status_fields:
+      warning: "Contains latitude, longitude, SSID, MAC address and the AI prompt. Do not log or share a raw reply. No password or password hash is included."
+      top_level:
+        language: "string"
+        latitude: "string, decimal degrees"
+        longitude: "string, decimal degrees"
+        wake_up: "integer, hour 0-23"
+        go_to_bed: "integer, hour 0-23"
+        taichi_freq: "integer, same values as /setup t"
+        sleep_state: "integer, 1 asleep, 0 awake"
+        streaming_state: "integer"
+        processing_state: "integer"
+        rev: "string, firmware build revision"
+      interactive: {state: "integer", app: "string"}
+      time: {time: "integer", ts: "string, local time", dst: "integer", offset: "integer", city_code: "string", time_server: "string, NTP server in use"}
+      ears:
+        mode: "integer"
+        left: "object, fields in each_ear"
+        right: "object, fields in each_ear"
+        each_ear: {num: "integer", direction: "integer", target: "integer", target_loop: "integer", last_position: "integer, 0-16, last known position", last_value: "integer", delay: "integer", last_time: "integer", count: "integer", broken: "integer, 1 when the ear is marked broken"}
+      leds:
+        base_breathing: "integer"
+        overrides: {nose: "integer", left: "integer", middle: "integer", right: "integer", base: "integer"}
+      info:
+        messages: "integer, the value set by /nose"
+        only_while_active: ["weather", "stock", "traffic", "emails", "pollution", "service4", "service5"]
+        notes: "Each service key is an integer and is absent while that service is inactive. The value set by /mail is returned as emails."
+      network: {ip: "string", mask: "string", gateway: "string", dns: "array of strings"}
+      wifi: {mac: "string", last_state: "integer", ssid: "string"}
+      ai: {enabled: "integer", backend: "integer", wake_mode: "integer", wake_sensitivity: "integer", max_recording: "integer, seconds", session_ttl: "integer, seconds", relay_url: "string", model: "string", voice: "string", language: "string", prompt: "string", tools_url: "string", wake_word: "string", wake_monitoring: "integer"}
+    other_json_responses:
+      tasks: "JSON array, not the object OpenAPI declares. Each item: id (integer), name (string), status (string), last_run (integer, ms), and period_ms (integer, ms) only when the task has a period."
+      forth: "JSON object: output (string, text printed by the code) and stack (string, remaining stack values)."
+    routes_not_in_openapi:
+      - {path: "/arp", returns: "JSON array of {mac, ip}, both strings: the rabbit's ARP table"}
+      - {path: "/timezones", returns: "JSON array of {code, name, offset}; code is the /setup c value"}
+      - {path: "/dns", query: "d = host name", returns: "JSON object {ip}: a DNS lookup made by the rabbit"}
+      - {path: "/mp3", query: "v = plain-HTTP MP3 URL", returns: "204. Like /play, but the parameter is v instead of u, and it also plays while the rabbit is asleep."}
+      - {path: "/", returns: "index.html, fetched through the rabbit from the platform host"}
+      - {path: "*.html", returns: "The named page, fetched through the rabbit from the platform host"}
   platform_host:
     direction: "Rabbit -> configured HTTP platform server for firmware and resources; separate from client -> rabbit root API."
     default_host_without_scheme: "andreax79.github.io/ServerlessNabaztag"
     derived_root: "The firmware appends /vl to the configured host."
     self_host: "Copy the repository's vl directory into a plain-HTTP server directory named vl and configure that server without http://."
+    bytecode_container: "The rabbit downloads /vl/bc.jsp at boot. The file is ASCII 'amber', 8 ASCII hex digits giving the bytecode length in bytes, the bytecode, then ASCII 'Mind'; total size is the length plus 17 bytes. Checked against two published builds."
     warning: "Never rewrite a rabbit-local /status, /left, or other action to the platform host, and never prefix those rabbit-local routes with /vl."
   external_dependencies:
     resource_fetch:
@@ -1122,16 +1208,23 @@ protocol_details:
       local_alternative: "Serve the MP3 from a trusted LAN HTTP server."
     weather:
       routes: ["/update-weather", "/setup"]
-      provider: "open-meteo, per README; exact endpoints are outside OpenAPI"
+      provider: "open-meteo over plain HTTP: api.open-meteo.com/v1/forecast and air-quality-api.open-meteo.com/v1/air-quality, called with the configured latitude and longitude"
       direction: "Rabbit -> external weather/air-quality provider"
       impact: "Weather and air-quality refresh stop when the provider is unreachable; direct LED and other basic local actions remain separate."
       local_alternative: "A compatible trusted-LAN provider or manually set /weather and /pollution codes."
+    text_to_speech:
+      routes: ["/say"]
+      provider: "Google Translate text to speech at translate.google.com, over plain HTTP"
+      direction: "Rabbit -> translate.google.com"
+      privacy: "The spoken text and the configured language are sent unencrypted."
+      impact: "/say is silent when the service is unreachable or refuses the request, and always while the rabbit is asleep; it still answers 204."
+      local_alternative: "The say word is defined in hooks.forth on the platform host, so a self-hoster can point it at another plain-HTTP speech service."
     ntp:
-      routes: ["/update-time", "/setup"]
-      provider: "Configured NTP server; hostname and port are not specified by the reviewed OpenAPI/README"
+      routes: ["/update-time"]
+      provider: "pool.ntp.org by default, UDP port 123; refreshed every 24 hours"
       direction: "Rabbit -> configured time server"
       impact: "Automatic time and time-dependent sounds/schedules can be wrong or stop when unavailable."
-      local_alternative: "Configure a trusted LAN NTP server."
+      local_alternative: "Set the Forth variable ntp-server to a trusted LAN server, as an IP address or host name. /setup has no NTP parameter."
     ai:
       routes: ["/ask", "/setup-ai"]
       provider: "Owner-configured stateful Node.js realtime relay and its external OpenAI connection"
@@ -1153,9 +1246,10 @@ protocol_details:
     service4_service5: "Integer with no OpenAPI range or labels; do not invent one."
     mail_values: [0, 1, 2, 3]
   lifecycle:
-    telnet: "README also describes a Forth Telnet service on port 22 and configurable login settings; its authentication and protocol are outside the OpenAPI and this spec."
+    telnet: "Interactive Forth interpreter on TCP port 23. The README says port 22, but the firmware's start-up script listens on 23. When a password hash is set it first prompts 'Username: ' and 'Password: ' and checks the same login as HTTP; with no hash there is no prompt. Reported from source. Same consequences as POST /forth."
+    daytime: "A second TCP listener on port 21 is a daytime service that reports the current UTC time; it is not FTP. Reported from source."
     stop_scope: "/stop halts current movements and sound; /abort plays a sound. Neither is represented as a universal emergency stop for external tools or AI-invoked actions."
-    firmware_update: "Resource installation is an owner-led replacement-firmware operation. No generic firmware-upload endpoint or safe update procedure is declared here."
+    firmware_update: "Resource installation is an owner-led replacement-firmware operation. No generic firmware-upload endpoint or safe update procedure is declared here. Community native firmware files (.sim) are a different container from bc.jsp: '-violet-', 8 hex digits counting the hex characters that follow, the payload as lowercase hex, then '-violet-'. The boot program's source accepts that wrapper, but this was never tried and a bad flash can brick the rabbit."
 
 local_access:
   status: "firmware_replacement"
@@ -1173,14 +1267,12 @@ local_access:
     - "NTP and weather freshness without their configured providers"
     - "AI without the relay and its external service"
     - "Arbitrary MP3/resource fetching without a reachable plain-HTTP source"
-    - "The unspecified optional web/Telnet authentication flow"
+    - "Text to speech without its external speech service"
 
 remaining_unknowns:
-  - "Exact optional web/Telnet authentication mechanism and whether a given configuration requires it on root API routes."
-  - "Property schemas for /status, /animations, /tasks, and /forth responses; OpenAPI declares only JSON objects."
+  - "Property schema of the /animations response, and the meaning of the numeric state codes in /status."
   - "Human meanings of numeric nose/weather/stock/traffic/mail codes beyond the published ranges."
   - "Factory-reset existence and erase scope; head-button setup mode is not evidence of erasure."
-  - "NTP provider defaults, speech-service backing for /say, and exact external weather/resource endpoints."
   - "All operations are source-reported and untested against a rabbit by this project."
 
 evidence:
@@ -1188,12 +1280,14 @@ evidence:
     Read the replacement project's README and OpenAPI 1.1.0 at commit
     63e654955aadffeff82786d03d345cd6e910d230. Every one of the 34 operations is
     represented with its original method, parameter schema, body encoding, and
-    response. External dependencies and relay-secret boundaries come from README,
-    not invented route security schemes.
+    response. External dependencies and relay-secret boundaries come from the
+    README and the firmware source. Authentication, response fields, error
+    replies, NTP defaults and extra routes were read from the firmware and Forth
+    sources at the same commit, and are kept apart from the OpenAPI transcription.
   open_questions: >
-    OpenAPI does not define response-object fields, error responses, security
-    schemes, or numeric code labels. The README's optional password protection
-    and NTP defaults are not expanded into guesses.
+    Numeric code labels are not defined by OpenAPI. The authentication exchange,
+    /status fields and error replies come from source and still need a check on
+    a real rabbit.
   artifacts:
     - type: "public_implementation"
       artifact: "andreax79/ServerlessNabaztag 63e654955aadffeff82786d03d345cd6e910d230"

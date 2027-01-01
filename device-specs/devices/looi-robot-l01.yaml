@@ -60,8 +60,11 @@ device:
       enough to lift or stop it, begin with neutral/low values, and send
       movement neutral `00 00` on stop, error or disconnect. Do not hard-block
       the tracks. Cliff/contact telemetry is not proven collision avoidance,
-      odometry or stall protection. Enable wireless charging only with the
-      phone correctly seated and the charging area unobstructed; disable it
+      odometry or stall protection. The retail manual (page 10) warns that the
+      robot cannot recognize transparent or dark table surfaces, so it may
+      drive off one and fall; do not use it there.
+      Enable wireless charging only with the phone
+      correctly seated and the charging area unobstructed; disable it
       if placement, temperature or behavior is unexpected. Firmware transfer
       is advanced and its image verification/recovery properties are unknown.
       This independent document is not a substitute for the L-01 manual.
@@ -73,15 +76,20 @@ device:
       a consumer treats local_name_prefix as an automatic matcher, which would
       contradict the manual-selection rule. The community-observed `LOOI` name
       prefix is a hint for a person choosing a device by hand, not unique
-      identity proof and not authorization to write. No current-app evidence
+      identity proof and not authorization to write. The official 2.10.0 app
+      filters its scan on two exact advertised names, `LOOI Robot` and
+      `MEOW_MEOW_BOT` (static analysis; which units use which name is
+      unknown). No current-app evidence
       establishes that the robot data service is advertised, so it is not an
       advertisement matcher here. Manual L-01 selection followed by exact
       post-connect GATT and version confirmation is required before any
       dedicated handler operation. Do not identify on the OTA service alone.
   discovery:
     none: >
-      Automatic discovery is deliberately not declared. The only observed
-      scan signal is the non-unique `LOOI` name prefix, this spec carries
+      Automatic discovery is deliberately not declared. The only known scan
+      signals are advertised names: the non-unique `LOOI` prefix used by the
+      community client, and the exact names `LOOI Robot` and `MEOW_MEOW_BOT`
+      that the official 2.10.0 app scans for. This spec carries
       motor and OTA commands, and no current advertisement capture
       proves a product-specific service filter. Manually select an L-01 and
       confirm the full GATT table before use; never write from a name match.
@@ -103,20 +111,38 @@ device:
       the phone. That account/phone activation is separate from this BLE
       document and was not replayed. No current-firmware pairing, activation
       or reset claim is inferred from the community initialization variant.
+
+      FIRST USE. The 28-page retail manual (pages 3-4) says to connect a new
+      robot to a power source to activate it, using a 9 V / 2 A USB-C adapter
+      (not included), before enrolling it in the vendor app. That app's
+      enrollment also needs a 2-second hold of the front touchpad; see
+      pairing.enter_pairing_mode. Waking with a tap is a separate action.
+
+      LIGHTS, per the retail manual. There are two separate indicators, and
+      red means different things on each. Front light bar (page 2): green
+      flashing rapidly is charging, red flashing rapidly is low power, yellow
+      flashing rapidly is pairing, white flashing rapidly is awake, cyan
+      steady is working mode. Indicator near the charging port (page 7): red
+      is charging, green is fully charged, and flashing red and green is an
+      incompatible power adapter.
     methods:
       - type: "ble_direct"
         name: "Manual L-01 selection and read-first GATT confirmation"
         role: "primary"
         verified: false
         description: >
-          Wake the base, manually select the L-01, then enumerate and read
-          before considering a dedicated attended handler. No vendor account,
+          On first use, connect a 9 V / 2 A USB-C adapter (not included) to
+          activate the robot, as the retail manual directs. Wake the base,
+          manually select the L-01, then enumerate and read before
+          considering a dedicated attended handler. No vendor account,
           Wi-Fi credential or FEDA activation write is part of this route.
         ble:
           pairing_required: false
           service_uuid: "000000ff-0000-1000-8000-00805f9b34fb"
           read_characteristic: "0000fed8-0000-1000-8000-00805f9b34fb"
         steps:
+          - action: "First use only: connect the robot to a 9 V / 2 A USB-C power adapter (not included) to activate it, per the retail manual."
+            actor: "user"
           - action: "Tap the L-01 front button to wake it as described in the FCC manual. Close the vendor app and keep the base stationary on a clear level surface."
             actor: "user"
           - action: "Use the `LOOI` advertised-name prefix only as a hint; manually confirm the product is an L-01 rather than relying on automatic identification."
@@ -132,6 +158,7 @@ device:
           - symptom: "The base cannot be found or connected."
             causes:
               - "The vendor app or another central may be connected. Close it, restart host Bluetooth if necessary, wake the base and retry; actual simultaneous-central limits are unknown."
+              - "A new unit may not have been activated yet. The retail manual says to connect power for first-time use; try a 9 V / 2 A USB-C adapter. Whether an unactivated unit stays silent over BLE is not established."
               - "A name-only candidate may not be an L-01. Confirm the product and full GATT table rather than sending activation bytes."
           - symptom: "Telemetry values disagree with a community decoder."
             causes:
@@ -142,7 +169,9 @@ device:
       effect: "No factory-reset procedure or list of cleared settings was established for the L-01."
       description: >
         The six-page FCC L-01 manual covers activation, included items,
-        charging and safety but documents no factory reset. Do not infer one
+        charging and safety but documents no factory reset. Neither language
+        edition (English or Chinese) of the 28-page retail manual documents
+        one either. Do not infer one
         from front-button activation, power cycling, disconnecting, movement
         neutral or the sequence-stop payload. Do not experiment with button
         combinations on a motorized base.
@@ -183,10 +212,27 @@ device:
         invent a device-side pairing reset.
     enter_pairing_mode:
       required: false
+      indicator: "Front light bar flashes yellow rapidly."
+      procedures:
+        - name: "Hold the front touchpad (vendor-app enrollment)"
+          verified: false
+          basis: "LOOI Robot retail manual, Quick Start step 4 (page 4)."
+          description: >
+            Press and hold the front touchpad for 2 seconds until the yellow
+            light flashes rapidly. This is a hold; a short tap only wakes the
+            robot.
+          hold_seconds: 2
+          indicator: "Front light bar flashes yellow rapidly."
       notes: >
-        The working community client connects directly without a pairing
-        enrollment or PIN. Front-button tapping wakes/activates the product;
-        it is not documented as a bonding-mode procedure.
+        `required: false` describes this direct profile: the working community
+        client connects without a pairing enrollment or PIN and documents no
+        such hold. The vendor app does need it for first enrollment. Static
+        analysis of 2.10.0 shows it offers a robot it does not already know
+        only when byte 4 (zero-based, counted after the 2-byte company ID) of
+        the advertisement's manufacturer-specific data equals 1; otherwise it
+        keeps asking for the touch. It reconnects to a robot it already knows
+        without that flag. Whether the robot itself refuses a new central
+        outside this mode is unknown.
     unpair:
       supported: "unknown"
       notes: >
@@ -427,7 +473,7 @@ services:
             description: "Current-app wireless-charge enable byte 03. Attended, dedicated-handler command only; not a connection activation."
             verification: "reported"
             notes: >
-              Enables the 15 W wireless charger and can heat a misaligned phone
+              Enables the wireless charger and can heat a misaligned phone
               or obstructed charging surface. Confirm correct dock placement
               and attend the first charge; recover with disable byte 04 and
               remove power if temperature or behavior is unexpected.
@@ -609,7 +655,10 @@ protocol_details:
       about every firmware. The retained community decoder instead calls
       type 02 two signed IMU-like axes. Unknown firmware gets raw bytes only;
       do not simultaneously publish evade and IMU interpretations from one
-      packet. Type 0E likewise remains raw bytes, not a fused IMU/TOF scalar.
+      packet. The official app reads type 0E as a distance, while the
+      community decoder reports motion-correlated values and an `ff ff`
+      sentinel-like value. Keep the raw bytes and do not treat the decoded
+      number as a verified distance.
     official_2_10_0:
       verification: "reported"
       types:
@@ -622,13 +671,14 @@ protocol_details:
         - {type: 0x09, length: 2, name: "left_touch", fields: "byte 1: 01 pressed, 00 released"}
         - {type: 0x0a, length: 2, name: "right_touch", fields: "byte 1: 01 pressed, 00 released"}
         - {type: 0x0b, length: 2, name: "external_power", fields: "byte 1: 01 present, 00 absent"}
-        - {type: 0x0e, length: "2 or more", name: "raw_tof_field", fields: "bytes 1..end passed through raw; no IMU, attitude, distance or odometry scalar is established"}
+        - {type: 0x0e, length: "2 or more", name: "raw_tof_field", fields: "keep bytes 1..end raw; the official app reads bytes 1..2 as uint16 little-endian distance, labelled millimetres, and ignores 0; needs length 3 or more to decode. Accuracy and physical meaning are unconfirmed: the community reports motion-correlated values and a sentinel-like ff ff. No IMU, attitude or odometry scalar is established"}
         - {type: 0x12, length: 3, name: "front_button", fields: "byte 1 must be 00; byte 2 subtype: 00 click, 01 double-click, 02 long-click"}
       vectors:
         - {wire_hex: "01 00 01 01 00", decoded: "front-left and back-right triggered; front-right and back-left not triggered"}
         - {wire_hex: "02 ff b2", decoded: "official dialect: evade_left_raw=255, evade_right_raw=178; community dialect would instead report signed -1 and -78"}
         - {wire_hex: "08 4a", decoded: "battery_percent=74"}
         - {wire_hex: "0b 01", decoded: "external power present"}
+        - {wire_hex: "0e 42 00", decoded: "raw_tof_field=42 00; official app reading 66 (labelled mm, physically unconfirmed)"}
         - {wire_hex: "12 00 02", decoded: "front button long-click"}
     direct_power_vector:
       wire_hex: "4a 01"
@@ -851,6 +901,11 @@ evidence:
     It confirms product identity, official-app/account/front-button/phone
     activation, sensors, 6000 mAh battery, USB-C and 15 W wireless charging.
     It provides no factory-reset or third-party BLE protocol procedure.
+    The 28-page LOOI Robot retail manual (13 numbered pages each in English
+    and Chinese) adds first-use power activation, the 2-second pairing hold,
+    the indicator-light meanings and the transparent/dark-table warning. It
+    also documents no factory reset. It gives wireless output as 10 W max,
+    which conflicts with the FCC document's 15 W; the conflict is unresolved.
   public_implementation: >
     andrey-tut/LOOI-Robot at aade49d2e94894d12a8b8c5459afcd28267aad7b
     independently supplies direct movement, power and active-low layouts and
@@ -876,7 +931,7 @@ remaining_unknowns:
   - "Factory reset and device-side unpairing; no procedure is asserted."
   - "Physical movement/head units and direction, required keepalive timing, position feedback, collision/stall/odometry semantics."
   - "FED6 and FED9 type 02 physical units; official evade versus community signed-IMU conflict remains versioned and unresolved."
-  - "FED9 type 0E physical meaning and complete type catalog; FEF0 log framing; OTA 8021/8023 roles."
+  - "FED9 type 0E physical meaning and accuracy (the official app reads a uint16 little-endian distance labelled millimetres; community readings look motion-correlated) and complete type catalog; FEF0 log framing; OTA 8021/8023 roles."
   - "Complete FE00 action record catalog, LED color mapping, safe sequence allowlist and firmware compatibility."
   - "Current light values beyond Boolean 0/1; community intensity behavior is not inherited."
   - "OTA package source/format, image signature/authentication, anti-rollback, final verification, bootloader/update mode and interrupted-update recovery."

@@ -11,10 +11,13 @@
 #     test vectors below were checked against
 #   - TheBazeman/A-OK-AM43-Blinds-Drive (Python): AOK-AM43.py
 #   - A-OK AM43 multilingual user manual (manualslib.mx), page 6 — buttons
+#   - Static analysis of the vendor app, Blind Engine v1.5 for Android (derived
+#     facts only): limit setting, timers, season programs, settings write,
+#     rename, PIN change and client acks. Nothing from it was run on a motor.
 
 device:
   name: "AM43 / A-OK / Zemismart BLE Roller-Blind Motor"
-  manufacturer: "A-OK (Shenzhen); rebadged as Zemismart AM43 and others"
+  manufacturer: "Guangdong A-OK Technology Development Co., Ltd. (Huizhou); rebadged as Zemismart AM43 and others"
   manufacturer_status: "unsupported"
   testing:
     status: untested
@@ -45,11 +48,11 @@ device:
     Positions are percent CLOSED: 0 = fully open (rolled up), 100 = fully
     closed. Home Assistant style "percent open" is 100 minus the wire value.
 
-    The vendor app's status is unclear: community projects keep pointing
-    users at it for setting travel limits, but whether it is still listed
-    in the stores could not be confirmed (2026-10). That uncertainty, plus
-    the archiving of the best-known Homebridge plugin in 2025, is why the
-    protocol is written down here.
+    The vendor app is gone: on 2026-11-02 its Google Play page returned 404
+    and Apple's US store lookup returned no result. An installed copy or a
+    saved APK should still work, since the app needs no account or cloud. That,
+    plus the archiving of the best-known Homebridge plugin in 2025, is why
+    the protocol is written down here.
 
   openness:
     status: "undocumented"
@@ -57,10 +60,12 @@ device:
     source_code: "https://github.com/buxtronix/am43"
     notes: >
       No vendor publication. Six independent open-source clients agree on the
-      GATT layout, framing and core command set; the less-used commands
-      (speed, settings write, clock, limit reset) rest on openHAB's command
-      classes alone, and of those only the settings write is ever sent by
-      the binding.
+      GATT layout, framing and core command set. The less-used commands
+      (limit setting, factory reset, settings write, clock, timers, season
+      programs, rename, PIN change) come from static analysis of the vendor
+      app v1.5; openHAB's command classes define the settings write, clock
+      and 0x22 reset too, though only its settings write is ever sent by the
+      binding. The speed query is openHAB's alone.
 
   identification:
     service_uuids:
@@ -90,11 +95,12 @@ device:
       Nothing to provision for control: power the motor, connect, open
       notifications, send frames. What the motor does need, once, is its
       travel limits (the fully-up and fully-down stops). Those are set with
-      the buttons on the motor head or in the vendor app; no public source
-      documents a BLE command that sets them (one that RESETS them is
-      known). A motor with no limits set will not honour position commands
-      sensibly, and bits 2-3 of the status flags say whether each limit is
-      set.
+      the buttons on the motor head, or over BLE as the vendor app does:
+      send enter_upper_limit or enter_lower_limit, jog the blind with
+      open / close / stop, then send the matching save command
+      (protocol_details.am43_framing.limit_setting). A motor with no limits
+      set reports position 0xff and will not honour position commands
+      sensibly; bits 2-3 of the status flags say whether each limit is set.
     methods:
       - type: "ble_direct"
         name: "Connect and control"
@@ -110,7 +116,7 @@ device:
             actor: "user"
           - action: "Connect and enable notifications on 0000fe51-0000-1000-8000-00805f9b34fb."
             actor: "client"
-          - action: "Write the login frame carrying the motor's PIN (8888 unless the owner changed it)."
+          - action: "Write the login frame carrying the motor's PIN (community clients report 8888 as the default; the owner may have changed it)."
             actor: "client"
             expect: "A 0x17 reply whose first data byte is 0x5a (accepted); 0xa5 means the PIN is wrong."
           - action: "Write a get-status frame (0xa7) to read position, limits and flags."
@@ -128,7 +134,9 @@ device:
         From the A-OK manual's button table (the Spanish/multilingual edition
         is the copy found online). The same SET button, held for three
         seconds, is also how limit setting starts — the reset is that hold
-        continued until the LED changes from steady to flashing.
+        continued until the LED changes from steady to flashing. The vendor
+        app offers the same thing over BLE as its factory-default reset: the
+        factory_reset command (0x22 with data 00 00 01) on 0xfe51.
       procedures:
         - name: "Long hold on SET"
           verified: false
@@ -152,14 +160,16 @@ device:
     credentials:
       wifi_passphrase_protection: not_applicable
       stored_on_device:
-        - "Login PIN (default 8888)"
+        - "Login PIN (default 8888 according to community clients)"
         - "Travel limits, direction, speed and roller settings"
+        - "Up to four timers and two season (light-sensor) programs"
       issued_to_client: []
       notes: >
         The PIN is an application-layer check, not BLE pairing. Several
         clients never send it and still control default-PIN motors, so on
         some firmware it may only be enforced once changed; sending it
-        first is harmless and is what buxtronix and ESPHome do.
+        first is harmless and is what buxtronix and ESPHome do. The vendor
+        app has no built-in PIN: it prompts for one and always logs in.
 
   pairing:
     required: false
@@ -206,8 +216,16 @@ services:
           apart. For move (0x0a), set position (0x0d) and login (0x17) the
           first data byte (frame offset 3) is 0x5a for accepted and 0xa5 for
           rejected — a rejected move usually means the PIN login was not
-          sent or was wrong. What the 0x11, 0x14 and 0x22 replies carry is
-          not documented by any client.
+          sent or was wrong. The vendor app reads the 0x11, 0x14, 0x15,
+          0x16, 0x18 and 0x35 replies the same way; 0x22 has its own codes
+          (payload_formats.LimitReply).
+
+          REASSEMBLY: a reply can span several notifications. Its total size
+          is len + 4 bytes; collect bytes until that many have arrived.
+          Never split on 0x9a, which can also occur in the data (the vendor
+          app does, and can break on it). A four-slot timer list is 24
+          bytes, more than one default-MTU notification carries. The vendor
+          app requests no larger MTU and splits its own writes at 20 bytes.
 
           The status layout below is the 0xa7 reply. The battery reply
           (0xa2) and light reply (0xaa) have their own layouts, in the
@@ -280,7 +298,7 @@ services:
             name: "position_closed"
             type: "uint8"
             unit: "%"
-            notes: "Percent CLOSED: 0 = fully open, 100 = fully closed."
+            notes: "Percent CLOSED: 0 = fully open, 100 = fully closed. 0xff = travel limits not set, not a percentage."
           - offset: 6
             length: 2
             name: "blind_length"
@@ -299,7 +317,14 @@ services:
             name: "roller_type"
             type: "uint8"
             mask: 0xf0
-            notes: "Roller type code; openHAB reads the high nibble. Code meanings are not published."
+            values:
+              1: "venetian"
+              2: "vertical"
+              3: "roller"
+              4: "honeycomb"
+              5: "zebra"
+              8: "triple shade"
+            notes: "Blind type, in the high nibble. Names are the vendor app's; 6 and 7 are unassigned there."
         commands:
           open:
             description: "Roll the blind fully up (cmd 0x0a, data 0xdd)."
@@ -320,7 +345,9 @@ services:
             description: >
               Move to a position, in percent CLOSED (cmd 0x0d). 0 is fully
               open, 100 fully closed; 50 renders as
-              00 ff 00 00 9a 0d 01 32 a4.
+              00 ff 00 00 9a 0d 01 32 a4. Send it only when both travel
+              limits are set (status flags) and the reported position is not
+              0xff; the vendor app refuses percent moves while it is 0xff.
             encoding: "bytes"
             template: [0x00, 0xff, 0x00, 0x00, 0x9a, 0x0d, 0x01, "{position}", "{checksum}"]
             parameters:
@@ -339,7 +366,7 @@ services:
           login:
             description: >
               Application-layer PIN login (cmd 0x17). The PIN is a big-endian
-              uint16; the factory default 8888 renders as
+              uint16; 8888, the default community clients report, renders as
               00 ff 00 00 9a 17 02 22 b8 15. Send once per connection,
               before any move.
             encoding: "bytes"
@@ -377,22 +404,414 @@ services:
             value: [0x00, 0xff, 0x00, 0x00, 0x9a, 0xaa, 0x01, 0x01, 0x30]
             verification: "reported"
           get_speed:
-            description: "Request the speed reply (cmd 0xa3; rpm at frame offset 4). Defined by openHAB's command classes but never sent by the binding, so no client has exercised it."
+            description: "Request the speed reply (cmd 0xa3; see payload_formats.SpeedReply). Defined by openHAB's command classes but never sent by the binding, and the vendor app only receives 0xa3, never asks for it, so no client has exercised this query. get_status also carries the speed."
             encoding: "bytes"
             value: [0x00, 0xff, 0x00, 0x00, 0x9a, 0xa3, 0x01, 0x01, 0x39]
             verification: "hypothesis"
-          reset_limits:
+          factory_reset:
             description: >
-              Clear the travel limits (cmd 0x22, data 00 00 01). The motor
-              then needs its limits set again with the buttons or the vendor
-              app before positions mean anything. Defined by openHAB's
-              command classes but never sent by the binding, so no client
-              has exercised it.
+              The vendor app's factory-default reset (cmd 0x22, data
+              00 00 01); reply byte 3 is 0xc5 when done. That it
+              clears the travel limits, settings and timers is
+              inferred from the app blanking its own copy of them on
+              0xc5; whether it clears the PIN is unknown. openHAB's
+              command classes define the same frame as a limit reset
+              but never send it.
             encoding: "bytes"
             value: [0x00, 0xff, 0x00, 0x00, 0x9a, 0x22, 0x03, 0x00, 0x00, 0x01, 0xba]
             advanced: true
-            advanced_reason: "Clears the travel limits; the blind will not position correctly until they are set again at the motor."
-            verification: "hypothesis"
+            advanced_reason: >
+              Factory-resets the motor: travel limits, settings and
+              timers are expected to be lost. The blind will not
+              position correctly until both limits are set again,
+              with the SET button or the limit commands here. Note
+              the get_status reply first so settings can be
+              restored. Whether the PIN survives is unknown.
+            verification: "reported"
+          enter_upper_limit:
+            description: >
+              Start setting the upper travel limit (cmd 0x22, data
+              00 01 00). Reply byte 3 is 0x5a once the motor is in
+              limit mode. Then jog with open / close / stop and send
+              save_upper_limit.
+            encoding: "bytes"
+            value: [0x00, 0xff, 0x00, 0x00, 0x9a, 0x22, 0x03, 0x00, 0x01, 0x00, 0xba]
+            advanced: true
+            advanced_reason: >
+              Puts the motor in limit-setting mode, where nothing in
+              this protocol is known to stop the blind at its old
+              end point. Watch the blind and have stop ready. Send
+              exit_limit_setting to leave without saving.
+            verification: "reported"
+          enter_lower_limit:
+            description: >
+              Start setting the lower travel limit (cmd 0x22, data
+              00 02 00). Reply byte 3 is 0x5a once the motor is in
+              limit mode. Then jog with open / close / stop and send
+              save_lower_limit.
+            encoding: "bytes"
+            value: [0x00, 0xff, 0x00, 0x00, 0x9a, 0x22, 0x03, 0x00, 0x02, 0x00, 0xb9]
+            advanced: true
+            advanced_reason: >
+              Puts the motor in limit-setting mode, where nothing in
+              this protocol is known to stop the blind at its old
+              end point. Watch the blind and have stop ready. Send
+              exit_limit_setting to leave without saving.
+            verification: "reported"
+          save_upper_limit:
+            description: >
+              Save the current position as the upper travel limit
+              (cmd 0x22, data 20 01 00). Reply byte 3 is 0x5b when
+              saved, 0xb5 when refused because both limits would
+              coincide, 0xa5 on timeout or an invalid operation. No
+              exit command is sent after a successful save.
+            encoding: "bytes"
+            value: [0x00, 0xff, 0x00, 0x00, 0x9a, 0x22, 0x03, 0x20, 0x01, 0x00, 0x9a]
+            advanced: true
+            advanced_reason: >
+              Overwrites the stored upper limit; a wrong one lets
+              the blind overrun or stop short. To recover, set the
+              upper limit again with the blind in the right place.
+            verification: "reported"
+          save_lower_limit:
+            description: >
+              Save the current position as the lower travel limit
+              (cmd 0x22, data 20 02 00). Reply byte 3 is 0x5b when
+              saved, 0xb5 when refused because both limits would
+              coincide, 0xa5 on timeout or an invalid operation. No
+              exit command is sent after a successful save.
+            encoding: "bytes"
+            value: [0x00, 0xff, 0x00, 0x00, 0x9a, 0x22, 0x03, 0x20, 0x02, 0x00, 0x99]
+            advanced: true
+            advanced_reason: >
+              Overwrites the stored lower limit; a wrong one lets
+              the blind overrun or stop short. To recover, set the
+              lower limit again with the blind in the right place.
+            verification: "reported"
+          exit_limit_setting:
+            description: >
+              Leave limit setting without saving (cmd 0x22, data 40
+              01 00). The middle byte is 01 whichever limit was
+              being set; do not send 40 00 00, which the vendor app
+              never does. Reply 0x5c is defined as "exited", but the
+              app never reads it, so do not wait on it.
+            encoding: "bytes"
+            value: [0x00, 0xff, 0x00, 0x00, 0x9a, 0x22, 0x03, 0x40, 0x01, 0x00, 0xfa]
+            advanced: true
+            advanced_reason: >
+              Abandons the limit change in progress, so the new end
+              point is not stored. To retry, send the enter command
+              again.
+            verification: "reported"
+          write_settings:
+            description: >
+              Write every motor setting at once (cmd 0x11, six data
+              bytes). The flags byte is NOT laid out like the one in
+              the 0xa7 reply. Flags 0x36 (direction bit set,
+              inching, roller), 30 rpm, length 0, diameter 18 mm
+              renders as 00 ff 00 00 9a 11 06 36 1e 00 00 00 12 b7.
+            encoding: "bytes"
+            template: [0x00, 0xff, 0x00, 0x00, 0x9a, 0x11, 0x06, "{flags}", "{speed}", 0x00, "{length}", "{diameter}", "{checksum}"]
+            parameters:
+              flags:
+                type: "uint8"
+                min: 0
+                max: 255
+                description: "Bit 1 (0x02) = direction, the value of 0xa7 flags bit 0; bit 2 (0x04) = inching mode, the value of 0xa7 flags bit 1; bits 4-7 = blind type, as the roller_type code; other bits 0."
+              speed:
+                type: "uint8"
+                min: 20
+                max: 50
+                unit: "rpm"
+                description: "Motor speed. 20-50 is what the vendor app's slider offers; the motor's own range is not known."
+              length:
+                type: "uint16"
+                endianness: "big"
+                min: 0
+                max: 65535
+                unit: "mm"
+                description: "Blind length, high byte first; keep the value read from 0xa7 unless changing it."
+              diameter:
+                type: "uint8"
+                min: 0
+                max: 255
+                unit: "mm"
+                description: "Gear wheel diameter. The vendor app offers 13, 18 and 29; the motor may report 0 when never set."
+              checksum:
+                type: "uint8"
+                auto: "xor_checksum"
+                checksum_start: 4
+                description: "XOR of frame bytes 4 onward; encoder-filled."
+            advanced: true
+            advanced_reason: >
+              Replaces all settings, so a field sent wrong is a
+              setting lost; a flipped direction swaps open and
+              close. Read get_status first, keep that reply, convert
+              its flags to this layout and change only what you mean
+              to. To recover, write the noted values back.
+            verification: "reported"
+          set_clock:
+            description: >
+              Set the clock the motor's timers run on (cmd 0x14).
+              The vendor app sends it on every connection, from the
+              phone's local time. Monday 07:30:00 renders as 00 ff
+              00 00 9a 14 04 01 07 1e 00 92.
+            encoding: "bytes"
+            template: [0x00, 0xff, 0x00, 0x00, 0x9a, 0x14, 0x04, "{weekday}", "{hour}", "{minute}", "{second}", "{checksum}"]
+            parameters:
+              weekday:
+                type: "uint8"
+                min: 0
+                max: 6
+                labels: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+                description: "Day of the week, 0 = Sunday."
+              hour:
+                type: "uint8"
+                min: 0
+                max: 23
+                unit: "h"
+                description: "Local hour, 24-hour clock."
+              minute:
+                type: "uint8"
+                min: 0
+                max: 59
+                unit: "min"
+                description: "Local minute."
+              second:
+                type: "uint8"
+                min: 0
+                max: 59
+                unit: "s"
+                description: "Local second."
+              checksum:
+                type: "uint8"
+                auto: "xor_checksum"
+                checksum_start: 4
+                description: "XOR of frame bytes 4 onward; encoder-filled."
+            verification: "reported"
+          set_timer:
+            description: >
+              Create or replace a timer (cmd 0x15). Slot 1, enabled,
+              100 % closed, Monday to Friday, 07:30 renders as 00 ff
+              00 00 9a 15 07 01 00 01 64 3e 07 1e cb. Existing
+              timers are in the 0xa8 reply
+              (payload_formats.TimerListReply).
+            encoding: "bytes"
+            template: [0x00, 0xff, 0x00, 0x00, 0x9a, 0x15, 0x07, "{slot}", 0x00, "{enabled}", "{position}", "{days}", "{hour}", "{minute}", "{checksum}"]
+            parameters:
+              slot:
+                type: "uint8"
+                min: 1
+                max: 4
+                description: "Timer slot; the motor holds four. The vendor app adds a timer at the next slot after the ones 0xa8 lists."
+              enabled:
+                type: "uint8"
+                min: 0
+                max: 1
+                labels: ["off", "on"]
+                description: "Whether the timer runs."
+              position:
+                type: "uint8"
+                min: 0
+                max: 100
+                unit: "%"
+                description: "Target position, percent closed."
+              days:
+                type: "uint8"
+                min: 0
+                max: 127
+                description: "Bitmask of weekdays: bit 0 = Sunday, bit 1 = Monday, up to bit 6 = Saturday."
+              hour:
+                type: "uint8"
+                min: 0
+                max: 23
+                unit: "h"
+                description: "Local hour, 24-hour clock."
+              minute:
+                type: "uint8"
+                min: 0
+                max: 59
+                unit: "min"
+                description: "Local minute."
+              checksum:
+                type: "uint8"
+                auto: "xor_checksum"
+                checksum_start: 4
+                description: "XOR of frame bytes 4 onward; encoder-filled."
+            notes: >
+              Timers run on the motor with no client connected, so
+              set the clock first, and set both travel limits: the
+              vendor app refuses timers while the position reads
+              0xff.
+            verification: "reported"
+          set_timer_enabled:
+            description: >
+              Turn an existing timer on or off without changing it
+              (cmd 0x15 with the last four bytes 0). Slot 1 on
+              renders as 00 ff 00 00 9a 15 07 01 00 01 00 00 00 00
+              88.
+            encoding: "bytes"
+            template: [0x00, 0xff, 0x00, 0x00, 0x9a, 0x15, 0x07, "{slot}", 0x00, "{enabled}", 0x00, 0x00, 0x00, 0x00, "{checksum}"]
+            parameters:
+              slot:
+                type: "uint8"
+                min: 1
+                max: 4
+                description: "Timer slot; the motor holds four. The vendor app adds a timer at the next slot after the ones 0xa8 lists."
+              enabled:
+                type: "uint8"
+                min: 0
+                max: 1
+                labels: ["off", "on"]
+                description: "Whether the timer runs."
+              checksum:
+                type: "uint8"
+                auto: "xor_checksum"
+                checksum_start: 4
+                description: "XOR of frame bytes 4 onward; encoder-filled."
+            verification: "reported"
+          delete_timer:
+            description: >
+              Delete a timer (cmd 0x15 with the second byte 01).
+              Slot 1 renders as 00 ff 00 00 9a 15 07 01 01 00 00 00
+              00 00 88.
+            encoding: "bytes"
+            template: [0x00, 0xff, 0x00, 0x00, 0x9a, 0x15, 0x07, "{slot}", 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, "{checksum}"]
+            parameters:
+              slot:
+                type: "uint8"
+                min: 1
+                max: 4
+                description: "Timer slot; the motor holds four. The vendor app adds a timer at the next slot after the ones 0xa8 lists."
+              checksum:
+                type: "uint8"
+                auto: "xor_checksum"
+                checksum_start: 4
+                description: "XOR of frame bytes 4 onward; encoder-filled."
+            notes: >
+              Read the 0xa8 timer list again afterwards; the vendor
+              app numbers slots by their place in that list.
+            verification: "reported"
+          set_season_program:
+            description: >
+              Write the summer or winter light-sensor program (cmd
+              0x16): open or close the blind by light level between
+              two times of day. Summer, enabled, both rules, open at
+              level 3 and close at level 7, 08:00 to 18:00 renders
+              as 00 ff 00 00 9a 16 08 00 01 11 37 08 00 12 00 b9.
+            encoding: "bytes"
+            template: [0x00, 0xff, 0x00, 0x00, 0x9a, 0x16, 0x08, "{season}", "{enabled}", "{light_rules}", "{light_levels}", "{start_hour}", "{start_minute}", "{end_hour}", "{end_minute}", "{checksum}"]
+            parameters:
+              season:
+                type: "uint8"
+                min: 0
+                max: 1
+                labels: ["summer", "winter"]
+                description: "Which program to write."
+              enabled:
+                type: "uint8"
+                min: 0
+                max: 1
+                labels: ["off", "on"]
+                description: "Whether the program runs."
+              light_rules:
+                type: "uint8"
+                allowed: [0x00, 0x01, 0x10, 0x11]
+                labels: ["none", "close on light", "open on light", "both"]
+                description: "Which light rules are active."
+              light_levels:
+                type: "uint8"
+                min: 17
+                max: 153
+                description: "High nibble = open level, low nibble = close level, each 1-9 for 20, 100, 200, 300, 500, 800, 1000, 2000 and 5000 lux."
+              start_hour:
+                type: "uint8"
+                min: 0
+                max: 23
+                unit: "h"
+                description: "Start hour, 24-hour clock."
+              start_minute:
+                type: "uint8"
+                min: 0
+                max: 59
+                unit: "min"
+                description: "Start minute."
+              end_hour:
+                type: "uint8"
+                min: 0
+                max: 23
+                unit: "h"
+                description: "End hour, 24-hour clock."
+              end_minute:
+                type: "uint8"
+                min: 0
+                max: 59
+                unit: "min"
+                description: "End minute."
+              checksum:
+                type: "uint8"
+                auto: "xor_checksum"
+                checksum_start: 4
+                description: "XOR of frame bytes 4 onward; encoder-filled."
+            notes: >
+              Needs the light sensor (status flags bit 4) and both
+              travel limits. The vendor app allows only one season
+              enabled at a time.
+            verification: "reported"
+          rename:
+            description: >
+              Set the motor's Bluetooth name (cmd 0x35, raw UTF-8).
+              "Blind" renders as 00 ff 00 00 9a 35 05 42 6c 69 6e 64
+              e7.
+            encoding: "bytes"
+            template: [0x00, 0xff, 0x00, 0x00, 0x9a, 0x35, "{name_length}", "{name}", "{checksum}"]
+            parameters:
+              name_length:
+                type: "uint8"
+                min: 1
+                max: 12
+                description: "Byte length of the encoded name; must equal the number of bytes in name."
+              name:
+                type: "bytes"
+                min_length: 1
+                max_length: 12
+                description: "The name in UTF-8, no terminator. 12 bytes is the longest that fits one 20-byte write; longer names are untested."
+              checksum:
+                type: "uint8"
+                auto: "xor_checksum"
+                checksum_start: 4
+                description: "XOR of frame bytes 4 onward; encoder-filled."
+            verification: "reported"
+          change_pin:
+            description: >
+              Change the login PIN (cmd 0x18), big-endian uint16,
+              0-9999 in the vendor app. Log in with the old PIN
+              first. 1234 renders as 00 ff 00 00 9a 18 02 04 d2 56.
+            encoding: "bytes"
+            template: [0x00, 0xff, 0x00, 0x00, 0x9a, 0x18, 0x02, "{pin_high}", "{pin_low}", "{checksum}"]
+            parameters:
+              pin_high:
+                type: "uint8"
+                min: 0
+                max: 255
+                description: "High byte of the new PIN as a uint16 (1234 = 0x04d2, so 0x04)."
+              pin_low:
+                type: "uint8"
+                min: 0
+                max: 255
+                description: "Low byte of the new PIN (0xd2 for 1234)."
+              checksum:
+                type: "uint8"
+                auto: "xor_checksum"
+                checksum_start: 4
+                description: "XOR of frame bytes 4 onward; encoder-filled."
+            advanced: true
+            advanced_reason: >
+              Every other client must use the new PIN from now on,
+              and a forgotten one locks you out of BLE control.
+              Write it down before sending. Whether a factory reset
+              restores the default is unknown.
+            verification: "reported"
 
 payload_formats:
   BatteryReply:
@@ -407,17 +826,70 @@ payload_formats:
   LightReply:
     description: "Reply to get_light (cmd 0xaa), notified on 0xfe51."
     fields:
+      - name: "sensor_present"
+        description: "Frame offset 3: 1 when a light sensor is attached."
       - name: "light_level_raw"
         description: "Frame offset 4: a small step count from the light/solar sensor, roughly 0-10."
     parse_rules:
       - "Accept only a frame whose byte 0 is 0x9a and byte 1 is 0xaa, and whose bytes XOR to 0."
-      - "Byte 4 is the raw light step. Clients disagree on scaling it to a percent (x12.5, x100/9, or raw), so report the raw step. The example (step 0) is a literal frame in am43-ctrl."
+      - "Byte 3 is 1 when a light sensor is attached; anything else means there is no reading, as in the example, which is a literal frame in am43-ctrl."
+      - "Byte 4 is the raw light step. The vendor app labels 1-3 dim, 4-6 medium and 7-9 bright. Clients disagree on scaling it to a percent (x12.5, x100/9, or raw), so report the raw step."
     example: "9a aa 02 00 00 32"
   StatusReply:
     description: "Reply to get_status (cmd 0xa7); the same layout as the 0xfe51 characteristic's format block, with a worked decode."
     parse_rules:
       - "9a a7 07 0f 32 4e 00 00 00 30 79 decodes as: flags 0x0f (normal direction, inching mode, top and bottom limits set, no light sensor), speed 0x32 = 50 rpm, position 0x4e = 78 % closed, length 0, diameter 0, type 3; the XOR of all eleven bytes is 0."
     example: "9a a7 07 0f 32 4e 00 00 00 30 79"
+  PositionNotify:
+    description: "Pushed by the motor when the position changes (cmd 0xa1), on 0xfe51."
+    fields:
+      - name: "position_closed"
+        description: "Frame offset 4 (one byte earlier than in the 0xa7 reply): percent closed, or 0xff when the travel limits are not set."
+        unit: "%"
+    parse_rules:
+      - "Accept only a frame whose byte 0 is 0x9a and byte 1 is 0xa1, and whose bytes XOR to 0."
+      - "Byte 4 = 0xff is not a percentage: the limits are not set."
+      - "Byte 3 is not documented."
+  SpeedReply:
+    description: "Settings-change notification (cmd 0xa3), on 0xfe51. The vendor app handles it as a push and never asks for it."
+    fields:
+      - name: "flags"
+        description: "Frame offset 3: bit 1 direction, bit 2 inching mode, bit 3 light sensor present. Not the 0xa7 flag layout."
+      - name: "speed"
+        description: "Frame offset 4."
+        unit: "rpm"
+    parse_rules:
+      - "Accept only a frame whose byte 0 is 0x9a and byte 1 is 0xa3, and whose bytes XOR to 0."
+  TimerListReply:
+    description: "Timer list (cmd 0xa8). Follows the 0xa7 reply to one get_status; there is no separate query for it."
+    fields:
+      - name: "timers"
+        description: "From frame offset 3, len / 5 records of five bytes: enabled (1 = on), position (percent closed), days (bit 0 = Sunday to bit 6 = Saturday), hour, minute."
+    parse_rules:
+      - "len is 5 times the number of timers; len 0 means none. At most four."
+      - "Records carry no slot number; the vendor app takes the first as slot 1 for set_timer and delete_timer."
+      - "The example is constructed from this layout, not captured: one enabled timer, 100 % closed, Monday to Friday, 07:30."
+    example: "9a a8 05 01 64 3e 07 1e 75"
+  SeasonProgramsReply:
+    description: "Light-sensor programs (cmd 0xa9). The last of the three replies to one get_status (0xa7, 0xa8, 0xa9)."
+    fields:
+      - name: "summer"
+        description: "Frame offsets 3-10, the eight data bytes of set_season_program: season id, enabled, light rules, light levels, start hour, start minute, end hour, end minute."
+      - name: "winter"
+        description: "Frame offsets 11-18, the same layout."
+    parse_rules:
+      - "Take the season from the record's position, summer first. That offsets 3 and 11 hold the season id is inferred from the 0x16 write; the vendor app never reads them."
+      - "The example is constructed from this layout, not captured: the set_season_program example as summer, winter disabled."
+    example: "9a a9 10 00 01 11 37 08 00 12 00 01 00 00 11 00 00 00 00 0e"
+  LimitReply:
+    description: "Reply to the 0x22 commands (limit setting and factory reset): frame offset 3 is the code."
+    values:
+      0x5a: "limit mode entered"
+      0x5b: "limit saved"
+      0x5c: "limit mode exited (defined by the vendor app but never read by it)"
+      0xa5: "timed out or invalid operation"
+      0xb5: "refused: both limits at the same position"
+      0xc5: "factory reset done"
 
 entities:
   - platform: "cover"
@@ -434,8 +906,10 @@ entities:
     notes: >
       Position on the wire is percent CLOSED; a Home Assistant style cover
       (percent open) shows 100 minus it and sends 100 minus its target. The
-      state arrives in the 0xa7 status reply, so poll get_status after a
-      move rather than waiting for a push.
+      state comes from the 0xa7 status reply. The motor also pushes 0xa1
+      when the position changes (payload_formats.PositionNotify), which is
+      what the vendor app relies on; poll get_status after a move as a
+      fallback. 0xff in either means the travel limits are not set.
 
 protocol_details:
   am43_framing:
@@ -443,25 +917,46 @@ protocol_details:
     reply: "9a <cmd> <len> <data...> <chk>; XOR of every byte = 0"
     ack_byte: "frame offset 3: 0x5a accepted, 0xa5 rejected"
     settings_write: >
-      cmd 0x11 writes six bytes [flags, speed, 0x00, length_hi, length_lo,
-      diameter], the flags byte carrying direction, mode and the roller
-      type in its high nibble (openHAB only, and the one openHAB-only
-      command the binding actually sends). openHAB packs direction and mode
-      one bit higher here than where it reads them in the 0xa7 reply, so
-      either the two layouts differ or that client has a bug; not declared
-      as a command until someone checks it on hardware.
-    set_clock: >
-      cmd 0x14 with four bytes [day of week 0 = Sunday, hour 0-23, minute,
-      second], for the motor's on-board schedule (defined by openHAB's
-      command classes, never sent by the binding).
+      cmd 0x11 (write_settings). The flag layouts really differ between the
+      write and the 0xa7 reply: the write has direction at bit 1, mode at
+      bit 2 and the blind type in the high nibble, while 0xa7 reads direction
+      at bit 0 and mode at bit 1. openHAB and the vendor app pack the write
+      the same way, so openHAB's one-bit offset is not a bug.
+    limit_setting: >
+      One limit at a time, with someone watching the blind. Log in; send
+      enter_upper_limit or enter_lower_limit and wait for 0x5a; jog with
+      open / close / stop; send the matching save command and wait for 0x5b.
+      0xb5 means both limits would coincide, 0xa5 a timeout or invalid
+      operation. To give up, send exit_limit_setting. Then repeat for the
+      other limit. In the vendor app a direction button released within
+      1.5 s sends stop; a longer press leaves the blind running until stop
+      is pressed.
+    session_sequence: >
+      What the vendor app does on connecting: enable notifications 500 ms
+      after service discovery; login (0x17); on 0x5a wait 100 ms and send
+      get_status (0xa7 01); receive 0xa7, 0xa8 and 0xa9 in turn; ack 0xa7;
+      100 ms later set the clock (0x14). Opening its control screen then
+      queries the battery (0xa2). For a saved motor it disconnects about 8 s
+      after starting to connect if 0xa9 has not arrived. It sends no
+      heartbeat.
+    client_acks: >
+      The vendor app acknowledges 0xa7 (once 0xa9 has arrived), 0xa1, 0xa2,
+      0xa3 and 0xa6 with 00 ff 00 00 9a <type> 01 5a 31, where the last byte
+      is a fixed footer instead of the XOR (for 0xa7:
+      00 ff 00 00 9a a7 01 5a 31). 0xce is defined as the failure footer but
+      never sent. On received frames the app takes a last byte of 0x31 or
+      0xce as valid without checking the XOR; no motor frame ending that way
+      is recorded. Community clients send no acks, so whether any firmware
+      needs them is unknown.
     position_notify: >
       cmd 0xa1 carries a position (percent closed at frame offset 4, one
-      byte earlier than in the 0xa7 reply). buxtronix, ESPHome and
-      homebridge decode it as a notification (ESPHome names 0xa7 the
-      position query and 0xa1 the position notify); openHAB sends it as a
-      poll, which no other client corroborates; and no client documents
-      when the motor emits it unsolicited. Poll with get_status (0xa7).
-    unknown_replies: "0xa8 and 0xa9 replies are seen and logged by clients; meaning unknown."
+      byte earlier than in the 0xa7 reply; 0xff = limits not set). The motor
+      pushes it when the position changes: the vendor app updates its display
+      from it and never polls it, and buxtronix, ESPHome and homebridge
+      decode it as a notification. Only openHAB sends it as a poll. How
+      often it comes during a move is unverified, so keep get_status (0xa7)
+      as a fallback.
+    fault_notify: "cmd 0xa6 is a fault notification. Its data is not decoded by any client; the vendor app only acks it."
   tuya_lookalike:
     service: "00001910-0000-1000-8000-00805f9b34fb"
     characteristic: "00002b11-0000-1000-8000-00805f9b34fb"
@@ -477,18 +972,26 @@ evidence:
     computed from the XOR rule; stop, battery, light and status are
     identical to literal frames in am43-ctrl, as are the 0 % and 100 %
     position frames.
+  static_analysis: >
+    The vendor app (Blind Engine v1.5, Android, 2020) was read on 2026-09-27
+    and re-checked on 2026-12-30. It is the source for limit setting, the
+    factory-reset meaning of 0x22, the 0x11 write layout, timers, season
+    programs, rename, PIN change, the 0xa3 / 0xa6 / 0xa8 / 0xa9
+    notifications, client acks and the session sequence. The manufacturer's
+    name is from the privacy policy bundled with it. None of it has been
+    tested on hardware, so all of it is `reported`.
   open_questions: >
     Whether the 00 ff 00 00 prefix is needed (one Python client omits it);
-    which firmware enforces the PIN; whether 0xa1 is pushed while moving or
-    only returned when polled; the light-level scale; the settings-write bit
-    layout; and any BLE command that SETS a travel limit.
+    which firmware enforces the PIN; how often 0xa1 is pushed during a move;
+    whether the motor needs client acks; whether a factory reset clears the
+    PIN; and the light-level scale.
 
 remaining_unknowns:
-  - "No public source documents a BLE command that sets a travel limit; the vendor app presumably jogs the motor and confirms, but the sequence is not known. Limits can be read (status flags bits 2-3) and reset (0x22)."
+  - "Limit setting, factory reset, timers, season programs, rename and PIN change are known from the vendor app's code (the reset frame also from openHAB's); no recorded run against a motor was found."
+  - "What 0xa6 (fault) carries, and bytes 3-6 of the battery reply."
   - "Whether the PIN login is enforced on default-PIN motors. Four of six clients never send it."
   - "Battery level (0xa2 reply, byte 7) has no entity: the schema binds a characteristic to one frame layout through `format_match`, and 0xfe51 multiplexes the 0xa7 status, 0xa2 battery and 0xaa light replies. payload_formats.BatteryReply documents it until the schema can declare per-opcode formats."
   - "The light-level scale (raw 0-~10 steps); clients disagree on the multiplier."
-  - "Whether the vendor app is still listed in the app stores (unconfirmed either way, 2026-10)."
 
 helpful_urls:
   - title: "buxtronix/am43 (ESP32 client)"
@@ -499,7 +1002,7 @@ helpful_urls:
     description: "ESPHome's docs; notes the Tuya look-alikes and that the component does not set speed, direction or limits (set them with the app or buttons first)."
   - title: "openHAB AM43 binding"
     url: "https://www.openhab.org/addons/bindings/bluetooth.am43/"
-    description: "The only client that defines speed, settings, clock and limit-reset commands; of those, only the settings write is sent by the binding."
+    description: "The only open-source client that defines speed, settings, clock and limit-reset commands; of those, only the settings write is sent by the binding."
   - title: "binsentsu/am43-ctrl"
     url: "https://github.com/binsentsu/am43-ctrl"
     description: "Node client whose literal frames the test vectors were checked against."

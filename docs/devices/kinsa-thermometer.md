@@ -44,6 +44,19 @@ These families use big-endian multi-byte fields. Infrared models report
 hundredths of a degree Celsius; stick models report tenths. Confusing those
 layouts produces readings ten times off.
 
+### If the display shows "APP"
+
+The QuickCare and QuickScan instructions give "APP" four meanings: initial
+setup is pending, the battery is critically low, the app has fever guidance,
+or stored readings are waiting to sync. It also appears when the battery is
+merely low.
+
+A new QuickCare shows it until it is connected with the Kinsa app. Its
+instructions also give a way to activate it without the app: press ON/OFF once
+to turn it on, then twice more in rapid succession. Owners report that this
+does not always work. Which protocol step clears the first-run state is
+unknown.
+
 ### First-generation Smart Ear
 
 1. Fit two AAA batteries and tap power/start.
@@ -67,7 +80,7 @@ provides one. Removing batteries for about 30 seconds is only an unverified
 candidate, not a promise to clear bonds, clock, cache or configuration. Do
 not experiment with the protocol's reset or clear-configuration opcodes.
 
-For QuickScan/CareScan, the manual's transfer route is to forget the
+For QuickScan/CareScan and QuickCare, the manuals' transfer route is to forget the
 thermometer in the original phone's app before connecting a new phone. Smart
 Ear uses its three-second pairing-button procedure for an additional phone.
 There is no Wi-Fi network to rejoin.
@@ -84,4 +97,6 @@ firmware-update boundaries.
 
 - [Kinsa Smart Ear instructions (FCC exhibit)](https://fccid.co/api/files/s1/2afeoe1_usersmanual_2760044_3c434d9492.pdf)
 - [Kinsa CareScan instructions (FCC exhibit)](https://fccid.co/api/files/s1/2afeonc1_usersmanual_5076918_6077823510.pdf)
+- Kinsa QuickCare instructions, L-10285 Rev. C (Kinsa help centre)
+- Kinsa QuickScan instructions, L-10298 Rev A (Kinsa help centre)
 - [Kinsa on Google Play](https://play.google.com/store/apps/details?id=com.kinsa.polaris.app)

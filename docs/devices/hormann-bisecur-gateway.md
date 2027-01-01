@@ -20,7 +20,9 @@ hand transmitter sends.
 > transmitter's code, `SET_STATE` answers `PORT_ERROR` (10) although the door
 > moves. Never resend an impulse automatically. **Security**: the protocol is not
 > encrypted and sessions can be taken over from the LAN (SEC Consult, 2020),
-> so keep the gateway on a trusted segment and never expose TCP 4000.
+> so keep the gateway on a trusted segment and never expose TCP 4000. Keep its
+> web page on port 80 private too: from analysis of the vendor app, it appears
+> to show the Wi-Fi passphrase without a login.
 
 ## Initial Setup
 
@@ -28,9 +30,17 @@ hand transmitter sends.
 |----------|-------|
 | Setup required | No (a gateway set up in the app keeps its users and doors) |
 | Method | Discover, connect to TCP 4000 and log in |
-| Discovery | UDP broadcast `<Discover target="Gateway" />` to port 4001; the reply goes to UDP 4002 on the sender, so bind 4002 first. bisdk and pysecur3 send `target="LogicBox"` instead |
-| Credentials | A gateway user name and password, sent in clear |
+| Discovery | UDP broadcast `<Discover target="Gateway" />` to port 4001; the reply goes to UDP 4002 on the sender, so bind 4002 first. bisdk, pysecur3 and the vendor app send `target="LogicBox"` instead |
+| Credentials | A gateway user name and password, sent in clear. The factory login is `admin` / `0000`; change it at first login. One administrator plus nine users |
 | Confidence | medium |
+
+### Factory reset
+
+From Hörmann's operating instructions (TR20N004-B, 07.2016); not tried here.
+Hold the gateway's button while the LED flashes blue slowly (about 5 s) and
+then quickly (about 2 s). Release it once the LED stays blue. Letting go
+earlier cancels the reset. A reset deletes the taught radio codes, so every
+door has to be taught again, and brings back the `admin` / `0000` login.
 
 ## Protocol Summary
 
@@ -50,13 +60,20 @@ Every frame is sent as upper-case hex ASCII:
 
 The commands a client needs: `LOGIN` (0x10), `JMCP` (0x06) with
 `{"CMD":"GET_GROUPS"}` to list doors and ports, `HM_GET_TRANSITION` (0x70) to
-read a port's position (0–200, halve it for percent) and status bits,
+read a port's position (0–200, halve it for percent), remaining travel time
+(12 bits, in seconds) and status bits,
 `SET_STATE` (0x33) to send a port's impulse, and `LOGOUT` (0x11). Errors come
 back as command 0x01 with a one-byte code. User, port and Wi-Fi management
 commands exist but are left out of the spec.
 
-Session behaviour reported by halacs from one gateway: a token lasts about
-30 minutes, then commands get `PERMISSION_DENIED` (12). If a connection closed
+Poll one port per group, not all of them: JMCP `GET_VALUES` returns numbered
+slots, where slot *g* is the type of group *g* and slot *g* + 16 is the port
+that reports its position (255 means none). The transition reply is normally
+16 bytes. When byte 4 is 0xFC or higher the status word is missing and it is
+14 bytes; that form is inferred from the vendor app and has not been captured.
+
+Session behaviour reported by halacs from one gateway (firmware EE001425-14;
+SEC Consult saw no token expiry in 2020): a token lasts about 30 minutes, then commands get `PERMISSION_DENIED` (12). If a connection closed
 without `LOGOUT`, the next `LOGIN` is preceded by one `LOGOUT` frame (tag
 0xFF) per stale session, which a client skips. `LOGOUT` gets no reply. Leave
 about 100 ms between commands and poll `HM_GET_TRANSITION` no faster than

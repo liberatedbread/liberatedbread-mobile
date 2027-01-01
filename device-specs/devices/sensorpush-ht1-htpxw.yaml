@@ -3,13 +3,31 @@ device:
   manufacturer: SensorPush
   variants:
     - model: "HT1"
+      identification:
+        service_uuids: ["ef090000-11d6-42ba-93b8-9dd7ec090aa9"]
       notes: >
         Temperature and humidity. No barometer, so the pressure entity
-        does not apply to this one.
+        does not apply to this one. Advertises the exact local name "s".
+    # The three second-generation models share the ...ab0 service, so it is not
+    # listed as a per-variant signal: it cannot tell them apart.
     - model: "HTP.xw"
+      identification:
+        # The vendor's example name is "SensorPush HTP F6D6", without ".xw".
+        local_name_contains: ["HTP"]
       notes: >
         Temperature, humidity and barometric pressure; the 'xw' units are
-        the outdoor-rated enclosure.
+        the outdoor-rated enclosure. Service ...ab0, model id 64.
+    - model: "HT.w"
+      identification:
+        local_name_contains: ["HT.w"]
+      notes: >
+        Temperature and humidity, no barometer. Service ...ab0, model id 65.
+    - model: "TC.x"
+      identification:
+        local_name_contains: ["TC"]
+      notes: >
+        Thermocouple temperature only: no humidity and no barometer. Service
+        ...ab0, model id 66.
   category: sensor
   category_hierarchy: ["measurement", "temperature"]
   type: sensor-temperature-humidity
@@ -24,7 +42,7 @@ device:
     status: untested
   identification:
     service_uuids:
-      # V1 (HT1) and V2 (HTP.xw) primary services. Both are advertised for
+      # V1 (HT1) and V2 (HTP.xw, HT.w, TC.x) primary services. Both are advertised for
       # discovery; the vendor Bluetooth API doc pairs the V2 service with the
       # same …aa9 characteristics documented under the V1 service below.
       - "ef090000-11d6-42ba-93b8-9dd7ec090aa9"
@@ -35,16 +53,23 @@ device:
     (https://www.sensorpush.com/bluetooth-api), which publishes the full 2nd-generation
     GATT table; corroborated by sensorpush-bleak (cryptomcgrath, 5★) and
     sensorpush-ble (Bluetooth-Devices).
-    Two hardware generations: HT1 (V1, thermometer + hygrometer) and HTP.xw (V2,
-    thermometer + hygrometer + barometer). HT1 is the only model excluded from the
-    vendor's open protocol documentation.
-    TI CC2540/CC2541 BLE SoC. Uses OAD (Over-the-Air Download) firmware update service.
+    Two hardware generations: HT1 (V1, thermometer + hygrometer), and the V2 family of
+    HTP.xw (thermometer + hygrometer + barometer), HT.w (thermometer + hygrometer) and
+    TC.x (thermocouple). HT1 is the only model excluded from the vendor's open protocol
+    documentation.
+    The BLE SoC is not established. An earlier version of this spec named the TI
+    CC2540/CC2541, but that was inferred only from the presence of TI's OAD
+    (Over-the-Air Download) firmware update service.
     Temperature/humidity accessed via write-then-read pattern: write 4-byte trigger, ~110ms delay, then read.
     Values are 4-byte signed int LE in hundredths (vendor doc: "4 Byte Signed Int LE";
     a u16 cannot encode the -40 °C bottom of the HT1 range).
     HT1 history uses bulk notification chunks with a 4-byte timestamp header; V2 marks the bulk slots reserved.
     V2 Battery Info is two int16 LE fields (mV, then last-battery-reading temperature); HT1 raw semantics stay separate.
-    Uses SensorPush BLE Advertisement Detection: name/address prefix check plus UUID slicing.
+    Detection uses the advertised name and primary service UUID. HT1: the exact name "s"
+    with the ...aa9 service. V2: the ...ab0 service, then model id = 64 + (byte 0 >> 2) of
+    the manufacturer data (see payload_formats). The name tokens "HTP", "HT.w" and "TC"
+    are a hint. Do not tell V2 models apart by manufacturer-data length: HT.w and TC.x
+    are the same length. No address prefix is known.
     The Android app (v4.5.9, legacy package com.cousins_sears.beaconthermometer) ships a
     model definitions table confirming the device-version IDs:
     1=HT1, 64=HTP.xw, 65=HT.w, 66=TC.x, 67=Aqua (binary water-leak sensor, 1-byte
@@ -67,7 +92,13 @@ device:
       prerequisite for reading the sensor.
 
       Which generation you have decides the service UUID — HT1 (V1) ends
-      ...090aa9, HTP.xw (V2) ends ...090ab0 — so detection must check both.
+      ...090aa9, HTP.xw, HT.w and TC.x (V2) end ...090ab0 — so detection must
+      check both.
+
+      A client that only listens to advertisements may see no readings until
+      the sensor has been activated in the SensorPush app (Home Assistant
+      documentation). The vendor's instructions for reading over GATT list no
+      activation step.
 
       Confidence is medium: the flow comes from two independent community
       implementations (sensorpush-bleak, sensorpush-ble) rather than from a run
@@ -85,9 +116,9 @@ device:
           - action: "Insert the battery; the sensor advertises continuously from power-on."
             actor: user
           - action: >
-              Scan for the SensorPush name/address prefix and match the primary
-              service UUID to identify the generation — ...090aa9 for HT1,
-              ...090ab0 for HTP.xw.
+              Scan for the advertised name and primary service UUID, and use the
+              UUID to identify the generation — ...090aa9 for HT1, ...090ab0 for
+              HTP.xw, HT.w and TC.x.
             actor: client
           - action: "Connect over GATT. No pairing is requested."
             actor: client
@@ -95,7 +126,7 @@ device:
               Write the 4-byte trigger to the measurement characteristic, wait
               110 ms, then read it back.
             actor: client
-            expect: "A current temperature and humidity reading (barometric pressure also on HTP.xw via ef090082)."
+            expect: "A current temperature and humidity reading (barometric pressure also on HTP.xw via ef090082; TC.x has temperature only)."
     factory_reset:
       applicable: false
       confidence: high
@@ -146,7 +177,7 @@ features:
         notes: >
           The OAD service (identify f000ffc1, block f000ffc2, control f000ffc5)
           sits in the normal GATT table beside the sensor service, so a client
-          that writes to it can start an update. Whether the CC254x application
+          that writes to it can start an update. Whether the application
           receives the image in place or reboots into a resident OAD image is
           not established; no vendor entry command is known.
       dfu_mode:
@@ -197,7 +228,7 @@ services:
       - uuid: "ef090003-11d6-42ba-93b8-9dd7ec090aa9"
         name: TxPower
         properties: ["read", "write"]
-        description: "TX power, read/write (vendor doc): valid -21..+5 dBm; observed value 5 = +5 dBm default"
+        description: "TX power, read/write (vendor doc): valid values on V2 are only -21, -18, -15, -12, -9, -6, -3, 0, 1, 2, 3, 4 and 5 dBm, one byte; observed value 5 = +5 dBm default"
 
       - uuid: "ef090004-11d6-42ba-93b8-9dd7ec090aa9"
         name: SampleInterval
@@ -207,14 +238,15 @@ services:
       - uuid: "ef090005-11d6-42ba-93b8-9dd7ec090aa9"
         name: AdvertisingInterval
         properties: ["read", "write"]
-        description: "Advertising interval, uint16 read/write (vendor doc), units of 625 us; observed 0x0808 = 2056 = 1285 ms default; 0xFEEF disables advertising entirely until battery pull"
+        description: "Advertising interval, uint16 read/write (vendor doc), units of 625 us; observed 0x0808 = 2056 = 1285 ms default; valid range on V2 32-32767 (20 ms to about 20.5 s); the special value 0xFEEF disables advertising entirely until battery pull"
 
       - uuid: "ef090007-11d6-42ba-93b8-9dd7ec090aa9"
         name: BatteryInfo
         properties: ["read"]
         description: >
           V2: two int16 LE values — battery voltage in mV, then temperature at
-          the last battery reading. HT1 community-client semantics are recorded
+          the last battery reading. V2 refreshes it on each connection, and the
+          device works down to about 2400 mV. HT1 community-client semantics are recorded
           separately in protocol_details; do not generalize the second field as
           an unsigned universal raw value.
 
@@ -244,7 +276,7 @@ services:
       - uuid: "ef09000c-11d6-42ba-93b8-9dd7ec090aa9"
         name: LEDControl
         properties: ["read", "write"]
-        description: "LED control, read/write (vendor doc)"
+        description: "LED control, one uint8, read/write (V2 vendor doc): 0 = off; 1-127 = blink that many times, once per second; 128 = blink once per second indefinitely"
 
       - uuid: "ef09000d-11d6-42ba-93b8-9dd7ec090aa9"
         name: MACAddress
@@ -256,14 +288,14 @@ services:
         # write-then-read: the trigger write and the value read are both real
         # accesses, so both properties are listed. `access` keeps the ordering.
         properties: ["read", "write"]
-        description: "Temperature in °C, signed int32 LE / 100. HT1 trigger is 01 00 01 00; V2 accepts any 32-bit trigger (vendor example 01 00 00 00). Wait 110 ms before reading. Official V2 vector b2 07 00 00 = 19.70 °C."
+        description: "Temperature in °C, signed int32 LE / 100. HT1 trigger is 01 00 01 00; V2 accepts any 32-bit trigger (vendor example 01 00 00 00). Wait 110 ms before reading. Official V2 vector b2 07 00 00 = 19.70 °C. On V2 one trigger here also refreshes Humidity (ef090081), which can then be read without its own trigger."
         access: write_read
         trigger_write: "01000100"
 
       - uuid: "ef090081-11d6-42ba-93b8-9dd7ec090aa9"
         name: Humidity
         properties: ["read", "write"]
-        description: "Humidity in %RH, signed int32 LE / 100. HT1 trigger is 01 00 01 00; V2 accepts any 32-bit trigger (vendor example 01 00 00 00). Wait 110 ms before reading."
+        description: "Humidity in %RH, signed int32 LE / 100. HT1 trigger is 01 00 01 00; V2 accepts any 32-bit trigger (vendor example 01 00 00 00). Wait 110 ms before reading. On V2 one trigger here also refreshes Temperature (ef090080), which can then be read without its own trigger."
         access: write_read
         trigger_write: "01000100"
 
@@ -274,7 +306,7 @@ services:
         access: write_read
         trigger_write: "01000100"
 
-  # TI CC2540 OAD firmware update service. The three OAD characteristics were
+  # TI OAD firmware update service. The three OAD characteristics were
   # recovered without their parent service UUID; f000ffc0-… is the standard TI
   # OAD service that owns f000ffc1/c2/c5 (same UUID used by the Airthings spec).
   - uuid: "f000ffc0-0451-4000-b000-000000000000"
@@ -330,19 +362,98 @@ advertising:
   local_name_prefixes:
     - "SensorPush "
     - "s"
+  # The two "company ID" bytes are not an ID: they are the first two bytes of the
+  # reading and change with it, so never match on them. Most scan APIs strip them
+  # into an integer; put them back in front of the value, little-endian. Offsets
+  # here count from there. Full decode: payload_formats and
+  # protocol_details.advertisement_packing.
   manufacturer_data_format:
-    - byte_offset: 0
-      name: manufacturer_id
-      size: 2
-      description: Manufacturer-specific ID prefix
-    - byte_offset: 2
-      name: payload
-      size: variable
-      description: Manufacturer-specific payload data
+    ht1:
+      - byte_offset: 0
+        name: packed_reading
+        size: 4
+        description: One uint32 LE holding humidity, temperature, model type and a not-initialized flag
+      - byte_offset: 4
+        name: device_id
+        size: 3
+        description: uint24 LE DeviceID, only in the 7-byte form (from the app, not seen in a capture)
+    v2:
+      - byte_offset: 0
+        name: page_and_model
+        size: 1
+        description: "Bits 0-1 page; model id = 64 + (byte >> 2)"
+      - byte_offset: 1
+        name: packed_reading
+        size: "HTP.xw 6, HT.w 4, TC.x 2 bytes; TC.x is then zero-padded to 5 bytes in total"
+        description: Page 0 only. One little-endian integer holding every reading in mixed radix
+
+payload_formats:
+  Ht1Advertisement:
+    description: >
+      HT1 manufacturer data, with the two company-ID bytes put back in front.
+      Reported by the open sensorpush-ble parser and the vendor app; not run
+      against hardware here.
+    fields:
+      - {index: 0, length: 4, name: "packed_reading", description: "uint32 LE. Bits 0-11 humidity, 12-25 temperature, 26-30 model type (1 = HT1), 31 not initialized (app only)."}
+      - {index: 4, length: 3, name: "device_id", role: "identity", description: "uint24 LE, only in the 7-byte form (app only)."}
+    parse_rules:
+      - "Prepend the company ID to the manufacturer value as two little-endian bytes. Call the result b."
+      - "Stop unless b has at least 4 bytes and (b[3] & 0x7C) >> 2 is 1. The HT1 also sends an Apple (0x004C) iBeacon frame; it fails this test and must be ignored."
+      - "Humidity: raw = b[0] | (b[1] & 0x0F) << 8; %RH = -6 + 125 * raw / 4096, limited to 0..100."
+      - "Temperature: raw = b[1] >> 4 | b[2] << 4 | (b[3] & 0x03) << 12; C = -46.85 + 175.72 * raw / 16384."
+      - "Bit 7 of b[3] set means the sensor is not initialized."
+    example: "34 48 62 05"
+  V2Advertisement:
+    description: >
+      HTP.xw, HT.w and TC.x manufacturer data, with the two company-ID bytes put
+      back in front. Reported by the open sensorpush-ble parser and the vendor
+      app; not run against hardware here.
+    fields:
+      - {index: 0, length: 1, name: "page_and_model", role: "framing", description: "Bits 0-1 page; model id = 64 + (byte >> 2): 64 HTP.xw, 65 HT.w, 66 TC.x."}
+      - {index: 1, name: "packed_reading", description: "Page 0: one little-endian integer, 6 bytes on HTP.xw, 4 on HT.w, 2 on TC.x. On page 3 these are 4 bytes of DeviceID instead."}
+    parse_rules:
+      - "Prepend the company ID to the manufacturer value as two little-endian bytes. Call the result b. Its total length is 7 (HTP.xw) or 5 (HT.w and TC.x; TC.x is zero-padded)."
+      - "page = b[0] & 0x03; model = 64 + (b[0] >> 2)."
+      - "Page 0 carries readings. Page 3 carries the DeviceID: b[1..4] as uint32 LE, whose top bit means not initialized and must be masked off (app only). Pages 1 and 2 are not established; do not decode them."
+      - "Page 0: n = the little-endian integer starting at b[1], as many bytes as the model's sample width."
+      - "For each field in the model's order (protocol_details.advertisement_packing): value = (n mod count) * step + min, then n = n div count, in integer division."
+    example: "04 9a c9 a5 46"
 
 # Vendor-specific protocol detail this schema does not model. Namespaced so the
 # top level can stay closed; nothing here is a declared contract.
 protocol_details:
+  # Field order, ranges and test vectors for payload_formats above.
+  # count = (max - min) / step + 1.
+  advertisement_packing:
+    verification: reported
+    v2_models:
+      "64":
+        model: HTP.xw
+        sample_width_bytes: 6
+        total_length_bytes: 7
+        fields:
+          - {name: temperature, unit: "C", min: -40, max: 140, step: 0.0025, count: 72001}
+          - {name: humidity, unit: "%", min: 0, max: 100, step: 0.0025, count: 40001}
+          - {name: pressure, unit: "Pa", min: 30000, max: 125000, step: 1, count: 95001}
+      "65":
+        model: HT.w
+        sample_width_bytes: 4
+        total_length_bytes: 5
+        fields:
+          - {name: temperature, unit: "C", min: -40, max: 125, step: 0.0025, count: 66001}
+          - {name: humidity, unit: "%", min: 0, max: 100, step: 0.0025, count: 40001}
+      "66":
+        model: TC.x
+        sample_width_bytes: 2
+        total_length_bytes: 5
+        fields:
+          - {name: temperature, unit: "C", min: -200, max: 1800, step: 0.0625, count: 32001}
+        no_probe: "A reading of exactly the minimum, -200 C, means no probe is connected (app model table)."
+    # From the sensorpush-ble test suite; values rounded to 0.01.
+    test_vectors:
+      - {model: HT1, data: "34 48 62 05", temperature_c: 13.94, humidity_percent: 58.09}
+      - {model: HT.w, data: "04 9a c9 a5 46", temperature_c: 20.53, humidity_percent: 44.9}
+      - {model: TC.x, data: "08 f9 0d 00 00", temperature_c: 23.56}
   data_format:
     battery:
       size: 4

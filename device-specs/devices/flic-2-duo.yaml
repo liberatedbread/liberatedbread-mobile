@@ -42,8 +42,13 @@ device:
     - name: "Flic"
       package: "io.flic.app"
       role: "primary"
-      platform: "cross_platform"
+      platform: "android"
       notes: "The consumer app's first pairing requires an account and Internet. A third-party client using this published protocol does not."
+    - name: "Flic App"
+      package: "com.shortcutlabs.flic"
+      role: "primary"
+      platform: "ios"
+      notes: "App Store ID 977593793; the iOS edition of the consumer app, under a different identifier from the Android one."
   notes: >
     SCOPE: direct Flic 2 and Flic Duo BLE only. Flic 1 has a different unproven
     profile, Flic Twist requires a hub, and every Flic Hub transport/API is out of
@@ -162,13 +167,34 @@ device:
             actor: "client"
             expect: "Established signed session, or a verified removal result that deletes the local record and stops."
     factory_reset:
-      applicable: "unknown"
-      confidence: "low"
-      effect: >
-        No physical or GATT factory-reset procedure is established. A reset may
-        remove pairings, but the reviewed protocol only provides an authenticated
-        way to test whether a pairing is already gone, not a revocation command.
-      description: "Do not send firmware, disconnect or advertising commands as a reset attempt. Test If Really Unpaired verifies removal; it does not perform removal."
+      applicable: true
+      confidence: "medium"
+      effect: "Returns the button to factory defaults and removes every app's pairing."
+      description: >
+        Documented by the vendor for Flic 2, in its user manual and its technical
+        overview; not run here. Neither document names Flic Duo, so whether the
+        same sequence resets a Duo is not established. The published protocol
+        has no reset command: do not send firmware, disconnect or advertising
+        packets as a reset attempt. Test If Really Unpaired only checks that a
+        pairing is gone; it does not remove one.
+      procedures:
+        - name: "Hold the button right after reinserting the battery"
+          applies_to: ["Flic 2"]
+          verified: false
+          basis: "Vendor Flic 2 user manual (PDF dated 2020-06-15) and vendor technical overview wiki page. The overview adds 'at least' to the 10 seconds and describes the LED."
+          power_state: "booting"
+          hold_seconds: 10
+          indicator: "A few red LED blinks after release, then the button reboots."
+          steps:
+            - action: "Remove the battery."
+              actor: "user"
+            - action: "Insert the battery again."
+              actor: "user"
+            - action: "Within 5 seconds of inserting the battery, press the button and keep it held for at least 10 seconds, then release."
+              actor: "user"
+              expect: "On release the button drops any connection, clears its memory, blinks red a few times and reboots."
+            - action: "Delete the stored pairing record for this button in every app, then pair again with Full Verify in Public mode."
+              actor: "client"
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -182,7 +208,7 @@ device:
     credentials:
       wifi_passphrase_protection: "not_applicable"
       stored_on_device:
-        - "Per-app pairing records and advertising settings; capacity/eviction details beyond the documented full-slot response are not established"
+        - "Per-app pairing records and advertising settings. The vendor says old pairings may be deleted to fit new ones; the capacity and eviction order are not documented"
         - "Optional BLE bond information, user name, boot/event counters and firmware state"
       issued_to_client:
         - "32-bit pairing identifier and 128-bit pairing key from Full Verify"
@@ -203,21 +229,24 @@ device:
       advertised_name: "F2"
       advertised_name_match: "prefix"
       indicator: "Public F2 firmware/name suffix, control service and company-0x030f scan response; Private mode is insufficient for initial pairing."
+      window_seconds: 30
       procedures:
-        - name: "Enable Public advertising mode (physical sequence not established)"
+        - name: "Hold the button to enter Public mode"
+          applies_to: ["Flic 2"]
           verified: false
-          basis: "The official protocol requires Public mode but the reviewed source gives no model-neutral button hold/press sequence."
+          basis: "Vendor technical overview wiki page, which describes Flic 2 and does not name Flic Duo; whether a Duo uses the same hold is not established."
           power_state: "on"
+          hold_seconds: 6
           indicator: "The complete public advertisement described in protocol_details.public_advertising."
           steps:
-            - action: "Enable Public mode using the model-specific vendor instructions, then verify the public advertisement rather than relying on an unverified press count."
+            - action: "Press the button and hold it for at least 6 seconds. A brand-new or factory-reset button needs only 1.5 seconds."
               actor: "user"
-              expect: "Public F2 name, control service and manufacturer scan response are present."
+              expect: "Public F2 name, control service and manufacturer scan response are present for up to 30 seconds, after which the button returns to Private mode."
       notes: "Private mode advertises only flags; existing clients can still reconnect by address."
     unpair:
-      supported: "unknown"
-      requires_factory_reset: false
-      clears: "The host can always delete its own pairing record. A device-side per-app revocation procedure is not established."
+      supported: false
+      requires_factory_reset: true
+      clears: "A factory reset removes every app's pairing. No packet that revokes a single app's pairing is published; deleting the host's own record leaves the button's copy in place."
       notes: "Test If Really Unpaired authenticates whether a pairing is already absent; it does not revoke it. Never delete a stored pairing on negative Quick Verify response 6 alone."
 
 initialization:
@@ -262,6 +291,19 @@ services:
             encoding: "bytes"
             value: [0x14]
             verification: "reported"
+          get_name:
+            description: "Established-session opcode 11 with no data. Response opcode 16; see protocol_details.session_operations.name. Sign, address and fragment as for get_battery_level."
+            encoding: "bytes"
+            value: [0x0b]
+            verification: "reported"
+          set_name:
+            description: "Established-session opcode 10 + 6-byte little-endian timestamp/force field + UTF-8 name. Response opcode 17. Sign, address and fragment as for get_battery_level."
+            encoding: "bytes"
+            template: [0x0a, "{timestamp_and_force}", "{name}"]
+            parameters:
+              timestamp_and_force: { type: "bytes", min_length: 6, max_length: 6, description: "Little-endian 48-bit integer: bits 0-46 are the UTC Unix time in milliseconds when the user chose the name, bit 47 is force_update" }
+              name: { type: "string", max_length: 23, description: "UTF-8, at most 23 bytes (not characters), no terminator" }
+            verification: "reported"
       - uuid: "00420002-8f59-4420-870d-84f3b617e493"
         name: "Button to Host Notifications"
         properties: ["notify"]
@@ -302,7 +344,9 @@ protocol_details:
     company_id: 783
     scan_response_payload: "02 | address_top_24_bit_little_endian[3] | flags; extra trailing bytes are RFU"
     flags: "bit 0 address type (0 public, 1 static random); bit 1 already connected (1); all others RFU"
-    private_mode: "Flags only and empty scan response; not identifiable as a new Flic 2/Duo and not eligible for initial Full Verify."
+    private_mode: "Flags only and empty scan response; not identifiable as a new Flic 2/Duo and not eligible for initial Full Verify. Advertises only while the button is not connected to any device."
+    while_connected: "Public mode keeps advertising while the button is connected, but as ADV_SCAN_IND (scannable, not connectable) with the connected flag set; unconnected it uses ADV_IND."
+    coded_phy: "The button also advertises on LE Coded PHY by default: connectable undirected when unconnected, non-connectable and non-scannable with an auxiliary packet when connected. The auxiliary packet joins the same data fields. protocol_details.session_operations.advertising_parameters can turn it off, but that request is documented as governing Private-mode advertising only."
     address_recovery: "Join the three manufacturer bytes (reverse them to big-endian top 24) with the three name-decoded low bytes; verify again in Full Verify Response 1. When flags select static random, require the reconstructed first octet's two most-significant bits to be 11."
     test_vector:
       address: "c2:00:00:76:42:06"
@@ -358,6 +402,7 @@ protocol_details:
       layout: "opcode 0 | tmp_id u32le | ed25519_signature[64] | address[6] little-endian | address_type u8 | button_x25519_public[32] | button_random[8] | flags"
       flags: "bit 0 link encrypted, bit 1 public mode, bit 2 bond info; newlyAssigned bit in packet byte 0 supplies logical ID"
       identity_verification: "Check tmp_id and address/type. Ed25519 message = address || address_type || button_x25519_public. Public key = d33f2440dd54b31b2e1dcf40132efa41d8f8a7474168df4008f5a95fb3b0d022. Initially signature[32]&3 == 0; test all four values of those two recovered bits and keep the unique sigBits 0-3 that verifies. Zero or multiple successful verifications is failure."
+    no_free_slot: "Instead of response 1 the button may send opcode 2 | tmp_id u32le list (rest of the packet), connId 0, unsigned: every logical connection slot is in use. If the list contains this session's tmp_id, end the session, tell the user to close other apps using the button, then start again."
     request_2:
       secret_derivation: "fullVerifySecret = SHA-256(x25519_shared_secret[32] || sigBits_u8 || button_random[8] || client_random[8] || variant_u8), variant 0x00 base or 0x80 Duo"
       hmac: "fullVerifyHmac = HMAC-SHA-256(key=fullVerifySecret). verifier = HMAC('AT')[0:16]; sessionKey = HMAC('SK')[0:16]."
@@ -400,6 +445,7 @@ protocol_details:
     session_key: "Chaskey-LTS(pairing_key, random_client[7] || discriminator_u8 || random_button[8]) with one exact 16-byte block and K1, returning all 16 tag bytes."
     first_validation: "Verify response signature with from-button counter 0 before accepting the session. tmp_id mismatch or wrong connId is dropped."
     negative_response: "Opcode 6 | tmp_id u32le, unsigned on connId 0. Do not delete the pairing based on this spoofable message."
+    no_free_slot: "Same opcode-2 packet as in full_verify.no_free_slot. If it lists this session's tmp_id, end the session and retry with a new one after 30 seconds; the stored pairing is still valid."
     really_unpaired:
       request: "After a fresh valid Full Verify Response 1, send unsigned opcode 4 | client_x25519_public[32] | client_random[8] | pairing_id u32le | pairing_token[16] on the assigned connId."
       pairing_token: "first 16 bytes of fullVerifyHmac('PT' || pairing_id_u32le || pairing_key)"
@@ -466,7 +512,8 @@ protocol_details:
   duo_events:
     selection: "Use only when is_duo is set. Base-only support emits just the big button. Big button index 0, small button index 1."
     init_light_request: "Opcode 35 | event_count[2] u32le each | boot_id u32le | same packed five-byte queue/auto-disconnect fields as base"
-    init_response: "Opcode 30 has no boot_id; opcode 31 includes it. uint64le has_queued_events:1 | timestamp_ms:47 | event_count[2] | optional boot_id. Duo timestamps are milliseconds, not 1/32768 s."
+    init_response: "Opcode 30 includes boot_id; opcode 31 omits it (keep the stored value). uint64le has_queued_events:1 | timestamp_ms:47 | event_count[2] | optional boot_id. Duo timestamps are milliseconds, not 1/32768 s."
+    init_response_correction: "The vendor's Duo page prints the two structs under the opposite opcode names, and an earlier version of this spec followed the structs. The opcode names and the official SDK agree on 30 with and 31 without boot_id, the same order as base opcodes 10 and 11."
     notification: "Opcode 32 | events_data bitstream, least-significant bit first. Maintain last_timestamp=0, event_count[2] from init, and end_of_queue_marker (true initially only when no events are queued)."
     update_loop: "Decode concatenated updates; a single final byte cannot hold an update, so stop when fewer than two unread bytes remain. Ignore trailing padding bits and never emit a partial update."
     event_counter:
@@ -507,10 +554,37 @@ protocol_details:
     updates: "Approximately once per connection interval; decode payload_formats.DuoPushTwistNotification"
     angle: "Signed int32le delta, 65536 units per turn. It is relative to the previous event, not an absolute position. Positive is right, negative left."
     scope_limit: "Raw direct-BLE events are described; vendor hub-specific real-time dimming behavior is not claimed."
+  session_operations:
+    scope: "Optional requests on an established session. Every layout is opcode || data, little-endian, and needs the logical ID and signature like any other session packet. After connecting, wait for the queued events to arrive before sending them. Reported from the vendor's Flic 2 page; not run here."
+    name:
+      get: "To button opcode 11, no data. Response opcode 16 | timestamp_utc_ms u48le | name (UTF-8, rest of the packet). A new button has an empty name."
+      set: "To button opcode 10 | timestamp_utc_ms:47 | force_update:1 (least significant bit first, six bytes) | name, at most 23 UTF-8 bytes. The vendor page's struct leaves out the opcode byte; the official SDK sends it."
+      set_response: "Opcode 17, same layout as response 16, holding the name and timestamp now stored, whether or not the name changed."
+      rule: "The name changes only if it differs and the timestamp is newer than the stored one, unless force_update is 1."
+      notification: "From button opcode 14 | name, sent to the other established sessions when the name changes, not to the one that set it."
+    advertising_parameters:
+      request: "To button opcode 27 | is_active u8 | remove_other_pairings_adv_settings u8 | with_short_range u8 | with_long_range u8 | adv_interval[2] u16le each, 0.625 ms units | timeout_seconds u32le"
+      response: "From button opcode 25, no data. The vendor page prints 27, but the official SDK waits for 25 and uses from-button 27 for an unrelated HID/MIDI configuration packet."
+      meaning: "Private-mode advertising settings for this pairing. is_active 0 removes them. remove_other_pairings_adv_settings 1 first clears every pairing's settings. with_short_range selects LE 1M PHY, with_long_range selects Coded PHY."
+      timing: "adv_interval[0] applies for the first 5 seconds after a connection is lost to a timeout, adv_interval[1] for the following timeout_seconds. Each interval is 32-16384 (20 ms to 10.24 s). timeout_seconds 0xffffffff means no limit. Set both intervals and the timeout to 0 for no advertising after a loss."
+      firmware: "The vendor page requires firmware 7 or later; the official SDK sends it from firmware 6."
+      persistence: "The vendor page says the settings are held in RAM and must be sent again when boot_id changes. The official SDK treats that as true only below firmware 19."
+      sdk_extra_byte: "The official SDK appends one more byte, an always-reconnect flag that it offers only on Duo with firmware 20 or later. The vendor page does not list it."
+    connection_parameters: "To button opcode 12 | interval_min u16le | interval_max u16le | latency u16le | timeout u16le; no response. Units are the BLE ones: 1.25 ms for intervals, 10 ms for the timeout, connection events for latency. The vendor recommends 80, 90, 17, 800 (100 ms, 112.5 ms, 17, 8 s). Prefer the host's own BLE stack if it can set them. With several sessions the button picks the lowest click latency."
+    auto_disconnect_time: "To button opcode 19 | auto_disconnect_time:9 | rfu:7, one u16le; no response. Changes the value given in the event init request."
+    current_time: "To button opcode 25, no data. Response opcode 23 | time u56le, in 1/32768 s since boot. The vendor's Duo page does not say whether the unit differs on Duo. This request is unrelated to from-button opcode 25 above."
+    firmware_version: "To button opcode 8, no data. Response opcode 5 | version u32le."
+    timer: "To button opcode 13 | timeout u32le (1/32768 s) | message u32le (any value). When it expires the button sends opcode 13 | message u32le. Each session has one timer; a new request replaces it and ending the session cancels it."
+  connectionless_packets:
+    scope: "connId 0, never signed. Reported from the vendor's Flic 2 page; not run here."
+    ble_bonding_finished: "From button opcode 7 | flags u8 (bit 0 success, bit 1 the central sent the SMP Pairing Failed) | reason u8, an SMP reason code. This reports BLE bonding, not Flic application pairing."
+    request_ble_bonding: "To button opcode 7, no data. Makes the button send an SMP Security Request, which starts BLE bonding. It does not create a Flic pairing."
+    force_disconnect: "To button opcode 6 | restart_adv u8. Drops the BLE connection for every session on it. With restart_adv 1 the button starts advertising again after the disconnect, or after the reboot that follows a firmware update."
   firmware_update:
     boundary: "Out of the ordinary event client. Start only with the model's signed-session algorithm and backend, never by replaying a fixed frame."
     flic2: "Start opcode 17: len u16le in 32-bit words | iv u64le | status_interval u16le >=17 (60 recommended). Data opcode 18, at most 30 words per packet. Status opcode 19 gives processed words; 0 means signature rejection. Backend /firmware2."
     duo: "Start opcode 38: len u32le bytes | header[76] | status_interval u16le (2 recommended). Data opcode 39, positive chunks suggested <=110 bytes and <=550 outstanding. Status 0 means signature rejection. Backend /firmware3. Base update start on Duo fails; do not use it."
+    start_response: "Both models: opcode 18 | start_pos int32le. Zero or more is where to start sending, in 32-bit words on Flic 2 and in bytes on Duo; non-zero resumes an interrupted transfer. Negative means refused: -1 invalid parameters, -2 an update is already running (possibly on another session), -3 an update is already complete, so disconnect to let the button reboot."
     completion: "Disconnect after success to reboot. An interrupted transfer can resume from the response's start_pos; image signing details and bootloader advertisement are not published here."
   excluded_surfaces:
     - "Flic 1 and its legacy UUID/pairing table"
@@ -581,15 +655,25 @@ evidence:
     - type: "public_implementation"
       artifact: "50ButtonsEach/flic2lib-android 2.1.1 @ d18733ac31a8a20f217b64507836bf8c87d58169"
       description: "Reference for Chaskey output vectors and Duo event-counter/acknowledgement behavior; synthetic vectors only."
+    - type: "vendor_documentation"
+      artifact: "Technical Overview and Terminology page of the same wiki checkout"
+      description: "Flic 2 Public-mode hold times and 30-second window, and the factory-reset sequence with its LED signal. Does not name Flic Duo."
+    - type: "vendor_manual"
+      artifact: "Flic 2 User Manual, PDF dated 2020-06-15"
+      description: "Factory-reset sequence and its effect. Covers Flic 2 only."
+    - type: "fcc_filing"
+      artifact: "FCC ID 2ACR9-FLIC2"
+      description: "Flic 2 identifier as listed on the vendor's compliance page; the filing itself was not read. That page listed no Flic Duo ID when checked, so do not apply this one to Duo."
   open_questions: >
-    Exact physical entry into Public mode, factory reset/revocation, ATT bonding
+    Whether the documented Flic 2 Public-mode hold and factory reset also apply
+    to Duo, a hardware run of either on any model, pairing capacity, ATT bonding
     behavior across firmware, Public/Private capture, event-counter recovery under
     packet loss, and image signature internals remain for owner-controlled testing.
 
 remaining_unknowns:
-  - "A model-neutral Public-mode physical sequence and factory-reset procedure were not established; verify on the actual Flic 2 or Duo."
+  - "The Public-mode hold and factory reset come from vendor documents for Flic 2 and were not run here. No reviewed source says whether Flic Duo uses the same sequences."
   - "No Public/Private advertisement, Full/Quick Verify session, bonding transition or packet-loss recovery was captured by this project."
-  - "Device-side per-app revocation and pairing-capacity eviction behavior need hardware confirmation; response 6 alone is not proof of removal."
+  - "The vendor says the button may delete old pairings to fit new ones, but not how many it holds or which goes first. Response 6 alone is not proof of removal."
   - "Flic 1, Twist and hub transports are intentionally not identified or implemented."
   - "Firmware signature algorithm and distinct DFU-mode advertising are not asserted; update is outside the basic event client."
 

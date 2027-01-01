@@ -17,7 +17,7 @@ to get shots. Ask Rapsodo for access of your own.
 
 | Property | Value |
 |----------|-------|
-| Setup required | No for battery and status. Shots need third-party access in the Rapsodo app |
+| Setup required | No for battery and status. Shots need a Rapsodo subscription that includes third-party access |
 | Method | `ble_direct` |
 | Confidence | medium (from two open-source clients, not tried) |
 

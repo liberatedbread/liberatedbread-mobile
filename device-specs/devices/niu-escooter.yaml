@@ -10,6 +10,24 @@ device:
     status: untested
   protocol: "wifi"
   category: "vehicle"
+  companion_apps:
+    - name: "NIU"
+      package: "com.niu.manager"
+      role: "primary"
+      platform: "android"
+  variants:
+    # No identification blocks: no advertised name or per-model service UUID
+    # is established for any of these.
+    - model: "N/M/U-series mopeds"
+      notes: >
+        The cellular and ECU evidence in this spec comes from mopeds of this
+        line, and the ECU detail from one N1S (V1.x) only.
+    - model: "KQi kick scooters"
+      notes: >
+        KQi1, KQi2, KQi3, KQi Air and KQi 100/200/300, all handled by the same
+        vendor app, whose kick-scooter screens use the same BLE connection
+        code as the mopeds. Whether any KQi has a cellular link is not
+        established, so do not carry the moped cellular or ECU facts over.
   notes: >
     CLOUD-ONLY. This spec exists to record a dependency, not to offer a control
     surface. The scooter reports over cellular to NIU's servers; the app
@@ -44,7 +62,9 @@ device:
     capability flags the app reads for each vehicle).
 
     THE CATCH: those BLE keys are cloud-issued -- the app fetches them from
-    /v5/smart_key/ble_info into its BLE-key model. The local channel is
+    /v5/ble/bleinfo, by serial number. (An earlier version of this spec
+    named /v5/smart_key/ble_info; that endpoint describes paired BLE key
+    fobs and does not return the control-channel key.) The local channel is
     real and its framing is now documented, but key provisioning is
     cloud-mediated, so `local_access.status` stays
     `replacement_hardware` until a cloud-free way to obtain or provision a
@@ -66,6 +86,29 @@ device:
     newer-generation feature. The cloud also exposes a remote-command
     endpoint /v5/cmd/creat (seen in Vxider/NiuDataWidget), and on UQi models
     the scooter list returns the serial as sn_id instead of sn.
+
+    More from the same N1S V1.x disassembly and flash dump (reported; do not
+    generalise to other ECUs). RS-485 frames: the last byte is an 8-bit sum of
+    all preceding bytes, and byte 2 is the bitwise complement of byte 1 (the
+    message type), counting from byte 0. Payload bytes, from offset 6, carry a
+    +0x33 offset (subtract 0x33 modulo 256 to decode); header and checksum
+    bytes are plain. The rolling XOR sometimes described as the bus checksum
+    is not on the bus: it scrambles the ECU's outgoing cloud reports, which
+    also carry a 16-byte digest. The server command `updata` on the TCP link
+    triggers a firmware update, whose download runs over a separate HTTP
+    routine using the location that command supplied. The firmware also embeds
+    a carrier APN login; its value is deliberately not recorded here.
+
+    KQi FIRMWARE IMAGES (reported): the public KQi2/KQi3 motor-controller
+    images examined (12 mirrored vendor images and 1 community-modified) are
+    opaque and high-entropy (about 7.99 bits per byte in the one measured).
+    The community-mirrored manifests beside them carry device type, version,
+    date (epoch milliseconds), size in bytes, URL and MD5. They are not
+    evidence of the reply shape of /motorota/getupdateinfo, for which the app
+    expects different fields. MD5 is the only integrity field in the manifest;
+    whether the controller checks anything else is unknown. HYPOTHESIS: the
+    images reuse one keystream, since the stock 32 km/h image and the modified
+    45 km/h one differ in a single byte whose XOR equals 32 XOR 45.
 
     NEVER COMMIT: a real token, account identifier or scooter serial. A token
     grants access to the owner's scooter including its live location, and ride
@@ -90,7 +133,7 @@ device:
             None known for telemetry. The scooter's own BLE link is now
             documented as a full AES-encrypted control channel (see
             device notes and `services`), but its per-vehicle keys are
-            issued by the cloud via /v5/smart_key/ble_info, so it is not
+            issued by the cloud via /v5/ble/bleinfo, so it is not
             yet a cloud-free path -- app-confirmed, not hardware-tested.
             The one shipped local route is replacing the motor controller
             with an aftermarket Bluetooth unit, which reaches drive
@@ -105,7 +148,7 @@ device:
             expect: "Scooter appears in the account's scooter list."
           - actor: "client"
             action: >
-              Obtain a bearer token from the account host, then read the
+              Obtain an access token from the account host, then read the
               scooter list to recover the serial number used by later calls.
             expect: "Token issued and the scooter is listed."
     factory_reset:
@@ -130,7 +173,7 @@ device:
       notes: >
         No WiFi passphrase is involved -- the scooter uses its own cellular
         link. The credential that matters is the account password and the
-        bearer token it yields, which grants access to the scooter including
+        access token it yields, which grants access to the scooter including
         its live location. Never record a real token, account identifier or
         serial in this repository.
 
@@ -146,8 +189,8 @@ device:
       source: "vendor_app"
       notes: >
         The per-vehicle AES-128 key material the BLE channel runs under. The
-        app fetches it from the cloud's /v5/smart_key/ble_info for the
-        scooter's serial, using the account's bearer token; nothing is shown
+        app fetches it from the cloud's /v5/ble/bleinfo for the
+        scooter's serial, using the account's access token; nothing is shown
         on the scooter or printed on it, as far as the app reveals. Per-unit,
         so no value appears here.
     unpair:
@@ -166,14 +209,17 @@ device:
         already holds. Not confirmed against hardware.
     notes: >
       Two gates, both cloud-held. The documented surface is NIU's cloud API,
-      which needs an account bearer token and the scooter bound to that
+      which needs an account access token and the scooter bound to that
       account (setup method cloud_account). The stock BLE link is a real
       local control channel, but before it answers, a client must complete
       a two-frame random-challenge password-verify exchange under the
       per-vehicle key, and that key comes only from the cloud (see the
       services notes for the framing). So nothing here works without NIU's
-      service: a client that has fetched and stored the key might keep
-      working after the cloud is gone, but that is untested, and a scooter
+      service: the app keeps a local copy of the key reply per serial and
+      falls back to it when the cloud request fails, unless the server
+      answers status 1306, in which case it erases the copy. So a client that
+      has fetched and stored the key might keep working after the cloud is
+      gone, but that is untested, and a scooter
       whose key was never fetched has no known local route. Whether the
       scooter additionally demands a link-layer BLE bond is not
       established, hence bonding "unknown".
@@ -198,9 +244,13 @@ cloud:
     type: "oauth2"
     endpoint: "/v3/api/oauth2/token"
     notes: >
-      On the account host. Yields a bearer token; most data calls additionally
-      need the scooter serial number (sn). Record the shape only -- never a
-      real token or serial.
+      On the account host. Form POST with grant_type=password, scope=base, a
+      static app_id, the account, and the password as its MD5 hash. The access
+      token is nested in the reply under data.token, with token_expires_in and
+      refresh_token_expires_in beside it. Data calls send it in an HTTP header
+      named `token`, not as `Authorization: Bearer`; most additionally need
+      the scooter serial number (sn). Record the shape only -- never a real
+      token or serial.
     verification: "reported"
   notes: >
     Hosts appear region-dependent; older captures show app-api.niu.com. Mixed
@@ -237,21 +287,91 @@ cloud:
       name: "overall_tally_v5"
       returns: "Lifetime totals -- the vendor app's own path for overall_tally (POST with JSON body {sn}; app-confirmed, not exercised by us)"
       verification: "reported"
+    - path: "/v5/ble/bleinfo"
+      method: "GET"
+      name: "ble_connect_info"
+      returns: "The scooter's BLE MAC, password, AES key, sign value, BLE name and bus protocol type -- the credentials the stock BLE control channel requires"
+      verification: "reported"
+      notes: >
+        GET with sn as a query parameter. This is the cloud-mediated key
+        source that keeps the stock BLE link out of cloud-free local control.
+        Record the shape only -- never a real key, MAC or serial.
     - path: "/v5/smart_key/ble_info"
       method: "GET"
       name: "ble_key_info"
-      returns: "Per-scooter BLE key provisioning data (BLE MACs and key software versions, parsed into the app's BLE-key model) -- the credentials the stock BLE control channel requires"
+      returns: "MAC addresses and software versions of up to two paired BLE key fobs, used for fob firmware updates; not the control-channel key"
       verification: "reported"
       notes: >
-        GET with sn as a query parameter (the app's helper appends the
-        params to the URL). This is the cloud-mediated key source that keeps the
-        stock BLE link out of cloud-free local control. Record the shape
-        only -- never a real key, MAC or serial.
+        GET with sn as a query parameter. The control-channel key comes from
+        /v5/ble/bleinfo instead.
     - path: "/v5/track/list/v2"
       method: "POST"
       name: "track_list"
       returns: "Ride/track history, POST with JSON body {sn, index, pagesize} (personal movement data)"
       verification: "reported"
+    - path: "/v5/track/detail/v3"
+      method: "POST"
+      name: "track_detail"
+      returns: "One ride's detail (personal movement data, like the ride list)"
+      verification: "reported"
+      notes: >
+        JSON body {sn, trackId, date, trackCategory}. The app also names an
+        older /v5/track/detail but was not found to call it.
+    - path: "/v5/scooter/detail/{sn}"
+      method: "GET"
+      name: "scooter_detail"
+      returns: "Details of one scooter; the serial is the last path segment"
+      verification: "reported"
+    - path: "/v3/motor_data/battery_info/health"
+      method: "GET"
+      name: "battery_health"
+      returns: "Battery health; sn as a query parameter"
+      verification: "reported"
+    - path: "/v3/motor_data/cycling_statistics"
+      method: "GET"
+      name: "cycling_statistics"
+      returns: "Riding statistics; sn and sortby as query parameters"
+      verification: "reported"
+      notes: >
+        The app uses other paths for some product types, KQi included
+        (/v5/k/cycling_statistics). Third-party integrations read sortby 1, 2
+        and 3 as day, week and month.
+    - path: "/v5/cmd/creat"
+      method: "POST"
+      name: "remote_command"
+      returns: "Not established"
+      verification: "reported"
+      notes: >
+        JSON body {sn, type}. Sends a remote command to the scooter -- an
+        action, not a read, so never call it as a probe. The path really is
+        spelled "creat".
+    - path: "/motorota/getfirmwareversion"
+      method: "POST"
+      name: "ota_firmware_version"
+      returns: "Firmware version information"
+      verification: "reported"
+      notes: "Form body: token, sn."
+    - path: "/motorota/getupdateinfo"
+      method: "POST"
+      name: "ota_update_info"
+      returns: "Current and new version, hardware version, size, date, description and whether an update is needed"
+      verification: "reported"
+      notes: "Form body: token, sn."
+    - path: "/motorota/updatemotor"
+      method: "POST"
+      name: "ota_start_update"
+      returns: "An update id, passed to /motorota/getotastatus"
+      verification: "reported"
+      notes: >
+        Form body: token, sn. This STARTS a firmware update on the scooter;
+        never call it as a probe. No recovery path from a failed update is
+        known.
+    - path: "/motorota/getotastatus"
+      method: "POST"
+      name: "ota_status"
+      returns: "Status of the update, as an integer"
+      verification: "reported"
+      notes: "Form body: token, sn, id (from /motorota/updatemotor)."
 
 local_access:
   status: "replacement_hardware"
@@ -259,7 +379,7 @@ local_access:
     No cloud-free local path on stock hardware today. The scooter's own BLE
     link is now documented (see `services`) as a full AES-encrypted control
     channel, but its per-vehicle keys are issued by NIU's cloud
-    (/v5/smart_key/ble_info), so stock local control still depends on the
+    (/v5/ble/bleinfo), so stock local control still depends on the
     vendor service. The only shipped cloud-free route to local control is
     swapping the motor controller for an aftermarket Bluetooth one -- which
     frees the drive parameters and nothing else.
@@ -310,7 +430,14 @@ services:
       00001812-0000-1000-8000-00805f9b34fb is also used. App-confirmed by
       static analysis of the vendor app, not hardware-tested; keys are
       cloud-issued via
-      /v5/smart_key/ble_info, see device notes.
+      /v5/ble/bleinfo, see device notes.
+
+      Two related app behaviours, also from static analysis only. For KQi and
+      BLE key-fob firmware updates the app drives a Telink OTA service,
+      00010203-0405-0607-0809-0a0b0c0d1912; nothing shows that a moped's own
+      control unit exposes it. The app also ranges for iBeacon-format
+      advertisements and, when one comes from the bound scooter's BLE
+      address, starts the connection.
     characteristics:
       - uuid: "8ec94e31-f315-4f60-9fb8-838830daea50"
         name: "control_notify"

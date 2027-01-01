@@ -35,17 +35,23 @@ device:
     without ever connecting, which is the path ESPHome xiaomi_hhccjcy01,
     Home Assistant xiaomi_ble and ble_monitor use. Firmware older than ~2.7
     only broadcasts its MAC and needs an app-driven firmware update first.
+    The byte layout of these frames is payload_formats.mibeacon_frame, and
+    the measurement inside one is payload_formats.mibeacon_object.
 
     HARDWARE/FAMILY: Dialog DA14580 BLE SoC with an unpopulated SWD header
     on the PCB; MAC OUI C4:7C:8D. Family: HHCCJCY01 (this device, CR2032),
     HHCCJCY09 Flower Care Max (Li-Po, advertises "Grow care garden"),
+    GCLS002 VegTrug Grow Care Garden (also advertises "Grow care garden"),
     HHCCJCY10 (Tuya variant, advertises "TY" with 0xFD50 Tuya service data —
     a different protocol), HHCCPOT002 (RoPot); the black Flower Care has no
     Bluetooth at all. The Flower Care vendor app parses a 16-bit
     product ID from the MiBeacon advertisement and recognizes 152 = 0x0098
     (this device), 349 = 0x015D (RoPot) plus two more family members:
-    956 (a Grow Care plant monitor) and 957 (a thermometer variant);
-    956/957 are app-derived and not hardware-verified (medium confidence).
+    956 = 0x03BC (a Grow Care plant monitor) and 957 (a thermometer
+    variant). 956 is reported by both the vendor app and WatchFlower's
+    MiBeacon notes, which give it for two model numbers, HHCCJCY09 and
+    GCLS002, so the product ID alone does not tell those two apart. 957 is
+    app-derived only. Neither is hardware-verified (medium confidence).
 
     SENSOR DATA (handle 0x35, 16 bytes, little-endian):
       bytes 0-1: temperature in 0.1°C (int16 LE)
@@ -62,7 +68,10 @@ device:
     HISTORY: hourly measurements are stored on device. History entries
     (16 bytes each): bytes 0-3=device_time(seconds LE), bytes 4-5=temp(LE,
     ones-complement for negative), bytes 7-9=light(LE), byte 11=moisture,
-    bytes 12-13=conductivity(LE).
+    bytes 12-13=conductivity(LE). See payload_formats.history_entry. Both
+    the entry timestamp and the device time (handle 0x41) count seconds
+    since the device booted, not Unix time, so entry wall time = now -
+    (device_time - entry_timestamp).
 
     Ropot variant: 24-byte sensor data — no light sensor.
 
@@ -82,6 +91,10 @@ device:
         offset: 2
         pattern: "9800"
         notes: "MiBeacon product ID 0x0098, little-endian after the 2-byte frame control."
+      - uuid: "0000fe95-0000-1000-8000-00805f9b34fb"
+        offset: 2
+        pattern: "5d01"
+        notes: "RoPot (HHCCPOT002) product ID 0x015D, same position."
     local_name_prefix: "Flower"
     service_uuids:
       - "0000fe95-0000-1000-8000-00805f9b34fb"
@@ -187,6 +200,9 @@ device:
         fw 1.1.5; both layouts exist in the wild. Parsing differs from
         HHCCJCY01: no light field. temp is still bytes 0-1 (LE int16),
         moisture at byte 7, conductivity at bytes 8-9.
+        Its MiBeacon product ID is 0x015D (`5d 01` on air). Its broadcasts
+        are reported to carry only moisture and conductivity, not
+        temperature, so read temperature over a connection.
 
 services:
   - uuid: "00001204-0000-1000-8000-00805f9b34fb"
@@ -282,9 +298,13 @@ services:
         name: "Firmware Version + Battery"
         properties: ["read"]
         notes: >
-          ATT handle 0x38. Returns variable-length data.
+          ATT handle 0x38. A 7-byte read is documented.
           byte[0] = battery percentage (0-100).
-          bytes[2:] = firmware version string (ASCII).
+          byte[1] = a separator, not part of the version: 0x13 on older
+          firmware, 0x27 or 0x28 on newer, 0x14 on the RoPot.
+          bytes[2:7] = firmware version string (ASCII, e.g. "3.1.8"). The
+          miflora library takes everything from byte 2 on, so a longer
+          string is not ruled out.
           This is the ONLY battery source: no standard Battery Service
           0x180F/0x2A19 is present — two independent GATT enumerations
           (WatchFlower, vrachieru) list only 0x1800, 0xFE95 and 0x1204
@@ -296,7 +316,7 @@ services:
             type: "uint8"
             unit: "%"
           - offset: 2
-            length: 8
+            length: 5
             name: "firmware_version"
             type: "string"
             role: "identity"
@@ -341,7 +361,10 @@ services:
           ATT handle 0x3C. After writing history_read_init to 0x3E, read this
           handle for history metadata (bytes 0-1 = uint16 LE count). Then for
           each entry i, write 0xA1 + 2-byte-LE-address to 0x3E, read 0x3C for
-          the 16-byte history entry.
+          the 16-byte history entry, laid out in
+          payload_formats.history_entry. What this characteristic returns
+          depends on the last write to 0x3E; the format below is the metadata
+          reply only and must not be applied to an entry.
         format:
           - offset: 0
             length: 2
@@ -353,7 +376,10 @@ services:
         name: "Device Time"
         properties: ["read"]
         notes: >
-          ATT handle 0x41. 4-byte little-endian uint32 device time in seconds.
+          ATT handle 0x41. 4-byte little-endian uint32, seconds since the
+          device booted. It is not Unix time. History entries are stamped on
+          the same clock, so entry wall time = now - (device_time -
+          entry_timestamp), with `now` taken when this value is read.
         format:
           - offset: 0
             length: 4
@@ -369,8 +395,35 @@ services:
       The firmware-update path, not a data service: list it read-only.
       Known from the vendor app, which drives the update over this service
       with the standard SPOTA characteristics (app-derived, not
-      hardware-verified: medium confidence); characteristic UUIDs not
-      recorded here. See features[type: firmware_update].
+      hardware-verified: medium confidence). The properties below are the
+      way the app uses each characteristic, not a GATT enumeration of the
+      device. No commands are declared, on purpose: do not write to any of
+      these outside a firmware update. See features[type: firmware_update].
+    characteristics:
+      - uuid: "8082caa8-41a6-4021-91c6-56f9b954cc34"
+        name: "SUOTA Memory Device"
+        properties: ["write"]
+        notes: "Firmware-update path. The app writes it during an update."
+      - uuid: "724249f0-5ec3-4b5f-8804-42345af08651"
+        name: "SUOTA GPIO Map"
+        properties: ["write"]
+        notes: "Firmware-update path. The app writes it during an update."
+      - uuid: "6c53db25-47a1-45fe-a022-7c92fb334fd4"
+        name: "SUOTA Memory Info"
+        properties: ["read"]
+        notes: "Firmware-update path. The app knows this UUID but its update flow does not use it; `read` is Dialog's profile default, not seen on this device."
+      - uuid: "9d84b9a3-000c-49d8-9183-855b673fda31"
+        name: "SUOTA Patch Length"
+        properties: ["write"]
+        notes: "Firmware-update path. The app writes the transfer block size here."
+      - uuid: "457871e8-d516-4ca1-9116-57d0b17b9cb2"
+        name: "SUOTA Patch Data"
+        properties: ["write_without_response"]
+        notes: "Firmware-update path. The app sends the image data here, without response."
+      - uuid: "5f78df94-798c-46f5-990a-b3eb6a065c88"
+        name: "SUOTA Service Status"
+        properties: ["notify"]
+        notes: "Firmware-update path. The app subscribes to it for update status."
 
 features:
   - type: "firmware_update"
@@ -379,7 +432,24 @@ features:
       transport: "ble"
       image:
         signing: "unknown"
+        encrypted: false
         source: "unknown"
+        format: >
+          Dialog single image: a 64-byte header, then the code. Header: bytes
+          0-1 magic 70 51, byte 2 valid flag 0xAA, byte 3 image ID (0xFF in
+          the images examined), bytes 4-7 code size in bytes (uint32 LE,
+          header not counted), bytes 8-11 CRC-32 of the code (uint32 LE,
+          the zlib/IEEE CRC-32), bytes 12-27 version (NUL-terminated ASCII,
+          0xFF padded), bytes 28-31 build time (uint32 LE, Unix seconds),
+          byte 32 encryption flag (0 = not encrypted), bytes 33-63 0xFF.
+        notes: >
+          From two images examined, HHCCJCY01 3.3.5 and RoPot 1.3.6 (not
+          necessarily the latest). In both the stored CRC-32 matches the code,
+          the encryption flag is 0 and the code holds readable strings,
+          including the DA14580 part name. Header plus code size equals the
+          file size, so there is no separate signature block. What the
+          bootloader actually checks is not established, so signing stays
+          unknown.
       enter:
         how: "unknown"
         notes: "The app's entry sequence on the SPOTA characteristics is not recorded."
@@ -396,6 +466,59 @@ features:
         DA14580 SoC. Firmware older than ~2.7 only broadcasts its MAC and
         needs this app-driven update before the MiBeacon sensor broadcast
         works. The unpopulated SWD header is the wired fallback.
+
+payload_formats:
+  mibeacon_frame:
+    description: >
+      MiBeacon service data after the 16-bit UUID 0xFE95, as broadcast by the
+      HHCCJCY01 and the RoPot. Reported, from third-party protocol notes and
+      their sample frames. Only the first five bytes have fixed positions.
+    fields:
+      - {name: "frame_control", offset: 0, length: 2, type: "uint16", endianness: "little", description: "Bit 3 = object encrypted, bit 4 = MAC present, bit 5 = capability byte present, bit 6 = object present. Bits 12-15 = protocol version."}
+      - {name: "product_id", offset: 2, length: 2, type: "uint16", endianness: "little", description: "0x0098 HHCCJCY01, 0x015D RoPot (HHCCPOT002), 0x03BC HHCCJCY09 and GCLS002."}
+      - {name: "frame_counter", offset: 4, length: 1, type: "uint8"}
+    parse_rules:
+      - "Read the first five bytes, then walk the optional parts in this order, taking each only when its flag is set."
+      - "If frame_control bit 4 is set: 6 bytes of MAC address, in reverse of display order."
+      - "If frame_control bit 5 is set: 1 capability byte. If bit 5 of that capability byte is set, 2 more I/O capability bytes follow it."
+      - "If frame_control bit 6 is set: one object, decoded with mibeacon_object. In these devices' sample frames there are no I/O bytes, so it starts at byte 12; do not hard-code that."
+      - "A frame can carry no object at all (a 12-byte frame ending at the capability byte). It identifies the device but has no reading."
+      - "One measurement is sent per frame, so collect several frames to get every reading."
+      - "The synthetic example is an HHCCJCY01 at aa:bb:cc:dd:ee:ff, counter 0x71, reporting soil moisture 31 %."
+    example: "71 20 98 00 71 ff ee dd cc bb aa 0d 08 10 01 1f"
+  mibeacon_object:
+    description: >
+      The measurement inside a mibeacon_frame: object ID (uint16 LE), data
+      length in bytes (uint8), then the data. Object IDs here are numeric
+      values, so 0x1008 is `08 10` on air. The table is the generic MiBeacon
+      one cut down to what this family reports; the sample frames show only
+      0x1008 and 0x1009.
+    fields:
+      - {name: "temperature", object_id: "0x1004", length: 2, type: "int16", endianness: "little", unit: "C", scale: 0.1, description: "Not broadcast by the RoPot."}
+      - {name: "illuminance", object_id: "0x1007", length: 3, endianness: "little", unit: "lux", description: "uint24 LE."}
+      - {name: "moisture", object_id: "0x1008", length: 1, type: "uint8", unit: "%"}
+      - {name: "conductivity", object_id: "0x1009", length: 2, type: "uint16", endianness: "little", unit: "µS/cm"}
+      - {name: "battery", object_id: "0x100A", length: 1, type: "uint8", unit: "%", description: "Only on firmware older than 3.2.1."}
+    example: "09 10 02 47 06"
+    parse_rules:
+      - "The example decodes as object 0x1009, length 2, conductivity 0x0647 = 1607 µS/cm."
+  history_entry:
+    description: >
+      The 16 bytes read from 0x1A11 (handle 0x3C) after writing 0xA1 plus a
+      little-endian entry index to 0x1A10. Reported, from third-party
+      protocol notes and the miflora library.
+    fields:
+      - {name: "timestamp", offset: 0, length: 4, type: "uint32", endianness: "little", unit: "s", description: "Seconds since device boot, the same clock as 0x1A12."}
+      - {name: "temperature", offset: 4, length: 2, endianness: "little", unit: "C", scale: 0.1, description: "Sources differ on values with the top bit set: WatchFlower documents plain uint16, the miflora library treats negatives as one's complement."}
+      - {name: "light", offset: 7, length: 3, endianness: "little", unit: "lux", description: "uint24 LE in the miflora library; WatchFlower reads bytes 7-10 as uint32 LE. Byte 10 is 0 in the published sample, so both agree there."}
+      - {name: "moisture", offset: 11, length: 1, type: "uint8", unit: "%"}
+      - {name: "conductivity", offset: 12, length: 2, type: "uint16", endianness: "little", unit: "µS/cm"}
+    parse_rules:
+      - "Entry wall time = now - (device_time - timestamp), where device_time is read from 0x1A12 at `now`."
+      - "Bytes 6, 14 and 15 are unknown."
+      - "Temperature and light are not documented for RoPot entries; moisture and conductivity are at the same offsets there."
+      - "The example decodes as timestamp 2156400 s, temperature 23.5 C, light 90 lux, moisture 21 %, conductivity 179 µS/cm."
+    example: "70 e7 20 00 eb 00 00 5a 00 00 00 15 b3 00 00 00"
 
 protocol_details:
   history_completion:

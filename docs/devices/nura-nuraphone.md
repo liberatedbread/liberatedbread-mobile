@@ -110,21 +110,36 @@ Treat the plaintext fallback, all exports, configs and debug logs as secrets.
 
 ### Official Android offline gates
 
-Static review of official Android 4.5.4 (build 1410) establishes two client-side
+Static review of official Android 4.5.4 (build 1410) establishes three client-side
 gates, not active-session timers or firmware leases:
 
 - The server-set auth-token expiry controls whether offline mode is offered. It
   must be in the future, with a persisted user and the required auth fields.
+- A new offline connection requires firmware 500 or later on the original
+  Nuraphone, so firmware 606 passes. NuraLib publishes 1000 for this limit; that
+  is the app's stored integer constant before decoding, which is doubled.
 - A new offline connection requires `difference.inDays <= 30` from the stored
   last-online value. Integer day truncation means 30 days plus almost 24 hours is
   accepted; rejection starts at exactly `31 × 24 hours`. Future timestamps pass.
 
+A missing stored key or last-online value also blocks an offline connection until
+the app has connected online.
+
 The last-online value is written after the server exchange and key write but
 before headset challenge/GMAC authentication succeeds. It is not proof of a
-successful online connection or authenticated headset session. Neither gate was
+successful online connection or authenticated headset session. No gate was
 shown to disconnect an active session, and the reviewed third-party local-connect
-path does not evaluate them. Token lifetime and firmware enforcement remain
-unknown.
+path does not evaluate them. Token lifetime and any enforcement by the headset
+firmware remain unknown.
+
+Nura-Windows has a separate rule: it asks for re-provisioning after 30 days on
+units the host has marked as NuraNow. That is client policy, is not
+auto-detected, and does not gate its local-connect path.
+
+On every online connection the official app takes both the key and the session
+nonce from the server and overwrites its stored key. Only the Nura-Windows README
+reports that the key stays the same across sessions; rotation is neither shown nor
+ruled out, so re-verify an exported key after later online use.
 
 ## Protocol Summary
 
@@ -247,8 +262,11 @@ Battery offsets after removing the plaintext wrapper are:
 The synthetic response decodes to 4000 mV and 80%, with distinct raw level 85.
 It is not a real headset measurement.
 
-Immersion levels map to a DRC/LPF/gain triplet. Jura (firmware-606 codecs),
-NuraLib and OpenNura publish the same table at their pinned revisions:
+Immersion levels map to a DRC/LPF/gain triplet. The official
+Android 4.5.4 app, NuraLib, OpenNura and Jura's Swift client carry this table.
+Jura's Python codecs list other values at -2 (0, 6, 2), -1 (0, 5, 2), +1 (1, 3, 2)
+and +3 (3, 1, 2). Jura's command registry records firmware-606 readback only at 0,
++2 and +4, where all sources agree, so read back after setting the other four:
 
 | Level | DRC | LPF | Gain |
 |-------|-----|-----|------|

@@ -4,40 +4,58 @@
 
 device:
   name: "CHEMION LED Glasses (CHEMION Original / CHEMION HAT)"
-  manufacturer: "CHEMION (CoolLED OEM hardware; companion app by Neofect)"
+  manufacturer: "CHEMION (glasses made by Funiot, Inc.; companion app by Neofect)"
   manufacturer_status: "unsupported"
+  aliases: ["CHM-2000"]
   testing:
     status: untested
     notes: >
       Everything here comes from static analysis of the Android companion app
       v3.0.5 (2026 research store) cross-checked against the public 2015-era
       reverse engineering at github.com/gsuberland/ChemionHacking. No live
-      capture has been replayed against hardware by this project; the RX
-      (device-to-app) direction in particular is inferred, not traced.
+      capture has been replayed against hardware by this project. The RX
+      (device-to-app) direction is known only as far as the app's reply
+      handlers read it. Hardware facts about the glasses (LED count, slots,
+      button, battery) come from the vendor's manuals and the FCC filing.
   protocol: "ble"
   type: "led-glasses"
   category: "wearable"
   notes: >
     Programmable LED matrix glasses (CHEMION Original) and an LED cap
     (CHEMION HAT), controlled over BLE by the CHEMION app
-    (Android package com.neofect.chemion, analyzed v3.0.5). The hardware is
-    CoolLED OEM; some units advertise with "CoolLED" in the name.
+    (Android package com.neofect.chemion, analyzed v3.0.5). The glasses are
+    model CHM-2000, made by Funiot, Inc. (South Korea), FCC ID
+    2AGDD-FNT-CHM-2000, granted 2015-11-18. Neofect publishes the app. Who
+    makes the HAT is not established.
 
     TWO DEVICE TYPES, one frame protocol:
       * CHEMION ORIGINAL (glasses) — Nordic UART Service (NUS)
         6e400001-b5a3-f393-e0a9-e50e24dcca9e, write 6e400002-…, notify
         6e400003-…. Matrix 9 rows x 24 cols at 2 bits per pixel (216 px,
-        54-byte frame). App descriptor carries a constant 6, believed to be
-        the save-slot count (MEDIUM). Chip: Nordic nRF51 series (per the 2015
-        ChemionHacking wiki: Cortex-M0 with legacy nRF DFU).
+        54-byte frame), four pixels per byte with the first pixel in the top
+        two bits. The manual gives 210 LEDs and three brightness levels, so
+        six matrix positions have no LED; which six is not known. Five user
+        slots, numbered 1 to 5: the manual says at most five saved
+        animations, and the app's slot picker offers five and sends the slot
+        number counted from 1. The app descriptor also carries a constant 6
+        for the glasses, unexplained; an earlier version of this spec took it
+        for the slot count. Bluetooth 4.0 (BLE), two AAA cells. Chip: Nordic
+        nRF51 series (per the 2015 ChemionHacking wiki: Cortex-M0 with legacy
+        nRF DFU).
       * CHEMION HAT — service 4b0d67ea-2faf-4b3c-8c53-f6af0f0171f5, write
         4b0d67eb-…, notify 4b0d67ec-… (roles by NUS convention; MEDIUM).
         Matrix 12 x 32 at 4 bits per pixel (384 px, 1536-byte / 0x600 frame) —
-        a colour device. App descriptor constant 144 (0x90), believed to be
-        its slot count (MEDIUM).
+        a colour device. The app descriptor carries a constant 144 (0x90).
+        Reading it as a slot count is an unsupported guess: the matching
+        constant for the glasses is not their slot count.
 
-    FRAME FORMAT (app -> device; one frame per characteristic write, no
-    app-level MTU chunking — the app's BLE layer relies on long writes):
+    BUTTON (glasses, from the manuals): hold for more than 2 s to turn the
+    glasses on or off. A short press plays the saved animation, and each
+    further short press moves to the next one. Pressing again while the
+    power-on indicator shows turns on night mode, which dims the display. The
+    serial number shows while the glasses are in standby.
+
+    FRAME FORMAT (app -> device):
       [0xFA] [cmd] [lenHi] [lenLo] [payload …] [checksum] [0x55] [0xA9]
       * 0xFA constant header, 0x55 0xA9 constant trailer.
       * cmd = command-TYPE byte (not the message ID): request=0x01,
@@ -52,49 +70,78 @@ device:
         payload also carries a constant byte 0x01 (position varies: trailing
         for power-off, leading elsewhere — see the commands).
 
-    MESSAGE ID MAP (msgId -> cmd type, payload; verified against the app's
-    frame builder, HIGH unless noted):
+    WRITES: short frames go out as one write with response. Messages 6, 10
+    and 13 are longer, and the app cuts the finished frame into consecutive
+    18-byte writes, the last one shorter; the header appears only in the first
+    and the trailer only in the last. Messages 6 and 13 use write without
+    response, with a 15 ms pause after each piece of a message 6 frame.
+    Message 10 uses write with response. An earlier version of this spec said
+    every frame was a single write.
+
+    MESSAGE ID MAP (msgId -> cmd type, payload; payload skeletons read from
+    the app's frame builder, meanings from the routines that send them, HIGH
+    unless noted):
       2  request [00 02 01]              power off
       3  request [01 00 03]              battery level query
-      4  request [01 00 10 <idx>]        slot op, glasses only; NOTE the
-                                         payload embeds module ID 16, same
-                                         wire bytes as msgId 16 (MEDIUM:
-                                         legacy alias / delete slot)
-      5  request [01 00 05]              heartbeat — the app sends this every
-                                         5 s per connected device (keep_alive);
-                                         what happens without it has not been
-                                         tested
+      4  request [01 00 04 01]           ready frame, sent before a slot upload
+                                         as fixed bytes. (Asked for msgId 4,
+                                         the frame builder would emit the same
+                                         bytes as msgId 16; nothing calls it
+                                         that way.)
+      5  request [01 00 05]              stop realtime streaming, sent once.
+                                         NOT a heartbeat: an earlier version
+                                         of this spec said to send it every
+                                         5 s, which could stop a running
+                                         stream. The app has no keep-alive
       6  stream  [01 00 06 <data…>]      realtime frame streaming, glasses
                                          only (HAT gets an empty payload from
                                          this path — its realtime route is
                                          unresolved, MEDIUM)
-      7  request [01 00 07]              slot/status query (semantics MEDIUM)
+      7  request [01 00 07]              read the device name
       9  notify  [01 00 09]              sound-reactive streaming marker
                                          (MEDIUM semantics)
-      10 request [01 00 0A <data…>]      frame data block (54 B per glasses
-                                         frame)
-      11 request glasses: [01 00 0B <idx> <frameSizeHi> <frameSizeLo>]
-            HAT: empty payload             frames transfer start
-      12 request [01 00 0C]              frames transfer end (glasses only)
-      13 request [01 00 0D 01 <data…?>]  play frames on slot (glasses only;
-                                         trailing data optional, MEDIUM)
-      14 request [01 00 0E <idx>]        slot op with index (play/delete,
-                                         glasses only)
-      16 request [01 00 10 <idx>]        slot op with index (free space /
-                                         delete)
-      20 request [01 00 14 <idx>]        slot-frame upload start (both types)
-      21 request [01 00 15]              slot-frame upload end (glasses only)
+      10 request [01 00 0A <name, 26 B>] write the device name, UTF-8,
+                                         zero-padded to 26 bytes. NOT a pixel
+                                         data block
+      11 request glasses: [01 00 0B <idx> <frameCountHi> <frameCountLo>]
+            HAT: empty payload             slot upload start; the count is the
+                                         number of frames, not their size
+      12 request [01 00 0C]              slot upload end (glasses only)
+      13 request [01 00 0D 01 <55 B>]    one stored frame of a slot upload
+                                         (glasses only). NOT a play command
+      14 request [01 00 0E <idx>]        never sent by the app; meaning unknown
+                                         (glasses only)
+      16 request [01 00 10 <idx>]        play a slot
+      20 request [01 00 14 <idx>]        delete a slot (both types). NOT an
+                                         upload start
+      21 request [01 00 15]              never sent by the app; meaning unknown
+                                         (glasses only)
+
+    SLOT UPLOAD (glasses only; the order the app uses): ready frame (4),
+    delete the slot (20), start with the frame count (11), one message 13 per
+    frame, end (12), play the slot (16). Timings are in
+    protocol_details.slot_upload.
+
+    STORED AND REALTIME FRAMES DIFFER: a stored frame is 55 bytes, one leading
+    per-frame byte (30 in frames the app packs itself; probably timing, not
+    established) followed by the 54 pixel bytes. A realtime frame (message 6)
+    is the 54 pixel bytes alone.
+
     Three further msgIds are loaded from static fields the disassembly does
     not resolve (likely 1, 8 and 15 or 17 — status, old heartbeat, delete
     slot / start DFU per the 2015 wiki's enum). The 2015 wiki's message enum
     (STATUS 0x01 … START_DFU 0x11) broadly matches the low IDs; the current
-    app renumbers/extends (heartbeat is 5; 20/21 are new).
+    app renumbers/extends (5 stops a stream; 20/21 are new).
 
     RX (device -> app): notifications arrive on 6e400003-… (glasses) /
-    4b0d67ec-… (HAT). Parsing was not fully traced; expect the same
-    0xFA … 0x55 0xA9 framing with cmd=reply(0x02)/notify(0x04)/error(0x05),
-    and a reply to msgId 3 carrying battery level (the 2015 wiki lists
-    BATTERY_LEVEL=0x03). MEDIUM — verify with one live capture.
+    4b0d67ec-… (HAT) in the same 0xFA … 0x55 0xA9 framing. As the app's reply
+    handlers read them (offsets from the 0xFA byte):
+      * success: byte 1 = 0x02 and byte 6 = the message ID answered
+      * error: byte 1 = 0x05 and byte 5 = the message ID that failed
+      * battery (msgId 3): an 11-byte success reply whose byte 7 is a level,
+        0..5 = 0, 10, 25, 50, 75, 100 %
+      * device name (msgId 7): a success reply with the name from byte 7
+    Not seen on hardware.
 
     NO ENCRYPTION on the BLE link. The AES/CRC32 code in the app is a stock
     ZIP decoder used to unpack downloaded content packs, not the protocol.
@@ -109,22 +156,34 @@ device:
     None of it is needed for control: the BLE protocol above is the whole
     control surface. No Wi-Fi/UDP/SSDP/mDNS transport exists in the app.
 
-    CONFIDENCE SUMMARY: frame format, checksum, cmd-type map and the msgId
-    payload skeletons above are HIGH (read directly from the app's frame
-    builder). Write/notify characteristic roles (NUS convention), slot-count
-    constants, heartbeat requirement, RX layout, 2bpp/4bpp pixel encodings
-    and per-slot-op semantics are MEDIUM pending live capture.
+    CONFIDENCE SUMMARY: frame format, checksum, cmd-type map, the msgId
+    payload skeletons, the glasses upload order and 2bpp packing above are
+    HIGH (read directly from the app). Write/notify characteristic roles (NUS
+    convention), RX layout and everything specific to the HAT, including its
+    4bpp encoding, are MEDIUM pending live capture. The HAT's 144 slots are a
+    guess.
   identification:
     local_name_prefixes:
       - "CHEMION"
       - "HAT"
-      - "CoolLED"
+    local_name_advisory: true
     service_uuids:
       - "4b0d67ea-2faf-4b3c-8c53-f6af0f0171f5"
     notes: >
       Names are candidates only. Nordic UART is shared with the Ninebot Z and
       unrelated peripherals and is not a scan matcher. Manual model selection
       and a read-only battery-query reply are required before any other write.
+
+      The owner can rename the device, so a real unit may not match these
+      prefixes. The app's private mode does this too: it puts the invisible
+      character U+2063 twice (bytes E2 81 A3 E2 81 A3) in front of the name,
+      so a private unit's name no longer starts with "CHEMION". Strip those
+      six bytes before comparing. The vendor app scans by service UUID, not
+      by name; seeing NUS in a scan hints at a renamed unit but does not
+      identify one.
+
+      "CoolLED" is not a known advertised name. The app only uses it to label
+      a scan result containing it as a HAT.
   discovery:
     methods:
       - type: "ble_scan"
@@ -132,7 +191,7 @@ device:
           local_name:
             match: "prefix"
             value: "CHEMION"
-        notes: "Name only; NUS is not an identity signal. Confirm the exact glasses manually and use battery_query before any heartbeat, upload or power write."
+        notes: "Name only; NUS is not an identity signal. Confirm the exact glasses manually and use battery_query before any upload or power write. A renamed or private-mode unit will not match."
       - type: "ble_scan"
         ble:
           local_name:
@@ -150,7 +209,7 @@ device:
     notes: >
       No provisioning. NUS is not identity: manually select the exact glasses
       or HAT before any write, then use battery_query and validate its reply
-      before heartbeat, upload or power commands. No account, PIN or bonding
+      before upload or power commands. No account, PIN or bonding
       step was found in the app flow. MEDIUM — inferred from the app's connect
       path, not yet replayed on hardware.
     methods:
@@ -165,15 +224,13 @@ device:
           advertised_name: "CHEMION"
           pairing_required: false
         steps:
-          - action: "Power the device and manually select the exact CHEMION glasses or HAT model; do not rely on NUS."
+          - action: "Turn the device on (glasses: hold the power button for more than 2 s) and manually select the exact CHEMION glasses or HAT model; do not rely on NUS."
             actor: "user"
           - action: "Connect and enable notifications on the selected model's notify characteristic, without writing yet."
             actor: "client"
-          - action: "After manual model confirmation, send only battery_query on the selected model's command characteristic and validate the expected reply before heartbeat, upload or power writes."
+          - action: "After manual model confirmation, send only battery_query on the selected model's command characteristic and validate the expected reply before upload or power writes."
             actor: "client"
-            expect: "A reply consistent with the documented battery-query response; otherwise stop and do not start the 5 s heartbeat or send other frames."
-          - action: "Only after that read-only confirmation, start the documented heartbeat every 5 s."
-            actor: "client"
+            expect: "A reply consistent with the documented battery-query response; otherwise stop and do not send other frames. No keep-alive is needed: the app sends none."
     factory_reset:
       confidence: "low"
       effect: >
@@ -185,7 +242,7 @@ device:
       procedures:
         - name: "Power cycle"
           steps:
-            - action: "Power the device off and on again."
+            - action: "Turn the device off and on again. On the glasses, hold the power button for more than 2 s each time."
               actor: "user"
               expect: "Device advertises again and accepts a new connection."
     rejoin:
@@ -221,16 +278,6 @@ device:
         service_uuids:
           - "4b0d67ea-2faf-4b3c-8c53-f6af0f0171f5"
 
-keep_alive:
-  - characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
-    command: "heartbeat"
-    every_ms: 5000
-    notes: "Glasses. The vendor app's interval. What happens without it has not been tested. The name alone does not identify the glasses, so confirm the model with battery_query first."
-  - characteristic: "4b0d67eb-2faf-4b3c-8c53-f6af0f0171f5"
-    command: "heartbeat"
-    every_ms: 5000
-    notes: "Hat. The same frame and interval."
-
 services:
   # CHEMION Original glasses — Nordic UART Service
   - uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
@@ -238,11 +285,13 @@ services:
     characteristics:
       - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
         name: "Command Write"
-        properties: ["write"]
+        properties: ["write", "write_without_response"]
         notes: >
-          NUS RX (device side): the app writes complete frames here in a
-          single write each (its BLE layer permits long writes; there is no
-          app-level chunking). Frame: [0xFA][cmd][lenHi][lenLo][payload]
+          NUS RX (device side). Short frames go out as one write with
+          response. The app cuts stream_frame, write_device_name and
+          upload_stored_frame into consecutive 18-byte writes: build the whole
+          frame first, then split it. write_device_name uses write with
+          response, the other two write without response. Frame: [0xFA][cmd][lenHi][lenLo][payload]
           [XOR of payload][0x55][0xA9]. NO characteristic-level `framing` is
           declared on purpose — like the SPOTLED spec, every command below is
           a COMPLETE frame written verbatim, header and trailer included.
@@ -265,13 +314,15 @@ services:
               "8": "0x55 trailer"
               "9": "0xA9 trailer"
           battery_query:
-            description: "Query battery level (msgId 3); reply arrives on the notify characteristic (layout MEDIUM, unverified)."
+            description: "Query battery level (msgId 3); the 11-byte reply on the notify characteristic carries a level 0..5 in byte 7 (from the app's reply handler, not seen on hardware)."
             value: [0xFA, 0x01, 0x00, 0x03, 0x01, 0x00, 0x03, 0x02, 0x55, 0xA9]
-          heartbeat:
-            description: "Keep-alive (msgId 5). The app sends this every 5 s per connected device; mirror that cadence (requirement MEDIUM)."
+          stop_stream:
+            description: "Stop realtime streaming (msgId 5). Send once to end a run of stream_frame. This is not a keep-alive."
+            verification: "reported"
             value: [0xFA, 0x01, 0x00, 0x03, 0x01, 0x00, 0x05, 0x04, 0x55, 0xA9]
-          slot_query:
-            description: "Request with payload [01 00 07] (msgId 7). Exact semantics MEDIUM — slot/status query family; no index is appended in app v3.0.5."
+          device_name_query:
+            description: "Read the device name (msgId 7). The reply on the notify characteristic carries the name from byte 7. The app uses it to see whether private mode is on."
+            verification: "reported"
             value: [0xFA, 0x01, 0x00, 0x03, 0x01, 0x00, 0x07, 0x06, 0x55, 0xA9]
           stream_sound_marker:
             description: "Sound-reactive streaming marker (msgId 9, cmd type notify 0x04); sent on the sound-reactive path before/alongside realtime frames. Semantics MEDIUM."
@@ -281,8 +332,9 @@ services:
               Realtime stream one frame (msgId 6, cmd type stream 0x03).
               Payload [01 00 06] + frame bytes. Glasses frame is 54 bytes
               (9x24 @ 2bpp); len = 3 + frame byte count (0x0039 for a full
-              glasses frame). Glasses only — on the HAT this path emits an
-              empty payload (MEDIUM).
+              glasses frame). Realtime frames carry no leading per-frame byte,
+              unlike stored ones. End the stream with stop_stream. Glasses
+              only — on the HAT this path emits an empty payload (MEDIUM).
             template: [0xFA, 0x03, "{len_hi}", "{len_lo}", 0x01, 0x00, 0x06, "{frame_data}", "{checksum}", 0x55, 0xA9]
             parameters:
               len_hi:
@@ -297,123 +349,167 @@ services:
                 type: "bytes"
                 min_length: 1
                 max_length: 54
-                description: "Frame pixels, 2 bits per pixel, 9x24 = 54 bytes for a full frame. Bit order/orientation MEDIUM — verify against the 2015 wiki and live capture."
+                description: "Frame pixels, 2 bits per pixel (0 to 3), 9x24 = 54 bytes for a full frame. Four pixels per byte, first pixel in the top two bits. Orientation MEDIUM — verify against the 2015 wiki and live capture."
               checksum:
                 type: "uint8"
                 auto: "xor_checksum"
                 checksum_start: 4
-          frame_data_block:
+          write_device_name:
             description: >
-              One frame of a slot upload (msgId 10). Payload [01 00 0A] +
-              frame bytes (54 per glasses frame); len = 3 + frame byte count.
-              Sent between a transfer-start (msgId 11 or 20) and
-              transfer-end (msgId 12 or 21); the exact start/end pairing per
-              flow is MEDIUM.
-            template: [0xFA, 0x01, "{len_hi}", "{len_lo}", 0x01, 0x00, 0x0A, "{frame_data}", "{checksum}", 0x55, 0xA9]
+              Write the device name (msgId 10). Payload [01 00 0A] + 26 bytes
+              of UTF-8, zero-padded; len = 29 (0x001D).
+            notes: >
+              Read the current name first with device_name_query so you can put
+              it back. Private mode is part of the name: E2 81 A3 E2 81 A3 in
+              front of it turns the mode on, and writing the name without
+              those bytes turns it off. The app was only seen using this
+              command for that switch.
+            verification: "reported"
+            template: [0xFA, 0x01, 0x00, 0x1D, 0x01, 0x00, 0x0A, "{device_name}", "{checksum}", 0x55, 0xA9]
             parameters:
-              len_hi:
-                type: "uint8"
-                default: 0
-                description: "Payload length, high byte = (3 + frame_data length) >> 8."
-              len_lo:
-                type: "uint8"
-                default: 57
-                description: "Payload length, low byte — 57 for a full 54-byte glasses frame."
-              frame_data:
+              device_name:
                 type: "bytes"
-                min_length: 1
-                max_length: 54
-                description: "Frame pixels, 2 bits per pixel, 54 bytes for a full glasses frame. Encoding orientation MEDIUM."
+                min_length: 26
+                max_length: 26
+                description: "The name in UTF-8, padded with 0x00 to exactly 26 bytes. The app cuts a longer name at 26 bytes, private-mode prefix included."
               checksum:
                 type: "uint8"
                 auto: "xor_checksum"
                 checksum_start: 4
+          upload_ready:
+            description: "Ready frame, the first step of a slot upload (message 4, payload [01 00 04 01])."
+            verification: "reported"
+            value: [0xFA, 0x01, 0x00, 0x04, 0x01, 0x00, 0x04, 0x01, 0x04, 0x55, 0xA9]
           glasses_transfer_start:
             description: >
-              Frames transfer start (msgId 11, glasses only — the app emits an
+              Slot upload start (msgId 11, glasses only — the app emits an
               empty payload for the HAT here). Payload [01 00 0B] + slot
-              index + 2-byte big-endian frame size (54 for glasses).
-            template: [0xFA, 0x01, 0x00, 0x06, 0x01, 0x00, 0x0B, "{slot_index}", "{frame_size_hi}", "{frame_size_lo}", "{checksum}", 0x55, 0xA9]
+              number + 2-byte big-endian number of frames that will follow.
+            verification: "reported"
+            template: [0xFA, 0x01, 0x00, 0x06, 0x01, 0x00, 0x0B, "{slot_index}", "{frame_count}", "{checksum}", 0x55, 0xA9]
             parameters:
               slot_index:
                 type: "uint8"
-                min: 0
+                min: 1
                 max: 5
-                description: "Target save slot. 6 slots per the app descriptor constant (MEDIUM)."
-              frame_size_hi:
+                description: "Target save slot, counted from 1. Five user slots."
+              frame_count:
+                type: "uint16"
+                endianness: "big"
+                min: 1
+                description: "Number of frames in the animation, not their size. The app sends the stored data's total length divided by 55. The device's own limit is not known."
+              checksum:
                 type: "uint8"
-                default: 0
-                description: "Frame payload size, high byte (54 = 0x0036 for glasses)."
-              frame_size_lo:
+                auto: "xor_checksum"
+                checksum_start: 4
+          upload_stored_frame:
+            description: >
+              One frame of a slot upload (msgId 13, glasses only). Payload
+              [01 00 0D 01] + a 55-byte stored frame; len = 59 (0x003B). Send
+              one per frame, in order, between glasses_transfer_start and
+              glasses_transfer_end.
+            verification: "reported"
+            template: [0xFA, 0x01, 0x00, 0x3B, 0x01, 0x00, 0x0D, 0x01, "{frame_header}", "{frame_data}", "{checksum}", 0x55, 0xA9]
+            parameters:
+              frame_header:
                 type: "uint8"
-                default: 54
-                description: "Frame payload size, low byte (54 for glasses)."
+                default: 30
+                description: "Leading per-frame byte. The app writes 30 when it packs a frame; probably timing, but its meaning and unit are not established."
+              frame_data:
+                type: "bytes"
+                min_length: 54
+                max_length: 54
+                description: "Frame pixels, packed as in stream_frame."
               checksum:
                 type: "uint8"
                 auto: "xor_checksum"
                 checksum_start: 4
           glasses_transfer_end:
-            description: "Frames transfer end (msgId 12, glasses only). XOR checksum 0x0D."
+            description: "Slot upload end (msgId 12, glasses only). XOR checksum 0x0D. Follow with play_slot to show the result."
             value: [0xFA, 0x01, 0x00, 0x03, 0x01, 0x00, 0x0C, 0x0D, 0x55, 0xA9]
           play_slot:
-            description: >
-              Play stored frames (msgId 13, glasses only). Payload
-              [01 00 0D 01]; the app can append optional trailing data whose
-              semantics are unresolved (MEDIUM) — this value sends none.
-            value: [0xFA, 0x01, 0x00, 0x04, 0x01, 0x00, 0x0D, 0x01, 0x0D, 0x55, 0xA9]
-          slot_op:
-            description: "Slot operation with index (msgId 14, glasses only) — play/delete family. Payload [01 00 0E <index>]."
-            template: [0xFA, 0x01, 0x00, 0x04, 0x01, 0x00, 0x0E, "{slot_index}", "{checksum}", 0x55, 0xA9]
-            parameters:
-              slot_index:
-                type: "uint8"
-                min: 0
-                max: 5
-                description: "Slot to operate on (6 slots, MEDIUM)."
-              checksum:
-                type: "uint8"
-                auto: "xor_checksum"
-                checksum_start: 4
-          slot_free_or_delete:
-            description: "Slot operation with index (msgId 16) — free-space/delete family. Payload [01 00 10 <index>]. Note: msgId 4 emits these same wire bytes (legacy alias, MEDIUM)."
+            description: "Play a saved slot (msgId 16). Payload [01 00 10 <slot>]."
+            verification: "reported"
             template: [0xFA, 0x01, 0x00, 0x04, 0x01, 0x00, 0x10, "{slot_index}", "{checksum}", 0x55, 0xA9]
             parameters:
               slot_index:
                 type: "uint8"
-                min: 0
+                min: 1
                 max: 5
-                description: "Slot to free/delete (6 slots, MEDIUM)."
+                description: "Slot to play, counted from 1."
               checksum:
                 type: "uint8"
                 auto: "xor_checksum"
                 checksum_start: 4
-          slot_frame_upload_start:
-            description: "Start of a slot-frame upload (msgId 20; applies to both device types). Payload [01 00 14 <index>]."
+          delete_slot:
+            description: "Delete the animation in a slot (msgId 20). Payload [01 00 14 <slot>]. The app also sends it before every upload to that slot."
+            advanced: true
+            advanced_reason: "Erases the animation saved in this slot. The device has no undo; keep a copy so you can upload it again."
+            verification: "reported"
             template: [0xFA, 0x01, 0x00, 0x04, 0x01, 0x00, 0x14, "{slot_index}", "{checksum}", 0x55, 0xA9]
             parameters:
               slot_index:
                 type: "uint8"
-                min: 0
+                min: 1
                 max: 5
-                description: "Slot being uploaded (6 slots, MEDIUM)."
+                description: "Slot to erase, counted from 1."
               checksum:
                 type: "uint8"
                 auto: "xor_checksum"
                 checksum_start: 4
-          slot_frame_upload_end:
-            description: "End of a slot-frame upload (msgId 21, glasses only). XOR checksum 0x14."
+          slot_op:
+            description: "Unknown operation taking a slot number (msgId 14, glasses only). Payload [01 00 0E <slot>]. The app can build it but never sends it."
+            advanced: true
+            advanced_reason: "The app never sends this and nobody has established what it does. It may change or erase a saved animation; keep copies so you can upload them again."
+            verification: "reported"
+            template: [0xFA, 0x01, 0x00, 0x04, 0x01, 0x00, 0x0E, "{slot_index}", "{checksum}", 0x55, 0xA9]
+            parameters:
+              slot_index:
+                type: "uint8"
+                min: 1
+                max: 5
+                description: "Slot number, presumed to count from 1 like the other slot commands."
+              checksum:
+                type: "uint8"
+                auto: "xor_checksum"
+                checksum_start: 4
+          message_21:
+            description: "Unknown operation (msgId 21, glasses only). XOR checksum 0x14. The app can build it but never sends it; it is not part of the slot upload."
+            advanced: true
+            advanced_reason: "The app never sends this and nobody has established what it does. It may change or erase a saved animation; keep copies so you can upload them again."
+            verification: "reported"
             value: [0xFA, 0x01, 0x00, 0x03, 0x01, 0x00, 0x15, 0x14, 0x55, 0xA9]
       - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
         name: "Notify"
         properties: ["notify"]
         notes: >
-          NUS TX (device side): the app enables notifications immediately
-          after connecting. Parsing was not fully traced (MEDIUM): expect the
-          same [0xFA][cmd][len][payload][XOR][0x55 0xA9] framing with
-          cmd=reply(0x02)/notify(0x04)/error(0x05); battery level should
-          arrive as a reply to msgId 3 (the 2015 wiki lists
-          BATTERY_LEVEL=0x03). Verify layout with one live capture before
-          decoding fields.
+          NUS TX (device side): the app enables notifications before it sends
+          a command. Same [0xFA][cmd][len][payload][XOR][0x55 0xA9] framing.
+          Offsets from the 0xFA byte, as the app's reply handlers read them:
+          success has byte 1 = 0x02 and byte 6 = the message ID answered;
+          error has byte 1 = 0x05 and byte 5 = the message ID that failed.
+          The battery reply is 11 bytes with the level in byte 7. The reply to
+          msgId 7 carries the device name from byte 7. The app recognises the
+          battery reply by byte 1 and its length; matching it on byte 6 here
+          follows from the general success layout. Not seen on hardware;
+          check with one live capture.
+        format_match:
+          offset: 6
+          value: 3
+          notes: "Success reply to battery_query (msgId 3). Also check that byte 1 is 0x02 and the length is 11."
+        format:
+          - offset: 7
+            length: 1
+            name: "battery_level"
+            type: "uint8"
+            values:
+              "0": "0%"
+              "1": "10%"
+              "2": "25%"
+              "3": "50%"
+              "4": "75%"
+              "5": "100%"
+            notes: "Six-step code, not a percentage. The percentages are the ones the app shows."
 
   # CHEMION HAT — vendor 128-bit service, same frame protocol
   - uuid: "4b0d67ea-2faf-4b3c-8c53-f6af0f0171f5"
@@ -427,24 +523,24 @@ services:
           MEDIUM — verify on air). Same frame format as the glasses:
           [0xFA][cmd][lenHi][lenLo][payload][XOR of payload][0x55][0xA9].
           Matrix 12 x 32 @ 4bpp colour = 1536-byte (0x600) frames, so a full
-          frame message is ~1546 bytes — it only fits via a negotiated MTU /
-          long write (the app's BLE layer permits long writes; no app-level
-          chunking). Commands below mirror the glasses set with HAT frame
-          sizes; msgId 11 carries an EMPTY payload on the HAT, so its
-          transfer start is slot_frame_upload_start (msgId 20) instead
-          (MEDIUM).
+          frame message is ~1546 bytes. The app cuts long frames into 18-byte
+          writes for the glasses; it never builds a full HAT frame, so how
+          one should be split is not known. The slot upload was traced for the
+          glasses only: msgId 11 carries an EMPTY payload on the HAT, msgIds
+          12 and 13 do not apply, and no HAT upload path is established.
         commands:
           power_off:
             description: "Power the HAT off (msgId 2). Same frame as the glasses."
             value: [0xFA, 0x01, 0x00, 0x03, 0x00, 0x02, 0x01, 0x03, 0x55, 0xA9]
           battery_query:
-            description: "Query battery level (msgId 3); reply on the notify characteristic (layout MEDIUM)."
+            description: "Query battery level (msgId 3); reply on the notify characteristic, laid out as on the glasses (MEDIUM)."
             value: [0xFA, 0x01, 0x00, 0x03, 0x01, 0x00, 0x03, 0x02, 0x55, 0xA9]
-          heartbeat:
-            description: "Keep-alive (msgId 5); the app sends it every 5 s (requirement MEDIUM)."
+          stop_stream:
+            description: "Stop realtime streaming (msgId 5). Send once to end a run of stream_frame. This is not a keep-alive."
+            verification: "reported"
             value: [0xFA, 0x01, 0x00, 0x03, 0x01, 0x00, 0x05, 0x04, 0x55, 0xA9]
           transfer_start:
-            description: "Frames transfer start (msgId 11) as the app emits it for the HAT: EMPTY payload (length 0, checksum 0). MEDIUM — the HAT upload path more likely starts with slot_frame_upload_start (msgId 20)."
+            description: "Frames transfer start (msgId 11) as the app emits it for the HAT: EMPTY payload (length 0, checksum 0). MEDIUM — how the HAT takes an upload is not established."
             value: [0xFA, 0x01, 0x00, 0x00, 0x00, 0x55, 0xA9]
           stream_frame:
             description: >
@@ -452,7 +548,7 @@ services:
               frame is 1536 bytes (12x32 @ 4bpp colour); len = 3 + frame byte
               count (0x0603 for a full frame). MEDIUM — the app emits an
               empty payload on this path for the HAT, so the HAT realtime
-              route may actually be frame_data_block (msgId 10); verify.
+              route is not established.
             template: [0xFA, 0x03, "{len_hi}", "{len_lo}", 0x01, 0x00, 0x06, "{frame_data}", "{checksum}", 0x55, 0xA9]
             parameters:
               len_hi:
@@ -472,51 +568,54 @@ services:
                 type: "uint8"
                 auto: "xor_checksum"
                 checksum_start: 4
-          frame_data_block:
+          write_device_name:
             description: >
-              One frame of a slot upload (msgId 10). Payload [01 00 0A] +
-              frame bytes (1536 per HAT frame); len = 3 + frame byte count.
-            template: [0xFA, 0x01, "{len_hi}", "{len_lo}", 0x01, 0x00, 0x0A, "{frame_data}", "{checksum}", 0x55, 0xA9]
+              Write the device name (msgId 10). Payload [01 00 0A] + 26 bytes
+              of UTF-8, zero-padded; len = 29 (0x001D).
+            notes: >
+              Read the current name first with device_name_query so you can put
+              it back. Private mode is part of the name: E2 81 A3 E2 81 A3 in
+              front of it turns the mode on, and writing the name without
+              those bytes turns it off. The app was only seen using this
+              command for that switch.
+            verification: "reported"
+            template: [0xFA, 0x01, 0x00, 0x1D, 0x01, 0x00, 0x0A, "{device_name}", "{checksum}", 0x55, 0xA9]
             parameters:
-              len_hi:
-                type: "uint8"
-                default: 6
-                description: "Payload length, high byte — 0x06 for a full HAT frame."
-              len_lo:
-                type: "uint8"
-                default: 3
-                description: "Payload length, low byte — 0x03 for a full HAT frame."
-              frame_data:
+              device_name:
                 type: "bytes"
-                min_length: 1
-                max_length: 1536
-                description: "Frame pixels, 4 bits per pixel colour, 1536 bytes for a full HAT frame. Nibble order / palette MEDIUM."
+                min_length: 26
+                max_length: 26
+                description: "The name in UTF-8, padded with 0x00 to exactly 26 bytes. The app cuts a longer name at 26 bytes, private-mode prefix included."
               checksum:
                 type: "uint8"
                 auto: "xor_checksum"
                 checksum_start: 4
-          slot_frame_upload_start:
-            description: "Start of a slot-frame upload (msgId 20; both device types). Payload [01 00 14 <index>]. HAT slot count believed 144 (app descriptor constant 0x90, MEDIUM)."
+          delete_slot:
+            description: "Delete the animation in a slot (msgId 20; both device types). Payload [01 00 14 <slot>]."
+            advanced: true
+            advanced_reason: "Erases the animation saved in this slot. The device has no undo; keep a copy so you can upload it again."
+            verification: "reported"
             template: [0xFA, 0x01, 0x00, 0x04, 0x01, 0x00, 0x14, "{slot_index}", "{checksum}", 0x55, 0xA9]
             parameters:
               slot_index:
                 type: "uint8"
                 min: 0
                 max: 143
-                description: "Slot being uploaded (up to 144 slots, MEDIUM)."
+                description: "Slot to erase. The upper bound of 143 rests on an unexplained app constant (144) and is an unsupported guess; numbering may start at 1 as on the glasses."
               checksum:
                 type: "uint8"
                 auto: "xor_checksum"
                 checksum_start: 4
-          slot_free_or_delete:
-            description: "Slot operation with index (msgId 16) — free-space/delete family. Payload [01 00 10 <index>]."
+          play_slot:
+            description: "Play a saved slot (msgId 16). Payload [01 00 10 <slot>]."
+            verification: "reported"
             template: [0xFA, 0x01, 0x00, 0x04, 0x01, 0x00, 0x10, "{slot_index}", "{checksum}", 0x55, 0xA9]
             parameters:
               slot_index:
                 type: "uint8"
                 min: 0
                 max: 143
-                description: "Slot to free/delete (up to 144 slots, MEDIUM)."
+                description: "Slot to play. The upper bound of 143 rests on an unexplained app constant (144) and is an unsupported guess; numbering may start at 1 as on the glasses."
               checksum:
                 type: "uint8"
                 auto: "xor_checksum"
@@ -574,9 +673,10 @@ entities:
       The protocol's only plain power command is OFF (msgId 2); no power-on
       command exists in the app's message map, so waking the device is the
       physical button. Everything else is display content: realtime frame
-      streaming (stream_frame), slot upload/play/delete, battery query and
-      heartbeat. No brightness or colour commands were found — colour lives in
-      the HAT's 4bpp frame data, and glasses intensity in its 2bpp pixels.
+      streaming (stream_frame, ended by stop_stream), slot upload/play/delete,
+      battery query and device name. No brightness or colour commands were
+      found — colour lives in the HAT's 4bpp frame data, and glasses intensity
+      in its 2bpp pixels. The glasses' dim night mode is set with the button.
     variants:
       - "CHEMION Original (glasses)"
   - platform: "light"
@@ -589,6 +689,45 @@ entities:
       is 12x32 @ 4bpp colour frames.
     variants:
       - "CHEMION HAT"
+
+protocol_details:
+  slot_upload:
+    verification: "reported"
+    applies_to: "CHEMION Original (glasses)"
+    notes: >
+      The order and pauses the vendor app uses to save an animation. Pauses are
+      the app's own; the shortest the glasses accept is not known. The app
+      waits for the reply to the start, and sends the delete a second time if
+      the first is not acknowledged.
+    steps:
+      - {command: "upload_ready", then_wait_ms: 50}
+      - {command: "delete_slot"}
+      - {command: "glasses_transfer_start", notes: "frame_count = number of frames that follow"}
+      - {command: "upload_stored_frame", repeat: "once per frame", wait_before_each_ms: 100, wait_after_last_ms: 50}
+      - {command: "glasses_transfer_end", then_wait_ms: 350}
+      - {command: "play_slot"}
+  long_frame_writes:
+    verification: "reported"
+    max_write_bytes: 18
+    notes: "The complete frame, header to trailer, is cut into pieces of 18 bytes; the last piece is what remains."
+    commands:
+      stream_frame: {write_type: "without_response", wait_after_each_ms: 15}
+      upload_stored_frame: {write_type: "without_response"}
+      write_device_name: {write_type: "with_response"}
+  test_vectors:
+    description: >
+      Computed from the frame format above, not captured. The checksum is the
+      XOR of the payload.
+    frames:
+      - {command: "delete_slot", slot_index: 1, hex: "fa 01 00 04 01 00 14 01 14 55 a9"}
+      - {command: "glasses_transfer_start", slot_index: 1, frame_count: 2, hex: "fa 01 00 06 01 00 0b 01 00 02 09 55 a9"}
+      - {command: "play_slot", slot_index: 1, hex: "fa 01 00 04 01 00 10 01 10 55 a9"}
+      - command: "upload_stored_frame"
+        notes: "frame_header 30; first four pixels at level 3, the rest off. Written as 18 + 18 + 18 + 12 bytes."
+        hex: "fa 01 00 3b 01 00 0d 01 1e ff 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 ec 55 a9"
+      - command: "write_device_name"
+        notes: "The name CHEMION TEST with private mode off."
+        hex: "fa 01 00 1d 01 00 0a 43 48 45 4d 49 4f 4e 20 54 45 53 54 00 00 00 00 00 00 00 00 00 00 00 00 00 00 76 55 a9"
 
 helpful_urls:
   - title: "gsuberland/ChemionHacking — public reverse engineering of the 2015-era CHEMION glasses"
@@ -616,3 +755,11 @@ helpful_urls:
     kind: "vendor_support"
     description: >
       Vendor index. Note the 2024 hardware uses a different app ('COLOR CHEMION') from the one this spec was derived from.
+
+remaining_unknowns:
+  - "Which six positions of the glasses' 9 x 24 matrix have no LED (the manual counts 210)."
+  - "What the leading byte of a stored frame means (the app writes 30)."
+  - "What the app's per-device constants 6 (glasses) and 144 (HAT) stand for, and so how many slots the HAT has."
+  - "What messages 14 and 21 do; the app never sends them."
+  - "How the HAT takes realtime frames and slot uploads. Only the glasses paths were traced."
+  - "Who makes the HAT."

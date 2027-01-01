@@ -7,7 +7,7 @@ it answers.
 
 ## 0. Finding the device on first scan (BLE advertising facts)
 
-- **No pairing, no bonding, no encryption** on either protocol generation.
+- **No pairing, no bonding, no encryption** on any protocol generation.
   Any central can connect; nothing to enter, nothing to forget afterwards.
 - **Power the pad on** with its physical remote or side switch — it
   advertises whenever it is on and not connected.
@@ -17,7 +17,10 @@ it answers.
   `KINGSMITH*`.
 - **Advertised service UUID tells you the protocol generation**:
   - `0000fe00-0000-1000-8000-00805f9b34fb` → legacy WiLink (A1/A1 Pro/R1/R2/early C2)
-  - `00001826-0000-1000-8000-00805f9b34fb` → FTMS generation (MC21/X21/KS-HD-*)
+  - `00001826-0000-1000-8000-00805f9b34fb` → FTMS generation (MC21/KS-HD-*)
+  - `00001234-…` (or `00011234-…` / `00021234-…`), once connected → `0x1234`
+    text protocol, reported for X21/K12 Pro/G1/MX16; whether it is advertised
+    is not recorded
 - **Single-connection peripheral**: only one BLE central at a time. Before
   capturing, force-close the official KS Fit / WalkingPad apps on every
   nearby phone and disconnect the pad's own remote linkage, or your client
@@ -38,7 +41,8 @@ Answers:
 - **ODM parent service UUID** (open question, confirmed absent from both app
   binaries 2026-08-08): if characteristic
   `d18d2c10-c44c-11e8-a355-529269fb1459` exists, record **which service it
-  sits under** (128-bit vendor service vs. inside 0x1826).
+  sits under** (128-bit vendor service vs. inside 0x1826). Captures of other
+  brands show it inside 0x1826, so that is the likely answer.
 - **Supplement service layout** (KS-HD-* only): properties (write /
   write-without-response / notify / indicate) of all four characteristics
   `24e2521c-f63b-48ed-85be-c5330{0b,0d,0e,0f}00fdf7`, and whether 0e/0f
@@ -70,7 +74,7 @@ Answers:
 
 - **Set-speed opcode on the owner's firmware** (gap 4 follow-up): filter
   ATT writes to the handle of 0x2AD9; confirm `02 <lo> <hi>` uint16-LE
-  km/h×100. On an X21 (incline), also capture an incline change and confirm
+  km/h×100. On an FTMS incline model, also capture an incline change and confirm
   it is opcode `03` (Set Target Inclination) — this nails the 0x02-vs-0x03
   discrepancy shut.
 - **ODM pre-amble**: confirm the 8-byte frame `01 00 0d 00 06 0b 0f 0d`
@@ -101,7 +105,7 @@ Answers:
 
 Scenario C — WiLink legacy (only if the pad advertises 0xFE00; R1 especially):
 
-1. With the WalkingPad app (v2.5.5 is WiLink-only), connect, query status,
+1. With the WalkingPad app (v2.5.5 has no FTMS), connect, query status,
   set several speeds incl. 0 (stop), switch modes, start the belt.
 2. Pull the log.
 
@@ -109,7 +113,7 @@ Answers:
 
 - **Frame construction/checksum on real hardware** (gap 5): verify writes to
   0xFE02 match `F7 A2 01 <speed> <crc> FD` with `crc = sum(bytes[1:-2]) &
-  0xFF`, and notifications on 0xFE01 match the documented 19-byte F8 A2
+  0xFF`, and notifications on 0xFE01 match the documented 20-byte F8 A2
   layout.
 - **`_setSpeedR1` variant**: the v2.5.5 binary has a separate R1 speed
   builder; if the pad is an R1/R1 Pro, diff the emitted set-speed frames

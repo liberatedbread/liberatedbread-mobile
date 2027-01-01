@@ -60,15 +60,19 @@ to `0xFFD9` to open. The UI's eight hex characters decode to four raw bytes.
 
 Two things a first-time user must know:
 
-- **The default password is unknown.** The vendor manual implies the user
-  sets it at first pairing; whether a factory default (e.g. `00000000`) works
-  out of the box needs hardware to confirm. If you buy one used, you need the
-  current password — there is no documented recovery path without it.
+- **The documented default password is `12345678`.** The vendor's padlock and
+  door lock manuals both give it. On the wire that is bytes `12 34 56 78`, so
+  the authentication frame is `00 12 34 56 78 00 00 00 00`. This comes from the
+  manuals and has not been tried on hardware. Change it: a lock still on the
+  default can be opened by anyone in range who has read the manual. If you buy
+  one used and the default has been changed, you need the current password —
+  there is no documented recovery path without it.
 - The "3 wrong passwords = lockout" timer is enforced **by the app only**;
   the lock-side behaviour is unknown.
 
-**Factory reset**: unknown — no reset procedure was found in the decompiled
-app or recovered vendor material. What exists instead is password rotation:
+**Factory reset**: unknown — no reset procedure for the padlock was found in
+the decompiled app or recovered vendor material (its own quick-start guide has
+none; the candidates in the spec come from the door lock manual). What exists instead is password rotation:
 write `[0x01][current 4-byte password][new 4-byte password]` to `0xFFD6`.
 RFID tags and fingerprints have their own delete commands
 (`0xFFE3`; `0xFFC5` = delete-all on Gunbox biometric models — irreversible,

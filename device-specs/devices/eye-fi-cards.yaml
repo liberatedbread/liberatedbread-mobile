@@ -47,10 +47,19 @@ device:
 
   identification:
     ssid_prefix: "Eye-Fi Card "
+    mac_prefixes:
+      - prefix: "00:18:56"
+        confidence: "medium"
+        notes: >
+          Eye-Fi's own block, seen as the BSSID of the card's direct-mode AP.
+          The vendor phone app decides it is joined to a card from this prefix
+          alone. It names the manufacturer, not a card model. Reported from
+          static analysis.
     notes: >
-      Mobi direct mode uses SSID `Eye-Fi Card ` (including the trailing space)
-      plus the last six card-MAC hexadecimal digits, WPA2 with the card's
-      activation code, and DHCP supplied by the card. Keep the suffix and
+      Mobi direct mode and X2 Direct Mode both use SSID `Eye-Fi Card `
+      (including the trailing space) plus the last six card-MAC hexadecimal
+      digits, WPA2 with the card's activation code, and DHCP supplied by the
+      card, so the SSID does not tell a Mobi from an X2. Keep the suffix and
       activation code private. This SSID does not reveal the receiver address.
   discovery:
     none: >
@@ -59,6 +68,8 @@ device:
       address from the incoming TCP session and identity from StartSession;
       direct-mode SSID scanning finds only the card's AP, not the upload target.
       Historical multicast/UDP configuration exists but is not a proven service.
+      The reported card-side probe order and limits are in
+      protocol_details.listener_selection.
     identity:
       stable_keys: ["macaddress"]
       display: "macaddress"
@@ -223,13 +234,26 @@ protocol_details:
         path: "/api/soap/eyefilm/v1"
         soap_action: '"urn:StartSession"'
         request_fields: ["macaddress", "cnonce", "transfermode", "transfermodetimestamp"]
-        response_fields: ["credential", "snonce", "transfermode", "transfermodetimestamp", "upsyncallowed"]
+        optional_request_fields: ["fwversion", "syncmode", "productfeatures"]
+        response_fields: ["credential", "snonce", "transfermode", "transfermodetimestamp", "upsyncallowed", "fwversion"]
+        optional_response_fields: ["syncmode", "em_enable", "em_limit"]
+        field_notes:
+          verification: "reported"
+          productfeatures: "Decimal integer; bit 0x02 marks a Pro/RAW-capable card"
+          fwversion: "In the response, echo the card's own version, taken from its User-Agent. A higher value makes the card request firmware; see firmware_delivery."
+          syncmode: "Answer only when the card sent one; the reviewed phone receiver answers 0"
+          em_enable_em_limit: "Endless Memory (automatic deletion) settings. Omit both in a local receiver: the reviewed phone receiver wrongly puts the enable value in em_limit."
         local_profile: "Generate a fresh 16-byte snonce, encode all 32 hex characters, and set upsyncallowed=false."
       - operation: "GetPhotoStatus"
         path: "/api/soap/eyefilm/v1"
         soap_action: '"urn:GetPhotoStatus"'
         request_fields: ["credential", "macaddress", "filename", "filesize", "filesignature", "flags"]
-        response_fields: ["fileid", "offset"]
+        response_fields: ["fileid", "offset", "mode"]
+        field_notes:
+          verification: "reported"
+          filename: "Media file name with .tar appended"
+          mode: "Always 0 in the reviewed phone receiver"
+          flags: "Integer bit field naming destinations: 0x04 = local receiver, 0x02 = presumed cloud. A desktop receiver compares destinations with mask 0x0e, so 0x08 is also a destination bit, but its meaning is unknown."
         local_profile: "Verify the second credential in constant time and bind the expected item to this card/session."
       - operation: "UploadPhoto"
         path: "/api/soap/eyefilm/v1/upload"
@@ -237,6 +261,8 @@ protocol_details:
         verification: "reported"
         multipart_fields: ["SOAPENVELOPE", "FILENAME", "INTEGRITYDIGEST"]
         multipart_order: "required_in_listed_order"
+        soapenvelope_fields: ["fileid", "macaddress", "filename", "filesize", "filesignature", "encryption", "flags"]
+        soapenvelope_notes: "The UploadPhoto element in the first part. encryption is sent empty; the other values repeat GetPhotoStatus and its fileid reply."
         integrity_digest_format: "32 lowercase hexadecimal characters"
         file_content: "TAR archive containing media first and an optional event log second; filesize is TAR bytes."
         response: "UploadPhotoResponse with Boolean success only after the request matches the authorized card/session/item, INTEGRITYDIGEST verifies against that authorized item's upload key, and storage is completely and safely finished; otherwise success=false."
@@ -244,7 +270,70 @@ protocol_details:
         path: "/api/soap/eyefilm/v1"
         soap_action: '"urn:MarkLastPhotoInRoll"'
         compatibility: "Community X2 server: empty success; reviewed Mobi server: unimplemented; historical Windows: SOAP fault 2 / Last Photo then close. Hardware evidence must choose the profile."
+    request_headers:
+      user_agent: "Eye-Fi Card/<firmware version>"
+      soap_action: "The quoted form shown per operation, quotes included"
+    field_formats:
+      verification: "reported"
+      cnonce: "^[0-9a-f]{32}$"
+      credential: "^[0-9a-f]{32}$"
+      filesignature: "^[0-9a-f]{32}$"
+      macaddress: "Exactly 12 hexadecimal digits, no separators"
+      normalization: "The reviewed phone receiver trims and lowercases the three 32-digit values before matching, and discards a value that does not match."
+    connection_model:
+      verification: "reported"
+      persistence: "StartSession, GetPhotoStatus and UploadPhoto for one file arrive on one keep-alive TCP connection. The reviewed phone receiver holds the server nonce per connection and closes the socket after the upload reply."
+      http_status: "Every SOAP reply is HTTP 200, faults included. HTTP 404 is used only for a missing firmware image."
+    faults:
+      verification: "reported"
+      shape: "SOAP-ENV:Fault with a decimal Code/Value and an English Reason/Text, sent with HTTP 200"
+      codes:
+        "1001": "Receiver has no upload key for this card MAC (StartSession)"
+        "1002": "Authentication failure (GetPhotoStatus)"
+        "1003": "No storage space available (GetPhotoStatus)"
+        "1004": "No macaddress in StartSession"
+        "1005": "No cnonce in StartSession"
+    transfermode:
+      verification: "reported"
+      encoding: "Integer bit field written as decimal text in the SOAP element"
+      bits:
+        "0x002": "Base mode, always set by the reviewed receivers"
+        "0x020": "Receive videos"
+        "0x200": "Receive RAW files"
+      desktop_values:
+        "34": "0x022, base and video: the normal mode"
+        "546": "0x222, base, video and RAW: used when RAW is enabled and the card supports it"
+      transfermodetimestamp: "Always 0 in the reviewed phone receiver"
+      unknown: "Other bits are not decoded, and no session shows whether a card obeys a mode set by a local receiver."
     reject: ["action on the wrong path", "unexpected upload SOAPAction", "malformed multipart", "missing fields", "oversized request", "replay after roll completion"]
+  listener_selection:
+    verification: "reported"
+    basis: "Static analysis of card firmware 5.0020; no capture shows which address a card picks."
+    hint_order: ["active/profile listener hint", "global listener hint", "generated subnet candidates"]
+    probe: "TCP connection to port 59278 on each candidate"
+    background_probe_budget: 20
+    other_mode_probe_budget: "(-netmask) >> 1 with the netmask as an unsigned 32-bit integer; 128 candidates for a /24"
+    delay_arguments: [2, 10]
+    delay_units: "unknown; do not read these as seconds"
+    desktop_multicast: "The desktop helper has a responder on UDP 59279 that joins multicast group 224.0.0.251. No service name or card-side query was found, so this is not an established discovery exchange."
+  direct_mode:
+    verification: "reported"
+    ssid: "`Eye-Fi Card ` plus the last six hexadecimal digits of the card MAC, on both Mobi and X2"
+    security: "WPA2-PSK with the activation code as passphrase"
+    mobi_activation_code:
+      length: 10
+      alphabet: "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+      total_bits: 50
+      mac_nic_bits: 24
+      entropy_bits: 21
+      check_bits: 5
+      notes: >
+        The 32-symbol alphabet is A-Z without I and O, plus 2-9, at five bits
+        per character. The 24 MAC bits are the lower half of the card address;
+        the upper half is always 00:18:56, so an app can work out the MAC
+        locally with no cloud call. The bits are permuted before encoding. The
+        permutation and the check calculation are not recorded here, so this
+        block is not enough to decode a code.
   credentials:
     algorithm: "Concatenate the specified hexadecimal strings, hex-decode them, MD5 the decoded bytes, and emit lowercase hex. Do not hash ASCII hex text."
     mac_encoding: "Twelve hexadecimal characters without colons"
@@ -386,13 +475,38 @@ protocol_details:
     read_tokens:
       "0x01": "card MAC (private)"
       "0x02": "firmware information"
+      "0x03": "registration key, 32 ASCII hexadecimal characters (private)"
       "0x04": "configured upload API address"
+      "0x0f": "product features; bit 1 (mask 0x02) = RAW support"
       "0x11": "transfer mode"
       "0x22": "direct-mode SSID (private)"
       "0x23": "direct-mode passphrase (private)"
       "0x24": "direct-mode wait-for-connection; zero disables, 0xff indefinitely"
       "0x25": "direct-mode wait-after-transfer"
+      "0x27": "selective-marking mode"
       "0xfd": "Owner-only existing-key read only on the exact direct-query firmware below; not a universal read, write or activation token"
+    writable_tokens:
+      scope: "Uppercase O subcommands the firmware dispatcher accepts, from static analysis; none was exercised on a card. Do not carry a list over to another firmware."
+      "5.0020":
+        accepted: ["0x06", "0x0a", "0x0c", "0x10", "0x11", "0x1b", "0x24", "0x25", "0x27", "0x28"]
+        rejected: "Every other token, including 0x22 (direct-mode SSID), 0x23 (direct-mode passphrase) and 0xfd (upload key)"
+        lowercase_0xfd: "The lowercase o dispatcher has no 0xfd case, which matches the empty key read below"
+    commands:
+      verification: "reported"
+      notes: "First byte of the reqm request. Back up first; b, 0x01 and ? change card state."
+      "g": "Scan for nearby Wi-Fi networks"
+      "t": "Test a network; the request carries the network parameters"
+      "b": "Reboot the card. This is the ordinary reboot that saves board data on 5.0018/5.0019; on Mobi Pro 5.3008 it reboots without saving a dump."
+      "0x01": "On X2 5.2010 and 5.2011 only: save a dump without the card dropping off. Not established on any other firmware."
+      "?": "0x3f. On 4.5166 only: request an assertion, dump and reset. Traced statically and never run on a live 4.5166 card; it did nothing on a 5.0018 card."
+    listener_address_write:
+      verification: "reported"
+      status: "Unverified candidate write; never run by this project"
+      example_request_hex: "4f060f0a3139322e3136382e312e35300000"
+      captured_layout: "ASCII O, subcommand 0x06, one length byte, then 0x0a, the ASCII IPv4 address and two NUL bytes. The 0x0a is framing in the payload, not the subcommand. The captured length 0x0d (13) matches 0x0a plus a ten-character address plus the two NULs; the example re-encodes that layout for the placeholder 192.168.1.50, so its length is 0x0f."
+      firmware_5_0020: "Static analysis: 0x06 is accepted, and the length-prefixed payload is parsed as dotted IPv4 text that must begin with a digit. The captured leading 0x0a would therefore fail on this firmware; ASCII O, 0x06, length, then the bare address text is the form its parser accepts."
+      effect: "On 5.0020 a parsed address becomes the global listener hint, which a companion routine saves to /private/config/global.xml"
+      notes: "The captured requests come from comments in hansendc/eyefi-config, whose author read them as setting the receiver address; their source firmware is not stated. Test only on a backed-up spare card."
     firmware_key_recovery:
       scope: "Only these exact reported firmware/card combinations; do not infer other X2, Pro X2, Mobi or Mobi Pro behavior"
       "5.0018":
@@ -416,9 +530,11 @@ protocol_details:
         direct_o_0xfd: "returns the existing upload key"
         dump_recovery: "no dump obtainable in the reported command/reboot/slot tests"
       "4.5166":
-        card: "firmware-specific static-analysis boundary; no live 4.x card tested"
+        card: "X2; one card reported by attikov/eyefi-uploadkey, with no live 4.x card tested by RamSet/eyefi-recovery or this project"
         direct_o_0xfd: "not established"
-        dump_recovery: "Existing-dump key extraction and the '?' assertion trigger are static-analysis-derived only; no live crash/dump confirmation"
+        dump_recovery: "Reported on that card: existing dumps were read over USB, the stored keys were recovered, and one recovered key worked for real photo uploads to a local receiver. Making a new dump with the '?' assertion trigger is static-analysis-derived only; no live crash/dump confirmation"
+        dump_slots: [1, 2, 3]
+        dump_slot_bytes: 327680
       "5.0020":
         card: "firmware-specific negative report"
         direct_o_0xfd: "lowercase o 0xfd returns no upload key/read; an empty read does not prove an empty raw-board key"
@@ -435,6 +551,10 @@ protocol_details:
     advanced: true
     verification: "reported"
     mechanism: "A receiver may offer fwversion; the card then requests GET /api/firmware/<MAC>."
+    mac_format: "With separators, at least 17 characters, unlike the 12-digit SOAP macaddress"
+    responses:
+      "200": "application/octet-stream body holding the raw image"
+      "404": "No image for this card"
     safety: "Signed-image enforcement is reported in firmware strings, but no modified image or recovery path was tested. This is card-pull, not an outbound firmware-control API."
 
 features:
@@ -462,6 +582,8 @@ remaining_unknowns:
   - "The 4096-byte board image's additional 60-byte integrity input and a valid reference image/generator; the route remains research-only with no owner-write procedure."
   - "Receiver-IP selection after DHCP, real X2/Mobi/Mobi Pro sessions and the correct MarkLastPhotoInRoll compatibility response."
   - "filesignature, nonzero interruption/resume, concurrent cards, RAW/video/log variants and remaining transfer-mode bits."
+  - "The GetPhotoStatus destination flag 0x08, and whether a card obeys a transfermode sent by a local receiver."
+  - "Listener-probe delay units, and whether an O 0x06 listener-address write works on a real card."
   - "Mounted-utility coverage across unlisted firmware, live 4.5166 behavior, 5.0020 dump recovery, and hardware-validated network/listener changes."
 
 helpful_urls:
@@ -470,7 +592,7 @@ helpful_urls:
     kind: "implementation"
     description: >
       Source of the reported direct-query/dump matrix for X2 5.0018/5.0019/
-      5.2010/5.2011 and Mobi Pro 5.3008, the 4.5166 static-only boundary,
+      5.2010/5.2011 and Mobi Pro 5.3008, the static-only 4.5166 `?` trigger,
       mailbox recreation and the RSPC=0xffffffff reseed fix. Its live-hardware
       results are upstream reports, not this project's verification.
   - title: "Eye-Fi Mobi quick guide (Spanish PDF, Internet Archive)"

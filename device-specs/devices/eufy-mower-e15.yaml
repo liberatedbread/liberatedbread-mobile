@@ -101,6 +101,9 @@ device:
       product key, OUI or unique discovery matcher was established. Select the
       exact model manually and key the stored unit by its manually supplied
       device ID. Do not use the presence of battery DP 8 as identity proof.
+      The mower also has an LTE radio, which the official manual says carries
+      data and commands where Wi-Fi is weak or absent and GPS location for
+      anti-theft. LAN behavior while it is on cellular is untested.
   discovery:
     none: >
       No automatic E15 discovery is declared. The owner supplies the mower's
@@ -155,10 +158,11 @@ device:
         requires fresh cloud-backed key retrieval because the local key changes;
         already stored LAN credentials cannot be assumed to survive.
       description: >
-        Use the vendor-app factory-reset route rather than an inferred LAN or
-        button sequence. Reset is not a mowing control, a discovery probe or a
-        way to stop the mower. The official guide also illustrates physical
-        Wi-Fi/factory resets, but their button icons are not transcribed here.
+        Use the vendor-app factory-reset route or the panel button hold the
+        official manual documents; no LAN reset is known. Reset is not a mowing
+        control, a discovery probe or a way to stop the mower. Export the host,
+        device ID and local key first (see credentials). The separate, shorter
+        Wi-Fi reset hold is under rejoin.
       procedures:
         - name: "Factory reset from the official app"
           verified: false
@@ -168,6 +172,17 @@ device:
             - action: "In the mower's official-app settings, open Advanced Settings and choose the factory-reset action."
               actor: "user"
               expect: "User data is cleared and the mower must be onboarded again; obtain the replacement local key after re-pairing."
+        - name: "Panel factory reset (Start + Power)"
+          verified: false
+          basis: "Official eufy Robot Lawn Mower E15/E18 (T2880/T2801) User Manual, section 4.1 Panel Operations; not performed by this project."
+          description: >
+            Hold both buttons: Power alone for 2 seconds switches a running
+            mower off.
+          hold_seconds: 5
+          steps:
+            - action: "On the mower's control panel, press and hold the Start and Power buttons together for 5 seconds."
+              actor: "user"
+              expect: "Factory settings are restored. The manual states neither the required starting power state nor what light or sound confirms the reset."
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -178,6 +193,11 @@ device:
         supplied host if the address changes. Actual re-pairing rotates the
         local key and requires fresh cloud-backed retrieval. Loss of the cloud
         prevents new onboarding/key recovery, not already-keyed LAN operation.
+        To reset only the Wi-Fi connection, the official manual (section 4.1)
+        says to hold the Home and Power buttons together for 2 seconds; this
+        project has not tried it. The manual does not say whether that changes
+        the local key, so export the credentials first. Home + OK for 2 seconds
+        is the child lock, not a reset.
     credentials:
       wifi_passphrase_protection: "unknown"
       stored_on_device:
@@ -190,6 +210,11 @@ device:
         password-equivalent: do not log it or commit it. The external bootstrap
         helper's shared application credentials are deliberately not copied.
         Re-pairing requires a new key; already-keyed LAN sessions need no cloud.
+        Export and safely store the host, device ID and local key while the
+        cloud still works and before any re-pair or reset. The vendor app keeps
+        its copy in keystore-protected storage with platform backup disabled
+        (static analysis); recovering the key from app files alone is unproven,
+        so do not count on the phone as the backup.
   pairing:
     required: true
     confidence: "medium"
@@ -371,6 +396,36 @@ protocol_details:
         dps: {"1": false}
       independent_decryption: "AES-128-GCM decrypt IV frame[18:30], ciphertext+tag frame[30:-4], AAD frame[4:18], then require the 15-byte 3.5 header and exact JSON."
       tamper_rejection: "XOR one bit at frame offset 35 (ciphertext) and require AES-GCM authentication failure."
+
+  ble_observations:
+    verification: "reported"
+    provenance: >
+      Static analysis of the vendor app's shared mower code, which also serves
+      E18 and T280L; never seen on air from an E15. Informational only: no BLE
+      control or provisioning path is offered.
+    service_uuid: "00004f10-0000-1000-8000-00805f9b34fb"
+    characteristics:
+      - {uuid: "00004a10-0000-1000-8000-00805f9b34fb", role: "notify"}
+      - {uuid: "00004a11-0000-1000-8000-00805f9b34fb", role: "write"}
+      - {uuid: "00004a13-0000-1000-8000-00805f9b34fb", role: "BLE version read"}
+      - {uuid: "00004a15-0000-1000-8000-00805f9b34fb", role: "device ID read"}
+      - {uuid: "00004a12-0000-1000-8000-00805f9b34fb", role: "MAC read"}
+      - {uuid: "00004a14-0000-1000-8000-00805f9b34fb", role: "seed read"}
+    identity_roles_note: >
+      The device ID, MAC and seed labels come only from the app's request for a
+      recovery key, whose one traced caller is the E18 anti-theft unlock. That
+      request goes to a vendor service behind a CAPTCHA, so it is not an
+      offline E15 recovery route.
+    key_establishment:
+      condition: "Run only when the app considers BLE encryption supported; otherwise it treats the link as connected without encryption. Do not assume every mower or firmware uses it."
+      hkdf: "HKDF-SHA256 with a 32-byte all-zero salt, empty info and 16-byte output"
+      wrapping_key: "hkdf(Base64-decoded init key), 16 bytes"
+      public_key_protection: "Each side's ECDH public key is encrypted with AES-128-GCM under wrapping_key: 12-byte IV (random on the phone side), 16-byte tag"
+      remote_public_key_bytes: [65, 33]
+      final_key: "hkdf(ECDH shared secret), 16 bytes"
+      phone_key_pair_reuse_seconds: 600
+      evidence_limit: "The HKDF and AES-GCM arithmetic was checked with synthetic inputs only, not against a mower."
+      unknown: "ECDH curve, where the init key comes from, and GATT framing of the exchange. No client can be built from this, and no link between these keys and the LAN local key is established."
 
   data_points:
     verification: "reported"
@@ -593,7 +648,8 @@ cloud:
     Already-keyed Tuya 3.5 LAN monitoring and bounded control continue without
     cloud contact. Cloud loss prevents new vendor onboarding and fresh local-key
     retrieval after re-pairing; maps, cloud-only work parameters, anti-theft and
-    OTA are not rescued by this LAN spec.
+    OTA are not rescued by this LAN spec. Export the host, device ID and local
+    key while the cloud still works: recovery from app files alone is unproven.
   notes: >
     The only cloud-dependent phase in this entry is initial onboarding/key
     bootstrap and any later re-pairing. No runtime cloud endpoint is used or
@@ -666,11 +722,15 @@ evidence:
     was retrieved successfully and reviewed for model identity, safety,
     onboarding and reset. It documents E15/E15 Solo (T2880), 2.4 GHz app setup,
     people/pet and blade warnings, physical STOP and the app factory-reset
-    route. It does not document this LAN DP protocol.
+    route. It does not document this LAN DP protocol. The separate 78-page
+    multilingual E15/E18 (T2880/T2801) user manual was also reviewed; section
+    4.1 names the panel buttons for the Wi-Fi and factory resets, and sections
+    2 and 5.8 describe the cellular radio.
   open_questions:
     - "Which firmware versions preserve the reported DPs, mission enums and single-session behavior?"
     - "Can E18/T2801 or T280L be shown independently to be byte-for-byte equivalent? They remain excluded until then."
-    - "What are the map/GPS/OTA formats and complete post-setup GATT roles? They are not inferred from provisioning crypto."
+    - "What are the map/GPS/OTA formats?"
+    - "Does an E15 expose the GATT map in protocol_details.ble_observations on air, and what are its command framing, fragmentation, MTU and bonding behavior?"
     - "What numeric charge-state and power-mode values beyond the synthetic examples mean?"
     - "Can start/pause/resume/dock and reconnect behavior be replayed safely on owner-authorized hardware from this spec?"
   artifacts:
@@ -687,6 +747,10 @@ evidence:
       url: "https://salesforce-knowledge-download.s3.us-west-2.amazonaws.com/000024835/en_US/000024835.pdf"
       obtained_via: "Official eufy support article's manual link; PDF retrieved and text reviewed"
       description: "Model, safety, onboarding and reset documentation only; no LAN protocol evidence."
+    - type: "vendor_documentation"
+      artifact: "eufy Robot Lawn Mower E15/E18 (T2880/T2801) User Manual, multilingual, 78 pages"
+      obtained_via: "Manual PDF hosted on Amazon's product-media server; text and rendered button table reviewed"
+      description: "Panel button holds for Wi-Fi and factory reset (section 4.1) and cellular radio (sections 2 and 5.8); no LAN protocol evidence."
     - type: "static_analysis"
       artifact: "Unified Anker eufy app 6.1.40_33274 (versionCode 33274)"
       sha256: "1eaafd31f87c3984ade0cd56eee34096e2e23a62034e71fd36e744ab9ec20a66"
@@ -696,7 +760,9 @@ evidence:
 remaining_unknowns:
   - "Live confirmation of every command, confirmation timing and stale/reconnect behavior on T2880 and T2880B."
   - "DP equivalence on E18/T2801 and E15 Gen 2/Pro T280L; this spec deliberately makes none."
-  - "Complete mower GATT service/characteristic roles and any offline provisioning flow; recovered crypto primitives do not establish them."
+  - "On-air confirmation of the BLE GATT map on an E15, its command framing and fragmentation, MTU and bonding, and any offline provisioning flow; the app-derived UUIDs and crypto primitives do not establish them."
+  - "BLE key establishment: the ECDH curve, the init-key source and which firmware requires encryption."
+  - "Whether the panel Wi-Fi reset changes the local key, and what power state and confirming indicator either panel reset has."
   - "Map/edit/save wire schemas, mower GPS/anti-theft payloads, OTA package/signature rules and cloud-only work parameters."
   - "Numeric enum meanings for charge state and power mode beyond preserving their raw values."
   - "Safe semantics and confirmation requirements for optional DP 26/110/132/141 writes."

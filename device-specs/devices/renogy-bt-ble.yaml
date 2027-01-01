@@ -4,16 +4,22 @@
 #
 # Sources (all public; clean-room — derived facts only):
 #   - cyrils/renogy-bt (GPL-3.0) — reference client + register usage.
+#   - Renogy's BT-1 (v2.1), BT-2 (v2.1) and DC Home app manuals — module
+#     compatibility, advertised-name prefix.
+#   - Static analysis of the DC Home Android app — which GATT service holds
+#     each characteristic, and the names and UUIDs of sibling products.
 
 device:
-  name: "Renogy BT-1 / BT-2 Solar Charge Controllers"
+  name: "Renogy BT-1 / BT-2 Bluetooth Modules"
   manufacturer: "Renogy (Rover/Wanderer/Adventurer controllers; SRNE / Rich Solar rebadges)"
   manufacturer_status: "active"
   testing:
     status: untested
     notes: >
       Not driven against hardware by this project. GATT UUIDs, the Modbus-over-
-      BLE framing and the Rover register block are from cyrils/renogy-bt.
+      BLE framing and the Rover register block are from cyrils/renogy-bt. Which
+      service holds each characteristic is from static analysis of the vendor
+      app.
   protocol: "ble"
   category: "energy"
   notes: >
@@ -23,8 +29,18 @@ device:
     for some devices, writes) work locally; only one BLE client at a time (the
     Renogy app vs a third-party client).
 
-    GATT: write characteristic 0000ffd1-0000-1000-8000-00805f9b34fb; notify
-    characteristic 0000fff1-0000-1000-8000-00805f9b34fb.
+    GATT: two services, one per direction. Write characteristic
+    0000ffd1-0000-1000-8000-00805f9b34fb is in service
+    0000ffd0-0000-1000-8000-00805f9b34fb; notify characteristic
+    0000fff1-0000-1000-8000-00805f9b34fb is in service
+    0000fff0-0000-1000-8000-00805f9b34fb. (Reported, from static analysis of
+    the vendor app. An earlier version of this spec put both under 0xFFD0; a
+    lookup of 0xFFF1 there finds nothing.)
+
+    SCOPE: the vendor app uses other UUIDs for two sibling products, which are
+    not BT-1/BT-2 modules and are not covered here: names beginning "RTMShunt"
+    (service 0xC011, write 0xC311, notify 0xC411) and names beginning "A1"
+    (service 0x1234, write 0x1235, notify 0x1236).
 
     FRAMING: standard Modbus RTU. Example read request (Rover): bytes
     [255, 3, 1, 0, 0, 34, 209, 241] = device address 255, function 0x03, start
@@ -64,6 +80,12 @@ device:
         notes: >
           Renogy BT modules advertise a name beginning "BT-TH-". A client needs
           the module's MAC, an alias and the Modbus device_id to talk to it.
+          The vendor's app manual also gives "BT-TH" as the start of the name.
+          Renogy products with built-in Bluetooth advertise other names, mostly
+          beginning "RNG" and some with other BT prefixes ("BTRIC", "BTRIV",
+          "BTRAC", "BT_"). The vendor app uses the same 0xFFD0/0xFFF0 services
+          for them (reported, static analysis), but they are outside this
+          spec's match, so do not shorten the prefix to "BT".
     identity:
       stable_keys: ["address"]
       display: "local_name"
@@ -95,8 +117,8 @@ device:
       confidence: medium
       effect: >
         Nothing to reset on the module. The BT-1 and BT-2 are transparent
-        bridges between the charge controller's RJ45 communication port and
-        BLE: they hold no credentials, no bond and no configuration of their
+        bridges between the host device's communication port (RJ12/RS232 for
+        the BT-1, RJ45/RS485 for the BT-2) and BLE: they hold no credentials, no bond and no configuration of their
         own. Settings live on the charge controller or battery behind them,
         and those are changed through the app rather than cleared by a reset.
       description: >
@@ -132,15 +154,22 @@ device:
       required: false
 services:
   - uuid: "0000ffd0-0000-1000-8000-00805f9b34fb"
-    name: "Renogy BT module service"
+    name: "Renogy BT module write service"
     notes: >
       Write Modbus RTU requests to 0xFFD1; responses arrive on the notify
-      characteristic 0xFFF1. Frames are standard Modbus RTU with CRC16.
+      characteristic 0xFFF1, which is in the separate 0xFFF0 service. Frames
+      are standard Modbus RTU with CRC16.
     characteristics:
       - uuid: "0000ffd1-0000-1000-8000-00805f9b34fb"
         name: "Write (Modbus request)"
         properties: ["write"]
         notes: "Modbus RTU read/write requests written here (e.g. read 0x0100 x34)."
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: "Renogy BT module notify service"
+    notes: >
+      Carries the responses to requests written to 0xFFD1 in the 0xFFD0
+      service. Subscribe to 0xFFF1 here before writing.
+    characteristics:
       - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
         name: "Notify (Modbus response)"
         properties: ["notify"]

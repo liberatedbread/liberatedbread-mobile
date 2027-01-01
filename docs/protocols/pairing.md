@@ -198,9 +198,10 @@ Both `pairing.required` and `factory_reset.applicable` take `false` and
 
 The one to avoid is `unknown` used as a shrug. "No factory-reset procedure is
 documented in the sources used here" tells a reader nothing they could not
-have guessed; "Beurer's own support position is that the PO60's stored
-measurements cannot be cleared on the device" is a finding, and a
-consequential one — that oximeter holds health data that no owner can remove.
+have guessed; "the PO60 manuals document no way to clear its stored
+measurements, and the app declares a delete request it never sends" is a
+finding, and a consequential one — that oximeter holds health data, and
+nobody has shown an owner how to remove it.
 
 ## Procedures, glyphs and honesty
 

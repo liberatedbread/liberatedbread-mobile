@@ -39,7 +39,9 @@ The scale advertises even asleep and stops while connected. It normally accepts
 a connection only while awake after someone steps on; early refusals can occur.
 An optional active-scan response carries company `0x018e`, an awake-status byte
 and the private scale address. Passive or short-window scans can miss it, so do
-not require that response for identification or publish the address.
+not require that response for identification or publish the address. The Device
+Information serial number is reported as `F-31-<address>`, so it exposes the
+same address and must not be logged either.
 
 ## GATT surface
 
@@ -75,6 +77,26 @@ indication; host BLE stacks normally do this automatically.
    unit flag and let the owner select the unit shown on the scale.
 
 No account, PIN or cloud session is needed for this exchange.
+
+#### Getting the existing key
+
+The Fitbit app writes the 16-byte key to
+`26f33a01-52a8-414b-99a2-1db75c99c032` when it links the scale. The community
+source reads it from an Android Bluetooth log of that moment (reported, not
+replayed here):
+
+1. In Android Developer options, enable the **full** (not filtered) Bluetooth
+   HCI snoop log, then turn Bluetooth off and on.
+2. Remove the scale in the Fitbit app, do the
+   [two-stage reset](#pairing-reset-and-rebinding), and set the scale up again.
+3. Take an Android bug report (`adb bugreport`) and extract
+   `FS/data/misc/bluetooth/logs/btsnoop_hci.log`.
+4. Find the 16-byte write to that characteristic. Those bytes are the key.
+
+A log of an earlier setup works only if the scale has not been re-linked since:
+each re-link replaces the key. Keep both the log and the key private. This
+route needs the Fitbit app and account; provisioning an unlinked scale, below,
+does not.
 
 ### Unlinked scale
 

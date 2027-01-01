@@ -4,7 +4,7 @@ Goal: discover device transports and identifiers quickly, before reverse enginee
 
 ## BLE advertising patterns
 - Scan BLE advertisements and grep for known prefixes:
-  - "SP107e" (Lunchbox Dream LED Skin controller)
+  - "SP107E" (Lunchbox Dream LED Skin controller)
   - "LBXDRMSKIN_LED_" (Dream LED Skin 2.0)
 - Record:
   - device name, address type (public/random), RSSI

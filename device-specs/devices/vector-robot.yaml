@@ -18,9 +18,11 @@ device:
     protocol with CLAD serialization and libsodium encryption (crypto_kx +
     XChaCha20-Poly1305). The anki_vector Python SDK is available under
     Apache 2.0 and documents the ExternalInterface service. DDL is widely
-    reported defunct since ~2023 and all official OTA/firmware servers fail
-    DNS (tested 2026-07-31), so robots can no longer pull official OTAs; the
-    anki.bot support portal remains online and still sells Vector AI
+    reported defunct since ~2023, and the five older Anki/DDL OTA and firmware
+    hosts tested on 2026-07-31 all failed. That test did not cover the host
+    2.0.1.6079 is configured to update from (vectorfirmware.ddl.io), so
+    whether a robot can still pull an official OTA is not established (see
+    cloud.notes for the untested hosts); the anki.bot support portal remains online and still sells Vector AI
     subscriptions ($11.99/mo or $99.99/yr per robot, verified 2026-08-04 via
     anki.bot and support.anki.bot article 344). The latest locally verified
     official production image is 2.0.1.6079: its signed OTA manifest and
@@ -42,9 +44,15 @@ device:
     (~14,000 orders Nov 2020-Jan 2024; allegations, not adjudicated). The
     original companion app (com.anki.victor) is no longer fetchable: APKPure
     lists the package id with zero downloadable versions, and APKMirror and
-    APKCombo have no copy (checked 2026-08-04) — the Web Bluetooth setup
-    pages are the practical onboarding route now.
+    APKCombo have no copy (checked 2026-08-04). A later app, com.anki.vector
+    3.0.5 (Google Play listing updated 2025-09-26, seen 2026-09-22), contains
+    a BLE onboarding client, so the Web Bluetooth setup pages are not the only
+    onboarding route; whether that app still completes an onboarding has not
+    been tested.
   identification:
+    # Assigned to Anki; the published web client scans on it.
+    service_uuids:
+      - "0000fee3-0000-1000-8000-00805f9b34fb"
     mdns_service_type: "_ankivector._tcp.local."
     default_port: 443
 
@@ -54,15 +62,17 @@ device:
         mdns:
           service_type: "_ankivector._tcp.local."
           port: 443
-          txt_record_keys: ["serial"]
+          # No TXT record: the service definitions in 1.6.0.3331d and
+          # 2.0.1.6079 publish only the hostname as the instance name, the
+          # type and port 443. An earlier version of this spec listed a
+          # "serial" TXT key; do not wait for one.
           identity_mapping:
             stable_keys:
-              - source: "txt:serial"
               - source: "hostname"
             display:
               source: "name"
     identity:
-      stable_keys: ["serial", "hostname"]
+      stable_keys: ["hostname"]
       display: "name"
     static_ip_required: false
 
@@ -81,27 +91,49 @@ device:
       - type: "ble_provisioning"
         verified: false
         description: >
-          Anki RTS over BLE: handshake, PIN confirmation, WiFi scan, credential
-          push, then certificate/GUID retrieval. Versions 2 through 5 of the
-          protocol all carry the same WiFi messages.
+          Anki RTS over BLE: version handshake, key exchange, PIN confirmation,
+          WiFi scan, credential push, then certificate/GUID retrieval. Message
+          sets exist for versions 2 through 5 and share the WiFi requests, but
+          robot firmware 1.6.0 and 2.0.1 implements only 2, 4 and 5; the robot
+          source refuses 3. Framing, envelope and message tags are in
+          protocol_details.protocols.ble_onboarding.
         ble:
-          advertised_name: "Vector-XXXX"
+          # "Vector " plus letter-digit-letter-digit, e.g. "Vector A1B2". The
+          # BLE name has a SPACE; only the hostname/mDNS name uses a dash.
+          advertised_name: "Vector "
+          advertised_name_match: "prefix"
+          service_uuid: "0000fee3-0000-1000-8000-00805f9b34fb"
           protocol: "Anki RTS (CLAD over BLE, XChaCha20-Poly1305 after handshake)"
-          write_characteristic: "30619f2d-0f54-41bd-a65a-7588d8c85b45"
-          read_characteristic: "7d2a4bda-d29b-4152-b725-2491478c5cd7"
+          # Published clients name these from the robot's side ("write" = the
+          # robot writes). The roles here are the client's: write to 7d2a4bda,
+          # subscribe to 30619f2d.
+          write_characteristic: "7d2a4bda-d29b-4152-b725-2491478c5cd7"
+          read_characteristic: "30619f2d-0f54-41bd-a65a-7588d8c85b45"
           pairing_required: true
           pin_source: "Six-digit PIN rendered on the robot's face display during pairing mode."
         steps:
           - action: "Place the robot on its charger and double-click the backpack button to enter pairing mode."
             actor: "user"
-            expect: "Robot advertises as Vector-XXXX and shows a PIN on its screen."
-          - action: "Connect and complete the RTS handshake (RtsConnRequest / RtsConnResponse / RtsNonceMessage / RtsChallengeMessage)."
+            expect: "Robot advertises as \"Vector XXXX\" (with a space); on a first pairing the PIN appears on its screen during the key exchange below."
+          - action: "Connect, subscribe to 30619f2d-0f54-41bd-a65a-7588d8c85b45, wait for the robot's 5-byte version message (0x01 + uint32 little-endian version) and echo the same form with the version the client will speak."
             actor: "client"
             request:
               protocol: "ble_gatt"
               service: "Anki RTS"
-              action: "RtsConnRequest"
-            expect: "RtsChallengeSuccessMessage; all later traffic is XChaCha20-Poly1305 encrypted."
+              action: "Version handshake"
+            expect: "The robot starts that version's handler and sends RtsConnRequest."
+            notes: "The version message is itself carried in a framed packet. Answer with 2, 4 or 5; the robot refuses 3."
+          - action: "Answer the robot's RtsConnRequest with RtsConnResponse, take the PIN if this is a first pairing, acknowledge RtsNonceMessage in plaintext, then return the RtsChallengeMessage number plus 1."
+            actor: "client"
+            request:
+              protocol: "ble_gatt"
+              service: "Anki RTS"
+              action: "RtsConnResponse"
+            expect: "RtsChallengeSuccessMessage; everything after the nonce acknowledgement is XChaCha20-Poly1305 encrypted."
+            notes: >
+              The robot, not the client, sends the connection request, the
+              nonces and the challenge. The full sequence is in
+              protocol_details.protocols.ble_onboarding.session_setup.
           - action: "Request a WiFi scan and present the results to the user."
             actor: "client"
             request:
@@ -163,7 +195,7 @@ device:
         hardware identity and survives, so the mDNS name and BLE advertisement
         stay the same. Do not confuse the two button procedures: holding the
         backpack button ~15 s boots Firmware Recovery Mode (factory firmware,
-        shows anki.com/v, KEEPS user data), while Clear User Data is a
+        shows anki.com/v or ddl.io/v, KEEPS user data), while Clear User Data is a
         separate menu path (DDL support articles 383 and 384).
       procedures:
         - name: "Clear User Data menu (double-click backpack button)"
@@ -180,12 +212,13 @@ device:
               timeout_seconds: 180
         - name: "Firmware Recovery Mode (recovery only, keeps user data)"
           hold_seconds: 15
-          indicator: "Screen shows anki.com/v; robot boots the factory recovery firmware without deleting user data."
+          indicator: "The robot powers off during the hold, then its lights return and the screen shows anki.com/v or ddl.io/v; it boots the factory recovery firmware without deleting user data."
           steps:
             - action: "Place the robot on the charger."
               actor: "user"
-            - action: "Press and hold the backpack button for about 15 seconds until the recovery screen appears."
+            - action: "Press and hold the backpack button for about 15 seconds. The robot turns off partway through; keep holding until its lights come back on, then release."
               actor: "user"
+              expect: "The robot reboots to a screen showing anki.com/v or ddl.io/v."
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -261,9 +294,9 @@ device:
         Recovery Mode does not, despite looking like the bigger reset.
     enter_pairing_mode:
       required: true
-      advertised_name: "Vector-"
+      advertised_name: "Vector "
       advertised_name_match: "prefix"
-      indicator: "The face shows the robot's Vector-XXXX name; the PIN follows once a client connects."
+      indicator: "The face shows the robot's name (Vector plus four characters); the PIN follows once a client connects."
       procedures:
         - name: "Double-click the backpack button with the robot on its charger"
           verified: false
@@ -278,7 +311,7 @@ device:
               actor: "user"
             - action: "Double-click the button on Vector's back."
               actor: "user"
-              expect: "The face shows the Vector-XXXX name; the robot is advertising for BLE."
+              expect: "The face shows the robot's name; the robot is advertising for BLE as \"Vector XXXX\", with a space."
             - action: "Connect over BLE and run the RTS handshake; read the six-digit PIN off the face into the client."
               actor: "client"
       notes: >
@@ -332,8 +365,128 @@ protocol_details:
       name: "RTS"
       serialization: "CLAD"
       encryption: "libsodium crypto_kx (Curve25519) key exchange, PIN mixed into session keys via crypto_generichash, crypto_aead_xchacha20poly1305_ietf (XChaCha20-Poly1305) session cipher"
-      read_characteristic: "7d2a4bda-d29b-4152-b725-2491478c5cd7"
-      write_characteristic: "30619f2d-0f54-41bd-a65a-7588d8c85b45"
+      # Client's point of view. Published clients name the constants the other
+      # way round (their "write" is the one the robot writes), which an
+      # earlier version of this spec copied.
+      read_characteristic: "30619f2d-0f54-41bd-a65a-7588d8c85b45"
+      write_characteristic: "7d2a4bda-d29b-4152-b725-2491478c5cd7"
+      verification: "reported"
+      basis: >
+        DDL's vector-bluetooth and web-setup clients, the published robot
+        source, the community Technical Reference Manual, and static analysis
+        of firmware 1.6.0.3331d and 2.0.1.6079. Not replayed on a robot here.
+      byte_order: "little-endian for every multi-byte value"
+      versions:
+        message_sets: [2, 3, 4, 5]
+        robot_accepts: [2, 4, 5]
+        notes: >
+          Robot firmware 1.6.0 and 2.0.1 has handlers for 2, 4 and 5 only, and
+          the robot source refuses 3. Newer client-side versions (6 and 7)
+          exist; no robot firmware examined here implements them.
+      framing:
+        max_frame_bytes: 20
+        max_payload_bytes: 19
+        header:
+          offset: 0
+          length: 1
+          bit_7: "start of message"
+          bit_6: "end of message"
+          bits_0_5: "payload byte count in this frame"
+        frame_types:
+          single: 0xC0
+          first: 0x80
+          middle: 0x00
+          last: 0x40
+        notes: >
+          OR the payload length into the frame type to get the header byte.
+          Both directions use it. Encryption is applied to the whole message
+          before it is split, so reassemble first and decrypt second.
+      version_handshake:
+        layout: "0x01, then the protocol version as uint32 little-endian (5 bytes)"
+        example_frame_hex: "c50105000000"
+        notes: >
+          Sent by the robot once the client has connected; the client replies
+          with the same form carrying the version it will speak. It has no RTS
+          envelope but is framed: the example is version 5 as a single frame
+          (header 0xC5).
+      session_setup:
+        - sender: "robot"
+          message: "RtsConnRequest"
+          detail: "Robot's 32-byte Curve25519 public key."
+        - sender: "client"
+          message: "RtsConnResponse"
+          detail: >
+            uint8 connection type (0 = first-time pairing, 1 = reconnection
+            with saved keys), then the client's 32-byte public key. A first
+            pairing needs the robot in pairing mode.
+        - sender: "robot"
+          message: "RtsNonceMessage"
+          detail: >
+            Two 24-byte nonces: to-robot (the client encrypts with it), then
+            to-device (the client decrypts with it). On a first pairing the
+            robot shows the PIN at this point. Each nonce is incremented after
+            every message in its direction (libsodium increment,
+            little-endian).
+        - sender: "client"
+          message: "RtsAck"
+          detail: >
+            Payload 0x03, the tag of the nonce message, sent in plaintext.
+            Both sides encrypt from the next message on. On a first pairing,
+            send it only once the user has entered the PIN and each
+            crypto_kx session key has been hashed as
+            crypto_generichash(32, key, PIN as ASCII digits).
+        - sender: "robot"
+          message: "RtsChallengeMessage"
+          detail: "uint32 little-endian random number, encrypted."
+        - sender: "client"
+          message: "RtsChallengeMessage"
+          detail: "The same number plus 1."
+        - sender: "robot"
+          message: "RtsChallengeSuccessMessage"
+          detail: "Empty; the session is authorised."
+      envelope:
+        layout: "0x04, RTS version (uint8), message tag (uint8), message payload"
+        notes: >
+          The version byte is the one agreed in the handshake. The legacy v1
+          form starts with 0x01 and goes straight to the tag. Strings are
+          length-prefixed: uint8 count, except the cloud session token, whose
+          count is uint16.
+      # min_version is the first RTS version that defines the tag. Several
+      # responses gain fields in later versions while keeping their tag.
+      message_tags:
+        - {tag: 0x01, name: "RtsConnRequest", sender: "robot", min_version: 2}
+        - {tag: 0x02, name: "RtsConnResponse", sender: "client", min_version: 2}
+        - {tag: 0x03, name: "RtsNonceMessage", sender: "robot", min_version: 2}
+        - {tag: 0x04, name: "RtsChallengeMessage", sender: "both", min_version: 2}
+        - {tag: 0x05, name: "RtsChallengeSuccessMessage", sender: "robot", min_version: 2}
+        - {tag: 0x06, name: "RtsWifiConnectRequest", sender: "client", min_version: 2, payload: "SSID as a hex string, password, uint8 timeout in seconds, uint8 auth type, bool hidden"}
+        - {tag: 0x07, name: "RtsWifiConnectResponse", sender: "robot", min_version: 2}
+        - {tag: 0x08, name: "RtsWifiIpRequest", sender: "client", min_version: 2}
+        - {tag: 0x09, name: "RtsWifiIpResponse", sender: "robot", min_version: 2, payload: "uint8 has-IPv4, uint8 has-IPv6, 4-byte IPv4 address, 16-byte IPv6 address"}
+        - {tag: 0x0A, name: "RtsStatusRequest", sender: "client", min_version: 2}
+        - {tag: 0x0B, name: "RtsStatusResponse", sender: "robot", min_version: 2}
+        - {tag: 0x0C, name: "RtsWifiScanRequest", sender: "client", min_version: 2}
+        - {tag: 0x0D, name: "RtsWifiScanResponse", sender: "robot", min_version: 2}
+        - {tag: 0x0E, name: "RtsOtaUpdateRequest", sender: "client", min_version: 2, payload: "URL string; the robot downloads the image itself"}
+        - {tag: 0x0F, name: "RtsOtaUpdateResponse", sender: "robot", min_version: 2, payload: "uint8 status, uint64 current, uint64 expected"}
+        - {tag: 0x10, name: "RtsCancelPairing", sender: "client", min_version: 2}
+        - {tag: 0x11, name: "RtsForceDisconnect", sender: "both", min_version: 2}
+        - {tag: 0x12, name: "RtsAck", sender: "client", min_version: 2, payload: "uint8 tag being acknowledged"}
+        - {tag: 0x13, name: "RtsWifiAccessPointRequest", sender: "client", min_version: 2}
+        - {tag: 0x14, name: "RtsWifiAccessPointResponse", sender: "robot", min_version: 2}
+        - {tag: 0x17, name: "RtsOtaCancelRequest", sender: "client", min_version: 2}
+        - {tag: 0x18, name: "RtsLogRequest", sender: "client", min_version: 2}
+        - {tag: 0x19, name: "RtsLogResponse", sender: "robot", min_version: 2}
+        - {tag: 0x1A, name: "RtsFileDownload", sender: "robot", min_version: 2}
+        - {tag: 0x1B, name: "RtsWifiForgetRequest", sender: "client", min_version: 3}
+        - {tag: 0x1C, name: "RtsWifiForgetResponse", sender: "robot", min_version: 3}
+        - {tag: 0x1D, name: "RtsCloudSessionRequest", sender: "client", min_version: 3}
+        - {tag: 0x1E, name: "RtsCloudSessionResponse", sender: "robot", min_version: 3}
+        - {tag: 0x1F, name: "RtsAppConnectionIdRequest", sender: "client", min_version: 4}
+        - {tag: 0x20, name: "RtsAppConnectionIdResponse", sender: "robot", min_version: 4}
+        - {tag: 0x21, name: "RtsResponse", sender: "robot", min_version: 4}
+        - {tag: 0x22, name: "RtsSdkProxyRequest", sender: "client", min_version: 5}
+        - {tag: 0x23, name: "RtsSdkProxyResponse", sender: "robot", min_version: 5}
     sdk:
       name: "anki_vector Python"
       license: "Apache-2.0"
@@ -421,19 +574,19 @@ protocol_details:
 helpful_urls:
   - title: "WireOS"
     url: "https://github.com/os-vector/wire-os"
-    description: "Actively maintained open firmware for unlocked (OSKR/dev) robots; 3.0.1.32 at verification time. The only fully supported path now that official OTA servers are dead."
+    description: "Actively maintained open firmware for unlocked (OSKR/dev) robots; 3.0.1.32 at verification time. The fully open update path; the older official OTA hosts are dead."
   - title: "wire-pod"
     url: "https://github.com/kercre123/wire-pod"
     description: "MIT-licensed local voice server (chipper/TMS/jdocs replacement) built on DDL's open-sourced vector-cloud. Restores voice commands on production Vector 1.0/2.0 with no DDL subscription and issues the onboarding GUID/token locally. 778 stars at verification 2026-08-04."
   - title: "wire-pod installation wiki"
     url: "https://github.com/kercre123/wire-pod/wiki/Installation"
-    description: "The production-bot flow: recovery mode (hold backpack button ~15 s), Web Bluetooth pairing in Chrome at wpsetup.keriganc.com, flash of DDL's production-signed Escape-Pod-compatible 'ep' firmware (no Escape Pod purchase needed), clear user data, then authenticate against the local wire-pod instance."
+    description: "The production-bot flow: recovery mode (hold backpack button ~15 s), Web Bluetooth pairing in Chrome (the wiki now links https://wp.pvic.xyz/; earlier wpsetup.keriganc.com), flash of DDL's production-signed Escape-Pod-compatible 'ep' firmware (no Escape Pod purchase needed), clear user data, then authenticate against the local wire-pod instance."
   - title: "WirePod releases (packaged installers)"
     url: "https://github.com/kercre123/WirePod/releases"
     description: "Separate releases repo shipping v1.2.18 (2026-05-10): WirePodInstaller .exe for Windows, .dmg for macOS 11+, .deb for amd64/arm64/armhf Debian/Ubuntu, .apk for Android. Installers are unsigned: SmartScreen, unidentified-developer, unknown-sources and Play Protect warnings are expected."
   - title: "vector-wirepod-setup web page"
     url: "https://wpsetup.keriganc.com/"
-    description: "Chrome/Chromium Web Bluetooth page that serves both recovery-mode firmware flashes and robot authentication. The Escape-Pod-compatible 'ep' firmware it applies is a DDL production-signed OTA delivered through this page, not a separately distributed image."
+    description: "Earlier address of the setup page, not re-checked; the current wire-pod wiki links https://wp.pvic.xyz/ instead. Chrome/Chromium Web Bluetooth page that serves both recovery-mode firmware flashes and robot authentication. The Escape-Pod-compatible 'ep' firmware it applies is a DDL production-signed OTA delivered through this page, not a separately distributed image."
   - title: "DDL vector-cloud"
     url: "https://github.com/digital-dream-labs/vector-cloud"
     description: "DDL's MIT-licensed robot cloud/gateway server, open-sourced alongside vector-bluetooth before the company went dark."
@@ -459,13 +612,20 @@ services:
       UUID that was previously missing.
     characteristics:
       - uuid: "30619f2d-0f54-41bd-a65a-7588d8c85b45"
+        name: "RTS Read/Notify"
+        properties: ["read", "notify", "indicate"]
+        role: "notify"
+        notes: >
+          Robot to client: subscribe here. Published clients call this their
+          "write" characteristic because they name it from the robot's side;
+          an earlier version of this spec had the two directions swapped.
+      - uuid: "7d2a4bda-d29b-4152-b725-2491478c5cd7"
         name: "RTS Write"
         properties: ["write"]
         role: "command"
-      - uuid: "7d2a4bda-d29b-4152-b725-2491478c5cd7"
-        name: "RTS Read/Notify"
-        properties: ["read", "notify"]
-        role: "notify"
+        notes: >
+          Client to robot: write framed RTS messages here. Published clients
+          call this their "read" characteristic, again from the robot's side.
 
 http_endpoints:
   - method: "POST"
@@ -688,27 +848,39 @@ features:
       transport: ["cloud", "ble"]
       image:
         signing: "signed"
+        # RSA-4096 with SHA-256; the schema has no value for that key size.
         algorithm: "unknown"
+        encrypted: true
         source: "public_url"
-        format: "DDL OTA image (production-signed); the Escape-Pod-compatible 'ep' build for the wire-pod path."
+        format: "POSIX tar, in order: manifest.ini, manifest.sha256 (signature), then gzip-compressed, AES-256-CTR-encrypted boot and root filesystem images. The wire-pod path uses DDL's Escape-Pod-compatible 'ep' build."
         notes: >
+          The signature is RSA-4096 with SHA-256 over manifest.ini, checked by
+          the robot's updater against a key in its root filesystem (plus any
+          user keys installed under /data/etc/ota_keys). The manifest carries
+          each image's SHA-256, which the updater checks after decryption and
+          decompression. The encryption password is public and the same for
+          production, OSKR and community builds, so only the signature
+          protects an image. Verified offline on 2.0.1.6079.
           Production robots accept only DDL production-signed images: the
           wire-pod path works by applying DDL's own 'ep' OTA, delivered through
-          the public Web Bluetooth page https://wpsetup.keriganc.com/ (see
-          helpful_urls), not a separately distributed image. The official OTA
-          hosts no longer resolve (tested 2026-07-31), so the robot can no
-          longer pull updates itself. Unlocked (OSKR/dev) robots take the
+          a public Web Bluetooth page, not a separately distributed image. The
+          current wire-pod wiki links https://wp.pvic.xyz/ for that page;
+          https://wpsetup.keriganc.com/ is the earlier address, not
+          re-checked. Five older official OTA/firmware hosts failed when
+          tested on 2026-07-31; 2.0.1.6079 is configured for
+          vectorfirmware.ddl.io, which has not been tested. Unlocked (OSKR/dev) robots take the
           open WireOS firmware instead.
       enter:
         how: "button"
         notes: >
           Place the robot on the charger and hold the backpack button about
-          15 s: it boots Firmware Recovery Mode (factory firmware, user data
+          15 s. It turns off partway through; keep holding until the lights
+          return. It boots Firmware Recovery Mode (factory firmware, user data
           kept), from which the Web Bluetooth page flashes the image. Not the
           double-click Clear User Data menu, which is a separate procedure.
       dfu_mode:
         notes: >
-          In recovery mode the screen shows anki.com/v. How the robot
+          In recovery mode the screen shows anki.com/v or ddl.io/v. How the robot
           advertises over BLE in recovery mode is not established.
       recovery:
         interrupted: "unknown"
@@ -719,10 +891,28 @@ features:
       verification: "reported"
       notes: >
         From DDL support articles 383/384 and the wire-pod installation wiki,
-        not hardware-verified. `vendor_cloud` is the original path (the robot
-        pulled OTAs from DDL's servers, now dead); `custom` is the
-        recovery-mode Web Bluetooth flash, whose wire protocol this spec does
-        not describe.
+        plus static analysis of the 2.0.1.6079 updater and the published RTS
+        message definitions; not hardware-verified. `vendor_cloud` is the
+        original path (the robot pulled OTAs from the vendor's servers);
+        `custom` is the update started over BLE from the recovery-mode Web
+        Bluetooth page. BLE carries only the request: RTS message 0x0E holds a
+        length-prefixed URL (uint8 count) that the robot downloads itself,
+        0x0F reports progress as status uint8, current uint64 and expected
+        uint64 (little-endian), and 0x17 cancels.
+
+
+        The 2.0.1.6079 updater also checks versions: it accepts only a numeric
+        version whose suffix (none, d, ud, oskr, ep or epdev) equals the
+        running build's, and refuses downgrades. It would therefore refuse to
+        go from a production build to an "ep" one; recovery mode is the
+        documented route for that.
+
+
+        A production-signed OTA that turns a production robot into an unlocked
+        one also exists. Its signature and image hashes were verified offline,
+        but it was never installed here and which robots accept it is not
+        established; the 2.0.1.6079 updater's version check would reject its
+        version string.
 
 entities:
   - platform: "sensor"
@@ -765,14 +955,19 @@ cloud:
     Without a paid membership the robot loses cloud-processed voice commands
     ("Hey Vector" intents) and ChatGPT connectivity; DDL also gates the
     onboarding token exchange behind its account system. Local gRPC control
-    is unaffected once a GUID has been issued. As of 2026-07-31 the official
-    OTA/firmware hosts fail DNS entirely, while anki.bot continues to bill
+    is unaffected once a GUID has been issued. The five older official
+    OTA/firmware hosts tested on 2026-07-31 failed, while anki.bot continues to bill
     subscriptions ($11.99/mo or $99.99/yr per robot, verified 2026-08-04).
   notes: >
     Every cloud-dependent function has a local replacement: wire-pod
     substitutes for chipper (voice intents), TMS (token/GUID issuance) and
     jdocs (settings storage), so `required` is false for an owner willing to
-    run it.
+    run it. Hosts named by newer software, none of them tested here: firmware
+    2.0.1.6079 updates from vectorfirmware.ddl.io and uses chipper, token and
+    jdocs hosts under api.ddl.io; app com.anki.vector 3.0.5 names
+    vectorfirmware.ddlbot.ai and the third-party vic.lrdsnow.app for firmware,
+    plus accounts.api.ddl.io, device-cert.api.ddl.io,
+    subscriptions-gw.api.ddl.io and wakeword.api.ddl.io.
   auth:
     type: "other"
     notes: >
@@ -799,7 +994,7 @@ local_access:
     - "firmware freedom on unlocked robots via WireOS"
   not_covered:
     - "DDL's ChatGPT integration and any future cloud-only features — tied to the paid membership"
-    - "official OTA updates — the vendor OTA hosts no longer resolve; wire-pod/WireOS are the update path"
+    - "official OTA updates — the older vendor OTA hosts are dead and the newer ones untested; wire-pod/WireOS are the working update path"
   notes: >
     Remaining friction on the production path, per the wire-pod wiki:
     Chrome/Chromium-only Web Bluetooth (chrome://flags experimental
@@ -808,5 +1003,15 @@ local_access:
     developer, Android unknown-sources/Play Protect), and an authentication
     step that the wiki itself warns may need several ~20-second-spaced
     retries. The original companion app com.anki.victor is no longer
-    fetchable from APKPure, APKMirror or APKCombo (checked 2026-08-04), so
-    the Web Bluetooth pages are the de facto onboarding client.
+    fetchable from APKPure, APKMirror or APKCombo (checked 2026-08-04). The
+    later com.anki.vector 3.0.5 (Play listing updated 2025-09-26, seen
+    2026-09-22) also contains a BLE onboarding client, so the Web Bluetooth
+    pages are not the only one.
+
+
+    Robots on the "ep" firmware look for escapepod.local, so the wire-pod
+    host needs that hostname or an mDNS alias for it, and no other host may
+    use it. wire-pod advertises the name itself as _app-proto._tcp on port
+    8084. It requests a client certificate but does not verify it, so keep it
+    on the home network and do not forward its ports. The robot's firmware
+    string ends in "ep" when the right build is installed.

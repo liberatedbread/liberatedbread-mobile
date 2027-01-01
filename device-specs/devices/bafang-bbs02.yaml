@@ -35,9 +35,9 @@ device:
     length byte and the data bytes -- skipping the first code byte.
 
     VERIFICATION: `reported` throughout -- block sizes, field order and
-    encodings are corroborated across three independent implementations
-    (OpenBafangTool and two bafang-python forks), but nothing here has been read
-    back from a physical unit by us.
+    encodings are corroborated across two independent implementations
+    (OpenBafangTool and bafang-python), but nothing here has been read back from
+    a physical unit by us.
 
     WRITE LENGTH BYTES (former KNOWN AMBIGUITY, resolved): sources gave write
     length bytes 0x24 (basic) and 0x11 (pedal) where the corresponding read
@@ -47,6 +47,12 @@ device:
     hardware (OpenBafangTool) sends the true data length, and bafang-python's
     own protocol.py emits a real length byte too. The write messages below
     therefore carry 0x18 (basic), 0x0B (pedal) and 0x06 (throttle).
+
+    REPLACEMENT FIRMWARE: bbs-fw (danielnilsson9/bbs-fw) is open-source
+    replacement firmware for the BBSHD and BBS02 controllers; its author
+    describes it as unstable on the BBS02. It is configured with its own tool,
+    so do not assume the parameter blocks documented here apply to a controller
+    running it.
 
   discovery:
     none: >
@@ -97,8 +103,8 @@ device:
       Nothing gates the documented surface. The controller answers the
       read_device_info request and every block read and write on a bare
       1200-baud connection: no handshake, password, unlock code or
-      security-access step precedes them in OpenBafangTool or either
-      bafang-python fork, and nothing is stored about who connected. Physical
+      security-access step precedes them in OpenBafangTool or
+      bafang-python, and nothing is stored about who connected. Physical
       access to the display connector is the whole of the authorisation,
       which is also why the write messages carry `advanced: true` — the
       motor will accept a dangerous block from anyone holding a cable. The
@@ -251,14 +257,17 @@ bus:
           length: 1
           name: "speedmeter_model"
           type: "bitfield"
-          encoding: "bits 7-6 (top two bits): 00 external, 01 internal, 10 motor phase"
+          encoding: "bits 7-6 (top two bits): 00 external, 01 internal, 10 motor phase; bits 5-0: speed-sensor signals per wheel rotation (magnets on the wheel)"
           notes: >
             Bit position is the TOP two bits of byte 23 per both working
             implementations (OpenBafangTool: (data[23] & 0b11000000) >> 6;
             bafang-python protocol.py: MSB-first 2-bit field). The enum values
             were never in doubt; an earlier "bits 1-2" phrasing came from
             bafang-python's README and is only correct under MSB-first bit
-            numbering.
+            numbering. The low six bits are a separate value: change one part
+            with a mask and write the other back as read, because zeroing the
+            signal count can break speed measurement. OpenBafangTool's
+            documentation suggests a count of 0 may mean 1.
           verification: "reported"
 
     - name: "read_pedal_assist_parameters"
@@ -312,7 +321,12 @@ bus:
           length: 1
           name: "work_mode"
           type: "uint8"
-          encoding: "0x0A-0x50 (angular speed x10)"
+          encoding: "0x0A-0x50 (angular speed x10), 0xFF = undetermined"
+          notes: >
+            Meaning uncertain: the angular-speed reading comes from
+            bafang-python alone. OpenBafangTool's documentation says the
+            purpose is unknown and not to change it, and its code always writes
+            0x0A. When writing the block, send back the value that was read.
           verification: "reported"
         - offset: 7
           length: 1
@@ -432,6 +446,7 @@ bus:
         see the WRITE LENGTH BYTES note in device.notes.
       direction: "to_device"
       request: "16 52 18"
+      response: "52 ?? ??"
       writes: true
       advanced: true
       advanced_reason: >
@@ -441,6 +456,15 @@ bus:
         Lowering the low-voltage cutoff below the pack's real cutoff drives
         cells into over-discharge. Read and archive the block first -- the write
         replaces all 24 bytes, so the saved copy is your restore path.
+      notes: >
+        The reply is three bytes: 0x52 (the second request code byte), a
+        status byte, and their sum mod 256. Status 0x18 (the data length)
+        means the whole block was accepted, so success is 52 18 6A
+        (computed, not captured). A smaller status is the 0-based position in
+        the data of the first rejected parameter, usually a value out of
+        range.
+        The read reply also starts 52 18, so tell the two apart by the third
+        byte and by which request is outstanding.
       verification: "reported"
 
     - name: "write_pedal_assist_parameters"
@@ -450,6 +474,7 @@ bus:
         length.
       direction: "to_device"
       request: "16 53 0B"
+      response: "53 ?? ??"
       writes: true
       advanced: true
       advanced_reason: >
@@ -457,6 +482,14 @@ bus:
         can move the bike out of pedelec/EAPC classification, changing what
         licence, insurance and road access apply. Read and archive the block
         first; the write replaces all 11 bytes.
+      notes: >
+        The reply is three bytes: 0x53 (the second request code byte), a
+        status byte, and their sum mod 256. Status 0x0B (the data length)
+        means the whole block was accepted, so success is 53 0B 5E
+        (computed, not captured). A smaller status is the 0-based position in
+        the data of the first rejected parameter, usually a value out of
+        range.
+        The read reply also starts 53 0B.
       verification: "reported"
 
     - name: "write_throttle_parameters"
@@ -465,6 +498,7 @@ bus:
         read_throttle_parameters. Length byte 0x06 = 6, the true data length.
       direction: "to_device"
       request: "16 54 06"
+      response: "54 ?? ??"
       writes: true
       advanced: true
       advanced_reason: >
@@ -472,6 +506,14 @@ bus:
         limit, which is the setting most likely to change the bike's legal
         classification. Read and archive the block first; the write replaces all
         6 bytes.
+      notes: >
+        The reply is three bytes: 0x54 (the second request code byte), a
+        status byte, and their sum mod 256. Status 0x06 (the data length)
+        means the whole block was accepted, so success is 54 06 5A
+        (computed, not captured). A smaller status is the 0-based position in
+        the data of the first rejected parameter, usually a value out of
+        range.
+        The read reply also starts 54 06.
       verification: "reported"
 
     - name: "write_serial_number"

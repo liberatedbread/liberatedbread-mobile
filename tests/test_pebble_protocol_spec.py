@@ -79,7 +79,9 @@ def test_only_watch_hosted_ppogatt_is_in_top_level_services():
     spec = (
         Path(__file__).parents[1] / "device-specs/devices/pebble-smartwatch.yaml"
     ).read_text()
-    services = spec.split("\nservices:\n", 1)[1].split("\nprotocol_details:", 1)[0]
+    services, hosted = spec.split("\nservices:\n", 1)[1].split("\nclient_hosted_services:\n", 1)
+    hosted = hosted.split("\nprotocol_details:", 1)[0]
+    assert "10000000-328e-0fbb-c642-1aa6699bdada" in hosted
     assert "10000000-328e-0fbb-c642-1aa6699bdada" not in services
     assert "30000003-328e-0fbb-c642-1aa6699bdada" in services
     assert "40000000-328e-0fbb-c642-1aa6699bdada" in services

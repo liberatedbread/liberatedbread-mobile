@@ -33,8 +33,8 @@
   ("password") UI module exists but its wire mechanism is untraced.
 - Three firmware families across SKUs: **Lenze ST17H66** (OTA service
   `5833ff01-…ff04`, MAC+1 re-advertise in OTA mode, CRC16/MODBUS partitions,
-  Intel HEX images), **ESP32** (Nordic-DFU-style `1d14d6ee-…` / `f7bf3564-…`,
-  raw .bin), **Bluetrum** (.fot images, OTA transport unmapped).
+  Intel HEX images), **ESP32** (Silicon Labs Gecko OTA UUIDs,
+  `1d14d6ee-…` / `f7bf3564-…` / `984227f3-…`, raw .bin), **Bluetrum** (.fot images, OTA transport unmapped).
 - Firmware is **public**: plain-JSON manifest
   `https://hellofairyota.s3.amazonaws.com/hello_fairy_ota_pro.json` keyed by
   the model string from GetDeviceInfo (e.g. "BMSL64"); 47 images harvested
@@ -54,7 +54,8 @@
   from anyone in range — note as a privacy consideration (a neighbor can see
   and drive your lights), not an attack surface to tool against.
 - The OTA path writes flash. Only flash images from the vendor's public
-  manifest that match the device's model string; the ST17H66 flow is
+  manifest that match the device's model string, and do not take that match as
+  proof that an image fits the unit (see the spec); the ST17H66 flow is
   interruptible (MAC+1 identity persists for resume) but a partial flash is
   still a recovery situation.
 - `set_limiting_value` (0x14) raises the driver current limit — treat as an
@@ -79,8 +80,8 @@
    data chunks → 0x32 save/play; capture one small upload.
 6) Bluetrum (.fot) OTA transport — the majority of manifest images are .fot
    but no OTA code path for them was found in the app.
-7) ESP32 OTA details (the {3}/{0} start writes and chunking) and the exact
-   byte order of ST17H66 partition headers.
+7) Confirm on hardware the OTA details read from the app: ESP32 order (0x00
+   start, data, 0x03 end) and little-endian ST17H66 partition headers.
 
 ## Control surface inventory (replacement app MVP)
 - scan (name contains "Hello Fairy") + connect, enable notify first

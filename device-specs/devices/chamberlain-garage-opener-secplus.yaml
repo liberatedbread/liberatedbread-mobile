@@ -153,20 +153,25 @@ device:
       applicable: true
       confidence: medium
       effect: >
-        Erases every paired remote control and keyless entry code from the
-        opener. On WiFi models the triple sequence additionally clears MyQ
-        accessories and the built-in gateway's settings. Everything erased has
-        to be reprogrammed, including remotes that were working fine.
+        One LEARN-button hold erases every paired remote control and keyless
+        entry code from the opener; a second hold straight after it also
+        erases myQ accessories. Wi-Fi settings are separate and are cleared
+        with the adjustment button. Everything erased has to be reprogrammed,
+        including remotes that were working fine.
       description: >
-        Two operations behind one button, and the difference is how many times
-        you do it. A single hold erases the radio codes — the answer to "I sold
-        the house and want the previous owner's remotes dead". The triple
-        sequence is the full reset that also takes the network side with it.
+        Three operations on two buttons. One hold of the LEARN button erases
+        remotes and keypad codes. Two consecutive holds erase those plus the
+        myQ accessories. The opener's own Wi-Fi connection is cleared by a
+        different button, the adjustment button; the manuals do not say that
+        any LEARN-button hold touches it. For a change of owner, do both the
+        two-hold erase and the Wi-Fi erase. (An earlier version of this spec
+        gave a three-hold LEARN sequence ending in three beeps. The manuals
+        have no such sequence: the three beeps belong to the Wi-Fi erase.)
 
-        Do the second one only if you mean it: every remote and keypad in the
-        household stops working at the same moment, and if the only way back
-        into the garage was one of them, that is a problem to solve before
-        pressing rather than after.
+        Before any LEARN-button erase, remember that every remote and keypad
+        in the household stops working at the same moment, and if the only way
+        back into the garage was one of them, that is a problem to solve
+        before pressing rather than after.
       procedures:
         - name: "LEARN button held once — erase all remotes and keypad codes"
           verified: false
@@ -182,24 +187,37 @@ device:
             - action: "Press and hold the LEARN button on the opener until the LEARN LED goes out — about six to ten seconds."
               actor: "user"
               expect: "All remote and keyless-entry codes are erased."
-        - name: "LEARN button held three times — full factory reset (WiFi models)"
+        - name: "LEARN button held twice — erase all remotes, keypad codes and myQ accessories"
           verified: false
           basis: >
-            Chamberlain/LiftMaster factory-reset instructions for the WiFi
-            garage door opener range.
+            LiftMaster Wi-Fi garage door opener owner's manual 114A5229EN, "To
+            Erase the Memory"; the opener manuals filed under FCC IDs HBW9612
+            and HBW0454X3 give the same two holds.
           hold_seconds: 6
-          press_count: 3
+          press_count: 2
           power_state: "on"
           glyph: "generic/hold-button.svg"
-          indicator: "Three quick beeps after the third hold."
+          indicator: "The LEARN LED goes out on each hold."
           steps:
-            - action: "Press and hold the LEARN button until the LEARN LED goes out."
+            - action: "Press and hold the LEARN button until the LEARN LED goes out — about six seconds."
               actor: "user"
-            - action: "Immediately hold it again until the LED goes out."
+            - action: "Immediately press and hold it again until the LED goes out."
               actor: "user"
-            - action: "Immediately hold it a third time until the LED goes out."
+              expect: "All codes are erased, including myQ accessories."
+        - name: "Adjustment button held until three beeps — erase the opener's Wi-Fi network"
+          verified: false
+          basis: >
+            LiftMaster Wi-Fi garage door opener owner's manual 114A5229EN, "To
+            Erase the Memory"; the opener manuals filed under FCC IDs HBW9612
+            and HBW0454X3 give the same hold and the same three beeps.
+          hold_seconds: 6
+          power_state: "on"
+          glyph: "generic/hold-button.svg"
+          indicator: "Three beeps."
+          steps:
+            - action: "Press and hold the black adjustment button on the opener until you have heard three beeps — about six seconds. The same button starts door-travel programming (the UP button flashes and/or a beep sounds), so do not let go early; keep holding until the third beep."
               actor: "user"
-              expect: "Three quick beeps — codes, MyQ accessories and the gateway settings are all erased."
+              expect: "The opener's Wi-Fi network connection is erased. That is all the manuals say it clears; remotes and keypads have their own LEARN-button erase."
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -359,7 +377,8 @@ helpful_urls:
     url: "https://static1.squarespace.com/static/61084be6010cdc16a11b5142/t/6191a8758aa3f027feacc8ff/1636935809109/114A5229EN.pdf"
     kind: "manual"
     description: >
-      The manual this spec's LEARN-button procedures were read from, covering the 8355W/8360W belt and chain drives.
+      The manual this spec's LEARN-button procedures were read from, covering the 8550W/8557W/WLED/85503 belt drives and
+      the 8587W/8580WLB chain drives (including their -L, -LB and -267 variants).
   - title: "myQ Wi-Fi garage door opener owner's manual (PDF)"
     url: "https://images.thdstatic.com/catalog/pdfImages/45/45323402-c2ee-4fd9-872b-9c851d44e544.pdf"
     kind: "manual"
@@ -384,3 +403,18 @@ evidence:
     - type: "public_implementation"
       url: "https://github.com/ratgdo/esphome-ratgdo"
       description: "Wall-panel emulation reference: UART parameters, rolling-code persistence, local ESPHome/MQTT control."
+    - type: "fcc_filing"
+      artifact: "FCC ID HBW9612, The Chamberlain Group, granted 2020-03-25 (902.25-926.75 MHz)"
+      description: >
+        Identification help only: the grant covers the opener's radio, not the
+        wired link. The user-manual exhibits cover LiftMaster 85502, 86502,
+        85504, 85802 and 8587W (some also as -267 variants) and state
+        Security+ 2.0 compatibility. Examples, not a complete list; the
+        learn-button color remains the generation test.
+    - type: "fcc_filing"
+      artifact: "FCC ID HBW0454X3, The Chamberlain Group, granted 2022-06-06 (902.25-926.75 MHz)"
+      description: >
+        Identification help only, as above. The user-manual exhibits cover
+        LiftMaster 84501, 84602, 84505R, 87504-267 and 87802, and Chamberlain
+        B4603TC, B4643TC, B4613TC, B6713TC and B6753TC, and state Security+
+        2.0 compatibility. Examples, not a complete list.

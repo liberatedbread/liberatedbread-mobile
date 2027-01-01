@@ -47,6 +47,10 @@ device:
       left untouched): the print-control WRITES themselves — print/cancel,
       print/start, pause/resume, gcode/script, upload — and the secure-MQTT /
       cert-pairing channel (documented from the vendor forks only).
+      FIRMWARE CURRENCY: the live check was on 1.5.1.2 only. The vendor's
+      release-notes index, read 2026-09-28, lists V2.0.0 (2026-09-15) as the
+      latest version; unauthenticated LAN access has not been tested on any
+      firmware later than 1.5.1.2.
   protocol: "wifi"
   category: "printer"
   pictogram: "3d-printer"
@@ -125,12 +129,17 @@ device:
       port — a consumer must ignore the advertised port for REST/WebSocket
       and use 80 (fallback 8080 for uploads). Initial Wi-Fi onboarding is
       done at the printer's own touchscreen; there is no app-only step for
-      local control.
+      local control. Firmware updates (vendor documentation, not exercised
+      here): the vendor's Wi-Fi update procedure requires LAN mode to be
+      turned off; the documented alternative is a USB flash drive, via
+      Settings > About > Firmware Version > Local Update.
     methods:
-      - type: "wired"
+      - type: "device_ui"
         description: >
-          Join the U1 to Wi-Fi (or Ethernet) from its touchscreen; it then
-          advertises _snapmaker._tcp and serves Moonraker on port 80.
+          Join the U1 to 2.4 GHz Wi-Fi from its touchscreen; it then
+          advertises _snapmaker._tcp and serves Moonraker on port 80. The
+          vendor's specification table lists only 802.11b/g/n at 2.4 GHz and
+          USB flash drive for data transfer; no Ethernet port is documented.
         verified: true
         steps:
           - action: "Connect the printer to the network from its touchscreen (LAN mode keeps it cloud-free)."
@@ -141,46 +150,42 @@ device:
             actor: client
             expect: "state 'ready' and klippy_connected true, unauthenticated."
     factory_reset:
-      applicable: true
-      confidence: medium
+      applicable: "unknown"
+      confidence: low
       effect: >
-        Returns the touchscreen's preferences to defaults. The controller's own
-        motion and machine settings are a separate reset, done over serial with
-        the standard Marlin restore-and-save pair rather than from the screen.
+        Not established for the U1. On the Snapmaker 2.0 machines the candidate
+        below comes from, it returns the touchscreen's preferences to defaults;
+        what it would clear on a U1, if it exists there at all, is unknown.
       description: >
-        The touchscreen reset is hidden behind a developer-mode gesture — five
-        taps on the image in the About Machine page — which is worth knowing
-        because nothing on the visible menu leads there.
+        No U1 document consulted (quick start guide, user manual, firmware
+        update page) describes a factory reset. The one procedure listed is
+        borrowed from the vendor's page for the older Snapmaker 2.0 machines,
+        which hides the reset behind a developer-mode gesture. The U1 runs
+        different software and its documents name the menu page "About", not
+        "About Machine", so the steps may not match what is on the screen. If
+        they do not, stop there rather than hunting for a near equivalent.
 
-        Two different things are called a reset on this printer and they clear
-        different state. The screen path resets the interface's preferences.
-        M502 followed by M500 over USB restores the firmware's own settings and
-        writes them to EEPROM, which is what a printer with bad motion
-        configuration needs. Neither is documented as touching network
-        credentials.
+        An earlier version of this spec also gave a serial-console settings
+        reset. That was wrong for this printer: the U1 runs Klipper, its
+        documented USB use is flash drives (files and firmware), and no host
+        serial console is documented.
       procedures:
-        - name: "Touchscreen: Reset All from developer mode"
+        - name: "Touchscreen: Reset All from developer mode (Snapmaker 2.0 procedure, untested on the U1)"
           verified: false
-          basis: "Snapmaker's wiki page on resetting the touchscreen or controller."
+          basis: >
+            Snapmaker's wiki page on resetting the touchscreen or controller,
+            which is written for the Snapmaker 2.0 machines. Not confirmed for
+            the U1, whose own documents call the menu page "About".
           press_count: 5
           power_state: "on"
           glyph: "generic/on-screen-menu.svg"
           steps:
-            - action: "Tap Settings, then About Machine."
+            - action: "Tap Settings, then About Machine (the U1's documents call this page About)."
               actor: "user"
-            - action: "Tap the image at the top of the About Machine page five times, then confirm entering developer mode."
+            - action: "Tap the image at the top of that page five times, then confirm entering developer mode if the prompt appears."
               actor: "user"
             - action: "In developer mode, choose Experiment, then Preference, then Reset All."
               actor: "user"
-        - name: "Controller: restore firmware defaults over USB"
-          verified: false
-          basis: "Snapmaker's wiki page on resetting the touchscreen or controller."
-          power_state: "on"
-          steps:
-            - action: "Connect the printer over USB and open a serial console to it."
-              actor: "client"
-            - action: "Send M502 to load firmware defaults, then M500 to write them to EEPROM."
-              actor: "client"
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -389,6 +394,17 @@ entities:
       value: "display_status.progress"
     notes: "0.0-1.0 fraction."
 
+evidence:
+  artifacts:
+    - type: "fcc_filing"
+      artifact: "2AVDG-U1"
+      url: "https://fccid.co/fcc/2AVDG-U1"
+      description: >
+        Granted 2025-11-24 to Shenzhen Snapmaker Technologies Co., Ltd. as a
+        DTS transmitter, 2412-2462 MHz. The label exhibit prints model U1 with
+        this FCC ID. The rear-panel photo shows one USB-A receptacle, an
+        "Add-on" connector and the mains inlet, with no Ethernet jack.
+
 helpful_urls:
   - url: "https://github.com/Snapmaker/u1-moonraker"
     title: "Snapmaker/u1-moonraker"
@@ -402,8 +418,9 @@ helpful_urls:
   - url: "https://moonraker.readthedocs.io/en/latest/external_api/introduction/"
     title: "Moonraker Web API reference"
     description: "Upstream reference for the REST + JSON-RPC surface the U1 exposes."
-  - title: "Snapmaker Wiki: reset the touchscreen or controller"
+  - title: "Snapmaker Wiki: reset the touchscreen or controller (Snapmaker 2.0)"
     url: "https://wiki.snapmaker.com/en/Snapmaker_2/troubleshooting/reset"
     kind: "vendor_support"
     description: >
-      Source for both reset routes in this spec — the developer-mode touchscreen path and the M502/M500 serial pair.
+      Written for the older Snapmaker 2.0 machines, not the U1. Source of the unconfirmed touchscreen reset candidate in
+      this spec; its controller reset over serial does not carry over to the U1.

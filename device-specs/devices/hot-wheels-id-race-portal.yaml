@@ -80,9 +80,11 @@ device:
         notes: >
           The portal advertises the local name HWiD. Whether it also
           advertises any of its three service UUIDs is not recorded by the
-          source, so the name is the only matcher. The open client compares
-          the name case-insensitively as a substring, which an implementer
-          may copy if a firmware revision turns out to vary the case.
+          source, so the name is the only matcher. Match the whole name, then
+          confirm after connecting that the control service
+          af0a6ec7-0001-000c-84a0-91559fc6f0de is present. Do not copy the
+          open client's case-insensitive substring match: it accepts any
+          device whose name merely contains HWiD.
     identity:
       stable_keys: ["address"]
       display: "local_name"
@@ -135,7 +137,7 @@ device:
         or issue it on the community control channel.
       description: >
         No instruction sheet for FXB53 could be found on Mattel's service
-        site or elsewhere (2026-10), so the buttons and LED behaviour are
+        site or elsewhere (last searched 2026-12-25), so the buttons and LED behaviour are
         undocumented here. Do not invent a button sequence; a power cycle is
         the only thing known to be safe.
     rejoin:
@@ -166,8 +168,12 @@ device:
       reads the firmware and receives every car and speed indication. The
       separate official path uses an MPID application-layer session after
       reading the manufacturing token. That session is not needed for the
-      event stream. Whether the portal serves one central at a time, and
-      whether MPID creates a persistent bond, is not established.
+      event stream. In it the app checks the portal's manufacturing token
+      against one of 12 public keys built into the app; no key is issued by
+      a cloud service, and nothing recovered shows the portal
+      authenticating the app (see protocol_details.mpid_session). Whether
+      the portal serves one central at a time, and whether MPID creates a
+      persistent bond, is not established.
 
 initialization:
   - characteristic: "af0a6ec7-0007-000c-84a0-91559fc6f0de"
@@ -449,6 +455,7 @@ payload_formats:
         description: "IEEE 754 binary32, little-endian. Physical unit unconfirmed (m/s or seconds per the source); the open client shows raw x 64 and calls it scale mph."
     parse_rules:
       - "Accept exactly 4 bytes; decode as a little-endian IEEE 754 single (Python struct '<f')."
+      - "Reject a non-finite value (NaN or +/-Infinity) before counting a pass or a lap; the open client does not check."
       - "Observed range on one unit: roughly 0.14 (slow or nudged) to 1.6 (fast). Values grow with speed, which is why the source leans to m/s over passage time."
       - "Do not convert to a physical unit without saying which convention you used; the vendor's scaling was never published. Multiplying by 64 gives the '1:64 scale' figure the open client displays."
     example: "b0 1c 14 3e"
@@ -632,15 +639,81 @@ protocol_details:
     encrypted in both directions. Per the app analysis, generation-one
     tokens are 136 bytes and other formats vary (at least 182 bytes). The
     community note observed a 148-byte read on its unit; that length matches
-    neither and is unexplained, so no fixed size is assumed. The outer official command envelope and complete session
-    state machine remain unimplemented, and the community read-only path
-    does not perform this exchange.
+    neither and is unexplained, so no fixed size is assumed.
+
+    KEY SELECTION (reported, static analysis). The token's manufacturing key
+    id selects one of 12 manufacturing PUBLIC keys built into the app (ten
+    production ids and two test ids); an unknown id aborts the setup. The
+    token's signature is checked with the selected key. Trust runs one way:
+    the portal proves itself to the app, and nothing recovered shows the
+    portal authenticating the app. No key comes from a cloud service, so the
+    shutdown did not remove anything this exchange needs. Which key id an
+    FXB53 carries is not recorded.
+
+    PRIMITIVES (reported, from the app's native library). Key agreement is
+    ECDH on NIST P-256 (secp256r1) and packets are encrypted with
+    AES-128-CTR. SHA-256 is used with ECDSA on the same curve to check
+    signatures (manufacturing token, OTA image); it was not seen in the
+    session-key setup, so do not assume a SHA-256 key derivation. Still
+    open: how the shared secret and the two salts become the AES key and
+    counter block, the packet framing, and the complete session state
+    machine. The community read-only path does not perform this exchange.
+  outer_frame: >
+    Reported, static analysis; exact bytes not recovered. The app's parser
+    for track and accessory data uses a frame with four known elements: a
+    start-of-package marker (with a distinct multipart form), a payload
+    length, multipart handling and a CRC. The marker values, field widths,
+    byte order and CRC parameters are unknown, and so is whether the same
+    frame wraps commands sent to the portal itself.
+  application_model:
+    verification: "reported"
+    sendable: false
+    notes: >
+      The official app's protobuf messages, summarized by role from static
+      analysis. This is not a schema: field numbers and wire types are not
+      given, and none of it was seen on air. Do not serialize these messages
+      onto the community characteristics; the outer frame is incomplete and
+      the MPID path also needs encryption.
+    directions:
+      - "app to portal: timestamp (seconds), a command, an accessory payload"
+      - "portal to app: timestamp (milliseconds), an event, device information, a command response, an accessory payload"
+      - "portal to accessory"
+      - "accessory to portal"
+    batching: "A container message repeats portal-to-app messages."
+    events:
+      - "low battery"
+      - "car on portal / car off portal"
+      - "car drive-by"
+      - "car history"
+      - "accessory attached / detached / identified"
+      - "infrared gate A blocked / unblocked, infrared gate B blocked / unblocked"
+    speed_measurement: >
+      Timestamp in milliseconds, a float speed (no unit given), four
+      infrared timings (gate 1 in/out, gate 2 in/out; unit not given) and an
+      estimated car count.
+    device_information:
+      - "firmware version, as a number and as a semantic-version field"
+      - "hardware version"
+      - "battery level and battery status (not charging, charging, full, problem)"
+      - "mode (fast, normal, test)"
+      - "boot time"
+      - "serial number"
+      - "Q and I values (meaning not established)"
+      - "accessory attached"
+    offline_session: "time played, top speed, scan count"
+    commands:
+      - "fast mode"
+      - "normal mode"
+      - "test mode"
+      - "request device information"
+      - "reset (scope and effect not established)"
+      - "start OTA"
+      - "set LED colour"
+      - "reset LED control"
+      - "clear bonding"
   ota_service: >
     Service 000b is the vendor-confirmed signed-image OTA path, with command
-    and payload channels. The recovered protobuf application model also
-    describes device information, speed and IR timing, accessory and offline
-    race messages, but not a safe outer command envelope. Do not serialize
-    those messages directly onto the community characteristics.
+    and payload channels.
   car_id_token_layout: >
     URL-safe base64, 28 chars -> 21 bytes: [0-1] version 01 00, [2-5] model
     id, [6-9] flags, [10-14] extra, [15-20] NFC UID. Checked: the URI
@@ -664,7 +737,7 @@ protocol_details:
 evidence:
   artifacts:
     - type: "public_implementation"
-      artifact: "mtxmiller/hotwheels-portal, main branch as read 2026-10-11 (PROTOCOL.md, README.md, hwportal/constants.py, hwportal/portal.py, dashboard.py)"
+      artifact: "mtxmiller/hotwheels-portal, commit 6d3e9a75d80f9e56c9a892452ed77bfdc6dfa73b (main, 2026-01-03; still the head on 2026-11-02) (PROTOCOL.md, README.md, hwportal/constants.py, hwportal/portal.py, dashboard.py)"
       url: "https://github.com/mtxmiller/hotwheels-portal"
       description: >
         MIT-licensed Python/Bleak client. Source of the community control
@@ -675,12 +748,12 @@ evidence:
       artifact: "Recovered official Hot Wheels id app 3.9.0, read 2026-10-31"
       description: >
         Establishes the MPID session service, variable-length manufacturing
-        tokens, signed-image OTA service and a richer protobuf application
-        model. It does not establish the complete outer official command
+        tokens, signed-image OTA service, the session's cryptographic
+        primitives and a richer protobuf application model. It does not establish the complete outer official command
         envelope or prove that the community control service is the MPID
         path. No session secrets were recovered or included.
     - type: "vendor_documentation"
-      artifact: "Mattel, Hot Wheels id System Discontinuation FAQs (shop.mattel.com), read 2026-10-11"
+      artifact: "Mattel, Hot Wheels id System Discontinuation FAQs (shop.mattel.com), read 2026-11-02"
       url: "https://shop.mattel.com/pages/hot-wheels-id-faqs"
       description: >
         States the system was discontinued on 31 December 2023, in-app
@@ -689,14 +762,17 @@ evidence:
         deleted after that date; lists the Race Portal among the affected
         products; refunds not offered.
     - type: "vendor_documentation"
-      artifact: "Mattel consumer-service product page for FXB53, read 2026-10-11"
-      url: "https://service.mattel.com/us/productDetail.aspx?prodno=FXB53"
+      artifact: "Mattel consumer-service product page for FXB53, read 2026-11-02"
+      url: "https://m.service.mattel.com/us/Technical/productDetail?prodno=FXB53&siteid=27"
       description: >
         Gives the release year (2019) and age grading; carries no
         instruction sheet, no FAQ text and no replacement parts. Negative
-        finding: no manual is hosted for this model.
+        finding: no manual is hosted for this model. Mattel's instruction
+        search returned no result on 2026-11-02, and a wider manual search
+        on 2026-12-25 found none either.
   documentation_review: >
-    The community client's control-service facts were checked on 2026-10-11;
+    The community client's control-service facts were checked on 2026-10-11
+    and its client exercised offline, with synthetic data, on 2026-11-02;
     the recovered official app was independently reviewed on 2026-10-31.
     They are different evidence classes: a working unauthenticated
     read-only path and a richer official session/OTA layer. The NDEF payload
@@ -704,19 +780,23 @@ evidence:
     1 + 11 + 28; 28 base64 chars = 21 bytes). No new hardware capture was
     made, and the speed unit remains unresolved by both sources.
   open_questions: >
-    The physical unit of the speed float; the complete MPID state machine
-    and official outer command envelope; OTA compatibility; control-register
+    The physical unit of the speed float; the MPID key derivation,
+    packet framing and complete state machine; the exact bytes of the outer
+    frame, of which only a start-of-package marker, a payload length,
+    multipart handling and a CRC are known; OTA compatibility; control-register
     bytes 1-3 and writes to it or the command channel; the record(s) after
     the URI record; advertised service UUIDs and address type; buttons and
     LED behaviour (no manual found).
 
 remaining_unknowns:
   - "Speed unit: the raw float is either m/s or a passage time in seconds; the x64 'scale mph' figure is a display convention, not a measured conversion. Needs a timed run over a known distance."
-  - "MPID: the app analysis describes variable-length manufacturing tokens (136-byte generation one, at least 182 bytes in another format), while the community note observed a 148-byte read on its unit. The two do not reconcile; which format that unit returned, or whether the read was truncated, is unknown. The complete session state machine and official command envelope remain unresolved."
+  - "MPID: the app analysis describes variable-length manufacturing tokens (136-byte generation one, at least 182 bytes in another format), while the community note observed a 148-byte read on its unit. The two do not reconcile; which format that unit returned, or whether the read was truncated, is unknown."
+  - "MPID session: the primitives are known (P-256 ECDH, AES-128-CTR, SHA-256 for signatures), but how the shared secret and salts become the AES key and counter block, the packet framing and the complete state machine are not."
+  - "Outer frame: a start-of-package marker, payload length, multipart handling and a CRC are known to exist; their exact bytes, and whether the frame wraps commands to the portal, are not."
   - "OTA: service 000b is vendor-confirmed, but no image or version compatibility was tested and no update is offered."
   - "Control register bytes 1-3 (fe 00 fe vs 72 9b fe) and the effect of any write to it or to the command channel. Nothing should be written until a capture shows what the vendor app wrote."
   - "The record(s) following the URI record in the NDEF message — the source calls them a signature; the TNF, type and length are unpublished."
-  - "No FXB53 instruction sheet could be found on Mattel's service site, the usual manual aggregators or an FCC filing (2026-10); buttons, LED states, charging indication and any reset are undocumented here."
+  - "No FXB53 instruction sheet could be found on Mattel's service site, the usual manual aggregators or an FCC filing (2026-10), and a repeat manual search on 2026-12-25 found none; buttons, LED states, charging indication and any reset are undocumented here."
   - "Whether the portal advertises any service UUID, and whether its BLE address is public or random-static."
   - "Only one unit (firmware 1.2.5) has been captured; whether other firmware changes the layouts is unknown."
 
@@ -744,7 +824,7 @@ helpful_urls:
       2023, apps available until then, support ended and data deleted after
       that date, no refunds.
   - title: "Mattel consumer service: Hot Wheels id Race Portal (FXB53)"
-    url: "https://service.mattel.com/us/productDetail.aspx?prodno=FXB53"
+    url: "https://m.service.mattel.com/us/Technical/productDetail?prodno=FXB53&siteid=27"
     kind: "vendor_support"
     description: >
       Mattel's product-support page for the FXB53 Race Portal (released

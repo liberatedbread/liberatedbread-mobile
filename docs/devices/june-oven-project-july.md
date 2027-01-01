@@ -21,7 +21,7 @@ an implementation contract for bespoke clients; read-only status and camera
 documentation do not imply generic heat-control support.
 
 This page applies only to an oven converted with **installer 0.9.1**. Gen 1 is
-still being evaluated by Project July. Gen 3 (JCH03/meerkat, MediaTek) is
+still being evaluated by Project July. Gen 3 (JCH03, MediaTek) is
 blocked and has no compatible installer. For an unconverted oven, see the
 separate [stock June Oven guide](june-oven.md); July does not reveal a hidden
 local API on stock firmware.
@@ -69,7 +69,7 @@ separate physical route.
 |----------|-------|
 | Setup required | Yes: protocol check, independent CA trust, then exact pairing sequence |
 | Method | `button_pairing` after network join |
-| Passphrase protection | `not_applicable` for Wi-Fi entry; bearer material and an Ed25519 seed protect local control |
+| Passphrase protection | `not_applicable` for Wi-Fi entry; an Ed25519 seed protects cook control; the bearer token is sent by convention but not checked |
 | Confidence | medium (public source and offline tests; not run here) |
 
 1. Browse `_http._tcp.local.` for `June Local`, enter `june.local`, or use the
@@ -179,7 +179,21 @@ pairing is per oven, not per router.
 Remove one companion from the oven's Connect screen without resetting the
 others. Deleting only the app's entry does not revoke the oven-side key.
 
-The bearer material and Ed25519 seed authorize cook commands. Keep them, real
+!!! warning "The local server checks no login"
+    July's relay checks neither the registration password nor any bearer token,
+    and it takes the oven or companion role from the URL path. Clients send the
+    bearer header only by convention. Status and camera are therefore open to
+    anyone who can reach the oven. Cook commands are still protected, because
+    the oven checks their signatures, but it accepts a few codes unsigned:
+    `11012` (unpair), `11025`, `11027`, `11030` and `12001`. Keep the oven on a
+    trusted LAN or VLAN. That a stranger on the LAN could unpair a phone this
+    way is inferred from source, not tested.
+
+Each time the oven's messaging socket connects, it fetches its associated
+companion list and, if the call succeeds, deletes any companion missing from it.
+July's server answers with every registered companion for that reason.
+
+The Ed25519 seed authorizes cook commands. Keep it, the bearer material, real
 `oven_id`/`device_id` values and the per-install update token out of logs and
 fixtures. The CA certificate is public trust material, not a private key.
 Plain HTTP still has SRP and frame signatures, but network observers can read
@@ -207,7 +221,7 @@ the embedded host.
 | GET | `/local/status` | Required `server=june-local` protocol fingerprint, not server authentication, plus diagnostics |
 | GET | `/local/ca.crt` | Unauthenticated public CA copy over HTTP 80; independently obtained trust material is still required |
 | GET | `/local/cook` | Compact JSON; `/local/cook.json` is explicit JSON, `/local/cook.html` or HTML `Accept` is a live page |
-| GET | `/1/messaging/device/{oven_id}/status` | Full cloud/July status aliases with `Authorization: Bearer {access_token}` and the associated `credential:oven_id` |
+| GET | `/1/messaging/device/{oven_id}/status` | Full cloud/July status aliases for the associated `credential:oven_id`; clients send `Authorization: Bearer {access_token}`, which the server does not check |
 | POST | `/2/devices/register` | Local companion registration, then authenticated companion WSS |
 | POST | `/2/devices/pairing` | Create session and return FIVE-digit server code, not the eight-digit shown PIN |
 | POST | `/2/devices/pairing/{code}/companion` | Submit nested `key_info` {salt, B, sealed companion_info} after first 10026 public A |

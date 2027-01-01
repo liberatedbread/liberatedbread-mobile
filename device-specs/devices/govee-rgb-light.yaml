@@ -16,8 +16,9 @@ device:
   category_hierarchy: ["light", "led"]
   notes: >
     Govee's plain-RGB light family: bulbs (H6071/H6075/H6085/H6086/H6089,
-    H60A0), RGB (non-IC) strips (H6110, H614B/H614E, H6159, H6160, H6178),
-    car lights (H6114, H6118, H6194) and assorted older strips. All of them
+    H60A0), RGB (non-IC) strips (H6110, H6121, H613A-F, H614A/H614B/H614E,
+    H615A-E, H6159, H6160, H6178), car lights (H6114, H6118, H6194) and
+    assorted older strips. All of them
     speak the shared Govee 20-byte BLE protocol on service
     00010203-0405-0607-0809-0a0b0c0d1910, characteristic …2b11 (write and
     notify on the same characteristic; CCCD 0x2902).
@@ -28,7 +29,9 @@ device:
     keep-alive AA 01 every ~2 s while connected, and after connecting
     reads state with AA 01 (power), AA 04 (brightness), AA 05 (mode).
 
-    WHAT "CLASSIC" MEANS HERE: color is whole-device only — 33 05 02 R G B.
+    WHAT "CLASSIC" MEANS HERE: color is whole-device only — 33 05 02 R G B
+    (the app sends some models 33 05 0D R G B instead; see the notes on the
+    "Light" entity).
     There are no per-segment commands and no Kelvin on the wire: white /
     color-temperature requests are sent as 33 05 02 FF FF FF 01 Wr Wg Wb
     where the shade triple comes from the vendor's fixed Kelvin→RGB table
@@ -44,7 +47,10 @@ device:
     treat that spec as the superset.
 
     WIFI VARIANTS: many family members (H6085/H6086/H6089 bulbs, H61xx
-    strips) are WiFi+BLE. BLE local control works with no WiFi and no
+    strips) are WiFi+BLE. FCC filings give H6121 and H615A-D as BLE plus
+    2.4 GHz WiFi (2412-2462 MHz; the H6121 manual says 5 GHz is not
+    supported), and H613A-F as 2402-2480 MHz Bluetooth only. H615E is in
+    neither filing. BLE local control works with no WiFi and no
     cloud. WiFi provisioning is a BLE write (see govee-rgbic-light.yaml,
     which documents the shared provisioning frame); the bulbs additionally
     fall back to a softAP (`Govee_bulb_<sku>`) hosting a TCP provisioning
@@ -135,6 +141,8 @@ device:
       identification: { local_name_prefixes: ["GVH6089", "ihoment_H6089", "Govee_H6089", "Minger_H6089"] }
     - model: "H60A0"
       identification: { local_name_prefixes: ["GVH60A0", "ihoment_H60A0", "Govee_H60A0", "Minger_H60A0"] }
+    - model: "H6109"
+      identification: { local_name_prefixes: ["GVH6109", "ihoment_H6109", "Govee_H6109", "Minger_H6109"] }
     - model: "H6110"
       identification: { local_name_prefixes: ["GVH6110", "ihoment_H6110", "Govee_H6110", "Minger_H6110"] }
     - model: "H6113"
@@ -145,18 +153,46 @@ device:
     # (their siblings H6117/H6119 and H6125/H6126 are RGBIC variants there).
     - model: "H6118"
       identification: { local_name_prefixes: ["GVH6118", "ihoment_H6118", "Govee_H6118", "Minger_H6118"] }
+    - model: "H6121"
+      identification: { local_name_prefixes: ["GVH6121", "ihoment_H6121", "Govee_H6121", "Minger_H6121"] }
     - model: "H6138"
       identification: { local_name_prefixes: ["GVH6138", "ihoment_H6138", "Govee_H6138", "Minger_H6138"] }
     - model: "H6139"
       identification: { local_name_prefixes: ["GVH6139", "ihoment_H6139", "Govee_H6139", "Minger_H6139"] }
+    - model: "H613A"
+      identification: { local_name_prefixes: ["GVH613A", "ihoment_H613A", "Govee_H613A", "Minger_H613A"] }
+    - model: "H613B"
+      identification: { local_name_prefixes: ["GVH613B", "ihoment_H613B", "Govee_H613B", "Minger_H613B"] }
+    - model: "H613C"
+      identification: { local_name_prefixes: ["GVH613C", "ihoment_H613C", "Govee_H613C", "Minger_H613C"] }
+    - model: "H613D"
+      identification: { local_name_prefixes: ["GVH613D", "ihoment_H613D", "Govee_H613D", "Minger_H613D"] }
+    - model: "H613E"
+      identification: { local_name_prefixes: ["GVH613E", "ihoment_H613E", "Govee_H613E", "Minger_H613E"] }
+    - model: "H613F"
+      identification: { local_name_prefixes: ["GVH613F", "ihoment_H613F", "Govee_H613F", "Minger_H613F"] }
     - model: "H6141"
       identification: { local_name_prefixes: ["GVH6141", "ihoment_H6141", "Govee_H6141", "Minger_H6141"] }
     - model: "H6142"
       identification: { local_name_prefixes: ["GVH6142", "ihoment_H6142", "Govee_H6142", "Minger_H6142"] }
+    - model: "H614A"
+      identification: { local_name_prefixes: ["GVH614A", "ihoment_H614A", "Govee_H614A", "Minger_H614A"] }
     - model: "H614B"
       identification: { local_name_prefixes: ["GVH614B", "ihoment_H614B", "Govee_H614B", "Minger_H614B"] }
     - model: "H614E"
       identification: { local_name_prefixes: ["GVH614E", "ihoment_H614E", "Govee_H614E", "Minger_H614E"] }
+    - model: "H6154"
+      identification: { local_name_prefixes: ["GVH6154", "ihoment_H6154", "Govee_H6154", "Minger_H6154"] }
+    - model: "H615A"
+      identification: { local_name_prefixes: ["GVH615A", "ihoment_H615A", "Govee_H615A", "Minger_H615A"] }
+    - model: "H615B"
+      identification: { local_name_prefixes: ["GVH615B", "ihoment_H615B", "Govee_H615B", "Minger_H615B"] }
+    - model: "H615C"
+      identification: { local_name_prefixes: ["GVH615C", "ihoment_H615C", "Govee_H615C", "Minger_H615C"] }
+    - model: "H615D"
+      identification: { local_name_prefixes: ["GVH615D", "ihoment_H615D", "Govee_H615D", "Minger_H615D"] }
+    - model: "H615E"
+      identification: { local_name_prefixes: ["GVH615E", "ihoment_H615E", "Govee_H615E", "Minger_H615E"] }
     - model: "H6159"
       identification: { local_name_prefixes: ["GVH6159", "ihoment_H6159", "Govee_H6159", "Minger_H6159"] }
     - model: "H6160"
@@ -183,6 +219,8 @@ device:
       identification: { local_name_prefixes: ["GVH6195", "ihoment_H6195", "Govee_H6195", "Minger_H6195"] }
     - model: "H6196"
       identification: { local_name_prefixes: ["GVH6196", "ihoment_H6196", "Govee_H6196", "Minger_H6196"] }
+    - model: "H6197"
+      identification: { local_name_prefixes: ["GVH6197", "ihoment_H6197", "Govee_H6197", "Minger_H6197"] }
     - model: "H7040"
       identification: { local_name_prefixes: ["GVH7040", "ihoment_H7040", "Govee_H7040", "Minger_H7040"] }
     # H7308-H7316 (string/patio bulbs) are routed through the same app
@@ -451,7 +489,17 @@ entities:
         "H6071", "H6075", "H6086", "H6089", "H60A0", "H6110", "H6138",
         "H6139", "H6141", "H6142", "H614B", "H614E", "H6159", "H6161",
         "H6163", "H6170", "H6178", "H6182", "H6195", "H6196", "H7040",
+        "H6109", "H6121", "H613A", "H613B", "H613C", "H613D", "H613E",
+        "H613F", "H614A", "H6154", "H615A", "H615B", "H615C", "H615D",
+        "H615E", "H6197",
       ]
+    notes: >
+      set_color (sub-mode 0x02) is not established on every model here. To
+      newer units of H6109, H613A-F, H614A and H615A-E, and to every unit of
+      H6121, H6154 and H6197, the vendor app sends sub-mode 0x0D instead:
+      33 05 0D R G B, zero-padded, XOR in byte 19. Whether those lights also
+      accept 0x02 is untested. Older units may take the 20-254 brightness
+      scale; see protocol_details.brightness_scale.
     commands:
       turn_on: "power_on"
       turn_off: "power_off"
@@ -474,7 +522,7 @@ entities:
 protocol_details:
   brightness_scale:
     verification: "reported"
-    source: "The vendor app picks the scale by model and hardware version."
+    source: "The vendor app picks the scale by model and by the unit's protocol type and code."
     raw: { min: 20, max: 254, command: "set_brightness_raw", hardware_version_prefix: "1." }
     percent: { min: 1, max: 100, command: "set_brightness" }
     raw_models:
@@ -483,12 +531,18 @@ protocol_details:
       [
         "H6110", "H6138", "H6139", "H6141", "H6142", "H614B", "H614E",
         "H6159", "H6161", "H6163", "H6182", "H6195", "H6196",
+        "H6109", "H6121", "H613A", "H613B", "H613C", "H613D", "H613E",
+        "H613F", "H614A", "H6154", "H615A", "H615B", "H615C", "H615D",
+        "H615E", "H6197",
       ]
     notes: >
       Read the hardware version with AA 07 03: 1.x takes 20-254, later hardware
       takes percent. The raw_models
       take 20-254 whatever they report. get_brightness answers on the same scale, so any answer
-      over 100 also means the older one. Some models start at 6, not 20. A percent sent to an older light stops at
+      over 100 also means the older one. Some models start at 6, not 20: on older units
+      H613A-F, H614A, H6154 and H615A-E start at 6, while H6109, H6121 and H6197 start at 20. The app
+      itself selects the scale from the unit's protocol type and code, not directly from the hardware
+      version. A percent sent to an older light stops at
       about 40 percent of full brightness.
 
 helpful_urls:

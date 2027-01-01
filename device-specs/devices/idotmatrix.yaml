@@ -4,8 +4,8 @@
 
 device:
   name: "iDotMatrix"
-  manufacturer: "iDotMatrix / Tech"
-  manufacturer_status: "unsupported"
+  manufacturer: "Shenzhen Heaton Technology Co., Ltd. (app publisher and OEM; sold as iDotMatrix)"
+  manufacturer_status: "active"
   testing:
     status: untested
   protocol: "ble"
@@ -16,7 +16,8 @@ device:
     schedules and one-pixel graffiti). No pairing required. Post-connect
     public GATT captures identify primary service 0x00FA, with characteristic
     0xFA02 supporting write and write-without-response and 0xFA03 supporting
-    notify only. Advertisements themselves carry flags and the IDM name, not
+    notify only. The advertisement carries flags and the IDM name, and the
+    scan response carries manufacturer data (see discovery). Neither lists
     this service UUID.
 
     Framed upload protocol — 16-byte header per 4096-byte payload chunk:
@@ -36,10 +37,12 @@ device:
     independently confirm LE lengths and payload-only CRC32 on 0xFA02. The full
     0x1010 frame length is byte-palindromic, so short frames are the useful
     endian check.
-    Display sizes (from the app's screen-size table): 1010=10x10, 1001=1x100,
-    1116=16x11, 1318=18x13, 1619=19x16, 1920=20x19, 2020=20x20 (default),
-    2010=10x20, 3010=10x30, 3820=20x38. Square 16x16 / 32x32 / 64x64 panels
-    also exist and use this same IDM-/0x00FA protocol family.
+    Display sizes (height x width) in the table the app applies to a connected
+    panel: 16x16, 8x32, 32x32, 64x64, 24x48, 16x32, 16x64 and 16x48, chosen by
+    the screen-type code the panel reports (the 0xFA03 format below). A
+    separate, older table in the app lists 1010=10x10, 1001=1x100, 1116=16x11,
+    1318=18x13, 1619=19x16, 1920=20x19, 2020=20x20, 2010=10x20, 3010=10x30 and
+    3820=20x38; it is not the one used for a connected panel.
     Upload format: public clients upload encoded PNG or GIF files, which the
     device decodes; it crops rather than resizes. Separately, public graffiti
     vector 0a 00 05 01 00 ff 00 00 1f 1f draws one red RGB888 pixel at (31,31).
@@ -70,8 +73,17 @@ device:
     Kept below for completeness — do not rely on 0xFEE9 being present.
   identification:
     local_name_prefix: "IDM-"
+    manufacturer_data:
+      company_id: 21076
+      company_id_hex: "0x5254"
+      description: >
+        Not an assigned identifier: 54 52 on the air spells "TR", the prefix
+        ideal-led.yaml, magic-display.yaml and others also use. iDotMatrix
+        panels follow it with 00 70. Reported: one public capture of a 32x32
+        panel, plus the vendor app's scan filter.
     notes: >
-      Advertisements contain flags and the IDM local name, not the 0x00FA
+      The advertisement contains flags and the IDM local name; the scan
+      response contains the manufacturer data. Neither lists the 0x00FA
       service UUID. The primary service and its characteristics are learned
       only through post-connect GATT discovery.
 
@@ -82,6 +94,21 @@ device:
           local_name:
             match: "prefix"
             value: "IDM-"
+          manufacturer_data:
+            company_id: 21076
+            match: "prefix"
+            pattern: "0070"
+            description: >
+              Sent in the scan response, so only an active scan sees it; the
+              IDM- name is in the advertisement itself. Payload offsets, counted
+              after the two company-id bytes: 0-1 the 00 70 prefix, 2 screen
+              type (the codes of the 0xFA03 format), 3 firmware major, 4
+              firmware minor, 5 not identified, 6 vendor id, 7 product id. The
+              captured payload 00 70 03 04 0a 00 01 04 is screen type 3 (32x32),
+              firmware 4.10, vendor 1, product 4, and the same panel's 0xFA03
+              report gives the same type and firmware. The offsets come from the
+              vendor app. The app also accepts 00 7e in place of 00 70, but no
+              iDotMatrix panel has been seen sending it.
     identity:
       stable_keys: ["address"]
       display: "local_name"
@@ -99,8 +126,11 @@ device:
         description: >
           No provisioning step: the device advertises as soon as it is powered
           on and accepts a connection from any central. There is no account, no
-          network credential exchange and no pairing PIN, so a replacement
-          client only has to scan, connect and write.
+          network credential exchange and no Bluetooth pairing PIN, so a
+          replacement client only has to scan, connect and write. The exception
+          is a panel whose owner has set the optional six-digit panel password:
+          the vendor app then asks for it after connecting and sends it with
+          verify_password.
         ble:
           advertised_name: "IDM-"
           pairing_required: false
@@ -111,12 +141,19 @@ device:
               protocol: "ble_gatt"
           - action: "Connect and run the documented initialization sequence, if the spec defines one."
             actor: "client"
+          - action: "If the panel's device-info frame on 0xFA03 has password_set 1, ask the owner for the password and send verify_password. The panel answers 05 00 05 02 01 when it accepts it."
+            actor: "client"
     factory_reset:
       confidence: "low"
       effect: >
-        No credential state to clear. Power-cycling drops the current
-        connection, which is the actual remedy for the common failure mode:
-        the device already being connected to another central.
+        Power-cycling drops the current connection, which is the actual remedy
+        for the common failure mode: the device already being connected to
+        another central. It is not known to clear anything. The only credential
+        on the panel is the optional password. The vendor app treats its reset
+        command (reset_step_1) as clearing that password, but whether a locked
+        panel accepts the reset before the password is verified is not
+        established. Owners who forgot the password report being locked out,
+        with no hardware reset that helped.
       procedures:
         - name: "Power cycle"
           steps:
@@ -134,11 +171,15 @@ device:
         and holding the single available link.
     credentials:
       wifi_passphrase_protection: "not_applicable"
-      stored_on_device: []
+      stored_on_device: ["optional six-digit panel password"]
       issued_to_client: []
       notes: >
-        Anything within radio range can connect and issue commands. Physical
-        proximity is the only access control.
+        While no password is set, anything within radio range can connect and
+        issue commands, and physical proximity is the only access control. An
+        owner can set a six-digit password (set_password). The panel then
+        reports password_set in its device-info frame and the vendor app asks
+        for the password after connecting. Which commands a locked panel
+        refuses is not established.
   pairing:
     required: false
     confidence: "medium"
@@ -157,11 +198,11 @@ protocol_handler: "idotmatrix_image"
 # panel, and are described further down with their nine-byte header.
 # Panel sizes: the community documents square 16x16 / 32x32 / 64x64 panels
 # (derkalle4 README, fbnlrz README+docs/idm.md hardware-verified on IDM-BC5C5F,
-# tomglenn/idx-ai). App v2.1.4's screen-size table lists only smaller/odd
-# codes (1010=10x10 .. 3820=20x38) and knows no 32x32 or 64x64 code — an
-# app-vs-firmware gap, so max here follows the real 64x64 hardware, not the app
-# table. The device crops rather than resizes, so a client should match the
-# panel's actual size (query the device / let the user choose).
+# tomglenn/idx-ai). App v2.1.4 applies a table of 16x16, 8x32, 32x32, 64x64,
+# 24x48, 16x32, 16x64 and 16x48 (height x width) to the connected panel; its
+# 10x10 .. 20x38 list is a separate, older table. The device crops rather than
+# resizes, so a client should match the panel's actual size: screen_type in the
+# 0xFA03 format gives it.
 features:
   - type: "image_upload"
     format: "png"
@@ -170,24 +211,30 @@ features:
     max_height: 64
   - type: "firmware_update"
     dfu:
-      mechanisms: ["jieli_ota"]
+      mechanisms: ["vendor_ble"]
       transport: "ble"
       image:
         signing: "unknown"
+        encrypted: true
         source: "bundled_in_app"
         format: "JieLi OTA image (*_ota_mi.bin)."
         notes: >
           The app bundles two images (TR2401R006_01_01_ota_mi.bin,
-          TR2401R007_02_01_ota_mi.bin); they stay in the app. It also runs a
-          version check against the vendor cloud (manage.heaton.com.cn).
+          TR2401R007_02_01_ota_mi.bin); they stay in the app. Both are
+          scrambled with one fixed 256-byte substitution table, and the app
+          sends the file unchanged. It also runs a version check against the
+          vendor cloud (manage.heaton.com.cn): a signed request keyed by a
+          project number built from the panel's firmware version, vendor id
+          and product id.
       enter:
-        how: "unknown"
+        how: "in_place"
         notes: >
-          In-band over JieLi RCSP on ae01/ae02. Whether this part is
-          single-backup (reboots into a loader, client reconnects) or
-          dual-backup (updates in place) is not established, and a
-          session-dependent component of the exchange is unsolved (235/256
-          two-byte probes elicit responses), so no entry bytes are known.
+          The vendor app sends its images over the 0xFA02 command channel, not
+          over JieLi RCSP on ae01/ae02 as this spec once said. It opens with a
+          start frame and, once the panel accepts it, sends the image in
+          CRC-checked blocks on the same connection, with no reboot command
+          first; protocol_details.firmware_transfer has the bytes. What the
+          panel does after the last block is not established.
       dfu_mode:
         notes: "Not established."
       services: ["0000ae00-0000-1000-8000-00805f9b34fb"]
@@ -195,9 +242,12 @@ features:
         interrupted: "unknown"
       verification: "reported"
       notes: >
-        From the app (embedded JieLi OTA SDK) and fbnlrz/homeyidotmatrix
-        docs/AE-SERVICE.md (hardware-probed service, not a completed
-        update). The app's hard-coded AES key encrypts its cloud HTTP bodies
+        The transfer is from static analysis of the vendor app; nobody has
+        captured or run one for this spec. The panel also exposes JieLi's stock
+        ae00 service, whose exchange is unsolved (fbnlrz/homeyidotmatrix
+        docs/AE-SERVICE.md, a hardware-probed service, not a completed update);
+        the app embeds JieLi's OTA SDK but does not use it to update these
+        panels. The app's hard-coded AES key encrypts its cloud HTTP bodies
         and is not shown to touch the OTA wire payloads.
 
 services:
@@ -268,8 +318,9 @@ services:
       Jieli (杰理) OTA stack (the app embeds Jieli's OTA SDK, which is
       public as Jieli-Tech/Android-JL_OTA). ae00 is JieLi's stock RCSP
       service, shared by every JieLi product, so it marks a JieLi SoC, not
-      this panel and not update mode. It is the update path: a generic
-      client lists it read-only. Not yet unlocked publicly — a
+      this panel and not update mode. The vendor app does not use it to update
+      these panels: its images go over 0xFA02. It is still a firmware service,
+      so a generic client lists it read-only. Not yet unlocked publicly — a
       session-dependent component is unsolved (235/256 two-byte inputs elicit
       responses). Evidence: fbnlrz/homeyidotmatrix docs/AE-SERVICE.md
       (hardware-probed).
@@ -299,11 +350,9 @@ services:
       fbnlrz/homeyidotmatrix — hardware-verified) uses this service. The short
       length-prefixed commands below and the framed CRC32 upload protocol
       (16-byte header, length at [0-1] uint16 LE) both run on characteristic
-      0xFA02. Additional opcodes from Homey docs/idm.md: set-time
-      0b 00 01 80 …, clock 08 00 06 01 …, countdown 07 00 08 80 …,
-      chronograph 05 00 09 80 …, scoreboard 08 00 0a 80 …, built-in effects
-      [len, 0, 03, 02, style, 90, count, rgb…], music sync 06 00 00 02 ….
-      Command acks arrive on 0xFA03 as 05 00 <cmd> <sub> 01.
+      0xFA02. The device-side modes (set_time, show_clock, countdown,
+      chronograph, scoreboard, show_effect, stop_music_sync) are declared as
+      commands below. Command acks arrive on 0xFA03 as 05 00 <cmd> <sub> 01.
       The vendor app confirms this configuration: it overrides its BLE
       library defaults with service 0x00FA + write characteristic 0xFA02 and
       sends the full short-command set below from its protocol builder.
@@ -392,6 +441,11 @@ services:
               material type 13; the vendor app's GIF builder fills those two
               fields exactly as the image builder does. GIF bytes go as-is —
               the device decodes the file. Ack-gate on 0xFA03 between frames.
+              The author of Madhat69/pyidotmatrix reports, on one 32x32 panel:
+              a GIF already stored can be shown again by sending its matching
+              CRC without resending the payload; the stored file and the
+              current display mode persist separately; and GIFs needed
+              optimised encoding (Pillow optimize=True) to play reliably.
             verification: "reported"
             template: ["{packet_length}", 0x01, 0x00, "{chunk_flag}", "{total_length}", "{crc32}", "{display_seconds}", "{material_type}", "{payload}"]
             parameters:
@@ -535,21 +589,39 @@ services:
                 max: 3
                 labels: ["leave, drop the picture", "enter, clear the screen", "leave, keep the picture", "enter, keep the screen"]
           set_password:
-            description: "Set 6-digit password (000000-999999). Reset device to clear."
-            template: [0x08, 0x00, 0x04, 0x02, 0x01, "{pwd_high}", "{pwd_mid}", "{pwd_low}"]
+            description: >
+              Set, change or remove the six-digit password (000000-999999), sent
+              as three two-digit numbers. To remove it, send enable 0 with the
+              current password. The reply is 05 00 04 02 SS, 1 when accepted.
+              The vendor app treats a reset (reset_step_1) as clearing the
+              password, but whether a locked panel accepts a reset is not known.
+              From the vendor app.
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Locks the panel behind a password. Owners who forgot theirs report being locked out with no hardware reset, so write it down first. Removing it takes the current password."
+            template: [0x08, 0x00, 0x04, 0x02, "{enable}", "{pwd_high}", "{pwd_mid}", "{pwd_low}"]
             parameters:
+              enable:
+                type: "uint8"
+                min: 0
+                max: 1
+                default: 1
+                labels: ["remove the password", "set or change the password"]
               pwd_high:
                 type: "uint8"
                 min: 0
-                max: 255
+                max: 99
+                description: "First two digits, as one number."
               pwd_mid:
                 type: "uint8"
                 min: 0
-                max: 255
+                max: 99
+                description: "Middle two digits, as one number."
               pwd_low:
                 type: "uint8"
                 min: 0
-                max: 255
+                max: 99
+                description: "Last two digits, as one number."
           set_fullscreen_color:
             description: "Fill the whole screen with one RGB colour (Homey docs/idm.md)"
             template: [0x07, 0x00, 0x02, 0x02, "{red}", "{green}", "{blue}"]
@@ -577,7 +649,7 @@ services:
             advanced: true
             advanced_reason: "Second half of a factory reset. On its own these bytes set the brightness to 80."
           verify_password:
-            description: "Verify 6-digit password, three 2-digit groups as bytes (app-derived, not yet hardware-verified)"
+            description: "Verify 6-digit password, three 2-digit groups as bytes (app-derived, not yet hardware-verified). Send it after connecting when the device-info frame has password_set 1. The reply is 05 00 05 02 SS, 1 when accepted."
             template: [0x07, 0x00, 0x05, 0x02, "{pwd_high}", "{pwd_mid}", "{pwd_low}"]
             parameters:
               pwd_high:
@@ -592,6 +664,107 @@ services:
                 type: "uint8"
                 min: 0
                 max: 99
+          set_time:
+            description: >
+              Set the panel's clock. Send it before the clock, countdown and
+              chronograph. Captured from an older app version as
+              0b 00 01 80 e7 0c 12 01 0a 26 10 (Monday 18 December, 10:38:16),
+              whose year byte is the low byte of 2023; app v2.1.4 sends the year
+              minus 2000 instead. The captured 32x32 panel answered with the
+              device-info frame on 0xFA03, not with a five-byte ack.
+            verification: "reported"
+            template: [0x0B, 0x00, 0x01, 0x80, "{year}", "{month}", "{day}", "{weekday}", "{hour}", "{minute}", "{second}"]
+            parameters:
+              year: { type: "uint8", min: 0, max: 99, description: "Year minus 2000." }
+              month: { type: "uint8", min: 1, max: 12 }
+              day: { type: "uint8", min: 1, max: 31 }
+              weekday: { type: "uint8", min: 1, max: 7, labels: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] }
+              hour: { type: "uint8", min: 0, max: 23 }
+              minute: { type: "uint8", min: 0, max: 59 }
+              second: { type: "uint8", min: 0, max: 59 }
+          show_clock:
+            description: "Show the clock in one of eight faces and one RGB colour. From the vendor app and the public clients."
+            verification: "reported"
+            template: [0x08, 0x00, 0x06, 0x01, "{style_flags}", "{red}", "{green}", "{blue}"]
+            parameters:
+              style_flags:
+                type: "uint8"
+                allowed: [0, 1, 2, 3, 4, 5, 6, 7, 64, 65, 66, 67, 68, 69, 70, 71, 128, 129, 130, 131, 132, 133, 134, 135, 192, 193, 194, 195, 196, 197, 198, 199]
+                default: 64
+                description: "Clock face 0-7, plus 0x80 to show the date, plus 0x40 for 24-hour time."
+              red: { type: "uint8", min: 0, max: 255 }
+              green: { type: "uint8", min: 0, max: 255 }
+              blue: { type: "uint8", min: 0, max: 255 }
+          countdown:
+            description: "Control the countdown timer. From the vendor app and the public clients; not in the public captures."
+            verification: "reported"
+            template: [0x07, 0x00, 0x08, 0x80, "{mode}", "{minutes}", "{seconds}"]
+            parameters:
+              mode:
+                type: "uint8"
+                min: 0
+                max: 3
+                labels: ["off", "start", "pause", "resume"]
+                description: "The app sends 3 to resume after a pause, with the minutes and seconds that were set. Public clients call 3 restart."
+              minutes: { type: "uint8", min: 0, max: 255, description: "Minutes to count down. The limit the panel accepts is not established." }
+              seconds: { type: "uint8", min: 0, max: 59 }
+          chronograph:
+            description: "Control the stopwatch. From the vendor app and the public clients; not in the public captures."
+            verification: "reported"
+            template: [0x05, 0x00, 0x09, 0x80, "{mode}"]
+            parameters:
+              mode:
+                type: "uint8"
+                min: 0
+                max: 3
+                labels: ["reset", "start", "pause", "continue"]
+          scoreboard:
+            description: "Show two scores. A public capture has 08 00 0a 80 00 00 00 00, both scores zero."
+            verification: "reported"
+            template: [0x08, 0x00, 0x0A, 0x80, "{score_1}", "{score_2}"]
+            parameters:
+              score_1: { type: "uint16", endianness: "little", min: 0, max: 999 }
+              score_2: { type: "uint16", endianness: "little", min: 0, max: 999 }
+          show_effect:
+            description: >
+              Run a built-in animated effect in two to seven colours. The first
+              byte is the whole frame length, 7 + 3 x color_count; public
+              documents that give 6 + 3n or 6 + n are wrong, as the vendor app
+              and captured frames show. Captured example with two colours:
+              0d 00 03 02 01 5a 02 7f 00 7f 7f 7f 7f.
+            verification: "reported"
+            template: ["{packet_length}", 0x00, 0x03, 0x02, "{style}", "{speed}", "{color_count}", "{colors}"]
+            parameters:
+              packet_length:
+                type: "uint8"
+                auto: "packet_length"
+                description: "Total bytes of this frame; encoder-filled."
+              style:
+                type: "uint8"
+                min: 0
+                max: 6
+                labels: ["horizontal rainbow", "random coloured pixels on black", "random white pixels on a changing background", "vertical rainbow", "diagonal rainbow, up-right", "diagonal rainbow, down-right", "random coloured pixels"]
+                description: "Style names are from the public clients."
+              speed:
+                type: "uint8"
+                min: 0
+                max: 255
+                default: 90
+                description: "Effect speed. 90 (0x5a) is the app's usual value and the only one captured; the useful range is not established."
+              color_count:
+                type: "uint8"
+                min: 2
+                max: 7
+                description: "Number of RGB triples in colors."
+              colors:
+                type: "bytes"
+                min_length: 6
+                max_length: 21
+                description: "color_count triples of red, green, blue."
+          stop_music_sync:
+            description: "Stop the music animation. The start frame is not established; see protocol_details.music_sync."
+            verification: "reported"
+            value: [0x06, 0x00, 0x00, 0x02, 0x00, 0x00]
           eco_mode:
             description: "Eco mode with six config bytes (app-derived, not yet hardware-verified — byte semantics unknown)"
             template: [0x0A, 0x00, 0x02, 0x80, "{b1}", "{b2}", "{b3}", "{b4}", "{b5}", "{b6}"]
@@ -663,6 +836,39 @@ services:
           status values. The same reply can arrive twice for one chunk, so
           drop stale ones before sending the next. Public GATT declarations have
           property byte 0x10 (notify), with no read property.
+          The format below is only the nine-byte device-info frame, which the
+          captured 32x32 panel sent as 09 00 01 80 04 0a 01 03 00 in answer to
+          set_time: firmware 4.10, screen on, 32x32, no password. The layout
+          and the screen-type table are from the vendor app.
+        format_match:
+          offset: 0
+          value: 9
+          notes: "The length byte. The acks on this characteristic are five bytes long and start with 05. The vendor app tests bytes 2-3 for 01 80 instead."
+        format:
+          - { offset: 0, length: 1, name: "frame_length", type: "uint8", role: "framing" }
+          - { offset: 1, length: 1, name: "reserved_zero", type: "uint8", role: "framing" }
+          - { offset: 2, length: 1, name: "command_type", type: "uint8", role: "framing" }
+          - { offset: 3, length: 1, name: "sub_type", type: "uint8", role: "framing" }
+          - { offset: 4, length: 1, name: "firmware_major", type: "uint8", role: "identity" }
+          - { offset: 5, length: 1, name: "firmware_minor", type: "uint8", role: "identity" }
+          - offset: 6
+            length: 1
+            name: "screen_on"
+            type: "uint8"
+            values: { 0: "off", 1: "on" }
+          # Height x width. For codes with a hex digit 8 (0x81-0x83) the vendor
+          # app asks the user to choose the size.
+          - offset: 7
+            length: 1
+            name: "screen_type"
+            type: "uint8"
+            role: "identity"
+            values: { 1: "16x16", 2: "8x32", 3: "32x32", 4: "64x64", 6: "24x48", 7: "16x32", 11: "16x64", 12: "16x48" }
+          - offset: 8
+            length: 1
+            name: "password_set"
+            type: "uint8"
+            values: { 0: "no", 1: "yes" }
 
 entities:
   - platform: "light"
@@ -690,7 +896,41 @@ protocol_details:
       command:
         applies_to: "the short commands"
         values: { 0: "refused", 1: "accepted" }
-        notes: "Accepted means the panel understood the bytes, not that anything changed. set_time sends no such reply."
+        notes: "Accepted means the panel understood the bytes, not that anything changed. On the captured 32x32 panel, set_time is answered by the nine-byte device-info frame instead (the format on 0xFA03)."
+  music_sync:
+    verification: "reported"
+    stop: "06 00 00 02 00 00"
+    notes: >
+      Captured music frames are 06 00 00 02 AA BB, with AA from 1 to 7 and BB
+      from 3 to 5, both changing constantly. Their meaning is not established,
+      so no start command is declared. The author of
+      derkalle4/python3-idotmatrix-library reports that the dancing figure moves
+      only while AA keeps changing.
+  firmware_transfer:
+    verification: "reported"
+    basis: "Static analysis of the vendor app. Not captured, and not run by this project."
+    characteristic: "0000fa02-0000-1000-8000-00805f9b34fb"
+    start_frame:
+      bytes: "0d 00 00 c0, then the fields below"
+      fields:
+        block_count: { offset: 4, length: 1 }
+        file_crc32: { offset: 5, length: 4, endianness: "little", note: "zlib CRC-32 of the whole file" }
+        file_length: { offset: 9, length: 4, endianness: "little" }
+      accepted_replies: ["05 00 00 c0 01", "05 00 02 c0 01"]
+    block_frame:
+      header_bytes: 13
+      max_payload_bytes: 4096
+      fields:
+        frame_length: { offset: 0, length: 2, endianness: "little", note: "header included" }
+        command: { offset: 2, length: 2, note: "01 c0" }
+        block_index: { offset: 4, length: 1, note: "from 0" }
+        block_crc32: { offset: 5, length: 4, endianness: "little", note: "zlib CRC-32 of this block's payload" }
+        block_length: { offset: 9, length: 4, endianness: "little", note: "payload bytes in this block" }
+      reply: "05 00 01 c0, then a status byte"
+      reply_status: { 0: "error", 1: "send the next block", 3: "done" }
+    notes: >
+      A wrong or interrupted image may leave the panel unusable, and no recovery
+      path is known.
   raw_rgb_upload:
     verification: "reported"
     header_bytes: 9
@@ -733,6 +973,9 @@ remaining_unknowns:
   - "Static-image (type 2) header bytes 13-15 are read from the vendor app's image builder, which mirrors its GIF builder; no public capture of a type-2 upload exists to confirm the device honours display_seconds for stills. The public PNG path (derkalle4 image.py, Homey §4.16) uses the nine-byte DIY header after enter_diy_mode instead."
   - "Whether the device accepts material_type values other than 12 and 13 is untested. The app sends those two for pictures, and 14 and up for saved phrases."
   - "Raw RGB frames on panels other than 32x32."
+  - "Whether a password-locked panel accepts the reset command before the password is verified, and which commands it refuses while locked."
+  - "What the two changing bytes of the music-sync frame mean, and which frame starts it."
+  - "What the panel does after the last firmware block, and whether an interrupted transfer can be recovered."
 
 helpful_urls:
   - title: "adriantukendorf/iDotMatrix-HomeAssistant (HACS)"
@@ -742,4 +985,4 @@ helpful_urls:
     url: "https://github.com/derkalle4/python3-idotmatrix-client"
     kind: "implementation"
     description: >
-      No vendor manual is published anywhere that resolves — iDotMatrix ship a QR code to an app and nothing else. This reverse-engineered client is the working documentation for the protocol.
+      This reverse-engineered client is the working documentation for the protocol.

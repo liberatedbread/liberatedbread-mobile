@@ -19,7 +19,7 @@ interface Neato documented in its programmer's manual for the XV and Botvac
 lines. It is not on Wi-Fi. You reach it with a wire: either an **ESP32 bridge
 soldered or plugged onto the debug header** (permanent, makes the robot
 network-controllable) or a **USB cable** from a laptop to the port under the
-dust bin (good for diagnostics). Two open-source bridges do this today:
+dust bin (micro-USB on D3–D7; good for diagnostics). Two open-source bridges do this today:
 
 - **OpenNeato** (MIT, D3–D7): local web UI at `neato.local`, manual drive
   with a live LIDAR view, a 7-day scheduler and cleaning history.
@@ -42,9 +42,9 @@ debug console is password-locked, so neither bridge works on them.
 |----------|-------|
 | Models | Botvac Connected (905-0249, 905-0317), D3 / D3 Pro, D4, D5, D6, D7 Connected |
 | Firmware | Botvac Connected 2.2.x; D3–D7 4.x, last stock release 4.5.3 build 189 (4.6.0 also reported) |
-| Radio | Wi-Fi 2.4 GHz (the D4 guide specifies channels 1–11) |
+| Radio | Wi-Fi 2.4 GHz only on D3/D5; 2.4 and 5 GHz on D7 (5 GHz channels 36, 40, 44, 48). The D4 guide specifies channels 1–11 |
 | Control console | ASCII text over UART, 115200 baud, 8N1, 3.3 V supply on the header |
-| Console connectors | 4-pin JST-XH debug header on the main board, behind the bumper (D3–D7); solder pads on the right side (Botvac Connected); USB port under the dust bin |
+| Console connectors | 4-pin JST-XH debug header on the main board, behind the bumper (D3–D7); solder pads on the right side (Botvac Connected); USB port under the dust bin (micro-USB on D3–D7) |
 | Category | `robot` |
 | Companion app | Neato (`com.neatorobotics.android`) — no longer works |
 
@@ -72,14 +72,30 @@ open the serial device at 115200 (`screen /dev/ttyUSB0 115200`) and type
 `GetVersion`. On the last stock D3–D7 release the `Software` row reads
 4,5,3,189.
 
-**Factory reset: not established.** The user guide's "Reset" is a power
-cycle. Take the robot off its base, hold Start for 15 seconds until every
-light goes out, then press Start again. That clears a hung state but not
-settings or Wi-Fi. `RestoreDefaults` on the console resets user settings on
+**Power cycle.** What the user guides call a "Reset" is only a power cycle:
+it clears a hung state but not settings or Wi-Fi. Take the robot off its base
+and hold Start *alone* until every light goes out.
+
+| Model | Hold Start for | Then |
+|-------|----------------|------|
+| D3, D5 | 10 seconds | Press Start again |
+| D4, D7 | 15 seconds | Press Start again |
+| Botvac Connected | 15 seconds | It turns itself back on |
+| D6 | Not checked (no guide available) | |
+
+**Factory reset: documented for D3 and D5 only.** Hold Start *and* the right
+side of the bumper for 10 seconds until the robot turns off, then press Start
+again. The INFO LED blinks slowly blue, which means pairing mode. Neato's
+guide says this reverts the robot to factory settings and the originally
+installed software; it doesn't list what is cleared. Think before doing it:
+the app that put the robot back on Wi-Fi is dead, and the firmware may go back
+to an older release. This project hasn't tried it.
+
+No equivalent button sequence is established for D4, D6, D7 or the Botvac
+Connected. `RestoreDefaults` on the console resets user settings on
 the generation the programmer's manual describes, but nothing says what it
-clears on 4.x firmware. No source this project can still read confirms a
-button sequence that wipes the stored Wi-Fi network; the vendor support site
-now requires a login.
+clears on 4.x firmware. Neato's own PDF host no longer resolves; its guides
+were read from archived copies.
 
 **Rebinding to a new network.** The console doesn't use the robot's Wi-Fi, and
 the ESP32 bridge is re-provisioned through its own firmware. Moving the
@@ -115,8 +131,12 @@ anyone holding the wire can produce it.
   response.
 - Unsupported commands answer `Unknown Cmd`. There's no checksum and no
   request id, so keep one command in flight. OpenNeato waits 3 s for the
-  terminator and leaves 50 ms between commands. `GetLDSScan` is about 5 KB,
-  so use a receive buffer of at least 4 KB.
+  terminator and leaves 50 ms between commands.
+- Keep accumulating across reads until the `0x1a` arrives. Allow at least
+  8 KiB, and more for `GetLDSScan`: it is about 5 KB, so one 4096-byte read is
+  not a whole response.
+- Look values up by row and column label, never by position. Neato's manual
+  says rows and columns may be added or reordered between releases.
 
 ### Two generations
 

@@ -2,7 +2,9 @@
 # Copyright 2026 Pigs Can Fly Labs LLC
 # SPDX-License-Identifier: Apache-2.0
 #
-# Sources (all public; clean-room — derived facts only, no vendor firmware or app code):
+# Sources (all public; clean-room — derived facts only). No vendor code is
+# reproduced; the provisioning commands and the ID type codes were derived from
+# static analysis of the vendor's Android app, and everything else from:
 #   - JuiceRescue/juicepassproxy (Apache-2.0): juicebox_message.py, juicebox_crc.py,
 #     juicebox_telnet.py, juicebox_udpcupdater.py, test_message.py, README.MD
 #   - philipkocanda/juicebox-protocol (MIT; archived): the CMD grammar and hash
@@ -15,6 +17,8 @@
 #     stream_close, save, reboot, network_lookup)
 #   - Enel X "Next Gen JuiceBox" user manual (32A/40A/48A) and the 2019
 #     JuiceBox user manual — Wi-Fi setup AP, setup page, LED table
+#   - Enel X security bulletin 04/2026 (JuiceBox 2.01, CVE-2026-0778), the 2020
+#     commercial JuiceBox Pro manual and the 2019 JuiceBox Pro 32 C EU datasheet
 #   - Electrek, 2024-10-02: Enel X Way North America shutdown announcement
 
 device:
@@ -24,7 +28,7 @@ device:
   testing:
     status: untested
     notes: >
-      Not driven against hardware by this project. Every frame below is
+      Not driven against hardware by this project. Every UDP frame below is
       generated from the hash rule transcribed from juicepassproxy, and the
       transcription reproduces that project's own published vectors (CMD
       frames captured from the Enel X servers and telemetry with the unit ID
@@ -62,8 +66,9 @@ device:
     "v08", on a new server juicenet-udp-prod4-exw.enelx.com:9004) Enel X's
     directory server began telling some units to encrypt their UDP. The
     cipher is unknown. A unit that boots without reaching
-    directory-api.emotorwerks.com stays on the plaintext v09u / v07
-    protocol, which is one more reason the DNS-override route is first.
+    directory-api.emotorwerks.com usually stays on, or falls back to, the
+    plaintext v09u / v07 protocol, which is one more reason the DNS-override
+    route is first.
 
     Generation 1 units (metal four-screw chassis, 2016-2019, ZentriOS,
     protocol v07) and generation 2 units (plastic chassis, 2020 on, Gecko OS
@@ -111,9 +116,10 @@ device:
       is a UDP CLIENT. TCP 2000 is the Wi-Fi module's telnet console, which
       is how a unit's UDP target is read and re-pointed; it answers on
       generation 1 units and on generation 2 units whose firmware has it
-      enabled (firmware 1.0.69 ships with it off and re-disables it). The
-      28-digit unit ID that leads every datagram is printed above the
-      serial number on the enclosure label.
+      enabled (on in 1.0.46; off from 1.0.47 on the JuiceBox 2.01 (40A),
+      per Enel X's April 2026 security bulletin; 1.0.69 ships with it off
+      and re-disables it). The unit ID that leads every datagram, usually
+      28 digits, is printed above the serial number on the enclosure label.
 
   discovery:
     none: >
@@ -121,18 +127,31 @@ device:
       answers no request. It is the one that connects: it resolves its
       configured server name and streams UDP datagrams to it. A receiving
       host therefore learns the charger's LAN address from the source of
-      the first datagram and its identity from the 28-digit ID the datagram
+      the first datagram and its identity from the unit ID the datagram
       begins with. There is nothing to scan for; a client is "discovered
       by" the charger once one of the setup routes has pointed the stream
       at it. (On generation 1, TCP 2000 answering a telnet connection is a
       usable probe for "is this a JuiceBox", but it is not advertised.)
+      Generation 2 units that have Bluetooth can also be provisioned over
+      BLE, but the name they advertise is not recorded, so no scan matcher
+      is given.
     identity:
       stable_keys: ["serial"]
       display: "serial"
       notes: >
-        `serial` is the 28-digit unit ID that opens every datagram (the
-        `JuiceBox ID` the app showed). The LAN address is DHCP-assigned
-        and may change; key on the ID.
+        `serial` is the unit ID that opens every datagram (the
+        `JuiceBox ID` the app showed): usually 28 decimal digits, but accept
+        any digit string up to the ':'. The vendor app's label scanner also
+        takes a 9-digit form, not yet seen in a datagram. The LAN address
+        is DHCP-assigned and may change; key on the ID.
+
+        The vendor app reads digits 23-24 of a long ID as a type code: 01
+        and 04 Pro 40, 24 Pro 40 US, 08 Pro 75, 10 Green, 26 Pro 32 EU, 27
+        Pro 32 CA, 99 Classic. Treat it as a hint only (reported, static
+        analysis): the list is incomplete, at least one real v09e unit
+        carries a code that is not in it, and it must never be used to
+        pick a current limit. Use the reported rating `m` and the
+        circuit's own rating for that.
     static_ip_required: true
 
   setup:
@@ -143,7 +162,8 @@ device:
       charger is on the Wi-Fi network, and its UDP stream points at that
       host instead of at Enel X. Each method below is one route to the
       second state and begins with the first as a stage, because a unit
-      bought second-hand or moved house needs it too. Pick ONE method.
+      bought second-hand or moved house needs it too. Pick ONE method. The
+      Bluetooth entry differs only in how the first state is reached.
 
       Ordering: the DNS override is first because almost any home DNS
       server (router, Pi-hole, AdGuard) can do it, it survives reboots, and
@@ -156,9 +176,10 @@ device:
       it, and it does nothing to stop the directory server enabling
       encryption.
 
-      All three are "medium": juicepassproxy's users run them daily and the
-      project's README and wiki describe them, but nothing here was replayed
-      by this project.
+      The three re-pointing routes are "medium": juicepassproxy's users run
+      them daily and the project's README and wiki describe them, but
+      nothing here was replayed by this project. The Bluetooth exchange
+      rests on static analysis alone.
     methods:
       - type: "none"
         name: "DNS override of the Enel X server name"
@@ -174,7 +195,11 @@ device:
           charger keeps sending to the same port it always did (8042 on the
           fallback name, 8047 or 9004 on the production names), so the LAN
           host listens on that port. Both the charger and the host should
-          hold fixed LAN addresses.
+          hold fixed LAN addresses. Fallback to plaintext with the directory
+          blocked is not uniform: some units needed several reboots, and one
+          generation 1 unit on v08 was reported to reboot-loop while
+          blocked. If that happens, remove the block (a suggestion; nobody
+          has recorded that it cures the loop).
         stages:
           - type: "softap_http"
             name: "Charger onto Wi-Fi (skip if already joined)"
@@ -216,7 +241,7 @@ device:
                 actor: "user"
               - action: "Listen on UDP at the port from the UDPC line and power-cycle the charger."
                 actor: "client"
-                expect: "Within a minute of boot, DBG boot lines and then a status datagram (`<28-digit id>:v09u,...!XXX:` or `:v07,...`) arrive from the charger's address."
+                expect: "Within a minute of boot, DBG boot lines and then a status datagram (`<id>:v09u,...!XXX:` or `:v07,...`) arrive from the charger's address. A unit that was already encrypted may need several reboots."
                 timeout_seconds: 180
               - action: "Reply to every status datagram with a CMD line (see commands.set_online_current) within a few seconds; a unit that hears no reply for about five minutes falls back to its offline limit and some firmware then stops reporting the online value."
                 actor: "client"
@@ -234,7 +259,10 @@ device:
           traffic, not just UDP. Needs a router with dst-nat rules (MikroTik,
           OpenWrt, pfSense); the juicepassproxy README has a MikroTik
           example. Fixed LAN addresses for both ends are required because
-          the rules name them.
+          the rules name them. As with the DNS route, a blocked unit may
+          need several reboots to fall back to plaintext, and one generation
+          1 v08 unit was reported to reboot-loop while blocked; if that
+          happens, remove the block (suggested, not proven to cure it).
         stages:
           - type: "softap_http"
             name: "Charger onto Wi-Fi (skip if already joined)"
@@ -274,7 +302,9 @@ device:
           The Wi-Fi module's own command console is told to open its UDP
           client stream to the LAN host. Works on generation 1 units and on
           generation 2 units whose firmware leaves telnet enabled (1.0.46
-          does; 1.0.69 ships it disabled and re-disables it). The change made
+          does; 1.0.47, the April 2026 security fix for the JuiceBox 2.01
+          (40A), disables it, and 1.0.69 ships it disabled and re-disables
+          it). The change made
           with `udpc` lasts until the firmware re-opens the stream — the
           Home Assistant thread saw it revert to the Enel X server within
           one to two and a half minutes, and it does not survive a reboot
@@ -318,6 +348,60 @@ device:
                 expect: "`list` now shows a UDPC line naming the LAN host; status datagrams begin arriving at the client."
               - action: "Repeat the check every 30 s or so and re-apply when the UDPC line reverts. To make it permanent instead: `set udp.client.remote_host <lan-host>`, `set udp.client.remote_port <port>`, `save`, `reboot` — knowing that some units then could not be restored."
                 actor: "client"
+      - type: "ble_provisioning"
+        name: "Bluetooth Wi-Fi setup, then re-point (generation 2)"
+        role: "alternative"
+        verified: false
+        description: >
+          For generation 2 units that have Bluetooth; not all of them do.
+          Bluetooth replaces only the setup-AP stage: it puts the charger on
+          Wi-Fi and cannot read or set the charging current, so the UDP
+          stream still has to be re-pointed by one of the routes above. The
+          exchange was read out of the vendor's Android app and has not been
+          replayed. Two Enel X manuals confirm that Bluetooth setup exists
+          and require firmware 1.0.46 or later for it, but they use a
+          different vendor app and so do not confirm these frames.
+        stages:
+          - type: "ble_provisioning"
+            name: "Charger onto Wi-Fi over Bluetooth"
+            verified: false
+            description: >
+              JSON objects over the Nordic UART service, no bonding. Framing,
+              replies and the full command list are in
+              protocol_details.ble_provisioning. The advertised name is not
+              known, so the user has to pick the charger from the scan list;
+              confirm the choice by finding the service and reading the ID.
+            ble:
+              protocol: "Newline-terminated JSON over the Nordic UART service"
+              service_uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+              write_characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+              read_characteristic: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+              pairing_required: false
+            steps:
+              - action: "Connect to the charger, check that the Nordic UART service is present and subscribe to 6e400003 notifications."
+                actor: "client"
+              - action: "Send {\"get\":\"JNetID\"} and compare `id` in the reply with the ID on the enclosure label."
+                actor: "client"
+                expect: "`resp` is 0 or \"ok\" and `id` is this charger's unit ID."
+                timeout_seconds: 15
+              - action: "Send {\"get\":\"scan\"} and let the user pick a network from `ssids`."
+                actor: "client"
+                timeout_seconds: 15
+              - action: "Set the clock with {\"set\":\"time.rtc\",\"data\":\"<unix seconds>\"}; `data` is a string."
+                actor: "client"
+                timeout_seconds: 15
+              - action: "Send {\"set\":\"network\",\"ssid\":\"<ssid>\",\"pass\":\"<passphrase>\"}; omit `pass` for an open network. Do not follow it with {\"set\":\"ota\"} as the vendor app does: that starts a firmware check, which may install a version that disables telnet."
+                actor: "client"
+                expect: "`resp` is 0 or \"ok\"; the charger then joins the network."
+                timeout_seconds: 15
+          - type: "none"
+            name: "Point the UDP stream at the LAN host"
+            verified: false
+            description: "Exactly the second stage of the DNS override, router redirect or telnet method above; pick one."
+            steps:
+              - action: "Reserve the charger's DHCP address, then follow the re-pointing stage of one of the other methods."
+                actor: "user"
+                expect: "Status datagrams arrive at the LAN host."
     factory_reset:
       applicable: "unknown"
       confidence: low
@@ -350,7 +434,7 @@ device:
         - "Home Wi-Fi SSID and passphrase (module variables wlan.ssid / wlan.passkey)"
         - "UDP server host and port (udp.client.remote_host / remote_port; shown by `list`)"
         - "Offline charging-current limit (EEPROM; set by the CMD `M` field)"
-        - "28-digit unit ID and the firmware's energy counters"
+        - "Unit ID (usually 28 digits) and the firmware's energy counters"
       issued_to_client: []
       notes: >
         The setup page is plain HTTP on the charger's own access point, which
@@ -397,9 +481,9 @@ device:
       console on TCP 2000 has no login. The whole gate is network position —
       being the host the charger sends to. Basis: juicepassproxy, which
       runs exactly this against units in daily use. The one thing that does
-      shut a client out is the encrypted v09e / v08 protocol, whose key
-      came from Enel X's directory and keys service; that cloud is gone, so
-      a unit that never reaches directory-api.emotorwerks.com stays on the
+      shut a client out is the encrypted v09e / v08 protocol, whose cipher
+      and key source are unknown; a unit that never reaches
+      directory-api.emotorwerks.com usually stays on, or falls back to, the
       open plaintext protocol (protocol_details.encrypted_variants).
 
   variants:
@@ -409,15 +493,21 @@ device:
         to 8.17, ZentriOS WZ Wi-Fi module; firmware strings begin
         EMWERK-JB_1_1 (ZAP) or EMWERK-JB814. Protocol v07, encrypted
         variant v08. Telnet console on TCP 2000 answers. Does not report the
-        offline limit (`C`) in telemetry; two-digit amperes in CMD.
+        offline limit (`C`) in telemetry; two-digit amperes in CMD. The
+        European JuiceBox Pro 32 C is rated 32 A, 7 kW on one phase (230 V)
+        or 22 kW on three phases (400 V); three-phase 32 A units were also
+        sold in Brazil.
     - model: "JuiceBox 32 / 40 / 48 (generation 2, Next Gen)"
       description: >
         2020 on, plastic chassis, PCB 9.x, Gecko OS on a Silicon Labs
-        WGM160P; firmware strings begin EMWERK-JB201 (1.0.46 common, 1.0.69
-        latest). Protocol v09u, encrypted variant v09e. Reports both limits
+        WGM160P; firmware strings begin EMWERK-JB201 (EMWERK-JB201-1.0.46
+        common; EMWERK-JB201_V2-1.0.69 also seen). Protocol v09u, encrypted variant v09e. Reports both limits
         and the rating; four-digit online / three-digit offline amperes in
-        CMD. Telnet is enabled on 1.0.46 and disabled (and re-disabled after
-        enabling) on 1.0.69.
+        CMD. Some units also have Bluetooth, usable for Wi-Fi setup only.
+        Telnet is enabled on 1.0.46 and disabled (and re-disabled after
+        enabling) on 1.0.69. On the JuiceBox 2.01 (40A) it is also disabled
+        from 1.0.47, which Enel X says it pushed to every such unit
+        connected to the internet; the bulletin names no other model.
 
 protocol_handler: "juicenet_udp"
 
@@ -426,14 +516,19 @@ protocol_details:
     direction: "The charger is the UDP client. It streams status lines to one configured host:port and expects a CMD line back for each; a LAN client is a UDP server that answers from the port the datagram arrived on."
     ports_seen: "8042 (jbv1.emotorwerks.com, the hard-coded fallback), 8043, 8047 (juicenet-udp-prod3-usa.enelx.com, generation 2 production), 9004 (juicenet-udp-prod4-exw.enelx.com, from 2024-11). Any port works; the unit sends to whatever the directory server or the console told it."
     directory_server: >
-      At boot the unit fetches https://directory-api.emotorwerks.com/v1/profiles/juicebox/<28-digit id>/
-      and takes from the JSON reply its UDP endpoint (`jb_udp`, host:port) and an `encrypt` flag;
-      with no reply it uses jbv1.emotorwerks.com:8042. The names still resolve in 2026-10 but the
-      servers no longer run the service. Blocking this lookup is what keeps a unit on the plaintext
-      protocol.
+      At boot the unit fetches https://directory-api.emotorwerks.com/v1/profiles/juicebox/<unit id>/
+      and gets a JSON reply carrying its UDP endpoint and an `encrypt` flag. Two replies are
+      published. Both give the endpoint as `device_udp_endpoint` (host:port); one repeats the same
+      value as `jb_udp` and adds `jnpv` 9, the other (Brazil, 2024-11) has neither. Which of the two
+      endpoint keys the firmware reads is not known. `encrypt` appears once as a boolean and once as
+      a string, and is false in both, so no reply that turns encryption on has been published.
+      `device_https_endpoint` and other service URLs also appear.
+      With no reply the unit uses jbv1.emotorwerks.com:8042. The names still resolve in 2026-10 but the
+      servers no longer run the service. Blocking this lookup is what keeps most units on the
+      plaintext protocol (see encrypted_variants.recovery for the exceptions).
     cadence: "A status line every ~9-10 s while charging (field t = 09), every ~30 s otherwise (t = 29/30). Replies arrive from the real servers 3-6 s after each line. A unit that hears nothing for about five minutes applies its offline limit; generation 1 firmware takes about six minutes after boot before it reports a settled online limit."
     encoding: "7-bit ASCII. One datagram per line; no length prefix. A status line ends in ':' and a CMD line in '$'."
-    status_grammar: "<id>:v<ver>[,<letter><value>]...!<crc>:  — <id> is 28 decimal digits; <ver> is 07, 09u (plaintext) or 08, 09e (encrypted); each field is one letter (case significant) followed by a decimal integer, possibly negative, zero-padded to a width that depends on firmware; fields are comma-separated and their ORDER AND PRESENCE VARY — parse by letter, never by position."
+    status_grammar: "<id>:v<ver>[,<letter><value>]...!<crc>:  — <id> is usually 28 decimal digits, but accept any digit string up to the ':'; <ver> is 07, 09u (plaintext) or 08, 09e (encrypted); each field is one letter (case significant) followed by a decimal integer, possibly negative, zero-padded to a width that depends on firmware; fields are comma-separated and their ORDER AND PRESENCE VARY — parse by letter, never by position."
     legacy_grammar: "<id>:<letter><value>,...:  — pre-v07 firmware sends no version tag and no CRC (e.g. `<id>:V247,L11097,S0,T34,E14,i84,e1,t30:`); V is then whole volts and a repeated E occurs. Accepted by juicepassproxy as the 'old' format."
     debug_grammar: "<id>:DBG,<LVL>:<text>:  — LVL is NFO, WRN or ERR; no CRC. Sent at boot (`NFO:BOT:<firmware string>`, e.g. BOT:EMWERK-JB201-1.0.46, ...) and on faults; `ERR:Miss CRC '<cmd>'` is the unit rejecting a CMD without a hash."
     command_grammar: "CMD<d><HHMM>A<online>M<offline>C<code>S<counter>!<crc>$  — d: weekday 0 = Sunday .. 6 = Saturday; HHMM: local time, 24 h, four digits; A: online (while-connected) current limit in whole amperes; M: offline (fallback, EEPROM) limit in whole amperes; C: three-digit code, 006 / 008 / 242 / 244 seen from the servers, meaning unknown, 006 is what juicepassproxy sends; S: three-digit message counter 001-999 wrapping to 001; crc: three base-35 characters over everything before '!'."
@@ -463,12 +558,19 @@ protocol_details:
     description: >
       A datagram whose version tag is `v09e` (generation 2, first seen June 2024) or `v08` (generation
       1, first seen 2024-11-14, together with a move to juicenet-udp-prod4-exw.enelx.com:9004) has a
-      readable 28-digit ID and tag followed by binary. The directory server's reply switches a unit
+      readable unit ID and tag followed by binary. The directory server's reply switches a unit
       into this mode (the unit's debug log then shows `DirSvc encrypt 1`); the firmware boot line
-      `FW Init.ENC.Y/...` shows the capability. The cipher and key exchange are not known; a `keys`
-      endpoint on Enel X's API handed the unit a 64-hex-character key with a one-year expiry. A
+      `FW Init.ENC.Y/...` shows the capability. The cipher and key exchange are not known. One owner
+      reported an older unit, running plain v07 at the time, fetching a 64-hex-character value with
+      about a one-year expiry from a per-unit `keys` path on the device HTTPS host; a link between
+      that value and v08 / v09e encryption is unproven. A
       variant `v08L` tag was also seen. juicepassproxy recognises these frames and discards them.
-    recovery: "Cut the unit's internet access (at minimum directory-api.emotorwerks.com over HTTPS) and power-cycle it; units then came back on v09u / v07. One generation 1 unit stayed on v08 across reboots until re-pointed over telnet, and on v07 afterwards ignored CMD current changes — not understood."
+    v09e_status_layout: >
+      For recognition only (reported). The v09e status datagrams seen are 192 bytes: a 33-byte ASCII
+      header (28-digit ID, ':', `v09e`), then 6 bytes that were constant across the frames seen from
+      one unit and differed between units (meaning unknown), then 153 opaque bytes. No lengths are
+      established for v08, nor for the server's replies.
+    recovery: "Cut the unit's internet access (at minimum directory-api.emotorwerks.com over HTTPS) and power-cycle it; units then came back on v09u / v07. Fallback is not uniform: some units needed several reboots, and one generation 1 v08 unit was reported to reboot-loop while blocked. If that happens, remove the block (suggested, not proven to cure it). One generation 1 unit stayed on v08 across reboots until re-pointed over telnet, and on v07 afterwards ignored CMD current changes — not understood."
   console:
     port: "TCP 2000, no authentication, line-oriented, prompt `>`"
     commands:
@@ -480,18 +582,114 @@ protocol_details:
       - "save — writes all variables to flash; reboot — restarts the module"
       - "get <variable> / get all — read a variable or every variable (network configuration included; `get all` also shows the firmware string)"
       - "network_lookup <name> (nlo) — resolve a name through the module's DNS, which is how to confirm a DNS override took"
-    caveats: "`udpc` without `save` reverts within minutes or at reboot; `save` has been reported to leave units unable to return to the Enel X target (juicepassproxy issue #96), so the project re-applies rather than saves. Generation 2 firmware 1.0.69 disables telnet and re-disables it after it is enabled."
+    caveats: "`udpc` without `save` reverts within minutes or at reboot; `save` has been reported to leave units unable to return to the Enel X target (juicepassproxy issue #96), so the project re-applies rather than saves. Generation 2 firmware 1.0.69 disables telnet and re-disables it after it is enabled. Firmware 1.0.47 for the JuiceBox 2.01 (40A) also disables it: Enel X's April 2026 bulletin (CVE-2026-0778 / ZDI-26-041) treats this unauthenticated console as a remote-code-execution hole open to anyone on the LAN, and says the fix was pushed to all such units connected to the internet. How 1.0.47 relates to the separate JB201_V2 1.0.69 image is not established."
+  setup_ap_commands:
+    description: >
+      The module's command shell over HTTP, on the charger's own setup access point only
+      (http://10.10.10.1/command/). This is the route the vendor's Android app used to put a charger
+      on Wi-Fi; it is not a record of what the web form submits. Derived by static analysis of that
+      app (reported, not replayed). Generation 1 is the likely target, not a proven one: the app does
+      not check the generation, and it looks only for JuiceBox- / JuiceNet- names, not EXW-.
+    transport: "The app sent the read commands as GET /command/<url-encoded command> and the rest as POST /command/ with {\"flags\":0,\"command\":\"<command>\"}; see http_endpoints for both envelopes and the reply."
+    read_commands:
+      - "version — firmware version string"
+      - "get system.version — module OS version"
+      - "get email.name_address — returns the charger's unit ID, despite the name"
+      - "wlan_scan -v — nearby networks as text, one per line: `# <n> <channel> <rssi dBm> <bssid> <rate> <security> <mode> <ssid length> <ssid>`"
+    verify_command: >
+      Optional credential check before storing: `nve wifi "<ssid>" <bssid> <channel>` for an open
+      network, or `nve wifi "<ssid>" <bssid> <channel> <security> <key>` otherwise. <security> is 1
+      WEP, 2 WPA-AES, 3 WPA-TKIP, 4 WPA2-AES, 5 WPA2-Mixed, 6 WPA2-TKIP. <key> is the raw key for WEP;
+      for the WPA types it is the 32-byte PBKDF2-HMAC-SHA1 of the passphrase (salt = the SSID in
+      UTF-8, 4096 iterations) as 64 lower-case hex digits, e.g. passphrase `password` on SSID `IEEE`
+      gives f42c6fc52df0ebef9ebb4b90b38a5f902e83fe1b135a70e23aed762e9710a12e. The reply contains
+      `Success` when the network accepted it.
+    store_sequence:
+      - "set wl s \"<ssid>\""
+      - "set wl p \"<passphrase>\" — the plain passphrase, not the derived key; skip for an open network"
+      - "set wl o e 1 — join automatically"
+      - "save"
+      - "reboot"
+    avoid: "`ota` and `dfuu -i wlan --multi` start a firmware update, which may install a version that disables telnet."
+  ble_provisioning:
+    description: >
+      Wi-Fi setup over Bluetooth on generation 2 units that have it. Provisioning only: there is no
+      charging-current command. Derived by static analysis of the vendor's Android app (reported, not
+      replayed).
+    service_uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+    write_characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+    notify_characteristic: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+    bonding: "none"
+    request_framing: "One UTF-8 JSON object, written in chunks of at most 20 bytes, then a separate one-byte write of `\\n` (0x0A)."
+    reply_framing: "Notifications on 6e400003; the app also reads the same characteristic after each notification. Concatenate the chunks until one that is exactly `\\n`, then parse the result as JSON. The app waits up to 15 s."
+    success: "`resp` is the integer 0 or the string \"ok\" (any case); any other value is an error."
+    commands:
+      - "{\"get\":\"JNetID\"} — reply `id`: the unit ID"
+      - "{\"get\":\"scan\"} — reply `ssids`: an array of objects with `ssid`, `rssi` (dBm) and `security`"
+      - "{\"set\":\"time.rtc\",\"data\":\"<unix seconds>\"} — sets the clock; `data` is a string"
+      - "{\"set\":\"network\",\"ssid\":\"<ssid>\",\"pass\":\"<passphrase>\"} — stores the network; omit `pass` for an open one"
+      - "{\"check\":\"network\",\"ssid\":\"<ssid>\",\"pass\":\"<passphrase>\"} — tests credentials; present in the app but unused by its setup flow"
+      - "{\"get\":\"owned\"} — reply `owned`, a boolean; also unused by the setup flow"
+    side_effects: "Despite its verb, {\"get\":\"reboot\"} reboots the charger. {\"set\":\"ota\"} starts a firmware check, which may install a version that disables telnet."
 
 http_endpoints:
   - method: "GET"
-    path: "/"
-    status: "placeholder"
-    name: "Local API Placeholder"
+    path: "/command/{command}"
+    name: "Setup AP: read command"
+    status: "unverified"
     description: >
-      Placeholder only, to satisfy the schema's access-surface rule. The
-      protocol is ASCII lines over UDP, initiated by the charger (see
-      protocol_details.juicenet_udp); the only HTTP on the device is the
-      two-minute setup page on its own access point.
+      Runs one module command and returns its output. Answers only on the
+      charger's own setup access point, at http://10.10.10.1, during the
+      two minutes after power-up; there is no HTTP control surface on the
+      home network, where the protocol is ASCII lines over UDP
+      (protocol_details.juicenet_udp). `{command}` is the URL-encoded
+      command text, e.g. /command/wlan_scan%20-v. The commands are in
+      protocol_details.setup_ap_commands. From static analysis of the
+      vendor's app; not replayed.
+    advanced: true
+    advanced_reason: >
+      The path carries a raw module command. The app used this form only for
+      reads, but nothing shows the charger refusing others, such as `reboot`
+      or the firmware-update commands. Send only the read commands listed in
+      protocol_details.setup_ap_commands.
+    response_body: &setup_ap_reply
+      content_type: "application/json"
+      fields:
+        - name: "code"
+          type: "integer"
+          description: "0, 10, 11 or absent means success; anything else is a failure, with the reason in `response`."
+        - name: "response"
+          type: "string"
+          description: "The command's text output, or the error message."
+      example: '{"code":0,"response":"0910000000000000000000004242\r\n"}'
+  - method: "POST"
+    path: "/command/"
+    name: "Setup AP: write command"
+    status: "unverified"
+    description: >
+      Same shell and same limits as the GET form, with the command in a JSON
+      body. The vendor app used it for everything that changes state:
+      checking and storing Wi-Fi credentials, `save` and `reboot`, in the
+      order given in protocol_details.setup_ap_commands.
+    advanced: true
+    advanced_reason: >
+      Runs any module command, not only the Wi-Fi ones. `ota` and `dfuu -i
+      wlan --multi` start a firmware update that may disable telnet, and no
+      way back to the earlier firmware is documented; wrong Wi-Fi
+      credentials are recovered by power-cycling and repeating setup.
+    request_body:
+      content_type: "application/json"
+      fields:
+        - name: "flags"
+          type: "integer"
+          required: true
+          description: "Always 0."
+        - name: "command"
+          type: "string"
+          required: true
+          description: "The command text, unencoded apart from JSON escaping."
+      example: '{"flags":0,"command":"set wl s \"HomeNetwork\""}'
+    response_body: *setup_ap_reply
 
 payload_formats:
   StatusMessage:
@@ -505,7 +703,7 @@ payload_formats:
     fields:
       - name: "id"
         index: 0
-        description: "The 28-digit unit ID, before the ':' that separates it from the version tag in the first token (`<id>:v09u`)."
+        description: "The unit ID, usually 28 decimal digits (accept any digit string), before the ':' that separates it from the version tag in the first token (`<id>:v09u`)."
       - name: "v"
         description: "Protocol version tag in the first token: 07, 09u plaintext; 08, 09e encrypted (binary follows — stop parsing)."
       - name: "s"
@@ -579,9 +777,9 @@ payload_formats:
     parse_rules:
       - "Split the line at the first '!'. Everything before it is the payload the hash covers; after it come exactly three hash characters and a terminating ':'. Recompute the hash (protocol_details.crc) and drop the line if it differs."
       - "If the payload contains no '!' it is either a legacy (pre-v07) status line or a DBG line: a payload whose part after the first ':' begins with 'DBG,' is a debug line (see DebugMessage); otherwise parse it as a legacy status line with no hash."
-      - "The first token up to ':' is the 28-digit unit ID. After ':' comes the version tag `v07`/`v09u` (or `v08`/`v09e`: encrypted, stop). Then split on ',' and read each token as one letter plus a decimal integer, possibly with a leading '-'."
+      - "The first token up to ':' is the unit ID: usually 28 digits, but accept any digit string. After ':' comes the version tag `v07`/`v09u` (or `v08`/`v09e`: encrypted, stop). Then split on ',' and read each token as one letter plus a decimal integer, possibly with a leading '-'."
       - "A letter may repeat on the legacy format (E appears twice); keep the first occurrence."
-      - "Power is not on the wire: compute W = V(decoded) × A(decoded) when both are present."
+      - "Power is not on the wire: compute W = V(decoded) × A(decoded) when both are present. This is an apparent-power estimate: it ignores the power factor `p` and any three-phase multiplier, so it under-reads on three-phase units."
       - "Field order and presence vary with firmware and plug state. Never index by position; absent A, E, P, p mean no vehicle is plugged in."
     example: "0910000000000000000000004242:v09u,s001,F31,u00412974,V2400,L00004262804,S02,T28,M0024,C0040,m0040,t09,i23,e-0001,f5990,r99,b000,B0000000,P0,E0004501,A00161,p0996!ZYK:"
   StatusCode:
@@ -620,7 +818,7 @@ payload_formats:
   DebugMessage:
     description: "Unsolicited diagnostic line, no hash: `<id>:DBG,<LVL>:<text>:` with LVL in NFO / WRN / ERR."
     values:
-      "NFO:BOT:<firmware string>": "Boot banner; the string identifies generation and firmware (EMWERK-JB_1_1-1.4.0.28, ZentriOS-WZ-3.6.4.0 on generation 1; EMWERK-JB201-1.0.46, Gecko_OS-STANDARD-4.2.7, WGM160P on generation 2)."
+      "NFO:BOT:<firmware string>": "Boot banner; the string identifies generation and firmware (EMWERK-JB_1_1-1.4.0.28, ZentriOS-WZ-3.6.4.0 on generation 1; EMWERK-JB201-1.0.46 or EMWERK-JB201_V2-1.0.69, Gecko_OS-STANDARD-4.2.7, WGM160P on generation 2)."
       "NFO:BOT:FW Init.ENC.Y/...": "Boot capability line; ENC.Y means the firmware can run the encrypted protocol."
       "ERR:Miss CRC '<cmd>'": "A CMD line arrived without a valid hash and was ignored."
     example: "0910000000000000000000004242:DBG,NFO:BOT:EMWERK-JB201-1.0.46, Gecko_OS-STANDARD-4.2.7-11064, WGM160P:"
@@ -749,7 +947,7 @@ entities:
     name: "Charging Power"
     device_class: "power"
     unit: "W"
-    notes: "Not on the wire: decoded V × decoded A."
+    notes: "Not on the wire: decoded V × decoded A. An apparent-power estimate that ignores the power factor `p` and any three-phase multiplier, so it under-reads on three-phase units; use the energy fields for metering."
   - platform: "sensor"
     name: "Session Energy"
     device_class: "energy"
@@ -826,13 +1024,22 @@ evidence:
     units and scales are juicepassproxy's decoders; field meanings beyond
     those are the community's readings in issue #52 and are marked unknown
     where they are.
+  app_static_analysis: >
+    The vendor's Android app, EV JuiceNet 3.2.1913, was read statically in
+    2026-09. It has no LAN or UDP path to the charger; it yielded the
+    setup-AP command route, the Bluetooth provisioning exchange, the two ID
+    lengths and the incomplete ID type-code list. All of it is reported,
+    none replayed on a charger.
   open_questions: >
     The encrypted v09e / v08 cipher and key exchange; the meaning of CMD
     code C (006/008/242/244); the reporting-rate and "app is watching" bits
     FalconFour recalls in the reply; fields F, r, b, B, P, X, Y and
     negative `e`; whether a generation 1 unit that returned from v08 to v07
     accepts CMD current changes (one did not); what the setup page's form
-    submits (not captured — only the user-facing flow is documented).
+    submits (not captured — only the user-facing flow is documented, and
+    the setup-AP command route recorded here is the vendor app's, a separate
+    one); the name a generation 2 unit advertises over Bluetooth, and which
+    units have Bluetooth at all.
   artifacts:
     - type: "community_repo"
       artifact: "JuiceRescue/juicepassproxy (default branch, 2026-10-11)"
@@ -850,15 +1057,32 @@ evidence:
       artifact: "Next Gen JuiceBox User Manual (32A/40A/48A), 755-000215 Rev F"
       url: "https://support-emobility.enelx.com/content/dam/support-hub/canada-en/JuiceBox-Manual-JuiceBox-32A-40A-48A.pdf"
       description: "Setup AP names, GoElectric passphrase, 10.10.10.1 setup page, two-minute window, LED table; the 28-digit ID above the serial."
+    - type: "vendor_documentation"
+      artifact: "Enel X advisory on vulnerabilities, JuiceBox 2.01 (40A), April 2026 (CVE-2026-0778 / ZDI-26-041)"
+      url: "https://support-emobility.enelx.com/content/dam/support-hub/rest-of-europe/Juicebox-2.01-Security-Bulletin-04-2026.pdf"
+      description: "Unauthenticated telnet on TCP 2000 in firmware 1.0.46 and earlier; 1.0.47 disables it and was pushed to internet-connected units. Covers the 2.01 (40A) only."
+    - type: "vendor_documentation"
+      artifact: "JuiceBox Pro User Manual, commercial, 2020 release"
+      url: "https://support-emobility.enelx.com/content/dam/support-hub/usa/Commercial%20JuiceBox%20Manual%20(2020%20release)%20Welcome%20to%20JuiceBox%20Pro.pdf"
+      description: "Bluetooth configuration exists and requires firmware 1.0.46 or later (through a different vendor app)."
+    - type: "vendor_documentation"
+      artifact: "JuiceBox Pro 32 C datasheet, English, 2019-10-15"
+      url: "https://evcharging.enelx.com/images/pdf/europe/JuiceBox-PRO-32_C_ENELX_EN_datasheet-20191015.pdf"
+      obtained_via: "Internet Archive capture of 2020-10-30"
+      description: "European 32 A unit: 7 kW one-phase, 22 kW three-phase, 230/400 VAC."
+    - type: "static_analysis"
+      artifact: "EV JuiceNet for Android, package com.emotorwerks.juicebox, version 3.2.1913 (versionCode 3913)"
+      description: "Setup-AP commands, Bluetooth provisioning exchange, accepted ID lengths and ID type codes."
 
 remaining_unknowns:
-  - "The encrypted protocol (v09e on generation 2, v08 on generation 1, server juicenet-udp-prod4-exw.enelx.com:9004 from 2024-11) cannot be decoded; this spec only recognises it. A unit kept off the internet stays plaintext."
+  - "The encrypted protocol (v09e on generation 2, v08 on generation 1, server juicenet-udp-prod4-exw.enelx.com:9004 from 2024-11) cannot be decoded; this spec only recognises it. A unit kept off the internet usually stays plaintext, but fallback from encrypted mode is not uniform."
   - "CMD code C: 006, 008, 242 and 244 were all sent by the real servers; 006 works for setting current. Whether other values carry the faster-reporting or time-of-use bits is unknown."
   - "Status fields F, r, b, B, P, X, Y and the sign of e are unexplained; T is assumed to be an internal (board) temperature."
   - "Whether a unit respects an online limit above its offline limit varies by firmware; the wiring limit must be enforced by the client."
   - "No factory-reset procedure is documented for any JuiceBox; the Wi-Fi setup AP after power-up is the only documented way to change networks."
   - "Schema gap: the CMD hash is not one of the `auto` checksum roles and the weekday/HHMM fields come from the client's clock, so a generic consumer cannot render set_online_current / set_offline_current from the YAML alone; `protocol_handler: juicenet_udp` names the encoder it needs."
   - "The telnet variable abbreviations the wiki gives (`set ud c h`, `set ud c p`) are not confirmed against the module documentation; the full names udp.client.remote_host / remote_port are."
+  - "The setup-AP command route and the Bluetooth provisioning exchange come from static analysis only. The setup AP's command route is attributed to generation 1 as likely, not proven, and the Bluetooth advertised name is unknown."
   - "Not replayed on hardware by this project."
 
 helpful_urls:

@@ -32,7 +32,7 @@ laser): `GET /json` and `/json?live=false` returned the 120-second average,
 |----------|-------|
 | Setup required | No (to read a networked sensor) |
 | Method | `GET http://<ip>/json` |
-| Passphrase protection | device_encrypted (Wi-Fi via the `PurpleAir-XXXX` SoftAP + `/config`) |
+| Passphrase protection | Unknown (Wi-Fi via the `PurpleAir-XXXX` SoftAP + `/config`) |
 | Confidence | high (verified live) |
 
 ## Protocol Summary

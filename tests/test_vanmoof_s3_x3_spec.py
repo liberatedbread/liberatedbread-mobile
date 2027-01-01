@@ -42,6 +42,8 @@ def authentication_payload(challenge: bytes, user_key_id: int) -> bytes:
 def command_payload(challenge: bytes, command_data: bytes) -> bytes:
     if len(challenge) != 2:
         raise ValueError("challenge must be exactly two bytes")
+    if len(command_data) > 14:
+        raise ValueError("an ordinary write is exactly one 16-byte block")
     plaintext = challenge + command_data
     plaintext += bytes(-len(plaintext) % 16)
     return aes_ecb(plaintext)
@@ -120,10 +122,12 @@ def test_unlock_readback_rejects_locked_and_bounded_timeout() -> None:
 
 
 def test_zero_padding_never_adds_an_aligned_extra_block() -> None:
-    assert len(command_payload(b"\x01\x02", bytes(14))) == 16
-    assert len(command_payload(b"\x01\x02", bytes(15))) == 32
-    assert len(command_payload(b"\x01\x02", bytes(30))) == 32
-    assert len(command_payload(b"\x01\x02", bytes(31))) == 48
+    for length in (0, 1, 13, 14):
+        assert len(command_payload(b"\x01\x02", bytes(length))) == 16
+    # The bicycle accepts only 16-byte writes here, so nothing may spill over.
+    for length in (15, 30, 31):
+        with pytest.raises(ValueError, match="one 16-byte block"):
+            command_payload(b"\x01\x02", bytes(length))
 
 
 @pytest.mark.parametrize("challenge", [b"", b"\x00", b"\x00\x00\x00"])

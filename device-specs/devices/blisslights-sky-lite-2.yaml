@@ -95,6 +95,11 @@ device:
         Company 529 / 0x0211 and the short payload beginning 11 02 are candidate
         Telink mesh evidence only. They are deliberately not executable product
         matchers: other Telink products can share every scan-visible signal.
+        One third-party capture of one unit showed a six-byte payload after the
+        company ID: 11 02, then display-order BLE address octets 5, 4, 3, 2
+        (0-based). The vendor app also parses a second manufacturer structure
+        carrying status and mesh address, which that capture did not contain;
+        see protocol_details.candidate_filter.
     notes: >
       Do not identify on service 00010203-0405-0607-0809-0a0b0c0d1910, a
       Telink OUI, company 0x0211, or a factory/12-lowercase-hex local name.
@@ -384,6 +389,30 @@ protocol_details:
     bluetooth_company_id: 529
     bluetooth_company_id_hex: "0x0211"
     manufacturer_payload_prefix_hex: "11 02"
+    observed_manufacturer_payload:
+      length: 6
+      layout:
+        - {offset: 0, length: 2, name: "prefix", type: "bytes", hex: "11 02"}
+        - {offset: 2, length: 4, name: "address_octets", type: "bytes", notes: "BLE address octets 5, 4, 3, 2, counting the display-order address from 0."}
+      notes: >
+        Offsets start after the two company-ID bytes. Third-party live capture
+        of one unit; this project has not repeated it.
+    second_manufacturer_structure:
+      verification: "reported"
+      layout:
+        - {offset: 0, length: 2, name: "mesh_uuid", type: "uint16", endianness: "little"}
+        - {offset: 2, length: 4, name: "unread", type: "bytes"}
+        - {offset: 6, length: 2, name: "product_uuid", type: "uint16", endianness: "little"}
+        - {offset: 8, length: 1, name: "status", type: "uint8"}
+        - {offset: 9, length: 2, name: "mesh_address", type: "uint16", endianness: "little"}
+      notes: >
+        From static analysis of the app's scan filter, which skips the first
+        manufacturer structure and accepts a device only on a second one with
+        the same company ID. Offsets start after that company ID. The capture
+        above contained only the first structure and may simply lack the scan
+        response, so do not conclude that the projector advertises no status or
+        mesh address. No value of any field here has been captured.
+    oui_hint: {prefix: "A4:C1:38", notes: "Telink OUI seen on the one captured unit; shared by unrelated products and not identifying."}
     local_name_patterns:
       - {value: "telink_mesh0", match: "exact", role: "factory mesh candidate"}
       - {value: "^[0-9a-f]{12}$", match: "regex", role: "provisioned mesh candidate"}
@@ -421,8 +450,11 @@ protocol_details:
       note the intentional argument order. Write 0c || rand1 || reverse(auth[8..15])
       to 1914 (17 bytes total).
     response: >
-      Read exactly 17 bytes as op || rand2[8] || check[8]. Require op == 0x0d;
-      0x0c is rejection and every other value is invalid. Compute expected =
+      Read exactly 17 bytes as op || rand2[8] || check[8]. Require op == 0x0d
+      and treat anything else as a failure. 0x0e is the login-failure opcode the
+      vendor app recognises (reported, app static analysis; no failed login has
+      been captured). 0x0c is the request opcode, not a rejection code as an
+      earlier revision of this spec said. Compute expected =
       reverse(RAW(pad16(rand2), key0)[8..15]) and compare check in constant time.
       Only then derive session_key = E(key0, rand1 || rand2). Discard all state
       and disconnect on failure.
@@ -476,7 +508,41 @@ protocol_details:
       - {response: "44 ff", response_bytes: 10, nul_padding: 0, meaning: "global config"}
       - {response: "44 fd", response_bytes: 3, nul_padding: 7, meaning: "device type"}
       - {response: "44 fb", response_bytes: "2 + version length", nul_padding: "8 - version length", meaning: "printable ASCII version, stop at first NUL"}
-    malformed_policy: "Reject wrong packet/prefix lengths, wrong envelope/vendor bytes, wrong response selector, nonzero declared padding, invalid version ASCII, and every authentication failure."
+    other_notifications:
+      verification: "reported"
+      notes: >
+        Documentary list from static analysis of the vendor app; none has been
+        captured live. Offsets start at the command byte (offset 0), after the
+        ea 11 02 envelope. Only 49 is evidenced as unsolicited: the app acts on
+        the others only as replies while one of its own commands is
+        outstanding, so do not assume they announce another controller's change.
+      entries:
+        - selector_hex: "49"
+          meaning: "Scene/loop synchronisation"
+          unsolicited: true
+          min_length: 10
+          fields:
+            - {offset: 1, length: 2, name: "mesh_address", type: "uint16", endianness: "little"}
+            - {offset: 3, length: 1, name: "scene_id", type: "uint8", notes: "The app ignores values above 19 but still takes loop_time."}
+            - {offset: 8, length: 1, name: "loop_time", type: "uint8", scale: 1, unit: "raw"}
+          notes: >
+            The app applies it only when mesh_address is the current device.
+            Offsets 4..7 and 9 are unknown. The pinned public protocol document
+            does not give these offsets correctly; use the ones here.
+        - {selector_hex: "40 ff", unsolicited: false, min_length: 10, meaning: "Global-config write reply; the eight bytes from offset 2 are the global_config_44ff fields in the same order."}
+        - {selector_hex: "40", unsolicited: false, min_length: 10, meaning: "DIY-slot write reply when offset 1 is a slot ID rather than ff; offset 2 is 1 for saved, 0 for deleted."}
+        - {selector_hex: "41", unsolicited: false, meaning: "Power/scene write reply; offset 1 is the scene ID."}
+        - {selector_hex: "42", unsolicited: false, meaning: "Motor write reply; no field is read."}
+        - {selector_hex: "45", unsolicited: false, meaning: "DIY edit-mode reply; offset 1 is the enable flag."}
+        - {selector_hex: "46", unsolicited: false, meaning: "Device-reset reply; no field is read."}
+        - {selector_hex: "50", unsolicited: false, min_length: 10, meaning: "Scene-cycle list reply; offset 1 is the packet index (0..2)."}
+    malformed_policy: >
+      Reject wrong packet/prefix lengths, wrong envelope/vendor bytes, nonzero
+      declared padding, invalid version ASCII, and every authentication failure.
+      While awaiting a query response, ignore an authenticated notification
+      whose selector is listed in other_notifications and keep waiting; it is
+      not a malformed reply and must never be parsed as the awaited one. Reject
+      any other wrong response selector.
   projector_commands:
     transport: "Values below are the params field of command_frame, before zero padding and session encryption. Every write is source-derived/reported and requires the 0x34 identity gate."
     read_first: "Query 48, 44 ff, 44 fd and 44 fb; preserve all unchanged fields in a 47 write instead of substituting zeroes."
@@ -511,6 +577,15 @@ protocol_details:
         access: "write_reported"
         verification: "reported"
         notes: "All values are unscaled device bytes, not percentages. Read current state and carry forward every field the user did not intentionally change."
+  documentary_writes:
+    status: "Documentary only; unverified and not for use. Kept apart from projector_commands because no live reply, range or side effect is established."
+    verification: "reported"
+    transport: "Same params field and encoding as projector_commands. Each field is one raw byte."
+    entries:
+      - {name: "write_global_config", layout: "40 ff motor brightness on_time off_time default_scene last_scene loop_time is_loop", notes: "Fields as in state_parsing.global_config_44ff."}
+      - {name: "write_diy_slot", layout: "40 slot_id action red green blue laser motor breathe 00", notes: "slot_id is a DIY scene ID (10..19); action is 1 to save, 0 to delete. A different layout from 40 ff: there is no brightness byte."}
+      - {name: "diy_edit_mode", layout: "45 enable red green blue laser motor breathe 00 00", notes: "enable is 1 to enter, 0 to exit."}
+      - {name: "set_motor", layout: "42 motor", notes: "The app sends only 00 (stop) and ff (rotate)."}
   state_parsing:
     led_state_48:
       envelope: "After ea 11 02, require exactly 48 plus seven value bytes and two NUL padding bytes."
@@ -595,6 +670,24 @@ protocol_details:
       - "Exact target image format and integrity/trailer algorithm validated for that branch."
       - "Verified wired full-flash backup with read-back hash and a demonstrated restore on the same hardware/firmware batch."
       - "Explicit informed owner approval, isolated low-voltage probing and an attended recovery plan."
+    packet_layout:
+      verification: "reported"
+      data_packet:
+        length: 20
+        layout:
+          - {offset: 0, length: 2, name: "index", type: "uint16", endianness: "little", notes: "Counts from 0."}
+          - {offset: 2, length: 16, name: "data", type: "bytes", notes: "Consecutive image bytes; a short last block is right-padded with ff."}
+          - {offset: 18, length: 2, name: "crc16", type: "uint16", endianness: "little", notes: "Over offsets 0..17."}
+      closing_packet:
+        length: 4
+        layout:
+          - {offset: 0, length: 2, name: "index", type: "uint16", endianness: "little", notes: "Last data index + 1."}
+          - {offset: 2, length: 2, name: "crc16", type: "uint16", endianness: "little", notes: "Over offsets 0..1."}
+      crc16: {width: 16, polynomial_reflected: "0xa001", initial: "0xffff", reflected: true, final_xor: "0x0000"}
+      notes: >
+        Documentary only, from static analysis of the vendor app; never
+        observed in a transfer. It describes packet framing, not an entry
+        sequence, pacing or image choice, and lifts none of the gates here.
     current_blocker: "productUUID, recovery and newer-branch integrity/target selection are unresolved; therefore no OTA entry or upload is implementable."
     prohibitions: ["filename-only selection", "cross-branch projector images", "projector images on BlissGlow or vice versa", "unversioned/test-named images", "generic OTA buttons", "automatic update retries"]
 

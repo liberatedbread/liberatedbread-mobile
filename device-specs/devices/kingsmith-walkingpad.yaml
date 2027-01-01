@@ -16,7 +16,10 @@
 #     d18d2c10-…, the supplement service 24e2521c-… and model name prefixes.
 #   - The older WalkingPad app: its Dart snapshot independently confirms
 #     0xFE00/FE01/FE02, and carries NO FTMS strings at all (no 0x1826/0x2ADx)
-#     — it is WiLink-generation only.
+#     — it covers WiLink and the 0x1234 text protocol, not FTMS.
+#   - cagnulein/qdomyos-zwift (C++/Qt, GPL): the 0x1234 text protocol used by
+#     K12 Pro, R1AC, X21C, G1C and MXG names; its UUIDs and substitution table
+#     are also present in both official apps' binaries.
 #   2026-08-18 pass: static analysis of the KS Fit app's Java/Kotlin side plus
 #     fresh string sweeps of both apps' Dart snapshots. New derived facts:
 #     KS Fit bundles a product table (83 rows) mapping every model to its BLE
@@ -38,7 +41,7 @@ device:
       over bleak/BlueZ with no pairing. GATT layout matched as written (0xFE00
       with FE01/FE02, DIS 0x180A, Telink OTA 00010203-…-1912 exposing char
       00010203-…-2b12). query_status (F7 A2 00 00 A2 FD) answered with a
-      19-byte F8 A2 frame whose additive checksum validated and whose fields
+      20-byte F8 A2 frame whose additive checksum validated and whose fields
       decoded per the documented offsets (belt_state 5, mode 2 = standby, belt
       idle at speed 0); query_params answered with an F8 A5 frame; and
       query_last_record answered with an F8 A7 frame whose documented offsets
@@ -46,7 +49,7 @@ device:
       plausible stored workout (5206 s, 2.89 km, 8261 steps). Deliberately NOT
       exercised: anything that moves the belt (set_speed, start_belt,
       switch_mode, calibration, preference writes) — the pad was unattended —
-      so the FTMS/MC-21 generation and all motion commands remain untested by
+      so the FTMS/MC-21 and 0x1234 generations and all motion commands remain untested by
       us. The control entity bindings (Start/Stop/Pause buttons, Target Speed,
       Belt Mode) added on top of those commands are likewise unexercised.
   openness:
@@ -67,8 +70,8 @@ device:
     (ph4-walkingpad, QWalkingPad, walkingpad-controller + the hass-walkingpad
     Home Assistant integration) drive the pads fully offline.
 
-    Two protocol generations exist, auto-detected by BLE name and advertised
-    services:
+    Three protocol generations exist. The BLE name is a hint; the services the
+    pad exposes decide:
 
     1. Legacy "WiLink" protocol — private service 0xFE00, write 0xFE02,
        notify 0xFE01. Covers A1, A1 Pro, R1 Pro, R2 and early C2 (names like
@@ -82,17 +85,34 @@ device:
 
     2. Standard FTMS (Fitness Machine Service 0x1826) — newer models:
        KS-MC21-*, KS-SMC21C-*, ZP-ZEALR1-* (MC-21 family), KS-HD-* (e.g.
-       KS-HD-Z1D), X21 generation. Control via the standard Treadmill Control
+       KS-HD-Z1D). Control via the standard Treadmill Control
        Point 0x2AD9 (e.g. SET_TARGET_SPEED = 0x02 + uint16-LE km/h*100, HCI
        snoop-confirmed on MC-21), status via Treadmill Data 0x2ACD. KingSmith
        adds a step counter as bit 13 of the 0x2ACD flags (vendor extension),
-       and MC-21-class devices expose a vendor "ODM" characteristic
-       d18d2c10-c44c-11e8-a355-529269fb1459 (parent service UUID not captured —
-       the official app discovers it by enumeration) that must receive a fixed
+       and MC-21-class devices expose the "ODM" characteristic
+       d18d2c10-c44c-11e8-a355-529269fb1459. It is a cross-vendor FTMS
+       extension, not a KingSmith one: reportedly Huawei's Fitness Extension
+       Data, and seen inside service 0x1826 on Sole, Yesoul and YPOO machines
+       in seven captures. 0x1826 is therefore its likely parent on an MC-21,
+       but nobody has observed it there (the official app discovers it by
+       enumeration). On MC-21-class pads it must receive a fixed
        8-byte property-list request (01 00 0d 00 06 0b 0f 0d) before each
        Control Point command; without it the device answers
        CONTROL_NOT_PERMITTED. KS Fit itself tolerates REQUEST_CONTROL being
        rejected and proceeds; implementations should do the same.
+
+    3. Text protocol on service 0x1234 (reported, from the open-source
+       qdomyos-zwift driver; not tested by us) — K12 Pro, some R1/R2 units,
+       X21, G1 and MX16. ASCII commands such as "props runState 1" are
+       base64-encoded, passed through a substitution table, ended with 0x0D
+       and written to 0xFED7; replies arrive on 0xFED8. Full grammar in
+       protocol_details.text_protocol_0x1234.
+
+    X21 correction: this spec used to list the X21 as an FTMS model with no
+    source. qdomyos-zwift drives every X21C name over 0x1234, and KS Fit's
+    product table puts the X21 in the same `chip` group as the K12 Pro, G1
+    and MX16, apart from the KS-HD-*/KS-AP-* rows. No X21 capture exists, so
+    choose the protocol from the services found after connecting.
 
     Only one BLE central may be connected at a time — if the official app (or
     the pad's own remote linkage) holds the connection, other clients cannot
@@ -124,7 +144,12 @@ device:
     status, distance, time, step and calorie counters, and start/pause/stop
     actions — so the Wi-Fi variants can also be driven through anything that
     speaks MIOT/miio (python-miio, Home Assistant Xiaomi MIOT), subject to
-    Xiaomi's cloud/token. The MIOT action set in the app (setSpeed, speedUp/
+    Xiaomi's cloud/token. Which retail model carries which module depends on
+    the hardware revision: the older WalkingPad app's product table assigns
+    R1, R1D and S1 to an Aliyun dual-mode (Wi-Fi + BLE) module, T1, K15 and
+    A1 Pro to ksmb.treadmill.v1, ksmb.treadmill.v2 and ksmb.walkingpad.v1,
+    and K12 to plain BLE, while KS Fit's newer table lists T1, K15 and A1 Pro
+    as plain BLE. The MIOT action set in the app (setSpeed, speedUp/
     speedDown, setState, setPower, setLock, setMax, setKey, setProg, getProp)
     mirrors the BLE preference keys (mode, speed, max, start_speed,
     sensitivity, child lock, units, display mask, programs).
@@ -132,7 +157,7 @@ device:
     Model map (KS Fit's bundled product table,
     — 83 rows, derived 2026-08-18): each row ties a product to its BLE scan
     name prefixes and factory max speed. Examples: A1 Pro = KS-ST-A1P/
-    "WalkingPad", 6 km/h; R1 Pro/R1S = "R1 Pro"/RE/RH/KS-HCSY-BR1x/KS-R1S,
+    "WalkingPad", 6 km/h; C1 = "WalkingPad", 6 km/h; R1 Pro/R1S = "R1 Pro"/RE/RH/KS-HCSY-BR1x/KS-R1S,
     10-12 km/h depending on variant; R2 = KS-BLR1AA/KS-HCR1Ax/KS-SC-BLR2C/
     KS-HC-BR2C, 10-12 km/h; early C2 = KS-S1/KS-BLC2/KS-BDC2, 6 km/h; later
     C2 = KS-AP-C2/KS-RT-C2/KS-C2; X21 = KS-HDSC-X21C/KS-HDSY-X21C/
@@ -144,7 +169,9 @@ device:
     treadmills (0, 8-18 km/h); other values cover KingSmith's bikes, rowers,
     dumbbells and benches. A numeric `chip` field (values 2/3/5/6 observed)
     also exists; its semantics are unconfirmed and it does not cleanly track
-    the WiLink/FTMS split, so it is not used for generation detection here.
+    the protocol split (3 covers X21, K12 Pro, G1 and MX16, but KS-R1AC,
+    which qdomyos-zwift also drives over 0x1234, is a 2), so it is not used
+    for generation detection here.
   identification:
     local_name_prefixes:
       - "KS-HDSC-X21C"
@@ -166,7 +193,11 @@ device:
       before selecting this spec, then use 0x1826 to choose the FTMS variant.
       KS-HD- and the exact KS-AP-RF3/RP3/ZP3 prefixes cover the documented
       FTMS Z1/R3/Z3 generation; do not broaden that to generic KS-AP-. The
-      more explicit X21 and MC21 prefixes preserve the less common spellings.
+      more explicit X21 and MC21 prefixes preserve the less common spellings;
+      the X21C names are the ones reported to use the 0x1234 text protocol.
+      0x1234 is not listed as a family signal because unrelated products use
+      it too (the SmartRow rower, for one); it only routes a pad already
+      matched by name.
   variants:
     - model: "WiLink"
       identification:
@@ -174,22 +205,40 @@ device:
           - "0000fe00-0000-1000-8000-00805f9b34fb"
       notes: >
         Legacy generation (A1 / A1 Pro / R1 / R1 Pro / R2 / early C2):
-        private 0xFE00 service, 0xF7-framed commands on 0xFE02.
+        private 0xFE00 service, 0xF7-framed commands on 0xFE02. The name
+        "WiLink" follows open-source usage; the vendor uses the same word for
+        its FTMS-generation code.
     - model: "FTMS"
       identification:
         service_uuids:
           - "00001826-0000-1000-8000-00805f9b34fb"
       notes: >
-        Standard Fitness Machine Service generation (MC21 / X21 / KS-HD-* /
+        Standard Fitness Machine Service generation (MC21 / KS-HD-* /
         KS-AP-RF3/RP3/ZP3 / ZP-ZEALR1): Treadmill Control Point 0x2AD9,
-        Treadmill Data 0x2ACD, ODM pre-amble on MC-21-class units.
+        Treadmill Data 0x2ACD, ODM pre-amble on MC-21-class units. The X21
+        was listed here without a source; see the 0x1234 variant.
+    - model: "Text protocol (0x1234)"
+      identification:
+        service_uuids:
+          - "00001234-0000-1000-8000-00805f9b34fb"
+          - "00011234-0000-1000-8000-00805f9b34fb"
+          - "00021234-0000-1000-8000-00805f9b34fb"
+      notes: >
+        Reported, from qdomyos-zwift: obfuscated ASCII commands on 0xFED7,
+        replies on 0xFED8. That project selects it for names starting
+        KS-ST-K12PRO, KS-R1AC, KS-HC-R1AA, KS-HC-R1AC, KS-X21, KS-HDSC-X21C,
+        KS-HDSY-X21C, KS-NACH-X21C, KS-NGCH-X21C, KS-NACH-MXG and
+        KS-NGCH-G1C. Use whichever of the three services the pad exposes
+        after connecting; whether it is advertised is not recorded. If a pad
+        with one of these names exposes 0x1826 or 0xFE00 instead, follow the
+        services, not the name.
 
   setup:
     required: false
     confidence: high
     notes: >
-      No provisioning, pairing or bonding on either protocol generation: use
-      WiLink's FE00 service or the documented KingSmith FTMS name prefixes,
+      No provisioning, pairing or bonding on any protocol generation: use
+      WiLink's FE00 service or the documented KingSmith name prefixes,
       then connect over GATT and send commands. Generic FTMS 0x1826 alone is
       not a KingSmith identification. Confidence high: multiple independent open implementations
       (ph4-walkingpad, QWalkingPad, walkingpad-controller) do exactly this
@@ -202,20 +251,21 @@ device:
           write 0xF7-framed commands to 0xFE02. FTMS models: subscribe to
           0x2ACD/0x2ADA, write the ODM property-list pre-amble to d18d2c10-…
           when that characteristic exists, then issue Control Point (0x2AD9)
-          commands.
+          commands. 0x1234 models: enable notifications on 0xFED8 and follow
+          protocol_details.text_protocol_0x1234.
         verified: false
         ble:
           pairing_required: false
         steps:
           - action: "Power on the pad with its physical remote or side switch so it advertises."
             actor: user
-          - action: "Match WiLink service 0xFE00 or a documented FTMS name prefix from device.identification; do not select KingSmith from generic 0x1826 alone. Use 0x1826 only to route an already matched FTMS device."
+          - action: "Match WiLink service 0xFE00 or a documented name prefix from device.identification; do not select KingSmith from generic 0x1826 or 0x1234 alone. Use those two only to route an already matched device."
             actor: client
-          - action: "Connect over GATT and discover services; pick WiLink or FTMS flow by what the device exposes."
+          - action: "Connect over GATT and discover services; pick the WiLink (0xFE00), FTMS (0x1826) or text (0x1234, 0x00011234 or 0x00021234) flow by what the device exposes."
             actor: client
-          - action: "WiLink: enable notify on 0000fe01, write commands to 0000fe02. FTMS: enable notify/indicate on 0x2ACD/0x2AD9, write the 8-byte ODM pre-amble to d18d2c10-… if present, then write Control Point opcodes to 0x2AD9."
+          - action: "WiLink: enable notify on 0000fe01, write commands to 0000fe02. FTMS: enable notify/indicate on 0x2ACD/0x2AD9, write the 8-byte ODM pre-amble to d18d2c10-… if present, then write Control Point opcodes to 0x2AD9. 0x1234: enable notify on 0xFED8, write encoded text commands to 0xFED7 (or the 0001/0002 variants)."
             actor: client
-            expect: "Status notifications arrive (0xF8 0xA2 frames on 0xFE01, or Treadmill Data on 0x2ACD); speed commands change belt speed."
+            expect: "Status notifications arrive (0xF8 0xA2 frames on 0xFE01, Treadmill Data on 0x2ACD, or encoded replies on 0xFED8); speed commands change belt speed."
     factory_reset:
       applicable: "unknown"
       confidence: low
@@ -301,7 +351,7 @@ services:
         name: "Status / record notifications"
         properties: ["notify", "read"]
         notes: >
-          Two response shapes. Current status (header F8 A2, 19 bytes):
+          Two response shapes. Current status (header F8 A2, 20 bytes):
           documented in `format` below; example frame
           f8 a2 01 0f 01 00 0f d1 00 00 ab 00 12 ae 3c 00 00 00 3a fd =
           state 1, speed 1.5 km/h, manual mode, time 4049 s, distance 1.71 km,
@@ -364,10 +414,15 @@ services:
             type: "uint8"
           - offset: 17
             length: 1
-            name: "checksum"
+            name: "unknown_17"
             type: "uint8"
             role: "framing"
           - offset: 18
+            length: 1
+            name: "checksum"
+            type: "uint8"
+            role: "framing"
+          - offset: 19
             length: 1
             name: "terminator"
             type: "uint8"
@@ -499,8 +554,10 @@ services:
   - uuid: "00001826-0000-1000-8000-00805f9b34fb"
     name: "Fitness Machine Service (newer models)"
     notes: >
-      Standard Bluetooth FTMS on MC-21 / X21 / KS-HD-* generation pads
-      (names KS-MC21-*, KS-SMC21C-*, ZP-ZEALR1-*, KS-HD-*). Characteristic set
+      Standard Bluetooth FTMS on MC-21 / KS-HD-* generation pads
+      (names KS-MC21-*, KS-SMC21C-*, ZP-ZEALR1-*, KS-HD-*). The X21 is
+      reported to use service 0x1234 instead; use this service on an X21 only
+      if the pad exposes it. Characteristic set
       confirmed in the KS Fit binary (0x2AD0-0x2ADA strings plus
       per-opcode log strings); on-wire encodings HCI-snoop-confirmed by
       mcdax/walkingpad-controller on an MC-21. KingSmith vendor extensions:
@@ -521,16 +578,22 @@ services:
         when: "before_each_command"
         notes: >
           ODM property-list pre-amble. Applies only when the device exposes
-          the vendor characteristic d18d2c10-… (MC-21 class). The parent
+          characteristic d18d2c10-… (MC-21 class). That is a cross-vendor
+          FTMS extension, reportedly Huawei's Fitness Extension Data; KS
+          Fit's product table has a Huawei MC21 row for exactly the MC-21
+          name prefixes. Seven captures of Sole, Yesoul and YPOO machines
+          show it inside service 0x1826 (write and write-without-response on
+          Sole, write only on Yesoul and YPOO; no notify or indicate), which
+          makes 0x1826 the likely parent on an MC-21 too, but no MC-21
+          discovery has been seen. The parent
           service UUID is verified ABSENT from both app binaries (full
           128-bit-UUID string-table enumeration of both apps, 2026-08-08: d18d2c10-c44c-11e8-a355-529269fb1459
-          is the only *-c44c-11e8-* UUID in either app) and absent from the
-          third-party capture archive this project indexes — the official app
+          is the only *-c44c-11e8-* UUID in either app) — the official app
           binds it purely by GATT enumeration, so the characteristic is NOT
           declared under any service here (this block hangs off the FTMS
           service only because a step needs a home); a client must find it by
           enumerating the GATT table, not by resolving this step's owning
-          service. The parent service UUID must be captured from hardware
+          service. The parent service UUID must be confirmed on hardware
           (see capture plan). `when: before_each_command` states the cadence
           as data: KS Fit sends this fixed 8-byte frame before EACH Control
           Point command, not just once per connection; without it the device
@@ -552,7 +615,7 @@ services:
             value: [0x01]
           set_target_speed:
             description: >
-              Standard FTMS Set Target Speed: opcode 0x02 + a single little-endian uint16 speed parameter in 0.01 km/h (raw = km/h * 100; the parser's default endianness is little-endian, matching FTMS). Example: speed 4.0 km/h encodes raw 400 = 0x0190, emitted LE as frame 02 90 01 (HCI-snoop-confirmed on MC-21). Opcode-discrepancy note (resolved 2026-08-08): the "0x03 for speed" claim circulating in walking-pad writeups traces to Ivan Morgillo's Mobvoi Home Walking Pad article — a different vendor/device (TicSports app), not KingSmith. In FTMS 1.0, 0x02 = Set Target Speed and 0x03 = Set Target Inclination; KS Fit has separate setSpeed and setInclination code paths (its string table carries both, plus a supportInclination flag), so on incline models (X21) it emits 0x03 for INCLINATION, never for speed. The older WalkingPad app emits no FTMS opcodes at all (WiLink-only binary). KingSmith speed opcode is 0x02 under all known model/firmware conditions.
+              Standard FTMS Set Target Speed: opcode 0x02 + a single little-endian uint16 speed parameter in 0.01 km/h (raw = km/h * 100; the parser's default endianness is little-endian, matching FTMS). Example: speed 4.0 km/h encodes raw 400 = 0x0190, emitted LE as frame 02 90 01 (HCI-snoop-confirmed on MC-21). Opcode-discrepancy note (resolved 2026-08-08): the "0x03 for speed" claim circulating in walking-pad writeups traces to Ivan Morgillo's Mobvoi Home Walking Pad article — a different vendor/device (TicSports app), not KingSmith. In FTMS 1.0, 0x02 = Set Target Speed and 0x03 = Set Target Inclination; KS Fit has separate setSpeed and setInclination code paths (its string table carries both, plus a supportInclination flag), so on FTMS incline models it emits 0x03 for INCLINATION, never for speed. The X21 is reported to take its speed over the 0x1234 text protocol, not this opcode. The older WalkingPad app emits no FTMS opcodes at all. KingSmith speed opcode is 0x02 under all known model/firmware conditions.
             verification: "confirmed"
             template: [0x02, "{speed}"]
             parameters:
@@ -606,7 +669,7 @@ services:
       - uuid: "00002ad5-0000-1000-8000-00805f9b34fb"
         name: "Supported Inclination Range"
         properties: ["read"]
-        notes: "Present in the app's characteristic table; relevant on incline-capable models (X21)."
+        notes: "Present in the app's characteristic table; relevant on incline-capable models that expose FTMS."
       - uuid: "00002acc-0000-1000-8000-00805f9b34fb"
         name: "Fitness Machine Feature"
         properties: ["read"]
@@ -627,6 +690,59 @@ services:
           User) which clears the state. Exact opcode set and any
           KingSmith-specific opcodes are not recoverable from the binary's
           string table — capture on hardware (see capture plan).
+
+  # ------------------------------------------------- 0x1234 text protocol
+  - uuid: "00001234-0000-1000-8000-00805f9b34fb"
+    name: "Text protocol service (K12 Pro / X21 / G1 / MX16 class)"
+    notes: >
+      Reported, from qdomyos-zwift's KingSmith R2 driver; the service and
+      characteristic UUIDs and the substitution table are also in both vendor
+      apps' binaries. Not tested by us. Some units carry the same pair under
+      0x00011234 or 0x00021234 (next two services); use whichever exists. The
+      frame and command grammar is in
+      protocol_details.text_protocol_0x1234.
+    characteristics:
+      - uuid: "0000fed7-0000-1000-8000-00805f9b34fb"
+        name: "Text command write"
+        properties: ["write_without_response"]
+        notes: >
+          Properties as the open-source driver uses them, not from a GATT
+          dump. No `commands` are declared: the bytes depend on a per-unit
+          substitution table, so a fixed value would be wrong on some pads.
+      - uuid: "0000fed8-0000-1000-8000-00805f9b34fb"
+        name: "Text reply notifications"
+        properties: ["notify"]
+        notes: >
+          Enable notifications before writing. A reply may span several
+          notifications; join them until one ends in 0x0D, then decode.
+
+  - uuid: "00011234-0000-1000-8000-00805f9b34fb"
+    name: "Text protocol service, 0001 variant"
+    notes: >
+      Reported. Same protocol as 0x1234. qdomyos-zwift looks here for
+      KS-NGCH-G1C and KS-NACH-MXG first, and on some
+      KS-NACH-X21C units.
+    characteristics:
+      - uuid: "0001fed7-0000-1000-8000-00805f9b34fb"
+        name: "Text command write"
+        properties: ["write_without_response"]
+      - uuid: "0001fed8-0000-1000-8000-00805f9b34fb"
+        name: "Text reply notifications"
+        properties: ["notify"]
+
+  - uuid: "00021234-0000-1000-8000-00805f9b34fb"
+    name: "Text protocol service, 0002 variant"
+    notes: >
+      Reported. Same protocol as 0x1234. qdomyos-zwift looks here for
+      KS-NACH-X21C first, and on some
+      KS-HDSY-X21C and KS-NGCH-G1C units.
+    characteristics:
+      - uuid: "0002fed7-0000-1000-8000-00805f9b34fb"
+        name: "Text command write"
+        properties: ["write_without_response"]
+      - uuid: "0002fed8-0000-1000-8000-00805f9b34fb"
+        name: "Text reply notifications"
+        properties: ["notify"]
 
   # ------------------------------------------------- KingSmith extensions
   - uuid: "24e2521c-f63b-48ed-85be-c5330b00fdf7"
@@ -693,7 +809,9 @@ services:
       path runs a CRC32 check on the file before flashing), an
       FTMS-generation OTA that rides the supplement service (separate
       module, MCU and motor update routines), and a cloud version check via
-      the API method `firmware.update`. Wi-Fi/MIOT models
+      the API method `firmware.update`. KS Fit also carries a
+      CRC-16/XMODEM helper and a second MCU update path for another chip
+      family; which characteristics that path uses is unknown. Wi-Fi/MIOT models
       instead receive OTA through Xiaomi's MIOT SDK
       (the MIOT plugin's firmware-upgrade entry point). Exact
       byte-level flow not documented here; treat OTA writes as bricking
@@ -860,15 +978,148 @@ entities:
       product table; read the FTMS Supported Speed Range characteristic
       0x2AD4 for the connected device's true min/max/step.
 
+protocol_details:
+  text_protocol_0x1234:
+    verification: "reported"
+    basis: >
+      Read from the open-source qdomyos-zwift KingSmith R2 driver. Both vendor
+      apps contain the same UUIDs, the base substitution table and the command
+      and property names. No capture and no hardware test by this project.
+    transport:
+      write: "0xfed7 (or its 0001/0002 variant), write without response"
+      notify: "0xfed8 (or its 0001/0002 variant)"
+      max_write_bytes: 16
+    encode:
+      - "Take the ASCII command, e.g. `props runState 0`."
+      - "Base64-encode it (standard alphabet, with = padding)."
+      - "Replace each character: the one at index i of standard_alphabet becomes the one at index i of the pad's table. Leave = unchanged."
+      - "Append one byte 0x0D."
+      - "Write the result in order, in pieces of at most 16 bytes."
+    decode: >
+      Join notifications until one ends in 0x0D, drop the 0x0D, reverse the
+      substitution, then base64-decode to ASCII.
+    standard_alphabet: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    base_table: "ZaCw4FGHIJqLhN+P9RVTU/WcY6ObDdefgEijklmnopQrsBuvMxXz1yA2t5078KS3"
+    table_variants:
+      swapped_pairs: ["SZ", "MV", "0Z", "+9", "iZ", "89", "bZ"]
+      notes: >
+        base_table is the literal in both vendor apps. Each of the seven
+        tables in qdomyos-zwift is base_table with one pair of characters
+        exchanged, listed here in that project's order (the first is its
+        default). It uses bZ for KS-NACH-MXG; the rest are user settings, so
+        which pad needs which table is unknown. Suggested, untested: send a
+        query, decode the reply with the base table and each variant, and
+        send nothing that moves the belt until a reply reads as clean ASCII.
+        The table hides the text; it is not authentication.
+    session_start: >
+      qdomyos-zwift enables notifications, then sends, in order, an empty
+      command (a lone 0x0D, answered with a format error), `shake`, `net`,
+      `get_dn`, `get_pk`, `time_posix <unix seconds>`, `version` and
+      `servers getProp 1 2 7 12 23 24 31`, waiting up to 300 ms for a reply
+      to each. `net` asks for the network state, `get_dn` for the device name
+      and `get_pk` for the product key. Which of these the pad requires is
+      unknown, and so is the property each getProp number selects.
+    commands:
+      set_speed: "props CurrentSpeed <km/h as decimal text, e.g. 3.5>"
+      manual_mode: "props ControlMode 1"
+      start_belt: "props runState 1"
+      stop_belt: "props runState 0"
+      read_properties: "servers getProp 1 2 7 12 23 24 31"
+      notes: >
+        start_belt and set_speed move the belt. The driver sends manual_mode
+        before start_belt when the pad is not already in manual mode.
+    replies:
+      format: "props <key> <value> [<key> <value> ...], separated by spaces, numbers as decimal text"
+      keys:
+        CurrentSpeed: "belt speed, km/h"
+        ControlMode: "0 automatic, 1 manual, 2 standby"
+        runState: "0 stopped, 1 running"
+        RunningDistance: "distance, m"
+        RunningSteps: "step count"
+        BurnCalories: "energy, kcal * 1000"
+        RunningTotalTime: "elapsed time, s"
+        spm: "cadence, steps per minute"
+      notes: >
+        `mcu_version` and `goal` carry text values. `props Error` is followed
+        by an error code instead of a normal pair.
+    test_vectors:
+      notes: "Computed from the rules above, not captured. The encoded text excludes the final 0x0D."
+      vectors:
+        - command: "props runState 0"
+          table: "base_table"
+          encoded: "DHJvDHhgDn/uU2REdGUghZ=="
+          total_bytes: 25
+          write_sizes: [16, 9]
+        - command: "props runState 0"
+          table: "base_table with S and Z exchanged"
+          encoded: "DHJvDHhgDn/uU2REdGUghS=="
+          total_bytes: 25
+          write_sizes: [16, 9]
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "KS Fit for Android 6.5.6 (versionCode 5291)"
+      description: >
+        UUID strings for all three generations, the 0x1234 substitution table
+        and property names, the supplement service, the 83-row product table,
+        cloud endpoints and the update-path layout. Not checked against
+        hardware.
+    - type: "static_analysis"
+      artifact: "WalkingPad for Android 2.5.5 (versionCode 2133)"
+      sha256: "cf3309e38a8c9a432f04dcf259c21c21c2d6178dec1057f952a18659d3a3053a"
+      description: >
+        WiLink and 0x1234 UUIDs, the same substitution table, and a product
+        table assigning models to Aliyun, Xiaomi or plain BLE modules. No
+        FTMS UUIDs.
+    - type: "public_implementation"
+      artifact: "cagnulein/qdomyos-zwift at 30fdd8f3ee7fa559acbdc193c11c171fd77ddc41, src/devices/kingsmithr2treadmill"
+      url: "https://github.com/cagnulein/qdomyos-zwift"
+      description: >
+        The 0x1234 text protocol: UUIDs, framing, tables, commands, reply
+        keys and the names it applies to.
+    - type: "fcc_filing"
+      artifact: "FCC ID 2ARDB-WPS1F, WalkingPad Walking Device, granted 2020-04-13 (DTS, 2402-2480 MHz)"
+      url: "https://fccid.co/fcc/2ARDB-WPS1F"
+      description: "The C2: its manual cover prints model WPS1F. The test report describes Bluetooth Low Energy 4.2."
+    - type: "fcc_filing"
+      artifact: "FCC ID 2ARDB-TRR11B, Motorized Treadmill, granted 2020-03-11 (DTS, 2402-2480 MHz)"
+      url: "https://fccid.co/fcc/2ARDB-TRR11B"
+      description: "The R1 series: the test report covers TRR1F and TRR1F Pro."
+    - type: "fcc_filing"
+      artifact: "FCC ID 2ARDB-TRF0FB, Motorized Treadmill, granted 2021-11-20 (DXX, 2450 MHz only)"
+      url: "https://fccid.co/fcc/2ARDB-TRF0FB"
+      description: "A single-frequency GFSK link, so not Bluetooth; it says nothing about the BLE protocols here. Retail model not established."
+    - type: "fcc_filing"
+      artifact: "FCC ID 2ARDBC-8031U, WiFi & BLE module, granted 2023-03-01 (DTS)"
+      url: "https://fccid.co/fcc/2ARDBC-8031U"
+      description: "A Beken BK7231M Wi-Fi and Bluetooth module. Nothing ties it to a particular pad."
+
 remaining_unknowns:
   - >
     The GATT service that contains the ODM pre-amble characteristic
     d18d2c10-c44c-11e8-a355-529269fb1459 (MC-21 class). Neither vendor app
     names it — both bind the characteristic by enumeration — and no public
     HCI capture in the archive this project indexes carries an MC-21 service
-    discovery, so the characteristic cannot yet be declared under a service in
+    discovery. Seven captures of Sole, Yesoul and YPOO machines show the same
+    characteristic inside 0x1826, so that is the likely parent, but it is
+    unobserved on KingSmith hardware and the characteristic cannot yet be declared under a service in
     this spec. A single `btsnoop` of KS Fit connecting to an MC-21 would settle
     it (see the capture plan in research-notes/kingsmith-walkingpad-capture-plan.md).
+  - >
+    Which substitution table each 0x1234 pad uses, and whether the X21 exposes
+    0x1234, 0x1826 or both. A service list and one decoded reply from an X21
+    would settle the second.
+  - >
+    KS Fit's supplement layer for FTMS-generation pads can set an unlock code
+    and send an unlock command, and starts an unlock timer after a firmware
+    update. The bytes and the purpose are unknown (child lock, activation or a
+    speed limit are all possible). qdomyos-zwift drives the KS-HD-Z1D as plain
+    FTMS with no unlock step.
+  - >
+    Role of further UUIDs in the app binaries: 0xFEE7 (both apps); 0xFED9,
+    0xFDF0, 0xFFF1, 0xFFF2, 32e2314c-0000-0000-0000-00000000fdf1 and
+    32e2314c-0000-0000-0000-00000000fdf2 (KS Fit only).
 
 helpful_urls:
   - url: "https://github.com/ph4r05/ph4-walkingpad"

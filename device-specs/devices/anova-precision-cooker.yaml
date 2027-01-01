@@ -144,11 +144,14 @@ device:
     excludes the 900 W model's Wi-Fi and cloud path. It excludes the
     Precision Cooker Nano, which serves a framed, protobuf-style protocol on
     service 0e140000-0af1-4582-a242-773e63054c68 and advertised as "Nano" in
-    a 2019 third-party capture. It excludes the first Precision Cooker Mini,
+    a 2019 third-party capture. It excludes the Precision Cooker Mini,
     which the vendor documents as JSON plus Base64 on per-function
     characteristics. And it excludes the 2022-and-later Precision Cooker 3.0,
-    Pro 3.0, Mini and Lite (FCC IDs 2APBOAN300, 2APBOAN425, 2APBOAN525 and
-    2APBOAN625), plus the Precision Oven (no spec in this repository). The
+    Pro 3.0 and Mini / Lite with Wi-Fi (FCC IDs 2APBOAN300, 2APBOAN425,
+    2APBOAN525 and 2APBOAN625), plus the Precision Oven (see
+    anova-precision-oven.yaml). Whether the Mini in the vendor's BLE
+    documentation and the Mini / Lite with Wi-Fi are the same hardware is
+    unresolved; both are excluded here. The
     current vendor Android app, a React Native build, still carries the
     0000ffe0-0000-1000-8000-00805f9b34fb/0000ffe1-0000-1000-8000-00805f9b34fb UUID pair. Its other device paths are these: a Wi-Fi
     onboarding exchange that has the user confirm a code shown on the
@@ -422,7 +425,12 @@ device:
         Wi-Fi radio's grant, and the product code matches the High-Flying
         HF-LPB100 module (hypothesis). Its "get id card" reply begins
         "anova f56-". It alone accepts "clear alarm" and "version". Its
-        Wi-Fi and cloud path is out of scope.
+        Wi-Fi and cloud path is out of scope. Anova documents a cloud token
+        API for its Wi-Fi cookers in which this generation is type a3, with
+        start, stop and set-unit commands
+        (https://developer.anovaculinary.com/docs/devices/wifi/overview). It
+        goes through Anova's servers and is not a local path. See
+        anova-precision-oven.yaml, which uses the same connection.
 
 initialization:
   - characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
@@ -857,8 +865,8 @@ protocol_details:
     anova_reference_completion: "Anova's reference client completes a reply only on a short or NUL-ended notification, so a reply that exactly fills one 20-byte notification waits for the next notification or times out."
   excluded_generations:
     precision_cooker_nano: "Framed, protobuf-style payloads on service 0e140000-0af1-4582-a242-773e63054c68 (characteristics 0e140001, 0e140002, 0e140003 on the same base). The 2019 third-party capture attached to neilpa/circulate issue 7 shows it advertising the local name 'Nano'. Anova documents it separately."
-    precision_cooker_mini_first: "JSON plus Base64 on per-function characteristics, per Anova's developer docs. Advertised name not established."
-    precision_cooker_2022_on: "Precision Cooker 3.0 and Pro 3.0 (FCC 2APBOAN425 and 2APBOAN525, granted 2023; 2APBOAN625, granted 2026) and the later Mini and Lite (2APBOAN300, 2024). Their FCC user-manual exhibits describe those products, not this one."
+    precision_cooker_mini: "JSON plus Base64 on per-function characteristics, per Anova's developer docs. Advertised name not established. Whether it is the same hardware as the Mini / Lite with Wi-Fi (2APBOAN300) is unresolved."
+    precision_cooker_2022_on: "Precision Cooker 3.0 and Pro 3.0 (FCC 2APBOAN425 and 2APBOAN525, granted 2023; 2APBOAN625, granted 2026) and the Mini / Lite with Wi-Fi (2APBOAN300, 2024). Their FCC user-manual exhibits describe those products, not this one."
 
 evidence:
   documentation_review: >-

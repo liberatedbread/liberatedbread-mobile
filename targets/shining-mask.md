@@ -12,7 +12,7 @@
 - Well reverse engineered by community: GoneUp/mask-go (Golang implementation), Bishop Fox security research.
 - Protocol uses AES-128 ECB encryption with a fixed key (documented in open-source projects).
 - No authentication or pairing required — anyone in BLE range can connect (security concern documented by Bishop Fox).
-- 16-pixel-high display with column-based encoding.
+- 46 x 58 pixel grid (2074 LEDs); text bitmaps are 16 pixels high and encoded by column.
 
 ## Device discovery signals (hypotheses)
 - BLE advertised name patterns: unknown (discover via scan; likely "Mask" or model-specific)
@@ -43,7 +43,7 @@
   - Brightness: 06LIGHTnn
   - Image: 06IMAGnn
   - Animation: 06ANIMnn
-- Bitmap upload: column encoding (2 bytes row bitmask + 3 bytes RGB per column)
+- Text bitmap upload: 2 bytes of row bitmask per column for the whole bitmap, then 3 bytes RGB per column
 - Max 100-byte packets: <length><packet_count><data_up_to_98b>
 - Upload handshake: DATS → DATSOKP → data packets with REOK ack → DATCP → DATCPOK
 

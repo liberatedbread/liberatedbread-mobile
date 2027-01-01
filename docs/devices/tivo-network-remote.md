@@ -17,7 +17,7 @@ tune channels, and it reports the channel back as text.
 
 | Property | Value |
 |----------|-------|
-| Setup required | Yes — enable Network Remote Control (off by default) |
+| Setup required | Yes — enable Network Remote Control (off by default from software 9.4) |
 | Method | `device_ui` |
 | Discovery | mDNS `_tivo-remote._tcp` (only while enabled); legacy TiVoConnect beacon on UDP/TCP 2190 |
 | Passphrase protection | not_applicable — the socket has no authentication |
@@ -32,8 +32,11 @@ and it turns the setting back off.
 
 ## Protocol Summary
 
-One command per line, CR-terminated. One client at a time: connect, act,
-disconnect. Pause 100–200 ms between commands.
+One uppercase command per line, single spaces between parameters,
+CR-terminated. Plan for one client at a time (connect, act, disconnect):
+openHAB reports that an open connection locks others out, although TiVo's
+document speaks of "all open clients". Clients pause 100–200 ms between
+commands; TiVo says the box queues key presses and handles them in order.
 
 | Command | Meaning |
 |---------|---------|
@@ -45,13 +48,16 @@ disconnect. Pause 100–200 ms between commands.
 
 | Reply | Meaning |
 |-------|---------|
-| `CH_STATUS 0702 LOCAL` | Current channel; sent on connect (whether later changes are pushed is undocumented) |
-| `CH_FAILED NO_LIVE` | Not on Live TV; also `RECORDING`, `MISSING_CHANNEL`, `MALFORMED_CHANNEL`, `INVALID_CHANNEL` |
-| `LIVETV_READY`, `INVALID_COMMAND`, `COMMAND_TIMEOUT` | Informational; `COMMAND_TIMEOUT` is harmless |
+| `CH_STATUS 0702 LOCAL` | Current channel; sent on connect (seen by clients) and to every open client after a channel change. `LOCAL` = the remote control, `REMOTE` = a network client, `RECORDING` = the box itself |
+| `CH_FAILED NO_LIVE` | Not on Live TV; also `RECORDING` (`SETCH` only), `MISSING_CHANNEL` (no channel given), `MALFORMED_CHANNEL` (not an integer), `INVALID_CHANNEL` (not in the lineup). Sent only to the client that asked |
+| `LIVETV_READY` | Live TV is up after `TELEPORT LIVETV`; the other screens send no success reply |
+| `MISSING_TELEPORT_NAME` | `TELEPORT` sent without a screen name |
+| `INVALID_COMMAND`, `COMMAND_TIMEOUT` | Informational, reported by clients only; `COMMAND_TIMEOUT` is harmless |
 
-TiVo's own protocol PDF is gone from tivo.com (a 2008 edition survives in the
-Internet Archive, unread here); the facts come from the openHAB
-binding and McBrine's Network Remote, which agree. Whether a Mini accepts
+TiVo's own protocol PDF is gone from tivo.com, but version 1.1 (2011) and the
+earlier Draft 3 (2008) survive and are the source for the commands and replies.
+Later additions and observed behaviour come from the openHAB binding and
+McBrine's Network Remote. Whether a Mini accepts
 `SETCH` is unknown.
 
 See `device-specs/devices/tivo-network-remote.yaml` for the full spec.

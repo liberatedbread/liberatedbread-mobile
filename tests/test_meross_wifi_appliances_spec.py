@@ -192,7 +192,15 @@ def test_safety_lifecycle_and_reported_status():
     assert advisory["acknowledge_required"] is False
     assert "not a safety interlock" in advisory["summary"]
     setup = SPEC["device"]["setup"]
-    assert setup["factory_reset"]["applicable"] == "unknown"
+    # The linked MSS110 and MSG100 vendor guides each state a 5-second hold.
+    reset = setup["factory_reset"]
+    assert reset["applicable"] is True
+    assert [p["applies_to"] for p in reset["procedures"]] == [["MSS110"], ["MSG100"]]
+    for procedure in reset["procedures"]:
+        assert procedure["verified"] is False
+        assert procedure["basis"].startswith("Vendor manual")
+        assert procedure["hold_seconds"] == 5
+    assert "opens or closes the door" in reset["procedures"][1]["description"]
     assert setup["rejoin"]["requires_factory_reset"] is False
     assert setup["rejoin"]["in_place_supported"] is False
     assert SPEC["device"]["pairing"]["security_mode"] == "app_layer"

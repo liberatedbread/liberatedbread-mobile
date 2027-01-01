@@ -6,7 +6,7 @@
 # static analysis (clean-room; no app artifacts committed). Cross-referenced
 # against the independent third-party web reimplementation `pax-romana`
 # (github.com/evertonstz/pax-romana). What the app contributed, by area:
-#   encryption helpers  AES (OFB) data plane, AES-CTR pairing path, and the
+#   encryption helpers  AES (OFB) data plane, AES-CTR Era Pro path, and the
 #                       provider that supplies keys and the fixed IV
 #   decrypt path        the [ciphertext || IV] wire format
 #   attribute model     the attribute-ID table
@@ -23,9 +23,13 @@ device:
   protocol: "ble"
   category: "appliance"
   notes: >
-    Supports PAX 3, PAX Era, PAX Era Pro. AES-128-OFB encryption applies to the
-    Era and PAX 3; the Era Pro uses a more sophisticated protocol with nonces,
-    AES-CTR mode and a connection handshake.
+    Supports PAX 3, PAX 3.5, PAX Era, PAX Era Pro. AES-128-OFB encryption
+    applies to the Era, PAX 3 and PAX 3.5; the Era Pro uses AES-256-CTR with a
+    nonce in every packet and an application-level key exchange after
+    connecting (protocol_details.era_pro_key_exchange).
+    The vendor's app does not support the PAX Plus, Mini, 2, 1 or Era Life,
+    per its archived store text. That says nothing about whether those models
+    have Bluetooth.
     Master key (hex): f7c866c38f78753086293bd57dd32540.
     This key is LOCALLY verified: it appears as the decimal byte array
     {247,200,102,195,143,120,117,48,134,41,59,213,125,211,37,64} at
@@ -36,19 +40,18 @@ device:
     AES-128-ECB encrypt with master key -> per-device key.
     Encrypt: AES-128-OFB with per-device key and random 16-byte IV.
     Wire format: [ciphertext] + [IV (16 bytes)]. On read, the LAST 16 bytes = IV.
-    The IV deadbeefdeadbeefdeadbeefdeadbeef is the fixed IV for the AES-CTR
-    pairing/enrollment path, not OFB (reclassified — see annotations below).
-    Confirmed: the app's encryption provider builds the 16-byte array from
-    bytes 222,173,190,239 (0xDE,0xAD,0xBE,0xEF) repeated 4x and returns it as
-    the provider-wide IV; the device manager passes it as the initVector to
-    the AES-CTR implementation, whose constructor names the parameters
-    "key"/"initVector".
-    Also has AES-128-CTR mode for initial pairing/enrollment: enrollment
-    service 8e320210, internal write characteristic 8e320212 (labelled
-    INTERNAL_WRITE_CHARACTERISTIC in the app). App-confirmed, not
-    hardware-tested.
+    The fixed IV deadbeefdeadbeefdeadbeefdeadbeef is not used for commands on
+    any model. On the Era Pro the Android app uses it, with the stored
+    AES-256 key, only for advertisements: to compute the service UUID a paired
+    unit advertises, and to decrypt that advertisement's manufacturer data
+    (protocol_details.era_pro_key_exchange.paired_advertisement).
+    Correction: this spec used to say the Era Pro enrollment path was
+    AES-128-CTR with that fixed IV. Both vendor clients use a random 32-byte
+    key and the 16-byte nonce carried in each packet. Reported from static
+    analysis, not hardware-tested.
     Temperature encoding: uint16 LE, value / 10 = degrees C.
-    Nordic Semiconductor chipset. FCC ID: 2AJWD-PAX3.
+    Nordic Semiconductor chipset. FCC IDs: 2AJWD-PAX3 and others, see
+    protocol_details.hardware.
     PAX is explicitly allowed by project policy.
 
     Enrich-branch evidence annotations: the advertised 128-bit service UUID
@@ -64,8 +67,7 @@ device:
     to 16 bytes) and the AES/OFB128/NoPadding data-plane cipher. The
     [ciphertext || IV] wire format is confirmed on the decrypt side: it takes
     the IV from the LAST 16 bytes of the read value and decrypts the remainder.
-    The enrich branch reclassified deadbeefdeadbeefdeadbeefdeadbeef as the
-    fixed AES-CTR pairing/enrollment IV, not an OFB fallback. Headline UUIDs
+    Headline UUIDs
     are all app-confirmed in its service and companion tables: main service
     8e320200, read char 8e320201 and notify char 8e320203, write char
     8e320202. Attribute IDs are multiplexed by byte 0 and map to the app's
@@ -85,8 +87,19 @@ device:
   identification:
     local_name_advisory: true  # the owner can rename it
     local_name_prefix: "PAX"
+    # Any one of these is a match. 8e320210 is the Era Pro.
     service_uuids:
       - "8e320200-64d2-11e6-bdf4-0800200c9a66"
+      - "8e320210-64d2-11e6-bdf4-0800200c9a66"
+
+  variants:
+    - model: "PAX 3"
+    - model: "PAX 3.5"
+    - model: "Era"
+    - model: "Era Pro"
+      identification:
+        service_uuids:
+          - "8e320210-64d2-11e6-bdf4-0800200c9a66"
 
   discovery:
     methods:
@@ -97,6 +110,17 @@ device:
             value: "PAX"
           service_uuids:
             - "8e320200-64d2-11e6-bdf4-0800200c9a66"
+      - type: "ble_scan"
+        ble:
+          service_uuids:
+            - "8e320210-64d2-11e6-bdf4-0800200c9a66"
+        notes: >
+          Era Pro, an alternative to the match above. The vendor's web client
+          scans for this service, and its Android app accepts it as an
+          unencrypted advertisement. A paired Era Pro can advertise a
+          different, encrypted UUID instead
+          (protocol_details.era_pro_key_exchange.paired_advertisement), so a
+          UUID filter alone can miss it. Reported, not hardware-tested.
     identity:
       stable_keys: ["address"]
       display: "local_name"
@@ -115,8 +139,11 @@ device:
         description: >
           No provisioning step: the device advertises as soon as it is powered
           on and accepts a connection from any central. There is no account, no
-          network credential exchange and no pairing PIN, so a replacement
-          client only has to scan, connect and write.
+          network credential exchange and no pairing PIN. For a PAX 3, PAX 3.5
+          or Era a replacement client only has to scan, connect and write. An
+          Era Pro first needs the key exchange in
+          protocol_details.era_pro_key_exchange, which is part of the
+          application protocol and not Bluetooth pairing.
         ble:
           advertised_name: "PAX"
           pairing_required: false
@@ -184,6 +211,32 @@ helpful_urls:
 protocol_handler: "pax_ofb"
 
 services:
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information"
+    notes: >
+      Readable only after connecting, so it can check the model but not find
+      the device. Reported from an open-source client
+      (tristanseifert/pax-controller-test, PaxDeviceProber.swift), strings in
+      the firmware images and static analysis of the vendor's app.
+    characteristics:
+      - uuid: "00002a29-0000-1000-8000-00805f9b34fb"
+        name: "Manufacturer Name"
+        properties: ["read"]
+        notes: "ASCII \"PAX Labs, Inc\"."
+      - uuid: "00002a24-0000-1000-8000-00805f9b34fb"
+        name: "Model Number"
+        properties: ["read"]
+        notes: >
+          ASCII "PAX3" or "ERA". The Era Pro value is not known: its firmware
+          image contains both "ERA" and "PAX_ERA", so "ERA" may not tell an Era
+          from an Era Pro. The PAX 3.5 value is not known either.
+      - uuid: "00002a25-0000-1000-8000-00805f9b34fb"
+        name: "Serial Number"
+        properties: ["read"]
+        notes: >
+          8 ASCII characters. Input to the per-device AES-OFB key on the PAX 3,
+          PAX 3.5 and Era (see device.notes).
+
   - uuid: "8e320200-64d2-11e6-bdf4-0800200c9a66"
     name: "PAX Service"
     characteristics:
@@ -238,8 +291,9 @@ services:
           payload key. The actual OFB session key =
           AES-ECB(static_key, peripheral_serial duplicated to 16 bytes); the write
           payload is then AES-128-OFB(session_key, random 16-byte IV) with the IV
-          appended on the wire (ciphertext || IV). A secondary AES-128-CTR path
-          (enrollment/pairing, key stored in the app DB) also exists. Confidence HIGH.
+          appended on the wire (ciphertext || IV). The Era Pro does not use this
+          characteristic's cipher; it has an AES-256-CTR path on 8e320212.
+          Confidence HIGH.
           Evidence: the app's AES encryption helper (key derivation and both
           ciphers), its AES-CTR implementation, its service table (service
           UUID) and its characteristic constants (this write char 8e320202;
@@ -247,7 +301,7 @@ services:
           enrollment service's internal write char 8e320212, not a service UUID).
         commands:
           get_actual_temp:
-            description: "Current temperature attribute (type 0x01). No public client polls with a bare attribute byte — the documented mechanism is request_status_update with the attribute's bit set, then a read; TristWiki marks ACTUAL_TEMP write unsupported."
+            description: "Current temperature attribute (type 0x01). PAX 3 and PAX 3.5 only. No public client polls with a bare attribute byte — the documented mechanism is request_status_update with the attribute's bit set, then a read; TristWiki marks ACTUAL_TEMP write unsupported."
             value: [0x01]
           set_heater_setpoint:
             description: "Set target temperature (encrypted, type 0x02, uint16 LE temp*10). Filled to 16 bytes, see protocol_details.write_padding."
@@ -311,6 +365,12 @@ services:
                 type: "uint8"
                 min: 0
                 max: 255
+          enter_dfu:
+            description: "Restart a PAX 3, PAX 3.5 or Era into its firmware-update bootloader (encrypted, type 0x1A, value 1). Filled to 16 bytes, see protocol_details.write_padding. Not for the Era Pro, which updates in place."
+            advanced: true
+            advanced_reason: "Takes the device out of normal use and into its firmware-update bootloader. How it leaves again without an image is not known, so have the vendor's update package for the exact model ready first, and complete that update to recover."
+            verification: "reported"
+            value: [0x1A, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
 
       - uuid: "8e320203-64d2-11e6-bdf4-0800200c9a66"
         name: "Notification Trigger"
@@ -326,29 +386,30 @@ services:
   - uuid: "8e320210-64d2-11e6-bdf4-0800200c9a66"
     name: "PAX Enrollment Service"
     notes: >
-      Era Pro pairing/enrollment service. Payloads use AES-128-CTR with the
-      fixed enrollment IV deadbeefdeadbeefdeadbeefdeadbeef (see device notes);
-      the session key is established during the enrollment handshake.
-      App-confirmed, not hardware-tested.
-      Evidence: the app's service table (service UUID).
+      Era Pro service, for both the key exchange and the commands after it.
+      Payloads use AES-256-CTR with a random 32-byte key made by the client
+      and a 16-byte nonce carried in every packet. The fixed deadbeef... IV is
+      not used here. Message order and packet layout are in
+      protocol_details.era_pro_key_exchange.
+      Reported from the vendor's Android app and web client, not
+      hardware-tested.
     characteristics:
       - uuid: "8e320212-64d2-11e6-bdf4-0800200c9a66"
         name: "Internal Write"
         properties: ["write"]
         encryption:
-          algorithm: "aes-128-ctr"
+          # The cipher is AES-256-CTR. The schema's algorithm list has no
+          # value for it, so the field is left out instead of naming a
+          # different cipher.
           key_derivation: "handshake"
         notes: >
-          Enrollment write characteristic; the app frames writes as
-          [attribute ID byte] + payload (the app prepends
-          paxAttribute.valueToByte()). Attribute IDs include KEY_EXCHANGE=49
-          and ENCRYPTED_PACKET=50. CTR decrypt on this path uses the fixed
-          deadbeef... initVector (supplied by the app's encryption provider to
-          its AES-CTR implementation, whose constructor names the params
-          "key"/"initVector"). App-confirmed, not hardware-tested.
-          Evidence: the app's characteristic constants (UUID) and its
-          internal-write path
-          (INTERNAL_WRITE_CHARACTERISTIC).
+          AES-256-CTR. The client makes the 32-byte key at random and sends it
+          in the first message; every later packet carries its own 16-byte
+          nonce. Messages are [attribute ID byte] + payload inside the packet
+          described in protocol_details.era_pro_key_exchange. Attribute 49
+          (0x31) is the key exchange and 50 (0x32) the encrypted packet.
+          Reported from the vendor's Android app and web client, not
+          hardware-tested.
       - uuid: "8e320213-64d2-11e6-bdf4-0800200c9a66"
         name: "Internal Read/Notify"
         properties: ["read", "notify"]
@@ -359,8 +420,230 @@ services:
           (INTERNAL_SERVICE_NOTIFICATION in the app). App-confirmed,
           not hardware-tested.
 
+  - uuid: "64f50300-efdc-11e6-bc64-92361f002671"
+    name: "PAX Log Service"
+    notes: >
+      Usage log. The vendor's web client uses it on the Era with firmware
+      0.7.0 or later: a notification on 64f50302 says log data is ready, then
+      the client reads 64f50301. Reported from static analysis, not
+      hardware-tested.
+    characteristics:
+      - uuid: "64f50301-efdc-11e6-bc64-92361f002671"
+        name: "Log Read"
+        properties: ["read"]
+      - uuid: "64f50302-efdc-11e6-bc64-92361f002671"
+        name: "Log Data Ready"
+        properties: ["notify"]
+
+  - uuid: "64f50310-efdc-11e6-bc64-92361f002671"
+    name: "PAX Era Pro Log Service"
+    notes: "Usage log of the Era Pro. Reported from static analysis, not hardware-tested."
+    characteristics:
+      - uuid: "64f50312-efdc-11e6-bc64-92361f002671"
+        name: "Era Pro Log Data"
+        properties: ["read", "notify"]
+        notes: >
+          The notification itself carries the log data, as an encrypted packet
+          in the format of protocol_details.era_pro_key_exchange. The Android
+          app also lists this characteristic as the one to read.
+
+  - uuid: "00001530-1212-efde-1523-785feabcd123"
+    name: "Nordic Legacy DFU"
+    notes: >
+      Firmware update of the PAX 3, PAX 3.5 and Era. Listed so a client
+      recognises it and leaves it read-only. The vendor's app knows the UUID;
+      whether it is present in normal use or only in the bootloader is not
+      established. Many unrelated products use it, so it does not identify a
+      PAX.
+
+features:
+  - type: "firmware_update"
+    variants: ["PAX 3", "PAX 3.5", "Era"]
+    dfu:
+      mechanisms: ["nordic_legacy_dfu"]
+      transport: "ble"
+      image:
+        signing: "signed"
+        algorithm: "ecdsa_p256"
+        source: "vendor_cloud"
+        format: "nrfutil DFU zip: manifest.json (dfu_version 0.8), .bin image and .dat init packet."
+        notes: >
+          Unlike the stock legacy stack, the PAX 3 and Era packages carry a
+          64-byte ECDSA signature over the init packet. The curve is taken
+          from nrfutil's format. Whether the bootloader rejects a package
+          without a valid signature is untested. No PAX 3.5 image was found.
+      enter:
+        how: "command"
+        command: "enter_dfu"
+        notes: "Attribute 26 (0x1A) with value 1, encrypted, on 8e320202. This is what the vendor's app sends before it starts the Nordic update."
+      dfu_mode:
+        notes: >
+          Name and address in update mode are not established. Both vendor
+          clients accept an advertisement of the service
+          00001530-1212-efde-1523-785feabcd123, which is probably the
+          bootloader.
+      services: ["00001530-1212-efde-1523-785feabcd123"]
+      recovery:
+        interrupted: "unknown"
+      verification: "reported"
+      notes: >
+        SoC nRF51822 (PAX 3 and Era). Newest version found for each: 0.7.0.
+        From the firmware packages and static analysis of the app, not
+        hardware-tested.
+  - type: "firmware_update"
+    variants: ["Era Pro"]
+    dfu:
+      mechanisms: ["mcuboot_smp"]
+      transport: "ble"
+      image:
+        signing: "signed"
+        algorithm: "rsa2048"
+        source: "vendor_cloud"
+        format: "Raw MCUboot image."
+        notes: >
+          The image trailer holds a SHA-256 hash and a 256-byte RSA-2048
+          signature. Whether the bootloader enforces it is untested.
+      enter:
+        how: "in_place"
+        notes: "The app sends the image with the MCUmgr library and does not write attribute 26 first."
+      recovery:
+        interrupted: "unknown"
+      verification: "reported"
+      notes: >
+        nRF52832-class SoC, inferred from the image's 64 KB RAM layout; the
+        image names a K4 board, revision D, and runs Apache Mynewt with the
+        NimBLE stack. Newest version found: 5.6.4. From the image and static
+        analysis of the app, not hardware-tested.
+
 protocol_details:
-  # Era and PAX 3 only. The Era Pro uses another cipher and handshake.
+  hardware:
+    verification: "reported"
+    fcc_ids:
+      - {fcc_id: "2AJWD-PAX3", product: "PAX 3", source: "company listing"}
+      - {fcc_id: "2AJWD-X301", product: "PAX 3 (2020), model X301", source: "FCC grant and FCC-filed manual"}
+      - {fcc_id: "2AJWD-ERA", source: "company listing, product mapping not checked"}
+      - {fcc_id: "2AJWD-ERA2", source: "company listing, product mapping not checked"}
+    notes: "The listing calls 2AJWD-ERA2 a second PAX Era. Do not read it as the Era Pro."
+  # Attribute IDs are decimal. An attribute ID is byte 0 of every message.
+  attribute_ids:
+    verification: "reported"
+    in_app_and_tristwiki:
+      1: "actual_temperature"
+      2: "heater_set_point"
+      3: "battery"
+      4: "usage"
+      5: "usage_limit"
+      6: "lock"
+      7: "charge_status"
+      8: "pod_inserted"
+      9: "time"
+      10: "device_name"
+      13: "replay"
+      15: "game_mode"
+      17: "heater_ranges"
+      18: "log_sync_request"
+      19: "dynamic_mode"
+      20: "color_theme"
+      21: "brightness"
+      23: "haptic_mode"
+      24: "supported_attributes"
+      25: "heating_parameters"
+      27: "ui_mode"
+      28: "shell_color"
+      30: "low_battery_mode_status"
+      31: "current_target_temperature"
+      32: "heating_state"
+      36: "session_control"
+      40: "haptics"
+      41: "log_request"
+      42: "pod_data"
+      49: "key_exchange"
+      50: "encrypted_packet"
+      52: "device_information"
+      54: "find_my_pax"
+      254: "status_update"
+    in_app_only:
+      11: "eeprom"
+      12: "log"
+      14: "reset"
+      16: "session_timeout"
+      22: "usage_display"
+      26: "firmware_update_mode"
+      29: "oven_off_enter_or_exit"
+      33: "clear_logs"
+      34: "log_clear_complete"
+      37: "firmware_update"
+      38: "extended_device_name"
+      39: "ui_mode_color_theme"
+      43: "pod_data_field"
+      44: "pod_field_sync_request"
+      45: "log_sync_index"
+      46: "haptics_pulse"
+      51: "factory_reset"
+      53: "ble_rssi"
+      55: "last_log_index"
+    do_not_write_casually: [14, 26, 33, 51]
+    notes: >
+      Names are descriptive and most payloads are not established. Which IDs a
+      model supports varies: ask the device with attribute 24 instead of
+      relying on a table. 26 starts firmware-update mode (command enter_dfu).
+      14 (reset), 33 (clear logs) and 51 (factory reset) are known by name
+      only, so neither their payloads nor their exact effects are known.
+    sources:
+      - "The vendor's Android app (static analysis), all 53 IDs"
+      - "TristWiki message types (archived), 34 of them"
+  era_pro_key_exchange:
+    verification: "reported"
+    applies_to: "Era Pro"
+    subscribe: "8e320213-64d2-11e6-bdf4-0800200c9a66"
+    write: "8e320212-64d2-11e6-bdf4-0800200c9a66"
+    cipher: "AES-256-CTR, no padding"
+    key: "32 random bytes made by the client"
+    encrypted_packet:
+      - {offset: 0, length: 1, value: 0x32, name: "attribute ID 50, encrypted packet"}
+      - {offset: 1, length: 1, value: 0x11, name: "encryption type"}
+      - {offset: 2, length: 2, type: "uint16", endianness: "little", name: "length of message + CRC, in bytes"}
+      - {offset: 4, length: 16, name: "nonce, used as the initial CTR counter block"}
+      - {offset: 20, name: "AES-256-CTR of (message + CRC-16 of the message)"}
+    crc16:
+      polynomial: 0x1021
+      initial: 0xBEEF
+      reflected: false
+      final_xor: 0x0000
+      endianness: "little"
+      check_123456789: 0xA0FF
+    client_nonce: >
+      A counter raised by one before each encrypted packet, so the first value
+      is 1. The web client writes it as a little-endian uint64 followed by
+      eight zero bytes. The device puts its own nonce in each packet it sends.
+    # `message` is the plaintext. Only step 1 is sent without encryption.
+    steps:
+      - {step: 1, from: "client", encrypted: false, message: "0x31 0x01, key (32 bytes), CRC-16 of the key only"}
+      - {step: 2, from: "device", encrypted: true, message: "0x31 0x02, device ID (8 bytes)"}
+      - {step: 3, from: "client", encrypted: true, message: "0x31 0x04, device ID (8 bytes), client ID (8 bytes)"}
+      - {step: 4, from: "device", encrypted: true, message: "0x31 0x03, client ID (8 bytes) echoed; the client must check it"}
+      - {step: 5, from: "client", encrypted: true, message: "0x31 0x06"}
+    after_exchange: >
+      Messages are [attribute ID, payload], as on the other models, but each
+      goes inside an encrypted packet on the same two characteristics. The web
+      client next asks for the firmware revision with 0x34 0x04 and the system
+      ID with 0x34 0x01; the replies start with the same two bytes.
+    paired_advertisement: >
+      A paired Era Pro can advertise a changed service UUID. To compute it,
+      take the 16 bytes of 8e320210-64d2-11e6-bdf4-0800200c9a66, reverse them,
+      encrypt with AES-256-CTR using the stored key and the fixed IV
+      deadbeefdeadbeefdeadbeefdeadbeef, and reverse the result. The same key
+      and IV decrypt that advertisement's manufacturer data.
+    notes: >
+      The key travels unencrypted in step 1, so anyone listening to the
+      exchange can read everything after it. The client ID is 8 bytes of the
+      client's choosing. The web client uses the device ID as the serial
+      number. The Android app stores the key for later connections. This is
+      not Bluetooth pairing and nothing is bonded.
+    sources:
+      - "The vendor's web client, as kept in varenc/pax-app-bluetooth-server: message order and layout"
+      - "The vendor's Android app (static analysis): same message types and packet layout, and the paired advertisement"
+  # Era, PAX 3 and PAX 3.5 only. The Era Pro uses another cipher and handshake.
   write_padding:
     verification: "reported"
     applies_to: "every write to 8e320202-64d2-11e6-bdf4-0800200c9a66"
@@ -390,6 +673,7 @@ protocol_details:
 entities:
   - platform: "sensor"
     name: "Temperature"
+    variants: ["PAX 3", "PAX 3.5"]
     device_class: "temperature"
     unit: "C"
     state_characteristic: "8e320201-64d2-11e6-bdf4-0800200c9a66"
@@ -397,7 +681,8 @@ entities:
       value: "temperature"
     notes: >
       Decrypted read packet with message_type 0x01 (ACTUAL_TEMP); stage it
-      via request_status_update with bit (1 << 1) set, then read.
+      via request_status_update with bit (1 << 1) set, then read. Both vendor
+      clients decode this attribute only for the PAX 3 and PAX 3.5.
 
   - platform: "sensor"
     name: "Battery"
@@ -412,3 +697,8 @@ entities:
 
 remaining_unknowns:
   - "Whether the device accepts a write shorter than 16 bytes before encryption. Every client found fills to 16."
+  - "What the Era Pro's sixth key-exchange message (type 5: device nonce, device ID and client ID) is for. The Android app can send it; the web client never does."
+  - "Which Era Pro firmware accepts unencrypted messages. The web client falls back to plain 16-byte writes on 8e320212 if the key exchange does not finish within 2 seconds."
+  - "Whether an Era Pro limits which clients may run the key exchange."
+  - "The purpose of service 84900100-1217-11e6-bb3d-0002a5d5c51b. The Android app knows it but never uses it."
+  - "Whether the bootloaders enforce the firmware signatures."

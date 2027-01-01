@@ -19,7 +19,17 @@ selectable:
 
 Every SugarFur behavior below is static app evidence. Reference captures show
 related Zengge behavior only. No SugarFur controller has been driven by this
-project, so command acceptance and physical colors remain unverified.
+project, so command acceptance and physical colors remain unverified. An offline
+recomputation of the packet vectors, checksum rule and hue cases (2026-12-21)
+agreed with the app's formulas; that is still static evidence.
+
+## Power and manual control
+
+Per the vendor's setup and care guide, a handheld remote and a manual button
+next to the battery in the zipper pocket change modes without the app. Coats
+and jackets run from a 5 V USB-A power bank; never connect them to a wall outlet
+or wall charger. Accessories are rechargeable with the included cable or use
+AA/AAA batteries, depending on the product.
 
 ## Identity and setup
 
@@ -103,7 +113,13 @@ Build hue in this order:
 Hue 14° with S=V=100 and RGB order becomes `(255,60,0)`, recovers about
 14.1176°, and emits `0x70`, not `0x71`. The reflection swaps red and blue but
 leaves green unchanged. Whether it is intentional compensation or an app bug is
-unknown. Direct-RGB controls use a different rounding path.
+unknown. Skipping the RGB round trip gives a different hue byte for 46, 85 and
+144 of the 360 whole-degree hues at V = 100, 50 and 10 (S = 100, RGB order).
+
+The hue control applies brightness as V before RGB rounding, then rounds the
+recovered S and V. Direct RGB color instead reorders the channels, converts to
+HSV, truncates S and V, and sends `V * brightness / 100` with integer division.
+Some app-driven animation steps send the supplied brightness unchanged.
 
 ### Built-in effects
 
@@ -155,9 +171,10 @@ Raw payload is exactly 99 bytes, 107 with the header:
 | 97 | `00`, unknown fixed field |
 | 98 | Raw checksum |
 
-The app contains 17 scene presets with 30 colors each. Their palette inventory
-is not asserted here. Do not replace this with the 150-byte reference scene:
-cross-acceptance is untested.
+The app contains 17 scene presets (IDs 1–17, "Scene 1" to "Scene 17") with 30
+colors each, stored before channel reordering. Their palette inventory is
+deliberately not reproduced. Do not replace this with the 150-byte reference
+scene: cross-acceptance is untested.
 
 ### Physical remote access
 
@@ -191,8 +208,10 @@ MTU instead of relying on this behavior.
 
 The app's 350 ms and 1.5 s timers start at queue insertion, with two query
 attempts. Start new-client timers after the final chunk is written and track
-all chunks. A final-chunk success callback alone is not proof of complete
-packet delivery.
+all chunks. Each queued chunk write also has a 2 s limit: on expiry the app
+counts the chunk as failed and continues with the next, so a backlog can use up
+the query timer and a split packet can go out with a gap. A final-chunk success
+callback alone is not proof of complete packet delivery.
 
 ## Pairing, reset and rebinding
 
@@ -200,7 +219,10 @@ No account or Wi-Fi provisioning is used. Close the previous central,
 rediscover, and repeat the MTU/notification setup to move hosts. Controller
 pairing/bonding and single-central limits are unknown.
 
-No factory-reset procedure or firmware-update path was identified. Power
+No factory-reset procedure or firmware-update path was identified in the SugarFur
+app. The stock Zengge app has a BLE updater on a separate FE00 service, but that
+service has not been observed on a SugarFur controller; do not attempt an update.
+Power
 cycling, removing an OS bond, and physical-remote mode changes are not factory
 resets.
 

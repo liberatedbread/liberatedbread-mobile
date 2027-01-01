@@ -4,6 +4,8 @@
 #
 # Sources (all public; clean-room — derived facts only):
 #   - Doridian/OpenBambuAPI (mqtt.md, ftp.md, video.md).
+#   - Bambu Lab wiki: LAN mode, Developer Mode, access code, network ports,
+#     third-party integration, and the P1/A1 microSD and X1 Wi-Fi guides.
 
 device:
   name: "Bambu Lab 3D Printer (X1 / P1 / A1)"
@@ -27,6 +29,11 @@ device:
     and password = the printer's LAN Access Code (dev_access_code), read from the
     printer's network settings after enabling LAN mode.
 
+    MODEL COVERAGE: the vendor documents the same LAN Only, Access Code and
+    Developer Mode switches for the H2 series and P2S. The MQTT and SSDP detail
+    here is community documentation for X1/P1/A1; nothing here shows that it
+    holds unchanged on H2 or P2S.
+
     MQTT over TLS, port 8883 (mqtts://{ip}:8883): publish commands to
     device/{serial}/request, subscribe status on device/{serial}/report (JSON).
     Request shape {"<type>":{"sequence_id":"0","command":"<cmd>",...}}; reports
@@ -36,7 +43,14 @@ device:
     G-code), system/ledctrl, camera/ipcam_record_set. X1 always reports the full
     object; P1P reports deltas — use pushall to force a snapshot.
 
-    FTPS (implicit TLS), port 990: gcode/3mf model files, timelapse, logs.
+    FTPS (implicit TLS), port 990: gcode/3mf model files, timelapse, logs. The
+    vendor port table also lists TCP 50000-50100 for LAN-mode FTP, presumably
+    the data connections, so a firewall or VLAN rule should allow both.
+
+    STARTING A PRINT ON X1: the vendor says an X1-series printer needs a microSD
+    card inserted before its own slicer can start a new print in LAN mode.
+    Assume a print/project_file or print/gcode_file start needs one too; the
+    vendor does not address third-party clients.
 
     CAMERA: X1/P2S/H2 use RTSP-over-TLS port 322 (rtsps://{ip}:322/streaming/
     live/1; H2 RTSPS off by default, enable on the touchscreen). A1/P1 use raw
@@ -98,8 +112,18 @@ device:
     notes: >
       Enable LAN Mode / LAN-only mode on the printer touchscreen and read the
       Access Code + serial + IP from the network settings; that access code is the
-      password for MQTT (8883), FTPS (990) and RTSPS (322). The exact touchscreen
-      menu path is not transcribed here.
+      password for MQTT (8883), FTPS (990) and RTSPS (322).
+
+      Menu paths, from the vendor's wiki (not exercised on hardware here).
+      H2 series, P2S and X series: Settings > LAN Only; the Access Code and IP
+      are on that page, and so is Developer Mode, behind a notice to confirm.
+      P series: Settings > WLAN > LAN Only Mode, answer Yes, note the Access
+      Code, then scroll down to Developer Mode and choose Enable at the end of
+      its notice. A series: Settings, third page, LAN Only Mode, then Developer
+      Mode, also behind a notice to confirm.
+
+      The printer has to be on Wi-Fi first. P1 and A1 can join without the
+      vendor app or cloud from a microSD file; see `credentials.notes`.
     methods:
       - type: "device_ui"
         verified: false
@@ -108,7 +132,7 @@ device:
           serial + IP. Connect MQTT over TLS to 8883 as bblp + access code and
           publish to device/{serial}/request.
         steps:
-          - action: "On the printer, enable LAN Mode and read the Access Code, serial and IP."
+          - action: "On the printer, enable LAN Only mode (H2 / P2S / X series: Settings > LAN Only; P series: Settings > WLAN > LAN Only Mode > Yes; A series: Settings, third page, LAN Only Mode) and read the Access Code, serial and IP."
             actor: "user"
           - action: "Connect mqtts://{ip}:8883 as bblp + access code; subscribe device/{serial}/report and publish device/{serial}/request."
             actor: "client"
@@ -150,7 +174,11 @@ device:
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
-      notes: "Wi-Fi and LAN mode are reconfigured from the touchscreen while reachable."
+      notes: >
+        LAN mode is reconfigured from the printer's screen. So is Wi-Fi on the
+        X1 and A1 lines; the P1 line takes a new network from the vendor phone
+        app or a microSD file (see `credentials.notes`). For the file, the
+        vendor says to disconnect the printer from its current network first.
     credentials:
       wifi_passphrase_protection: not_applicable
       stored_on_device:
@@ -160,8 +188,16 @@ device:
         - "LAN Access Code (read from the touchscreen; password for MQTT/FTPS/RTSPS)"
       notes: >
         The LAN Access Code is the shared credential for all three local
-        transports. Onboarding is via the touchscreen; the passphrase is entered
-        there, not over a link this spec documents.
+        transports.
+
+        How the Wi-Fi passphrase gets in depends on the line, and none of the
+        routes is a link this spec documents. X1 and A1 accept it on the
+        printer's screen. P1 is joined through the vendor phone app over
+        Bluetooth; the vendor does not list on-screen entry for it. P1 and A1
+        also accept a file named `user_wifi.cfg` in the root of the microSD
+        card, holding an `ssid:` line and a `password:` line. The printer reads
+        it only at boot, so restart it with the card inserted. That file leaves
+        the passphrase in clear text on the card: delete it afterwards.
   pairing:
     required: true
     confidence: "medium"
@@ -208,14 +244,16 @@ device:
           basis: >
             ha-bambulab's documentation (LAN-mode setup and its Authorization
             Control page) and Bambu Lab's January 2025 authorization-control
-            announcement as reported by the 3D-printing press. Menu paths not
-            transcribed; they differ per model line.
+            announcement as reported by the 3D-printing press. Menu paths are
+            from Bambu Lab's wiki pages on enabling LAN mode and Developer Mode;
+            what the authorization control gates is from its third-party
+            integration page.
           power_state: "on"
           glyph: "generic/on-screen-menu.svg"
           steps:
-            - action: "On the printer's touchscreen, open the network / LAN settings and switch LAN Only mode on."
+            - action: "On the printer's touchscreen, switch LAN Only mode on. H2 / P2S / X series: Settings > LAN Only. P series: Settings > WLAN > LAN Only Mode, then Yes. A series: Settings, third page, LAN Only Mode."
               actor: "user"
-            - action: "On firmware with authorization control (X1C 01.08.05.00+, P1 01.08.02.00+, A1 01.05.00.00+), also switch on Developer Mode, which sits beside the Access Code and is only offered in LAN Only mode."
+            - action: "On firmware with authorization control (X1C 01.08.05.00+, P1 01.08.02.00+, A1 01.05.00.00+), also switch on Developer Mode, which is only offered in LAN Only mode. H2 / P2S / X series: on the same LAN Only page; confirm the notice. P series: scroll down on the same screen, open Developer Mode, then Enable at the end of the notice. A series: just after LAN Only Mode; confirm the notice. The vendor documents the switch for H2 series and P2S too, but no firmware threshold for them is known here."
               actor: "user"
             - action: "Read the Access Code, serial and IP from the same screens, then connect mqtts://{ip}:8883 as bblp + access code."
               actor: "client"
@@ -241,6 +279,14 @@ device:
       than the light. Downgrading firmware remains possible per Bambu's
       release notes. See setup method `device_ui` and
       `credentials.issued_to_client`.
+
+      The vendor's own list of what needs authorization, in cloud mode and in
+      LAN Only mode without Developer Mode: binding or unbinding the account;
+      firmware upgrades from other software; the camera feed through the
+      vendor's network plugin; starting a print from software other than its
+      own slicer; and control of motion, temperature, fans, AMS settings and
+      calibration. Listed as unaffected: MQTT status pushes, prints started
+      from the SD card, and firmware updates from microSD.
 
 # The broker's socket, declared so a consumer picks its connector from the
 # spec rather than inferring TLS from the port number. One value for every
@@ -275,7 +321,9 @@ camera:
   enable_notes: >
     The camera uses the LAN Access Code. X1/P2S/H2 serve RTSPS on port 322 (H2
     off by default — enable on the touchscreen); A1/P1 use a raw TCP+TLS JPEG
-    stream on port 6000.
+    stream on port 6000. On X series, P2S and H2 series the LAN Only page also
+    has a separate "LAN mode liveview" switch, which the vendor says to turn on
+    to see the camera in its slicer in LAN mode.
   feed_host_source: "device"
   streams:
     - name: "Live (RTSPS)"
@@ -407,7 +455,7 @@ helpful_urls:
   - title: "Bambu Lab — printer network ports"
     url: "https://wiki.bambulab.com/en/general/printer-network-ports"
     kind: "vendor_support"
-    description: "Official port table: SSDP discovery on 1990/2021 and LAN-mode MQTT over TLS on 8883."
+    description: "Official port table: SSDP discovery on 1990/2021, LAN-mode MQTT over TLS on 8883, and LAN-mode FTP on 990 plus 50000-50100."
   - title: "ClusterM/open-bamboo-networking — SSDP discovery"
     url: "https://github.com/ClusterM/open-bamboo-networking/blob/master/research/06.01-ssdp.md"
     description: "Public current-firmware NOTIFY and M-SEARCH evidence, including the 2021 socket, USN serial and DevName fields."

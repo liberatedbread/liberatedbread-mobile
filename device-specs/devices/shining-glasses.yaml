@@ -12,8 +12,10 @@ device:
   category: "display"
   category_hierarchy: ["display", "led_matrix"]
   notes: >
-    Bluetooth-controlled LED glasses. Uses identical protocol to Shining Mask
-    (same UUIDs, AES encryption, ASCII-based 16-byte command format, DATS/DATCP handshake).
+    Bluetooth-controlled LED glasses. Shares its protocol family
+    with Shining Mask (same UUIDs, AES encryption, ASCII-based 16-byte command
+    format, DATS/DATCP handshake), but the picture layout differs, and music
+    levels go to characteristic ...9601 here and to ...960b on the mask.
     AES-128-ECB encryption via native libAES.so with a fixed default key —
     the 16-byte key 32672f7974ad43451d9c6c894a0e8764 was recovered verbatim
     from the vendor APK's libAES.so (arm64 .data, file offset 0x3008) and
@@ -23,7 +25,8 @@ device:
     {0x54, 0x52, 0x00, 0x41} ("TR" + 0x0041), not the service UUID.
     Fixed 36x12 grid (SL-012 manual: 432 lamp beads; hardware captures show
     1,368-byte frames = 72-byte mask + 36x12x3 RGB). FCC ID 2AOLNSL-004
-    (grantee 2AOLN, model SL-004 "Funky Glasses").
+    (grantee 2AOLN, model SL-004 "Funky Glasses") and 2AOLNSL-012 (same
+    grantee, model SL-012 "Shining Glasses", granted 2021-05-20).
     No pairing required.
     Vendor is active: app v1.2.7 updated Dec 2025; design-patent judgment won
     Oct 2025. CONFIDENCE: command/UUID mapping and AES key HIGH (public
@@ -145,8 +148,8 @@ services:
           padding: "filler"
         notes: >
           Padding: the vendor app fills the unused tail with random bytes on
-          its ordinary commands, and with zeros on the two that open and close
-          an upload (DATS, DATCP). The first byte gives the length, and
+          its ordinary commands, and with zeros on the ones that open and close
+          an upload or an animation (DATS, DATCP, MANY, MANCPOK). The first byte gives the length, and
           Jhan-vasquez-dev/shining-glasses, which has captures, says the rest
           must be ignored. So a sender may use any filler, zeros included.
 
@@ -155,6 +158,10 @@ services:
           followed by the AES S-box); identical to the family key published by
           Jhan-vasquez-dev/shining-glasses, the Staars gist and
           tayred06/shining-mask-controller. Confidence: HIGH.
+
+          On connect the vendor app also reads this characteristic's first
+          descriptor as a firmware version string, then ignores the value.
+          Neither the descriptor's UUID nor a real reply has been captured.
         commands:
           set_brightness:
             description: "Set brightness (AES encrypted). Plaintext: [0x06, 'L','I',0x47,0x48,'T', brightness]"
@@ -179,7 +186,10 @@ services:
               index:
                 type: "uint8"
                 min: 0
-                max: 255
+                max: 21
+            notes: >
+              22 animations, 0-21, from the vendor app's list; the SL-012
+              manual also says 22. The range has not been captured.
           select_image:
             description: "Select built-in image by index. Plaintext: [0x05, 'IMAG', index]"
             template: [0x05, 0x49, 0x4D, 0x41, 0x47, "{index}"]
@@ -187,7 +197,10 @@ services:
               index:
                 type: "uint8"
                 min: 0
-                max: 255
+                max: 19
+            notes: >
+              20 images, 0-19 (0x13). The vendor app's list, the SL-012 manual
+              and Jhan-vasquez-dev/shining-glasses' captures agree.
           set_foreground_color:
             description: "Set text foreground colour (R,G,B)"
             template: [0x06, 0x46, 0x43, "{flag}", "{red}", "{green}", "{blue}"]
@@ -211,6 +224,10 @@ services:
           enter_diy_mode:
             description: "Enter DIY drawing mode (single frame). Plaintext: [0x06, 'SMVEW', 0x01]"
             value: [0x06, 0x53, 0x4D, 0x56, 0x45, 0x57, 0x01]
+          enter_diy_mode_saved:
+            description: "Enter DIY mode for a saved design that has colours. Plaintext: [0x06, 'SMVEW', 0x03]"
+            verification: "reported"
+            value: [0x06, 0x53, 0x4D, 0x56, 0x45, 0x57, 0x03]
           exit_diy_mode:
             description: "Exit DIY mode without saving. Plaintext: [0x06, 'SMVEW', 0x00]"
             value: [0x06, 0x53, 0x4D, 0x56, 0x45, 0x57, 0x00]
@@ -223,18 +240,186 @@ services:
           stop_rhythm:
             description: "Stop rhythm/audio mode"
             value: [0x04, 0x53, 0x4F, 0x55, 0x54]
+          set_mode:
+            description: "Set the text display mode. Plaintext: [0x05, 'MODE', mode]"
+            verification: "reported"
+            template: [0x05, 0x4D, 0x4F, 0x44, 0x45, "{mode}"]
+            parameters:
+              mode:
+                type: "uint8"
+                min: 1
+                max: 4
+            notes: >
+              The vendor app's four mode choices, in screen order, send 1, 3,
+              4 and 2. What each looks like on the glasses is not recorded.
+          set_background_color:
+            description: "Set text background colour (R,G,B). Plaintext: [0x06, 'BC', flag, R, G, B]"
+            verification: "reported"
+            template: [0x06, 0x42, 0x43, "{flag}", "{red}", "{green}", "{blue}"]
+            parameters:
+              flag:
+                type: "uint8"
+                min: 0
+                max: 1
+                labels: ["off", "on"]
+              red:
+                type: "uint8"
+                min: 0
+                max: 255
+              green:
+                type: "uint8"
+                min: 0
+                max: 255
+              blue:
+                type: "uint8"
+                min: 0
+                max: 255
+            notes: "The vendor app halves each picked channel value before sending it."
+          set_color_preset:
+            description: "Select a built-in text or background colour pattern. Plaintext: [0x03, 'M', flag, preset]"
+            verification: "reported"
+            template: [0x03, 0x4D, "{flag}", "{preset}"]
+            parameters:
+              flag:
+                type: "uint8"
+                min: 0
+                max: 1
+                labels: ["off", "on"]
+                description: "The app's enable switch for the colour the preset belongs to."
+              preset:
+                type: "uint8"
+                min: 0
+                max: 6
+                description: "0-3 are text colour patterns, 4-6 are background patterns."
+          loop_animations:
+            description: "Play all built-in animations in a loop. Plaintext: [0x04, 'LOOA']"
+            verification: "reported"
+            value: [0x04, 0x4C, 0x4F, 0x4F, 0x41]
+          begin_upload:
+            description: "Open an upload. Plaintext: [0x09, 'DATS', total length, mask length, kind]"
+            verification: "confirmed"
+            template: [0x09, 0x44, 0x41, 0x54, 0x53, "{total_length}", "{mask_length}", "{kind}"]
+            parameters:
+              total_length:
+                type: "uint16"
+                endianness: "big"
+                unit: "B"
+                min: 1
+                max: 65535
+                description: "All bytes that will follow on the Image Upload characteristic, without the chunk headers. 1368 (0x0558) for a full frame."
+              mask_length:
+                type: "uint16"
+                endianness: "big"
+                unit: "B"
+                min: 0
+                max: 65535
+                description: "Bytes of pixel mask at the start of the data. 72 (0x0048) for a full frame."
+              kind:
+                type: "uint8"
+                min: 0
+                max: 1
+                labels: ["text", "image"]
+            notes: >
+              Wait for DATSOK on the Notification characteristic, then send the
+              chunks (payload_formats.UploadChunk). The image form is confirmed
+              by Jhan-vasquez-dev/shining-glasses' captures, not by this
+              project; kind 0 (text) is read from the vendor app only.
+          finish_upload:
+            description: "Close an upload. Plaintext: [0x05, 'DATCP']"
+            verification: "confirmed"
+            value: [0x05, 0x44, 0x41, 0x54, 0x43, 0x50]
+            notes: >
+              Send after the REOK for the last chunk; the device answers
+              DATCPOK. Confirmed by Jhan-vasquez-dev/shining-glasses' captures,
+              not by this project.
+          begin_animation:
+            description: "Open a multi-frame animation. Plaintext: [0x06, 'MANY', frame count, 0x01]"
+            verification: "reported"
+            template: [0x06, 0x4D, 0x41, 0x4E, 0x59, "{frame_count}", 0x01]
+            parameters:
+              frame_count:
+                type: "uint8"
+                min: 1
+                max: 255
+                description: "Number of frames that will follow. The most the device can store is not known."
+            notes: >
+              Wait for MANYOK, then upload each frame as a normal image upload
+              (begin_upload to DATCPOK), then send finish_animation. Do not send
+              play_diy after it or set_speed around it:
+              Jhan-vasquez-dev/shining-glasses found on hardware that they can
+              stop playback after the first frame. To hold a picture longer,
+              repeat its frame. The last byte is the playback profile: 1 is
+              what the vendor app sends, and in that project's tests 2 and 3
+              appeared to play more slowly.
+          finish_animation:
+            description: "Close a multi-frame animation. Plaintext: [0x07, 'MANCPOK']"
+            verification: "reported"
+            value: [0x07, 0x4D, 0x41, 0x4E, 0x43, 0x50, 0x4F, 0x4B]
+            notes: "The client sends the word MANCPOK, and the device answers with the same word."
 
       - uuid: "d44bc439-abfd-45a2-b575-925416129601"
         name: "Notification"
-        properties: ["notify"]
+        properties: ["notify", "write"]
+        encryption:
+          algorithm: "aes-128-ecb"
+          key_derivation: "static"
+          static_key: "32672f7974ad43451d9c6c894a0e8764"
+          padding: "filler"
+        notes: >
+          Replies, encrypted with the same key as the commands. Decrypt, then
+          read [length]['ASCII'] (payload_formats.Reply): DATSOK, REOK,
+          DATCPOK, MANYOK, MANCPOK or ERROR. The first three were captured by
+          Jhan-vasquez-dev/shining-glasses; the others are read from the
+          vendor app.
+
+          The app also writes its music rhythm frames here, not to ...960b.
+          The write property is inferred from that: no capture records this
+          characteristic's property bits.
+        commands:
+          send_rhythm_levels:
+            description: "Show one frame of music levels. Plaintext: [0x0F, mode, 12 level bytes, 0x00, 0x00]"
+            verification: "reported"
+            template: [0x0F, "{mode}", "{levels}", 0x00, 0x00]
+            parameters:
+              mode:
+                type: "uint8"
+                min: 0
+                max: 4
+                description: "Rhythm display style. What each style looks like is not recorded."
+              levels:
+                type: "bytes"
+                min_length: 12
+                max_length: 12
+                description: "24 levels of 0-9, two per byte, high nibble first, lowest frequency first."
+            notes: >
+              The vendor app takes the levels from bins 3-26 of a 128-point FFT
+              and streams these frames while music plays. stop_rhythm on the
+              Command characteristic ends it. Not captured.
 
       - uuid: "d44bc439-abfd-45a2-b575-92541612960a"
         name: "Image Upload"
         properties: ["write"]
+        role: "bulk"
+        notes: >
+          Upload data, NOT encrypted. Sequence: begin_upload on the Command
+          characteristic, wait for DATSOK; write one chunk
+          (payload_formats.UploadChunk) here and wait for REOK before the next;
+          after the last REOK send finish_upload and wait for DATCPOK. ERROR
+          aborts the upload. A chunk carries 98 payload bytes once an MTU of
+          103 has been requested, else 18. A picture is one 1368-byte
+          payload_formats.DisplayFrame: 13 chunks of 98 bytes and one of 94.
+          Confirmed for images by Jhan-vasquez-dev/shining-glasses' captures,
+          not by this project; the 18-byte fallback is read from the vendor
+          app only.
 
       - uuid: "d44bc439-abfd-45a2-b575-92541612960b"
-        name: "Audio/DIY Realtime"
+        name: "DIY Realtime"
         properties: ["write"]
+        role: "stream"
+        notes: >
+          Live drawing: colours up to 8 pixels at once while in DIY mode. NOT
+          encrypted, always 20 bytes (payload_formats.LivePixels). Music rhythm
+          data does not go here; it goes to ...9601.
 
   # OTA firmware update path (Panchip). There is no FFF1 characteristic on
   # this device — that entry was carried over from the magic-display spec.
@@ -244,8 +429,11 @@ services:
       OTA service with characteristics fd01/fd02 (per
       Jhan-vasquez-dev/shining-glasses). The vendor APK bundles two firmware
       images (TR1906R04-1-10_OTA.bin, TR1906R04-10_OTA.bin) — Panchip OTA
-      containers with a 16-byte file-info header; payload format not yet
-      decoded. See features[type: firmware_update].
+      containers with a 16-byte file-info header and a scrambled payload.
+      fd01 (0000fd01-0000-1000-8000-00805f9b34fb) takes the image data and
+      fd02 (0000fd02-0000-1000-8000-00805f9b34fb) is the control channel,
+      written and notified. The transfer is in
+      features[type: firmware_update].
 
 features:
   - type: "firmware_update"
@@ -254,12 +442,18 @@ features:
       transport: "ble"
       image:
         signing: "unknown"
+        encrypted: true
         source: "bundled_in_app"
-        format: "Panchip OTA container: a 16-byte file-info header, then a payload whose format is not yet decoded."
-        notes: "The vendor APK bundles two images for the TR1906R04 board (a -1-10 and a -10 build); they stay in the app."
+        format: "Panchip OTA container: a 16-byte plaintext header (payload_formats.FirmwareImageHeader), then the payload XORed with a repeating 128-byte key."
+        notes: >
+          The vendor APK bundles two images for the TR1906R04 board (a -1-10
+          and a -10 build); they stay in the app. The XOR key is indexed from
+          file offset 0, so the payload starts at key byte 16. The header's
+          CRC-32 is of the payload after un-XORing, and matches in both
+          images. Whether the device checks a signature is not known.
       enter:
-        how: "unknown"
-        notes: "The OTA opcodes on fd01/fd02 are not decoded, so neither entry nor transfer can be written down yet."
+        how: "in_place"
+        notes: "The app's update code has no separate entry command; the transfer starts straight away on fd02."
       services: ["0000fd00-0000-1000-8000-00805f9b34fb"]
       recovery:
         interrupted: "unknown"
@@ -270,6 +464,85 @@ features:
         this project. Service 0000fd00-0000-1000-8000-00805f9b34fb, with
         characteristics fd01/fd02, is the OTA path in normal mode. How the
         glasses appear mid-update is not known.
+
+        The transfer, read from update code that is in the 1.2.7 app but that
+        nothing in the app ever starts, so it has never been seen to run:
+        request MTU 203 and enable notifications on fd02. Write to fd02
+        [0x01, app, dev, pro (u16 little-endian each), 0x00, 0x00]; the reply
+        is [0x80, 0x01, 6 version bytes]. Write [0x02, type, payload size (u32
+        little-endian)]; the reply is [0x80, 0x02, status]. Then write the
+        payload to fd01 as [packet index (u16 little-endian, from 0)][up to
+        MTU-5 bytes], still XORed and starting at file offset 16 (the header
+        is not sent); each packet is answered by [0x80, 0x04] on fd02, and the
+        next waits for it. Finish with [0x03, the 4 header CRC bytes as
+        stored]; the reply is [0x80, 0x03, status], within 20 s. Status 0x00
+        is success. A reset packet, [0x04, the 4 CRC bytes], is built but
+        never sent.
+
+payload_formats:
+  UploadChunk:
+    description: "One unencrypted write to the Image Upload characteristic (d44bc439-abfd-45a2-b575-92541612960a)."
+    fields:
+      - {name: "chunk_length", offset: 0, length: 1, type: "uint8", unit: "B", description: "Payload bytes in this chunk plus one for the sequence byte: 98 payload bytes give 0x63."}
+      - {name: "sequence", offset: 1, length: 1, type: "uint8", description: "Counts up from 0 for each upload."}
+      - {name: "payload", offset: 2, type: "bytes", min_length: 1, max_length: 98, description: "Next slice of the data: 98 bytes, or 18 when no larger MTU was requested; the last chunk may carry fewer."}
+    parse_rules:
+      - "The vendor app zero-fills the last chunk to the full write size (100 or 20 bytes). chunk_length counts only the real bytes."
+  DisplayFrame:
+    description: "One 36x12 picture, 1368 bytes: which pixels are lit, then a colour for every pixel."
+    fields:
+      - {name: "mask", offset: 0, length: 72, type: "bytes", description: "36 columns x 2 bytes. Read each pair as a big-endian 16-bit value: the top row is 0x8000, the bottom (12th) row 0x0010, and the low 4 bits are unused."}
+      - {name: "colors", offset: 72, length: 1296, type: "bytes", description: "3 bytes per pixel in R,G,B order, column by column from the top row down. The pixel at (column, row) starts at byte 72 + (column * 12 + row) * 3."}
+    parse_rules:
+      - "Orientation: Jhan-vasquez-dev/shining-glasses found on hardware that stored column = 35 - visible column, so a picture sent left to right appears mirrored."
+  LivePixels:
+    description: "One unencrypted 20-byte write to the DIY Realtime characteristic (d44bc439-abfd-45a2-b575-92541612960b): one colour for 1 to 8 pixels."
+    fields:
+      - {name: "length", offset: 0, length: 1, type: "uint8", unit: "B", description: "2 * n + 3, where n is the number of pixels (1-8)."}
+      - {name: "red", offset: 1, length: 1, type: "uint8"}
+      - {name: "green", offset: 2, length: 1, type: "uint8"}
+      - {name: "blue", offset: 3, length: 1, type: "uint8"}
+      - {name: "pixels", offset: 4, type: "bytes", min_length: 2, max_length: 16, description: "n pairs of (column, row). The column comes FIRST. Zero-fill the rest of the 20 bytes."}
+    parse_rules:
+      - "Red, green and blue all 0 erases the pixels."
+      - "The vendor app resends the last 8 points of a stroke in each write."
+      - "One pixel per write was captured by Jhan-vasquez-dev/shining-glasses; more than one is read from the vendor app only."
+      - "Which end column 0 is, as the wearer or a viewer sees it, is not settled."
+    example: "05 ff 00 00 23 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  (red, column 35, row 0)"
+  Reply:
+    description: "Decrypted notification on d44bc439-abfd-45a2-b575-925416129601."
+    fields:
+      - {name: "length", offset: 0, length: 1, type: "uint8", unit: "B", description: "Length byte; the reply name follows it."}
+      - {name: "name", offset: 1, type: "string", description: "Reply name in ASCII. Match it as a prefix and ignore the bytes after it."}
+    values:
+      DATSOK: "begin_upload accepted; send the first chunk."
+      REOK: "Chunk accepted; send the next, or finish_upload after the last."
+      DATCPOK: "Upload complete."
+      MANYOK: "begin_animation accepted; upload the first frame."
+      MANCPOK: "Animation complete."
+      ERROR: "Upload failed; start again."
+  FirmwareImageHeader:
+    description: "First 16 bytes of a firmware image, not XORed. Read from the two bundled images and the vendor app."
+    fields:
+      - {name: "payload_size", offset: 0, length: 4, type: "uint32", endianness: "little", unit: "B", description: "File size minus 16."}
+      - {name: "payload_crc32", offset: 4, length: 4, type: "uint32", endianness: "little", description: "Standard CRC-32 of the payload after un-XORing."}
+      - {name: "app", offset: 8, length: 2, type: "uint16", endianness: "little", description: "Application version."}
+      - {name: "dev", offset: 10, length: 2, type: "uint16", endianness: "little", description: "Device version."}
+      - {name: "pro", offset: 12, length: 2, type: "uint16", endianness: "little", description: "Third version number; meaning not known."}
+      - {name: "type", offset: 14, length: 1, type: "uint8", description: "1 in both images. Sent back in the size packet."}
+      - {name: "reserved", offset: 15, length: 1, type: "uint8", description: "0 in both images."}
+
+protocol_details:
+  test_vectors:
+    # AES-128-ECB with the static key above. Both ciphertexts were captured by
+    # Jhan-vasquez-dev/shining-glasses (PROTOCOL.md).
+    - command: "begin_upload"
+      input: "total_length 1368, mask_length 72, kind 1"
+      plaintext_hex: "09444154530558004801000000000000"
+      ciphertext_hex: "cd047f35d26319c03b743533feb7979c"
+    - command: "finish_upload"
+      plaintext_hex: "05444154435000000000000000000000"
+      ciphertext_hex: "e799ad01aa48ae0aee0b7203e8ede520"
 
 entities:
   - platform: "light"

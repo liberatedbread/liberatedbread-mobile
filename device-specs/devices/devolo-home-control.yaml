@@ -2,7 +2,7 @@
 # Copyright 2026 Pigs Can Fly Labs LLC
 # SPDX-License-Identifier: Apache-2.0
 #
-# Estate spec: ~14 rebadged Z-Wave Plus EU devices plus the MT2600 gateway.
+# Estate spec: ~15 rebadged Z-Wave Plus EU devices plus the MT2600 gateway.
 # The devices are standard Z-Wave slaves and are freed by ANY Z-Wave
 # controller; the gateway can also keep local management with cached
 # credentials. This spec has no GATT/HTTP command surface of its own — the
@@ -31,8 +31,9 @@ device:
     per-gateway passkey can keep local management working without contacting
     the cloud, while fresh credential acquisition depends on the account
     backend. Every device in the estate is a standard Z-Wave Plus (EU,
-    868.4 MHz) slave under manufacturer ID 0x0175, rebadged from
-    Danfoss / Philio / Z-Wave.me-POPP / Qubino OEM hardware, so the
+    868.4 MHz) slave, rebadged from Danfoss / Philio / Z-Wave.me-POPP /
+    Qubino OEM hardware. They report manufacturer ID 0x0175, except that the
+    two Danfoss-made thermostats may report Danfoss 0x0002 instead. The
     entire estate except the hub can be migrated to any third-party
     Z-Wave controller by exclude-then-re-include. No firmware work is
     needed or possible on the devices.
@@ -40,11 +41,14 @@ device:
     # Z-Wave slaves are identified on the wire by manufacturer/product ID,
     # not by radio advertisement; this is the estate-wide identity key.
     zwave_manufacturer_id: "0x0175"
+    notes: "The two Danfoss-made thermostats (radiator MT02650, room thermostat) are also registered under Danfoss 0x0002; match those on their product type and product ID (see variants)."
 
-  # The ~14 device SKUs. `oem` is the upstream manufacturer the SKU is a
+  # The ~15 device SKUs. `oem` is the upstream manufacturer the SKU is a
   # rebadge of; `zwave_db` is the openHAB/OpenSmartHouse database entry the
   # identification comes from. include/exclude/reset procedures are quoted
-  # from the device manuals as archived in that database; verification is
+  # from the device manuals as archived in that database, or from devolo's own
+  # manuals for the thermostats, smoke detector and siren. `zwave_ids` are the
+  # Manufacturer Specific report values (16-bit each); verification is
   # `reported` throughout — transcribed from public sources, not replayed
   # against hardware here.
   variants:
@@ -92,13 +96,24 @@ device:
       exclude: "Press the tamper key 3x within 1.5 s."
       factory_reset: "Same 4-press tamper-key hold procedure as MT02647."
       verification: "reported"
-    - model: "09813"
+    - model: "MT02651"
       name: "Home Control Smoke Detector"
+      aliases: ["MT2651", "MT:2651", "09813", "DEVE9875", "09504"]
       oem: "unverified — Philio-style command classes, but no OEM match established in the database"
       zwave_db: "doc/devolo/09813_0_0"
-      include: "Press the program switch for at least 1 s."
-      exclude: "Press the program switch for at least 1 s."
+      zwave_ids:
+        - {manufacturer_id: "0x0175", product_type: "0x2004", product_id: "0x04a4"}
+        - {manufacturer_id: "0x0175", product_type: "0x2004", product_id: "0x2004"}  # OpenZWave registry only
+      include: "Press the program switch for at least 1 s. Alternative in devolo's German manual: short press of the test-alarm button on the front (LED blinks red)."
+      exclude: "Press the program switch for at least 1 s. Alternative in devolo's German manual: short press of the test-alarm button on the front."
+      factory_reset: "Exclude it with any controller in exclusion mode; devolo's German manual says this restores the as-delivered state. No separate reset procedure is documented."
       notes: >
+        The label reads MT:2651; 09813 is only the openHAB database name.
+        Runs on one CR123A 3 V lithium cell; never fit a rechargeable one.
+        One press of the program switch wakes it: it sends its node
+        information, then a wake-up notification about 3 s later. Alarm
+        report values and the commands that silence alarm reporting are in
+        protocol_details.zwave.devices.
         The documented fiddly one. Community reports: exclusion often needs
         the battery out-and-back-in dance — remove the device in the old
         system, pull the battery, reinsert, seat the detector in its mount,
@@ -120,6 +135,21 @@ device:
       include: "Press the tamper key 3x within 1.5 s."
       exclude: "Press the tamper key 3x within 1.5 s."
       notes: "Homey users have been asking for a driver; on Z-Wave JS it pairs generically as a water alarm sensor."
+      verification: "reported"
+    - model: "MT02758"
+      name: "Home Control Siren"
+      oem: "unverified — no OEM match established"
+      zwave_ids:
+        - {manufacturer_id: "0x0175", product_type: "0x0004", product_id: "0x000a"}
+      notes: >
+        No include, exclude or reset button sequence is documented: the
+        devolo manual only points at the dead portal's add-device wizard.
+        Mains-powered through a USB adapter, acts as a Z-Wave repeater, and
+        has a backup battery for up to 24 h. The alarm function is off as
+        shipped. A removal alarm switches on by itself once the siren joins a
+        network: taking it off its bracket then sounds for 3 minutes. The
+        manual disables that through the Central Unit; the equivalent
+        setting on another controller is not documented.
       verification: "reported"
     - model: "MT02652"
       name: "Home Control Wall Switch (2 rockers / 4 buttons, battery scene controller)"
@@ -154,33 +184,71 @@ device:
       exclude: "Same procedure in exclusion mode."
       notes: "Shutter position calibration must be re-run on the new controller."
       verification: "reported"
-    - model: "Flush Dimmer"
+    - model: "MT02760"
       name: "Home Control Flush-Mount Dimmer"
       oem: "Qubino-derived (Flush Dimmer family)"
       zwave_db: "doc/devolo/flushdimmer_0_0"
+      zwave_ids:
+        - {manufacturer_id: "0x0175", product_type: "0x0001", product_id: "0x0052"}
       include: "Auto-inclusion ~2 min after power-up, or press I1 3x within 3 s; hold S > 2 s only on 24 V SELV."
       exclude: "Same pattern as the flush switch."
       notes: "WARNING from the manual: the service button S must NOT be used while the module is on 110–230 V mains."
       verification: "reported"
     - model: "MT02650"
       name: "Home Control Radiator Thermostat (devolo art. 09356)"
-      oem: "Danfoss — the database files it under manufacturer Danfoss; LC-13 family (sold by devolo and POPP as OEM variants)"
+      oem: "Danfoss — the database files it under manufacturer Danfoss; LC-13 family (sold by devolo and POPP as OEM variants); Danfoss reference 014G0801"
       zwave_db: "doc/danfoss/mt02650_0_0 (thing type danfoss_mt02650_00_000)"
+      zwave_ids:
+        - {manufacturer_id: "0x0002", product_type: "0x0005", product_id: "0x0175"}
+        - {manufacturer_id: "0x0175", product_type: "0x0005", product_id: "0x0175"}
       include: "Short press of the middle button."
       exclude: "Short press of the middle button while the controller is in exclusion mode."
       factory_reset: >
-        Reported procedure (Danfoss LC-13 family): remove both batteries,
-        press and hold the middle button while reinserting them, keep held
-        until the display confirms. The battery pull is the reliable way to
-        wake a unit that ignores exclusion because it still believes the dead
-        devolo network is its home.
+        devolo's manual: briefly remove ONE battery, then reinsert it while
+        holding the middle button until all display symbols show. The unit is
+        then at factory default and in mounting mode, which it must leave
+        before it can be included (see notes). Alternative from the Danfoss
+        LC-13 family: remove both batteries, reinsert them and keep the
+        middle button held for 5 s afterwards. Either way the battery pull
+        is the reliable way to wake a unit that ignores exclusion because it
+        still believes the dead devolo network is its home.
       notes: >
         Sleeps hard: after issuing include/exclude, keep the device awake
         with button presses or the controller interview times out. Temperature
         offset is set via the Climate Control Schedule command class — some
         controllers do not expose it (open HA community issue), so verify
         your target controller can set the offset before migrating a room
-        that needs it.
+        that needs it. In mounting mode the unit does not talk to the
+        controller at all, and a factory reset enters that mode: with the
+        thermostat on its valve, press the middle button for 3 s (it clamps
+        itself to the valve), then include it. Put a removed unit back into
+        mounting mode before refitting it, or it can be damaged. After
+        inclusion the controller must set the wake-up interval: at least
+        5 minutes, reporting to an always-on node. It has a heating setpoint
+        only, with no thermostat-mode command class, and OpenZWave records
+        that it does not answer Basic requests. Use alkaline AA cells, never
+        rechargeable ones. On a low battery it opens the valve slightly to
+        keep a small flow, so a silent thermostat does not mean a closed
+        valve.
+      verification: "reported"
+    - model: "Room Thermostat"
+      name: "Home Control Room Thermostat (Raumthermostat, UK order no. 09507)"
+      aliases: ["09507", "014G0159"]
+      oem: "Danfoss RS room sensor (014G0159)"
+      zwave_ids:
+        - {manufacturer_id: "0x0175", product_type: "0x0003", product_id: "0x8010"}  # devolo's manual
+        - {manufacturer_id: "0x0002", product_type: "0x0003", product_id: "0x8010"}  # Danfoss registry entry and an open-source client's test data
+      include: "Short press of the LED button."
+      exclude: "Hold all three buttons (up, down and LED) for 5 s while the controller is in exclusion mode."
+      factory_reset: "Slide the unit off its back plate, briefly remove one battery, then reinsert it while holding the LED button until the red LED lights."
+      notes: >
+        No MT number was found for this one. Not the radiator thermostat: it
+        is a wall unit that measures room temperature and sends a setpoint to
+        the controller; it does not drive a valve. Fast green blinking means
+        joining or leaving is in progress, red blinking means it failed.
+        Wakes every 60 min by default (5 min to 24 h); any button wakes it
+        for 10 s. Two alkaline AA cells, never rechargeable ones.
+        Configuration parameters are in protocol_details.zwave.devices.
       verification: "reported"
 
   setup:
@@ -193,8 +261,8 @@ device:
       controller — exclusion is initiated on the device and any
       controller's exclusion mode accepts it), then include it on the new
       controller. All per-device procedures are transcribed from the device
-      manuals archived in the openHAB/OpenSmartHouse Z-Wave database —
-      confidence medium, nothing here was replayed against hardware.
+      manuals archived in the openHAB/OpenSmartHouse Z-Wave database and from
+      devolo's own manuals — confidence medium, nothing here was replayed against hardware.
     methods:
       - type: "hub_pairing"
         name: "Migrate the device to a third-party Z-Wave controller"
@@ -214,8 +282,9 @@ device:
           - symptom: "Device does nothing on include."
             causes:
               - "Still included in the old network — run exclusion first; any controller's exclusion mode clears it."
-              - "Smoke detector 09813: do the battery out-and-back-in cycle and seat it in its mount before pressing the program button; watch for yellow LED + beep."
-              - "Thermostat MT02650: pull both batteries and reinsert while holding the middle button, then retry (reported LC-13 family recovery)."
+              - "Smoke detector MT02651: do the battery out-and-back-in cycle and seat it in its mount before pressing the program button; watch for yellow LED + beep."
+              - "Radiator thermostat MT02650: it is in mounting mode, where it does not talk to the controller. With it on the valve, press the middle button for 3 s, then include."
+              - "Radiator thermostat MT02650 still ignored: briefly remove one battery and reinsert it while holding the middle button until all display symbols show. This also puts it in mounting mode, so do the 3 s press before retrying."
           - symptom: "Interview times out or device shows as unknown."
             causes:
               - "Battery device went back to sleep — wake it manually and let the interview finish."
@@ -298,6 +367,7 @@ protocol_details:
   zwave:
     manufacturer_id: "0x0175"
     manufacturer_id_decimal: 373
+    manufacturer_id_exceptions: "The radiator thermostat MT02650 and the room thermostat are made by Danfoss and may report Danfoss 0x0002 instead; see the zwave_ids of those variants"
     manufacturer_name: "devolo Home Control"
     region: "EU (868.4 MHz)"
     certification: "Z-Wave Plus"
@@ -305,6 +375,46 @@ protocol_details:
       - "OpenZWave manufacturer_specific.xml: id=\"0175\" name=\"devolo Home Control\""
       - "openHAB Z-Wave device database (opensmarthouse.org), doc/devolo/ device set"
       - "Homey community: devolo-badged Philio devices report manufacturer ID 373 (0x0175)"
+    # Per-device command-class detail, keyed to device.variants[].model.
+    devices:
+      - model: "MT02651"
+        verification: "reported"
+        smoke_alarm:
+          command_class: "0x71"
+          command: "0x05"
+          delivery: "Rely on unsolicited reports: OpenZWave flags the alarm GET as unsupported on this device"
+          # Offsets count from the command byte (0x05), after the class byte.
+          fields:
+            - {offset: 1, name: "v1_alarm_type", type: "uint8", smoke_value: "0x01"}
+            - {offset: 2, name: "v1_alarm_level", type: "uint8", values: {"0x00": "normal", "0xff": "alarm"}}
+            - {offset: 5, name: "notification_type", type: "uint8", smoke_value: "0x01"}
+            - {offset: 6, name: "notification_event", type: "uint8", smoke_value: "0x02"}
+            - {offset: 7, name: "parameter_length", type: "uint8", mask: "0x1f", notes: "Bit 0x80 flags a trailing sequence number"}
+            - {offset: 8, name: "notification_parameter", type: "uint8", values: {"0x00": "normal", "0xff": "alarm"}}
+          notes: >
+            devolo's manual lists the v1 fields and the v4 notification
+            fields as alternatives. It lists event 0x02 for both states, so
+            read the parameter: 0x00 is normal, not an alarm. In the generic
+            Z-Wave smoke table event 0 is clear, 1 and 2 are smoke, and 3 is
+            a smoke TEST, not a fire; devolo documents only event 2. The byte
+            offsets come from OpenZWave's parser, not from devolo.
+        alarm_reporting_switch:
+          command: "Basic Set or Binary Switch Set"
+          values: {"0x00": "the detector stops sending its alarm message to the controller", "0xff": "alarm messages are sent"}
+          notes: "Never send 0x00 as a routine off command: smoke alarms then no longer reach the controller, and nothing here says how to read the state back. Send 0xff to restore reporting."
+        lifeline_group: {index: 1, max_nodes: 5}
+        safety: "The radio report is not a certified alarm path. The detector's own sounder is the alarm."
+      - model: "Room Thermostat"
+        verification: "reported"
+        configuration_parameters:
+          # min/max/default are raw values: multiply by scale for the unit.
+          # Two-byte values are big-endian, as everywhere in Z-Wave.
+          - {number: 1, name: "temperature report threshold", size: 2, scale: 0.1, unit: "C", min: 1, max: 100, default: 5}
+          - {number: 2, name: "setpoint display resolution", size: 2, scale: 0.1, unit: "C", min: 1, max: 100, default: 5}
+          - {number: 3, name: "minimum setpoint and override limit", size: 2, scale: 1, unit: "C", min: 0, max: 40, default: 12, notes: "Whole degrees, unlike parameters 1 and 2. Must not exceed parameter 4."}
+          - {number: 4, name: "maximum setpoint and override limit", size: 2, scale: 1, unit: "C", min: 0, max: 40, default: 28, notes: "Whole degrees, unlike parameters 1 and 2. Must not be below parameter 3."}
+          - {number: 5, name: "LED blink period", size: 2, scale: 1, unit: "s", min: 0, max: 65535, default: 1}
+          - {number: 8, name: "setpoint type in setpoint reports", size: 1, values: {"1": "heating", "2": "cooling", "10": "auto changeover"}, default: 1}
   local_gateway:
     verification: "reported"
     hardware_verified: false
@@ -322,6 +432,7 @@ protocol_details:
     credentials:
       source: "the app's per-gateway cache (a JSON map) in its default preferences file; the outer key is the gateway_id, each entry holds the account id (uuid) and passkey fields"
       encoding: "HTTP Basic base64(UTF-8(account_uuid + ':' + local_passkey))"
+      not_the_label_security_id: "The Security ID printed on the gateway label is the password of a temporary cloud account, not the local passkey"
       minimal_independent_client_export:
         required: ["gateway_id", "account_uuid", "local_passkey"]
         recommended: ["exported_at", "name", "role", "firmwareVersion"]
@@ -341,6 +452,7 @@ protocol_details:
       cache_loss_and_handling:
         - "Export before logout, disabling remember-login or account cleanup; these can erase the cache"
         - "A successful empty/invalid cloud gateway-list refresh can replace or erase the map; export after a known-good refresh"
+        - "A missing stored user id, or one shorter than 3 characters, also deletes the map at the next gateway-list refresh"
         - "Each entry's nested gateway record duplicates localPasskey, and the full preferences also contain account/session/personal data; never publish them"
         - "Portal links and cookies are session material, not durable substitutes for the Basic pair; do not log them"
     discovery:
@@ -353,6 +465,8 @@ protocol_details:
       independent_client_evidence:
         service_type: "_dvl-deviceapi._tcp.local."
         relationship: "Secondary evidence from a different client generation; firmware routing and gateway-ID association are unresolved, not a silent substitute for the app matcher"
+        server_name_prefix: "devolo-homecontrol"
+        candidate_probe: "GET http://<candidate>/dhlp/port/full with the Basic pair and a 0.5 s timeout; HTTP 200 means the pair belongs to that gateway. The path is /dhlp/port/full, not the portal path /dhlp/portal/full"
       selection:
         pin_required: true
         rule: "Select an owner-known address associated with the exported gateway_id before authenticating; never accept the first discovery or portal response"
@@ -364,6 +478,7 @@ protocol_details:
       portal_path: "/dhlp/portal/full"
       portal_auth: "HTTP Basic using the exported account_uuid/local_passkey"
       portal_success: "Require a 2xx response and a JSON link field; this is deliberately stricter than the stock app, which parses link without first checking HTTP status"
+      portal_starting_up: "HTTP 503 means the gateway has rebooted and is not fully started; retry later (independent client)"
       link_method: "GET"
       link_sensitivity: "Treat link and subsequent cookies as session secrets"
       link_authority: "Require the link and every redirect to stay on the pinned gateway; reject an authority change"
@@ -374,9 +489,42 @@ protocol_details:
       rpc_method: "POST"
       rpc_path: "remote/json-rpc"
       rpc_encoding: "JSON-RPC 2.0 over the cookie-retaining session"
+      rpc_response_check: "The response id must equal the request id; the independent client uses a 30 s request timeout"
+      rpc_methods_basis: "Static analysis of the Android client; the getFunctionalItems calls are also used by the independent client"
+      # `params` is a positional JSON array. `level` is an integer; 0 is the
+      # only value seen in the independent client.
+      rpc_methods:
+        - {method: "FIM/getFunctionalItem", params: ["uid", "level"], writes: false}
+        - {method: "FIM/getFunctionalItems", params: ["[uid, ...]", "level"], writes: false}
+        - {method: "FIM/getFunctionalItemsByFilter", params: ["filter", "level"], writes: false, notes: "Class filters look like (objectClass=<class name>)"}
+        - {method: "FIM/getFunctionalItemUIDs", params: ["filter"], writes: false}
+        - {method: "FIM/getProperty", params: ["uid", "property name"], writes: false}
+        - {method: "FIM/getItemsMetadata", params: ["[class name, ...]", "include bean metadata (boolean)"], writes: false}
+        - {method: "FIM/getBeansMetadata", params: ["[class name, ...]", "include bean metadata (boolean)"], writes: false}
+        - {method: "FIM/getBeansCreationMetadata", params: ["[class name, ...]", "include bean metadata (boolean)"], writes: false}
+        - {method: "FIM/getItemCreationMetadata", params: ["factory uid", "object class"], writes: false}
+        - {method: "FIM/setProperty", params: ["uid", "property name", "value"], writes: true}
+        - {method: "FIM/invokeOperation", params: ["uid", "operation name", "[argument, ...]"], writes: true, notes: "Also carries the pairing and reset operations that excluded_operations leaves out"}
+      read_calls:
+        - {purpose: "list devices", method: "FIM/getFunctionalItems", params: [["devolo.DevicesPage"], 0], result_path: "result.items[0].properties.deviceUIDs"}
+        - {purpose: "list zones (rooms)", method: "FIM/getFunctionalItems", params: [["devolo.Grouping"], 0], result_path: "result.items[0].properties.zones"}
+        - {purpose: "read items by uid", method: "FIM/getFunctionalItems", params: [["<uid>"], 0], result_path: "result.items"}
       events_path: "/remote/events/"
+      events:
+        transport: "WebSocket on the gateway base, with the session cookies on the upgrade request"
+        query: "?topics=<comma-separated topics>&filter=<filter>"
+        topics:
+          - "com/prosyst/mbs/services/fim/FunctionalItemEvent/PROPERTY_CHANGED"
+          - "com/prosyst/mbs/services/fim/FunctionalItemEvent/UNREGISTERED"
+        filter: "(|(GW_ID=<gateway_id>)(!(GW_ID=*)))"
+        message: "JSON object with topic and properties; both must be present"
+        property_keys: ["uid", "property.name", "property.value.old", "property.value.new", "operation.name", "timestamp"]
+        sequence_key: "com.prosyst.mbs.services.remote.event.sequence.number"
+        sequence_rule: "Inside properties; it rises by 1 per message, so a gap means a missed event"
+        ping_interval_s: 30
+        basis: "Transport, query, filter and property keys: static analysis of the Android client. Topics, ping and sequence number: the independent client"
       read_only_probe: "FIM/getItemsMetadata"
-      session_refresh: "On session expiry, repeat the portal/link/cookie sequence with the exported pair instead of treating old cookies as durable"
+      session_refresh: "On session expiry, repeat the portal/link/cookie sequence with the exported pair instead of treating old cookies as durable. Expiry can arrive as HTTP 200 with a JSON-RPC body whose error.code is 401, so check the body as well as the status (static app analysis)"
       portal_timeouts_s:
         connect: 5
         read: 5
@@ -390,12 +538,26 @@ protocol_details:
         - "Repeat from the portal on session expiry; never replay a cookie as a long-term owner export"
     stock_app_recovery:
       http_error_fallback: "An HTTP error from the initial cloud UUID request (including 401/403/500/503) returns login failure without attempting local recovery; non-HTTP DNS/TCP/TLS/parse failures can reach the cached-credential LAN path"
+      in_session_fallback: "Once a cloud session is running, an HTTP status error (400 or above) never triggers the switch to LAN. TLS and connection-reset failures do not either while the cloud host still accepts TCP connections: the app stays in a cloud-error state. Static reading, not observed"
       cold_login_budget_ms: 1500
       cold_login_budget: "About 1.5 seconds covers cold discovery, service resolution and the portal round trip on the first login attempt; timeout maps to no-connection and the later untimed attempt is discarded, so valid restored state can fail intermittently"
       independent_client: "Avoid the stock cloud-login dependency and first-response behavior by starting directly with the pinned local session"
+    # How the independent client reads the values that getFunctionalItems returns.
+    read_semantics:
+      batteryLevel: "percent; -1 = mains-powered"
+      batteryLow: "separate boolean flag"
+      status: "1 = offline"
+      lastActivityTime: "Unix time in milliseconds; -1 = none stored"
+      temperature_unit: "0 = °C, 1 = °F"
+      setpoint_limits: "min and max are supplied by the gateway per item"
+      remote_control_key: "0 = released, otherwise the button number"
+      smoke_sensor_type: "\"Smoke Alarm\" is smoke, \"Heat Alarm\" is heat"
+      device_model_uids:
+        room_thermostat: "devolo.model.Room:Thermostat"
+        radiator_thermostat: "devolo.model.Thermostat:Valve"
     allowed_operations:
       - "local session establishment"
-      - "read-only FIM/getItemsMetadata verification"
+      - "read-only FIM/getItemsMetadata verification and the rpc_methods marked writes: false"
       - "existing mPRM JSON-RPC management transport and read-only event subscription"
     excluded_operations:
       - "gateway or device pairing/inclusion"
@@ -463,7 +625,7 @@ local_access:
     mydevolo. Fresh acquisition of that pair remains cloud-dependent, and
     no local mint or rotation path was recovered in the shipped client.
   covers:
-    - "All ~14 slave devices: full control, configuration parameters, associations and automations on the new controller"
+    - "All ~15 slave devices: full control, configuration parameters, associations and automations on the new controller"
     - "Local, cloud-free operation via Z-Wave JS / openHAB / homee / Hubitat / Homey"
     - "MT2600 gateway management over the local JSON-RPC API with an exported account UUID and gateway passkey"
     - "Local session establishment at /dhlp/portal/full on port 80, returned-link cookie GET, remote/json-rpc and /remote/events/"

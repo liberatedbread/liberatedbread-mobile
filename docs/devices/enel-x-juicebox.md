@@ -24,8 +24,8 @@ voltage, energy and plug status, and by replying can set the online limit
 
 Two things this spec cannot do: decode the **encrypted** variants (`v09e` on
 generation 2 from June 2024, `v08` on generation 1 from mid-November 2024,
-with a move to port 9004) — a unit kept off the internet stays plaintext — and
-protect your wiring. The charger clamps to its own rating, not to the circuit
+with a move to port 9004) — a unit kept off the internet usually stays
+plaintext — and protect your wiring. The charger clamps to its own rating, not to the circuit
 behind it; the spec carries a `safety_advisory` and marks both current
 commands `advanced`.
 
@@ -36,9 +36,18 @@ commands `advanced`.
 | Models | JuiceBox Pro 32 / 40 / 40 Lite / 75 | JuiceBox 32 / 40 / 48 |
 | Chassis | Metal, four screws | Plastic |
 | Wi-Fi module | ZentriOS WZ (PCB 8.12–8.17) | Gecko OS on Silicon Labs WGM160P (PCB 9.x) |
-| Firmware string | `EMWERK-JB_1_1-…` / `EMWERK-JB814-…` | `EMWERK-JB201-1.0.46` / `-1.0.69` |
+| Firmware string | `EMWERK-JB_1_1-…` / `EMWERK-JB814-…` | `EMWERK-JB201-1.0.46` / `EMWERK-JB201_V2-1.0.69` |
 | Protocol | `v07` (encrypted: `v08`) | `v09u` (encrypted: `v09e`) |
-| Telnet (TCP 2000) | Yes | 1.0.46 yes; 1.0.69 disabled |
+| Telnet (TCP 2000) | Yes | 1.0.46 yes; 1.0.69 disabled; also disabled from 1.0.47 on the JuiceBox 2.01 (40A) |
+| Bluetooth | None documented | Some units; Wi-Fi setup only |
+
+The European JuiceBox Pro 32 C (generation 1) is rated 32 A: 7 kW on one phase
+or 22 kW on three.
+
+Firmware 1.0.47 is Enel X's April 2026 fix for CVE-2026-0778 (unauthenticated
+telnet, reachable by anyone on the LAN). Enel X says it was pushed to every
+JuiceBox 2.01 (40A) connected to the internet; a unit that has it needs the DNS
+or router route.
 
 Pre-2016 "legacy" units do not run the Zentri stack and are out of scope.
 
@@ -48,13 +57,17 @@ Pre-2016 "legacy" units do not run the Zentri stack and are out of scope.
 |----------|-------|
 | Setup required | Yes — on Wi-Fi, *and* the UDP stream pointed at a LAN host |
 | Wi-Fi join | `softap_http`: setup AP `JuiceBox-###` / `JuiceNet-###` / `EXW-###`, passphrase `GoElectric`, web form at the module's address (also `setup.com`) for 2 minutes after power-up |
+| Wi-Fi join, other routes | The vendor app's command route on the same setup AP (`/command/`, probably generation 1), or `ble_provisioning` on generation 2 units with Bluetooth; both from static analysis, not replayed |
 | Re-point routes (pick one) | DNS override of the server name (primary); router destination-NAT + masquerade; telnet `stream_close` / `udpc` on TCP 2000 (reverts within minutes unless re-applied) |
-| Discovery | None — the charger initiates; its address is the datagram source, its identity the 28-digit ID the line begins with |
+| Discovery | None — the charger initiates; its address is the datagram source, its identity the unit ID (usually 28 digits) the line begins with |
 | Passphrase protection | plaintext HTTP on a WPA AP with a published passphrase |
 | Confidence | medium (juicepassproxy's daily practice; not replayed here) |
 
 Block `directory-api.emotorwerks.com` whichever route you take: its reply is
-what switches a unit into the undecodable encrypted mode.
+what switches a unit into the undecodable encrypted mode. Falling back to
+plaintext is not uniform: some units needed several reboots, and one
+generation 1 `v08` unit was reported to reboot-loop while blocked. If that
+happens, remove the block (suggested, not proven to cure it).
 
 **Factory reset**: none documented in either manual (`applicable: unknown`).
 The setup AP re-appears for two minutes after every power-up, so new Wi-Fi
@@ -69,10 +82,13 @@ is kept; recreate the DNS override or router rule on the new network.
 **Status line** (charger → host), every 9 s charging / 30 s idle:
 
 ```
-<28-digit id>:v09u,s001,F31,u00412974,V2400,L00004262804,S02,T28,M0024,C0040,m0040,t09,i23,e-0001,f5990,r99,b000,B0000000,P0,E0004501,A00161,p0996!ZYK:
+<unit id>:v09u,s001,F31,u00412974,V2400,L00004262804,S02,T28,M0024,C0040,m0040,t09,i23,e-0001,f5990,r99,b000,B0000000,P0,E0004501,A00161,p0996!ZYK:
 ```
 
-Fields are `<letter><integer>` tokens; parse by letter, never by position.
+The ID is usually 28 digits; accept any digit string up to the `:`. Fields are
+`<letter><integer>` tokens; parse by letter, never by position. Power is not
+sent: `V × A` is an apparent-power estimate that ignores power factor and
+under-reads on three-phase units.
 
 | Field | Meaning | Scale / unit |
 |-------|---------|--------------|
@@ -110,6 +126,18 @@ server-captured `CMD` frames from juicepassproxy to that rule.
 udp.client.remote_host` / `remote_port` + `save` + `reboot` persist it (with
 a reported risk of not getting the old target back); `network_lookup <name>`
 confirms a DNS override.
+
+**Setup-AP commands** (only on the charger's own setup AP, at the
+module's address; from the vendor's app): GET
+`/command/<url-encoded command>` or POST `/command/` with
+`{"flags":0,"command":"…"}`; the reply is `{"code":N,"response":"…"}`, where 0,
+10, 11 or no code means success. Store Wi-Fi with `set wl s "<ssid>"`,
+`set wl p "<passphrase>"`, `set wl o e 1`, `save`, `reboot`.
+
+**Bluetooth setup** (generation 2 units that have it, from the vendor's app):
+JSON over the Nordic UART service in 20-byte writes, ended by a separate `\n`
+write. It joins the charger to Wi-Fi and cannot set the charging current. On
+both routes avoid the firmware-update commands, which may disable telnet.
 
 See `device-specs/devices/enel-x-juicebox.yaml` for the full machine-readable
 spec.

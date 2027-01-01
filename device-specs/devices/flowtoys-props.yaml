@@ -29,17 +29,24 @@ device:
     reviewed open-firmware revision has its public-group transmit loop
     disabled, so only LEARNED groups are emitted there. Do not infer public-
     group production behavior from that revision. To group props: from off,
-    hold the prop button ~10 s until the LEDs flash/turn white. To let a
-    bridge learn a group, the props must be awake on their sync page/mode
-    (page 2 mode 1 on older firmware; the current app instructs page 5 mode
-    1) while the bridge is in sync mode.
+    hold the prop button ~10 s until the LEDs flash/turn white. How a bridge
+    then learns the group depends on the BRIDGE, not on the prop's firmware.
+    Open bridge (original and 2.0.0 firmware): put a prop on page 2 mode 1
+    while sync is running; it ignores page 5 mode 1. Production bridge: press
+    a prop's button 5 times quickly (page 5 mode 1), which announces the
+    group the prop is already in.
+
+    NOT COVERED: Flowtoys "Creators" props use different electronics (ESP32
+    and Wi-Fi) and are a separate system. Capsule 1 and podpoi v1 are not
+    confirmed to work with the Connect app or bridge.
 
     BRIDGE BLE — TWO GENERATIONS. The published open-source bridge firmware
     (github.com/benkuper/FlowtoysConnectBridge) and companion app use Nordic
     UART Service 6e400001-b5a3-f393-e0a9-e50e24dcca9e. The open firmware
     declares RX 6E400002 WRITE-WITH-RESPONSE ONLY; the companion app has
     separately been observed issuing no-response writes, which is behavior
-    rather than an extra GATT property bit. TX 6E400003 notifies. The bridge
+    rather than an extra GATT property bit. TX 6E400003 is declared notify,
+    but the original firmware never sends anything on it. The bridge
     advertises as "FlowConnect <name>" and the app requests MTU 48. Its
     published build has BLE switched off, so most of these bridges are reached
     by USB serial or OSC.
@@ -158,10 +165,13 @@ device:
       exact FlowConnect bridge, then inspect its name and GATT table read-only
       before any command write. Props must be grouped before the app/bridge
       can address them: from off, hold the prop button ~10 s until the LEDs
-      flash or turn white; each quick-group creates/uses a group radio ID. For
-      the bridge to learn a private group, put the props on their sync
-      page/mode (page 2 mode 1 on older firmware, page 5 mode 1 per the
-      current app) and start sync ('s' command or /sync OSC) on the bridge.
+      flash or turn white; each quick-group creates/uses a group radio ID.
+      Teaching the bridge that group differs by bridge. Open bridge (original
+      or 2.0.0 firmware): start sync ('s' command or /sync OSC on the
+      original, sync.start on 2.0.0), then put a prop on page 2 mode 1 while
+      it runs; page 5 mode 1 teaches it nothing. Production bridge: press a
+      prop's button 5 times quickly (page 5 mode 1) to announce its existing
+      group; there is no sync command.
     methods:
       - type: "ble_direct"
         verified: false
@@ -191,14 +201,20 @@ device:
             actor: "user"
           - action: "Production bridge (49550001): subscribe to 49550002, then press a prop's button 5 times quickly. Take the group ID and counter from the packet that arrives, add 1 to the counter, and write packets to 49550003. No sync command exists or is needed."
             actor: "client"
-          - action: "Open bridge only: after read-only confirmation, send sync ('s10'), wait for the group to be learned, then drive the group with 'p'/'w'/'z' commands."
+          - action: "Open bridge only: after read-only confirmation, start sync ('s10' on the original firmware, 'sync.start 10' on 2.0.0)."
+            actor: "client"
+          - action: "Open bridge only: while sync is running, put a prop of the group on page 2 mode 1. Page 5 mode 1 is ignored by this bridge."
+            actor: "user"
+          - action: "Open bridge only: drive the learned group, with 'p'/'w'/'z' on the original firmware or 'group1.pattern' and the other group commands on 2.0.0."
             actor: "client"
     factory_reset:
       confidence: "medium"
       effect: >
-        Bridge: clearing the ESP32 NVS ("bridge" preferences namespace)
-        forgets WiFi credentials, device name and learned private group IDs;
-        the open firmware has no reset button — reflash or clear NVS. Props:
+        Open bridge: clearing the ESP32 NVS forgets WiFi credentials, device
+        name and learned private group IDs. The original firmware (namespace
+        "bridge") has no reset button or command, so reflash or clear NVS.
+        Community firmware 2.0.0 (namespace "bridge2") has a command for it,
+        settings.factoryReset. Props:
         group membership lives in the prop; re-grouping with the ~10 s
         button hold overwrites it.
       procedures:
@@ -207,6 +223,15 @@ device:
             - action: "From off, hold the prop button ~10 s until the LEDs flash/turn white."
               actor: "user"
               expect: "Prop joins/creates a group with a fresh radio ID."
+        - name: "Reset an open bridge running community firmware 2.0.0"
+          verified: false
+          basis: "Read from the published 2.0.0 firmware source; not tried on hardware."
+          steps:
+            - action: "Send the line 'settings.factoryReset' over USB serial (115200) or, on the BLE build, Nordic UART RX. It erases every saved setting, including WiFi credentials, name and learned groups, then restarts the bridge."
+              actor: "client"
+            - action: "Hold button 1 while the bridge restarts; otherwise it goes back to sleep."
+              actor: "user"
+              expect: "The bridge prints its info line, with the default name 'Bridge-' plus six hex digits."
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -236,9 +261,15 @@ device:
       notes: >
         Connect-capable light engine; USB-C (2.C) or micro-USB (2.0)
         charging and firmware updates via the desktop Flowtoys Updater.
+        Podpoi are covered when fitted with a Capsule 2.0 light; podpoi v1
+        and Capsule 1 are not confirmed to work. Known Capsule 2.0 hardware
+        revisions are C, D and E.
     - model: "vision props (vision poi/staff/club/wand, spin)"
       notes: >
         Higher-resolution connect props; same group/RF control model.
+        Published firmware covers hardware revisions C, E and F, in the
+        layouts spin09, spin16 to spin53, clava, club and delphin. Creators
+        props are a separate system and are not covered.
     - model: "connect bridge (USB / pocket)"
       notes: >
         ESP32 + nRF24 translator; the BLE/WiFi surface documented here
@@ -250,7 +281,9 @@ services:
     notes: >
       Standard NUS on the published open-source bridge firmware. The phone
       writes ASCII command strings (terminated by '\n' or 0xFF) to RX
-      (6E400002); bridge status/feedback is notified on TX (6E400003).
+      (6E400002). The original firmware declares TX (6E400003) but never
+      sends on it, so do not wait for a reply there; only the BLE build of
+      community firmware 2.0.0 does, one text line plus LF per message.
       Request MTU 48 as the companion app does. The production app uses
       the 49550001 service instead — see the second service entry.
     characteristics:
@@ -380,9 +413,10 @@ services:
         name: "TX (notify)"
         properties: ["notify"]
         notes: >
-          Bridge-to-phone notifications (NUS TX). The open firmware
-          primarily logs to USB serial; the companion app does not depend
-          on notify content for basic control.
+          Bridge-to-phone notifications (NUS TX). The original open firmware
+          declares this characteristic but never sends on it. The BLE build
+          of community firmware 2.0.0 notifies each reply or feedback message
+          as one text line ending in LF.
   - uuid: "49550001-aad5-59bd-934c-023d807e01d5"
     name: "Flowtoys Bridge service (production bridge)"
     notes: >
@@ -402,7 +436,8 @@ services:
 
       FLAGS (@20): 0x08 restart the pattern (sent on every pattern change),
       0x02 wake, 0x04 power off, 0x01 adjust active, 0x10 save, 0x20 delete,
-      0x40 alternate. Only 0x08 is confirmed on hardware.
+      0x40 alternate. Only 0x08 is confirmed on hardware. 0x80 has no known
+      meaning; send it as 0.
 
       GROUP AND COUNTER: a prop obeys a packet only if its counter is higher
       than the last one it saw for that group. So listen first. Every packet
@@ -512,7 +547,17 @@ features:
           The published desktop updater validates the two entries and target
           metadata before streaming data. Pad the data to a multiple of 60
           bytes for transport. Do not substitute another hardware revision's
-          image.
+          image: hw_rev must match exactly, except that Capsule C and D
+          accept each other's. hw_rev 0x0300 is C, 0x0400 D, 0x0500 E,
+          0x0600 F, 0x0700 G and 0x0800 H. fw_rev is major x 256 + minor.
+
+          CATALOG: https://updater.flowtoys.com/firmware/index.json (JSON,
+          schema 1) lists each image's file name, size in bytes and SHA-256.
+          Download from https://updater.flowtoys.com/firmware/<URL-encoded
+          file name> and check both. As of 2026-12-10 the newest images are
+          flowOS 2.12 (fw_rev 524) for Capsule D and E, and flowOS 2.10
+          (fw_rev 522) for Vision C, E and F. There is no separate Capsule C
+          image; by the updater's rule it takes the D one.
       enter:
         how: "button"
         notes: >
@@ -557,6 +602,16 @@ protocol_details:
       sync.active: "Whether it is learning groups"
       sync.groups: "How many private groups it knows"
       sync.list: "Their radio IDs"
+      groupN.id: "Radio ID of learned group N, e.g. group1.id"
+      settings.deviceName: "Bridge name; with an argument it sets the name instead"
+      wifi.state: "off, connecting, connected or hotspot"
+      wifi.ip: "The bridge's IP address"
+      ble.connected: "Whether a phone is connected; BLE build only"
+      <target>.params: "Every parameter of that target with its value and range, e.g. wifi.params; the WiFi password is masked"
+    state_changing:
+      settings.factoryReset: "Erases every saved setting, including WiFi credentials, name and learned groups, then restarts. Cannot be undone; set the bridge up again afterwards."
+      restart: "Restarts the bridge. Hold button 1 or it goes back to sleep."
+      sleep: "Switches the bridge off until button 1 is held"
     group_commands:
       pattern: "page,mode; counted from 1, pages 1-16 and modes 1-64"
       color: "hue,saturation,brightness; each 0-1"
@@ -565,9 +620,15 @@ protocol_details:
       powerOff: "no arguments"
       brightness: "0-1; likewise hue, saturation, speed, density and lfo1 to lfo4"
     learning: "sync.start [seconds], then put the prop on page 2 mode 1; sync.stop ends it and sync.clear forgets every learned group."
-    notes: "It starts only while button 1 is held at power-up. It sends nothing to the props until the first command."
+    notes: "It starts only while button 1 is held at power-up. It sends nothing to the props until the first command. The default name is Bridge- plus the last six hex digits of the device ID. A change is sent 5 times and a wake or power-off 10 times, 30 ms apart. Group values are what the bridge last set, not what the props are doing. Opening the serial port may restart the bridge, so hold button 1 then too."
   usb_firmware_update:
     verification: "reported"
+    usb_identity:
+      vendor_id: 0xF107
+      product_ids:
+        capsule_2_0: 0x1000
+        vision_club: 0x1001
+      notes: "The same IDs are used in normal and bootloader mode; only the product string differs. A Capsule running normally does not appear on USB at all, so it is visible only in its bootloader."
     framing:
       transport: "USB HID"
       report_bytes: 64
@@ -577,8 +638,33 @@ protocol_details:
     container:
       archive: "ZIP"
       required_entries: ["meta", "data"]
-      meta_format: "JSON object with usb_vid, usb_pid, fw_rev, hw_rev, fw_date, git_rev and fw_ident"
+      meta_format: "JSON object with usb_vid, usb_pid, fw_rev, hw_rev, fw_date (Unix seconds), git_rev and fw_ident; published images also carry fwimg_version (1)"
       data_format: "raw firmware, zero-padded to a multiple of 60 bytes for transmission"
+    queries:
+      notes: "Read-only. One reply per request, with nothing to tie them together, so discard late replies before asking again. The updater sends these to a prop in its bootloader."
+      get_status:
+        opcode: 0x00
+        role: "Command word only. Reports the update state and how far it has got."
+        reply:
+          - {offset: 0, length: 1, name: "command", type: "uint8"}
+          - {offset: 1, length: 3, name: "padding"}
+          - {offset: 4, length: 4, name: "acknowledged_offset", type: "uint32", endianness: "little", notes: "Bytes; the position of the next data block."}
+          - {offset: 8, length: 1, name: "status", type: "uint8", values: {0: "not set", 2: "idle", 3: "erasing", 4: "ready for data", 5: "programming", 6: "done", 10: "error"}}
+          - {offset: 9, name: "message", type: "string", notes: "NUL-terminated text."}
+      get_version:
+        opcode: 0x10
+        role: "Command word, then u32le subject: 1 bootloader, 2 application. Take vendor_id, product_id, hw_rev and git_rev from the bootloader reply, and fw_rev, fw_date and fw_ident from the application reply."
+        reply:
+          - {offset: 0, length: 1, name: "command", type: "uint8"}
+          - {offset: 1, length: 1, name: "active", type: "uint8", notes: "1 if the part asked about (bootloader or application) is active."}
+          - {offset: 2, length: 2, name: "padding"}
+          - {offset: 4, length: 2, name: "vendor_id", type: "uint16", endianness: "little"}
+          - {offset: 6, length: 2, name: "product_id", type: "uint16", endianness: "little"}
+          - {offset: 8, length: 2, name: "hw_rev", type: "uint16", endianness: "little", notes: "0x0300 is revision C, up to 0x0800 for H."}
+          - {offset: 10, length: 2, name: "fw_rev", type: "uint16", endianness: "little", notes: "major x 256 + minor; 524 is 2.12."}
+          - {offset: 12, length: 4, name: "fw_date", type: "uint32", endianness: "little", notes: "Build time, Unix seconds."}
+          - {offset: 16, length: 8, name: "git_rev", type: "string"}
+          - {offset: 24, length: 20, name: "fw_ident", type: "string"}
     commands:
       update:
         opcode: 0x01
@@ -602,6 +688,15 @@ protocol_details:
         role: "Boot the newly written application after a completed transfer."
         advanced: true
         advanced_reason: "Ends the firmware-update session and boots whatever was written; sent after an incomplete transfer it can leave the prop unbootable."
+    sequence:
+      - "Get status. If it is not idle, send reset (opcode 0x02, no arguments) and poll about every 10 ms until it is. Stop on error, here and in every later step."
+      - "Send update with the padded image length and the vendor ID, product ID and hw_rev from the bootloader's version reply."
+      - "Poll status while it is erasing, until it is ready for data."
+      - "Send the 60 bytes at the acknowledged offset, then get status again. Data blocks carry no offset, so send one only after a fresh status reply; if a reply is missed, ask again before sending more."
+      - "When every byte is acknowledged, poll about every 100 ms for done. The updater gives up after 20 replies without it."
+      - "Get the application version. In the bootloader this reads the image just written."
+      - "If fw_rev differs from the image's, the update failed: do not boot it. The prop stays in its bootloader, ready for another try. If it matches, or no answer comes, send app_reset_application."
+    integrity_notes: "The updater sends the CRC field as 0, so the version read-back is the only check afterwards. It confirms the version, not the whole image. A Capsule does not come back on USB after the new firmware boots; that is normal."
     interrupted_recovery: "unknown"
 
 entities:

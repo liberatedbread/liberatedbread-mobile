@@ -4,7 +4,7 @@
 
 device:
   name: "Hello Fairy Fairy/Curtain/Tree Lights"
-  manufacturer: "Avatar Controls (Lenze-based firmware; app com.lenzetech.hellofairy)"
+  manufacturer: "Avatar Controls (brand); Shenzhen Hysiry Technology Co., Ltd. (FCC grantee and manufacturer of record)"
   manufacturer_status: "active"
   testing:
     status: untested
@@ -18,6 +18,17 @@ device:
     UDP/TCP/SSDP/mDNS/SoftAP code and no Wi-Fi provisioning exists in it, so the
     BLE link documented here is the WHOLE control surface and local-only control
     viability is high.
+
+    MANUFACTURER / MODELS. Avatar Controls is the brand; Shenzhen Hysiry
+    Technology Co., Ltd. is the applicant and manufacturer in the FCC test
+    reports (how the two companies relate is not documented). FCC ID
+    2AKBP-HELLOFAIRY (granted 2024-08-05) covers BMSL1-120, BSL1-120,
+    BWSL1-100, BUSL1-100 and BESL1-100; 2AKBP-HELLOFAIRY1 (granted
+    2026-04-30) covers BESL101-699, BSL121-699, BWSL101-699, BUSL101-299,
+    BTT1-299, BTSL1-299 and BMSL121-699. Both test reports describe a BLE
+    radio (GFSK, 2402-2480 MHz). The second grant page lists 2412-2462 MHz
+    instead, which its own test report contradicts, so it is not evidence of
+    a Wi-Fi or ESP32 unit.
 
     TRANSPORT. One GATT service in ISSC/transparent-UART style (UUID base
     49535343-...., reused by the Lenze firmware): write commands to
@@ -103,23 +114,41 @@ device:
         Per-partition integrity is CRC16/MODBUS (reflected poly 0xA001, init 0).
       * ESP32 (raw .bin images, path prefix "ESP32/" on the OTA bucket):
         service 1d14d6ee-fd63-4fa1-bfa4-8f47b42119f0, write
-        f7bf3564-fb6d-4e53-88a4-5e37e0326063 (app writes 0x03 then 0x00
-        then raw image chunks), characteristic 984227f3-34fc-4045-a5d0-2c581f81a153.
+        f7bf3564-fb6d-4e53-88a4-5e37e0326063 (control) and
+        984227f3-34fc-4045-a5d0-2c581f81a153 (data). The app writes 0x00 to
+        the control characteristic (start), streams the raw .bin to the data
+        characteristic, then writes 0x03 to the control characteristic (end).
         These are the Silicon Labs Gecko OTA UUIDs (AN1086: OTA service,
         ota_control, ota_data), reused by the ESP32 firmware; they are not
-        Nordic DFU and not Hello-Fairy-specific. The write sequence differs
-        from AN1086's (which starts with 0x00 and ends with 0x03).
-      * Bluetrum (.fot images, the majority of files in the public manifest):
-        OTA mechanism not present in the analyzed app code paths read so far;
-        unmapped.
+        Nordic DFU and not Hello-Fairy-specific. The write order is AN1086's
+        too (an earlier version of this spec had it reversed, 0x03 first).
+      * Bluetrum (.fot/.dcf images, 40 of the 47 manifest entries; the name
+        comes from the manifest's folder, no part number is known): app
+        3.3.3 has no updater for this family, and would request the file
+        under an "XXX/" prefix while the manifest URLs use "Bluetrum/". The
+        OTA transport is unmapped.
     Firmware images for all three are PUBLIC: the version manifest at
     https://hellofairyota.s3.amazonaws.com/hello_fairy_ota_pro.json is a plain
-    JSON list keyed by the GetDeviceInfo model string with fields
-    model/version/OTAModel/url/content per entry; version compare is
-    "x.y.z" -> xyz int. OTAModel 1 = ST17H66, 2 = ESP32. Images are Intel HEX
-    (record types 00/01/04; the ".hexe16" variant carries an 8-hex-digit
-    checksum field in the last block), raw .bin, .fot or .dcf depending on
-    family.
+    JSON object whose "ota" key holds a list, keyed by the GetDeviceInfo model string, with fields
+    model/version/OTAModel/url/content per entry, plus optional pid and
+    partNumber that app 3.3.3 does not read. OTAModel 1 = ST17H66, 2 = ESP32,
+    3 = Bluetrum (by the manifest's folder name). The app takes the first
+    entry whose model matches, and five models appear twice (20x12, A1877,
+    25003, BTSL28, FAC3), so it can pick the older one (A1877 1.0.4 is
+    listed before 1.0.5). Its version compare builds an integer from
+    characters 0, 2 and 4 of the version string only, so multi-digit parts
+    compare wrongly, and it offers an update only when the manifest version
+    is strictly greater; whether a device refuses a downgrade is unknown.
+    Images are Intel HEX (record types 00/01/04; every image examined is
+    .hex16, and ".hexe16" is only a suffix the app also handles, with an
+    8-hex-digit checksum field in the last block), raw .bin, .fot or .dcf
+    depending on family.
+    A model match does not prove an image fits a unit: about a third of the
+    entries are labelled as test builds (one is version 9.9.9), identical
+    bytes appear under different models and versions, the SADGF entry in the
+    Bluetrum folder is byte-for-byte the ST17H66 HEX image of BSL54, and the
+    SDQW file was missing from the bucket (manifest and images as of
+    2026-08-24).
 
     PRIVACY FLAGS (vendor app, not the device): the app POSTs device telemetry
     (MAC, model, firmware version, GATT UUID list) to an Alibaba-Cloud-hosted
@@ -242,8 +271,11 @@ device:
           - "49535343-fe7d-4ae5-8fa9-9fafd205e455"
       notes: >
         Most common. OTA via service 5833ff01-... with the MAC+1 re-advertise
-        trick; firmware images are Intel HEX (.hex16/.hexe16) keyed by model
-        string in the public OTA manifest (OTAModel 1).
+        trick; firmware images are Intel HEX (.hex16) keyed by model
+        string in the public OTA manifest (OTAModel 1: BSL54, PBESL37,
+        BESL18, BWSL33, and SDQW, whose image is missing). The model prefix
+        does not predict the chip: BESL18 is ST17H66, BESL30 is ESP32-S3 and
+        BESL33 is Bluetrum.
     - model: "ESP32-based"
       # Name only. The ESP32 firmware advertises neither the stock control
       # UUID nor 1d14d6ee (the generic Silicon Labs Gecko OTA service, which
@@ -279,8 +311,12 @@ device:
       identification:
         local_name_prefix: "Hello Fairy"
       notes: >
-        Control protocol assumed identical (same app opcodes); OTA images are
-        .fot files from the public manifest but the OTA transport is unmapped.
+        Control protocol assumed identical (same app opcodes). OTA images
+        are .fot/.dcf files in the public manifest (OTAModel 3, "Bluetrum" by
+        the manifest's folder name), but app 3.3.3 has no updater for them
+        and the OTA transport is unmapped. 35 distinct models are listed,
+        e.g. BESL33, BSL78B, BSL79, BTSL28 and BTT1. SADGF is among them but
+        its file is an ST17H66 image, so its chip is unproven.
 
 services:
   # Normal operation — ISSC/transparent-UART-style control service.
@@ -642,7 +678,7 @@ services:
       Firmware update channel for ST17H66-based units (the common case). The
       UUID is the PhyPlus SHB OTA service (same as inkbird-ibs-th); the
       ST17H66 is PhyPlus-derived.
-      Firmware images are PUBLIC Intel HEX (.hex16/.hexe16) files listed in
+      Firmware images are PUBLIC Intel HEX (.hex16) files listed in
       the manifest at
       https://hellofairyota.s3.amazonaws.com/hello_fairy_ota_pro.json keyed by
       the GetDeviceInfo model string; download over HTTPS.
@@ -654,13 +690,15 @@ services:
       3. Write [0x01, totalSize, 0x00] (partition count header).
       4. Per partition: [0x02][idx u8][flashAddr u32][partAddr u32]
          [partLen u32][crc16 u16] — CRC16/MODBUS (reflected poly 0xA001,
-         init 0) over the partition data; exact field byte order MEDIUM
-         confidence (assembled via a hex-string helper, verify before use).
+         init 0) over the partition data. Flash address, partition
+         address, length and CRC16 are all LITTLE-endian (from the app's
+         header builder, not run on hardware), unlike the big-endian
+         control protocol.
       5. Stream data blocks to ...ff04; per-stage timeouts 3-5 s.
       6. Write [0x04] = reboot into the new firmware.
       Flash addresses observed in code: 0x11000000-0x1107FFFF. ESP32-based
       SKUs use a different OTA path (service 1d14d6ee-..., see device notes);
-      Bluetrum .fot SKUs are unmapped.
+      Bluetrum .fot/.dcf SKUs are unmapped.
     characteristics:
       - uuid: "5833ff02-9b8b-5191-6142-22a4536ef123"
         name: "OTA Control"
@@ -674,7 +712,12 @@ services:
               normal control commands, and is the first step of a firmware
               flash. Interrupting the subsequent transfer can leave the device
               needing a reflash (the vendor app resumes via its MAC+1 OTA
-              identity). Have the matching public firmware image ready first.
+              identity). Have the matching public firmware image ready first,
+              and do not take a manifest model match as proof that it fits:
+              the manifest carries test builds, identical files under
+              different models, and at least one image filed under the wrong
+              chip family. No way to read back and save the current firmware
+              is known.
             value: [0x01, 0x02]
           ota_reboot:
             description: "Final OTA step: reboot into the newly flashed firmware."
@@ -702,18 +745,25 @@ services:
       firmware's raw advertising data does not carry it, so it is no scan
       signal. The UUID is the
       Silicon Labs Gecko OTA service (AN1086), reused by this firmware. From
-      the app: it writes 0x03 then 0x00 to f7bf3564-fb6d-4e53-88a4-5e37e0326063
-      (ota_control in AN1086) and then raw image chunks;
-      984227f3-34fc-4045-a5d0-2c581f81a153 (ota_data in AN1086) is also
-      referenced. Characteristic properties were not recovered, so no
+      the app: (1) write 0x00 to f7bf3564-fb6d-4e53-88a4-5e37e0326063
+      (ota_control in AN1086) to start; (2) stream the raw .bin in chunks to
+      984227f3-34fc-4045-a5d0-2c581f81a153 (ota_data in AN1086); (3) write
+      0x03 to f7bf3564-fb6d-4e53-88a4-5e37e0326063 to end. This is AN1086's
+      order. Both public ESP32-S3 images contain all three UUIDs. Not run on
+      hardware. Characteristic properties were not recovered, so no
       characteristics are declared.
 
 features:
   # One entry per board: the update stack follows the chip, and the vendor
   # app picks its updater from the OTAModel field of the public manifest
-  # (1 = ST17H66, 2 = ESP32), keyed by the GetDeviceInfo model string.
+  # (1 = ST17H66, 2 = ESP32, 3 = Bluetrum by the manifest's folder name; app
+  # 3.3.3 has no updater for 3), keyed by the GetDeviceInfo model string.
   # Manifest: https://hellofairyota.s3.amazonaws.com/hello_fairy_ota_pro.json
-  # (fields model/version/OTAModel/url/content). No signature on any board.
+  # (fields model/version/OTAModel/url/content, plus optional pid/partNumber
+  # that the app does not read; first model match wins, see device notes).
+  # The app checks no signature; none was found in the ST17H66 or ESP32-S3
+  # images; Bluetrum is unknown; device-side enforcement is unknown on all
+  # three.
   - type: "firmware_update"
     variants: ["ST17H66-based (Lenze)"]
     dfu:
@@ -723,20 +773,25 @@ features:
         signing: "unsigned"
         algorithm: "crc_only"
         source: "public_url"
-        format: "Intel HEX (.hex16/.hexe16, record types 00/01/04), flashed per partition."
-        notes: "Integrity is per-partition CRC16/MODBUS."
+        format: "Intel HEX (.hex16, record types 00/01/04), flashed per partition."
+        notes: >
+          Integrity is per-partition CRC16/MODBUS. Every image examined is
+          .hex16; .hexe16 is only a suffix the app also handles.
       enter:
         how: "command"
         command: "ota_enter"
         notes: "ota_enter ([0x01, 0x02] to 5833ff02) on the normal device."
       dfu_mode:
+        local_names: ["PPlusOTA"]
         service_uuids: ["5833ff01-9b8b-5191-6142-22a4536ef123"]
         address_offset: 1
         notes: >
           The device reboots and re-advertises at MAC+1 offering 5833ff01;
           the vendor app matches OTA-mode devices by address, not name (it
-          exempts them from its "Hello Fairy" name filter). The OTA-mode
-          name is not established. A scanner that sees 5833ff01 at a known
+          exempts them from its "Hello Fairy" name filter). The app also
+          recognises the exact name PPlusOTA as a unit already in OTA mode;
+          it has not been seen on air here. It is a generic PhyPlus name, so
+          tie it to this product only by address. A scanner that sees 5833ff01 at a known
           Hello Fairy address + 1 has found that unit stuck mid-update.
       services: ["5833ff01-9b8b-5191-6142-22a4536ef123"]
       recovery:
@@ -746,7 +801,13 @@ features:
           it, but a partial flash still needs a completed reflash. Per-stage
           transfer timeouts are 3-5 s (app side).
       verification: "reported"
-      notes: "App-derived (the app's OTA state machine), not run on hardware. The full flow is in the 5833ff01 service notes."
+      notes: >
+        App-derived (the app's OTA state machine), not run on hardware. The
+        full flow is in the 5833ff01 service notes. A manifest model match
+        does not prove an image fits a unit: many entries are test builds
+        (one is version 9.9.9), identical bytes appear under different
+        models, the Bluetrum-folder SADGF entry serves an ST17H66 HEX file,
+        and the SDQW file was missing from the bucket.
   - type: "firmware_update"
     variants: ["ESP32-based"]
     dfu:
@@ -755,21 +816,27 @@ features:
       image:
         signing: "unsigned"
         source: "public_url"
-        format: "Raw .bin."
+        format: "ESP-IDF application image for ESP32-S3 (raw .bin)."
+        notes: >
+          Both public images carry the standard ESP-IDF XOR checksum and an
+          appended SHA-256, and end there with no Secure Boot v2 signature
+          block. The app sends the file without checking any hash. Whether
+          the device enforces secure boot is unknown.
       enter:
         how: "in_place"
         notes: >
-          0x03 then 0x00 to f7bf3564 on the running device; no separate
-          update mode is described.
+          Writing 0x00 to f7bf3564 on the running device starts the update;
+          no separate update mode is described.
       services: ["1d14d6ee-fd63-4fa1-bfa4-8f47b42119f0"]
       recovery:
         interrupted: "unknown"
       verification: "reported"
       notes: >
-        ESP32 firmware serving the Silicon Labs Gecko OTA UUIDs with its own
-        write sequence. silabs_ota would imply AN1086's AppLoader reboot,
-        which nothing here shows, hence custom. App-derived, not run on
-        hardware.
+        ESP32 firmware serving the Silicon Labs Gecko OTA UUIDs in AN1086's
+        write order: 0x00 to f7bf3564 (start), the raw .bin to 984227f3,
+        0x03 to f7bf3564 (end). silabs_ota would imply AN1086's AppLoader
+        reboot; here the running ESP-IDF application takes the image, hence
+        custom. App-derived, not run on hardware.
   - type: "firmware_update"
     variants: ["Bluetrum-based"]
     dfu:
@@ -777,11 +844,22 @@ features:
       image:
         signing: "unknown"
         source: "public_url"
-        format: ".fot"
+        format: "Bluetrum container (.fot/.dcf): magic POT\\0 (38 files) or DCF\\0 (1 file), then u32 LE = file size - 8."
+        notes: >
+          The POT files share the same 16 bytes at offset 8, containing the
+          ASCII "XBOX"; the DCF file (BSL78B) has a different layout there.
+          The rest is high-entropy, encrypted or compressed (unknown which).
+          The extension does not predict the magic: three .dcf files are POT.
+          The 40th entry (SADGF, .fot) is not this container but an ST17H66
+          Intel HEX file.
       enter:
         how: "unknown"
       verification: "hypothesis"
-      notes: "Images are in the public manifest; the OTA transport is not mapped."
+      notes: >
+        Images are in the public manifest as OTAModel 3 (3 = Bluetrum by the
+        manifest's folder name). App 3.3.3 has no updater for it and would
+        request the file under an "XXX/" prefix while the manifest URLs use
+        "Bluetrum/", so the OTA transport is not mapped.
 
 entities:
   - platform: "light"
@@ -799,14 +877,29 @@ entities:
       turn_off: "power_off"
       set_color: "set_light_hsv"
 
+evidence:
+  artifacts:
+    - type: "fcc_filing"
+      artifact: "FCC ID 2AKBP-HELLOFAIRY, Shenzhen Hysiry Technology Co., Ltd., granted 2024-08-05 (DTS, 2402-2480 MHz)"
+      description: >
+        Names the applicant and manufacturer, and lists models BMSL1-120,
+        BSL1-120, BWSL1-100, BUSL1-100 and BESL1-100 (test model BMSL6).
+    - type: "fcc_filing"
+      artifact: "FCC ID 2AKBP-HELLOFAIRY1, Shenzhen Hysiry Technology Co., Ltd., granted 2026-04-30 (DTS)"
+      description: >
+        Lists models BESL101-699, BSL121-699, BWSL101-699, BUSL101-299,
+        BTT1-299, BTSL1-299 and BMSL121-699 (test model BESL103). The test
+        report is BLE GFSK at 2402-2480 MHz although the grant page lists
+        2412-2462 MHz.
+
 helpful_urls:
   - title: "Hello Fairy public OTA manifest"
     url: "https://hellofairyota.s3.amazonaws.com/hello_fairy_ota_pro.json"
     description: >-
-      Vendor's public firmware manifest: JSON list of {model, version, OTAModel,
+      Vendor's public firmware manifest: a JSON object whose "ota" key lists {model, version, OTAModel,
       url, content} keyed by the GetDeviceInfo model string. The firmware images
-      it points to (Intel HEX .hex16/.hexe16 for ST17H66, .bin for ESP32, .fot
-      for Bluetrum, .dcf) are public and are the reference material for the OTA
+      it points to (Intel HEX .hex16 for ST17H66, .bin for ESP32, .fot/.dcf
+      for Bluetrum) are public and are the reference material for the OTA
       flows this spec documents.
   - title: "Hello Fairy on Google Play"
     url: "https://web.archive.org/web/20220804013543/https://play.google.com/store/apps/details?id=com.lenzetech.hellofairy"

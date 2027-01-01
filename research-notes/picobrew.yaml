@@ -28,7 +28,7 @@ lan:
     path: /data
     response: "#t1,t2,t3,t4,pres,ok,d1,d2,errmsg#"
     fields: exactly nine comma-separated raw strings
-    units: unknown; no unit-bearing entities or conversions
+    units: t1-t4 degrees Fahrenheit, pres absolute psi (reported); no unit-bearing entities or conversions
     scope: read-only; no heater, pump, session, emergency-stop or firmware command
   replacement_server_direction:
     direction: appliance -> trusted replacement server

@@ -21,7 +21,8 @@ device:
     local_names: ["LEDGlowMoto", "LEDGlowV2"]
     notes: >
       By name only. Unrelated LED controllers use 0xFFE5 too, and nothing shows
-      that these advertise it.
+      that these advertise it. LEDGlow golf cart controllers advertise
+      LEDGlowV2 too, so that name does not tell a car kit from a golf cart kit.
 
   discovery:
     methods:
@@ -82,9 +83,14 @@ device:
       procedures:
         - name: "Power cycle"
           steps:
-            - action: "Remove power (or battery) for a few seconds and reapply."
+            - action: "Disconnect power (or battery) for 20 seconds and reconnect."
               actor: "user"
-              expect: "Device advertises again and accepts a new connection."
+              expect: "The status light turns or flashes yellow: the controller advertises again and is ready to pair."
+              notes: >
+                Reported from the vendor's kit guides. A red status light means
+                power has to be disconnected and reconnected before the
+                controller will pair. LEDGlow says a box that has sat unused can leave
+                pairing mode, which this also fixes.
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -118,7 +124,10 @@ device:
         Dialect driven by the moto app (com.seeblue.ledglow_moto): direct_*
         commands on protocol 0x01 plus the protocol-0x10 full snapshot.
         The app matches the advertised name "LEDGlowMoto" exactly; the
-        prefix here is that whole name.
+        prefix here is that whole name. Kits: LU-MC-ADV-M-BC (motorcycle),
+        LU-R-MC-M-BC-CB.2 (replacement box), LU-MC-ADV-M-CA-SP (Can-Am
+        Spyder) and LU-MC-ADV-M-SS (Polaris Slingshot). The motorcycle kit
+        includes two RF remotes that work without a phone.
     - model: "LEDGlow-V2"
       identification:
         local_name_prefix: "LEDGlowV2"
@@ -126,6 +135,13 @@ device:
         Dialect driven by the v2 app (com.seeblue.ledglowv2): ledglow_v2_*
         UI-change commands on protocol 0x10. The app matches the advertised
         name "LEDGlowV2" exactly; the prefix here is that whole name.
+        Car and truck kits: LU-UB-MBT40.2, LU-UB-MBT60.2, LU-UB-MBT-CB.2
+        (replacement box), LU-UB-FLX-MBT40.1, LU-UB-FLX-MBT60.1 and the
+        LU-IN-MBT-X.1 interior kit (X is the tube count). Golf cart kits,
+        which have their own vendor app (com.seeblue.golfcart) but the same
+        name, transport and command numbers: LU-GC-MBT40.1,
+        LU-GC-MBT-EXT4S.1 and LU-GC-MBT-6SEAT. The optional display module
+        is the way to control these without a phone.
 initialization:
   - characteristic: "0000ffe4-0000-1000-8000-00805f9b34fb"
     subscribe: true
@@ -176,9 +192,9 @@ services:
 
             Protocol 0x10 also carries typed settings-snapshot blocks in the
             v2 app (its BLE helper's constants): type 0x06 underbody (UB),
-            0x07 white-wire (WW), 0x08 interior (IN), 0x09 ABC, 0x0A general
-            (TAB). A get-features constant 0x80 exists with no observed
-            call site.
+            0x07 wheel / wheel-well, 0x08 interior (IN), 0x09 ABC, 0x0A general
+            (TAB). Type 0x80 asks for the controller's features; see
+            ledglow_v2_get_features.
 
             message_index: the app starts at 0, adds one for each new message
             and wraps after 255. A message sent again keeps its index. The
@@ -190,7 +206,8 @@ services:
             description: >
               Protocol 0x00, sent once after every connect and before any
               other command. The six bytes identify the client: the vendor
-              app sends the last six of the phone's Android id. Generate six
+              app sends the last six of the phone's Android id, last byte
+              first. Generate six
               random bytes once and keep them. The controller answers on
               protocol 0x02; protocol_details.session has the reply. Whether it
               checks the six bytes is not known.
@@ -375,6 +392,15 @@ services:
             verification: "reported"
             protocol_id: 0x10
             value: [0x01, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+          ledglow_v2_get_features:
+            description: >
+              Ask a LEDGlowV2 controller which kit options it has. The V2 app
+              sends this after the handshake, before any lighting state. The
+              reply comes on protocol 0x02; protocol_details.features_reply
+              decodes it. The LEDGlowMoto app does not send it.
+            verification: "reported"
+            protocol_id: 0x10
+            value: [0x80]
           ledglow_v2_power:
             description: "LEDGlow V2 UI change ID 0: power"
             protocol_id: 0x10
@@ -388,13 +414,13 @@ services:
           ledglow_v2_power_on:
             description: >
               LEDGlow V2 power ON: ledglow_v2_power with the value fixed at
-              0xFF, following the family's on/off convention (the moto app's
-              snapshot builder emits 0xFF for on, 0x00 for off) — the v2
-              app's exact power byte was not separately traced.
+              0x01, the byte the v2 app's own power control sends for on
+              (static analysis). The moto app's snapshots use 0xFF for on
+              instead.
             verification: "reported"
             protocol_id: 0x10
             ui_id: 0
-            value: [0x05, 0x00, 0xFF]
+            value: [0x05, 0x00, 0x01]
           ledglow_v2_power_off:
             description: >
               LEDGlow V2 power OFF: ledglow_v2_power with the value fixed at
@@ -567,8 +593,12 @@ services:
                 type: "uint8"
                 min: 0
                 max: 255
-          ledglow_v2_white_wire_ui:
-            description: "LEDGlow V2 white wire UI IDs 64-79; payload is [ui_id, values...]"
+          ledglow_v2_wheel_ui:
+            description: >
+              LEDGlow V2 wheel / wheel-well zone controls, UI IDs 0x40-0x4F. One command
+              for the whole band; protocol_details.zone_controls says what
+              value bytes each ID takes.
+            verification: "reported"
             protocol_id: 0x10
             ui_id_range: [64, 79]
             template: [0x05, "{ui_id}", "{values}"]
@@ -577,25 +607,40 @@ services:
                 type: "uint8"
                 min: 64
                 max: 79
-                description: "Which white-wire control this packet addresses; the band this command stands for."
+                labels: ["Power", "Link to underbody", "Colour A", "Colour B",
+                         "Colour C", "Brightness A", "Brightness B", "Brightness C",
+                         "Million colour A", "Million colour B", "Million colour C", "Fade",
+                         "Speed", "Music", "Mode", "Strobe"]
+                description: "Which wheel / wheel-well zone control this packet addresses."
               values:
                 type: "bytes"
                 min_length: 1
-                description: "The control's value bytes, whose count and meaning depend on ui_id."
+                max_length: 3
+                description: "Three bytes (red, green, blue) for the colour IDs, one byte for every other ID."
           ledglow_v2_interior_ui:
-            description: "LEDGlow V2 interior UI IDs 0x80+; payload is [ui_id, values...]"
+            description: >
+              LEDGlow V2 interior zone controls, UI IDs 0x80-0x8F. One command
+              for the whole band; protocol_details.zone_controls says what
+              value bytes each ID takes.
+            verification: "reported"
             protocol_id: 0x10
-            ui_id_min: 0x80
+            ui_id_range: [128, 143]
             template: [0x05, "{ui_id}", "{values}"]
             parameters:
               ui_id:
                 type: "uint8"
                 min: 128
-                description: "Which interior control this packet addresses. The band starts at 0x80; its upper end is not known from app code."
+                max: 143
+                labels: ["Power", "Link to underbody", "Colour A", "Colour B",
+                         "Colour C", "Brightness A", "Brightness B", "Brightness C",
+                         "Million colour A", "Million colour B", "Million colour C", "Fade",
+                         "Speed", "Music", "Mode", "Strobe"]
+                description: "Which interior zone control this packet addresses."
               values:
                 type: "bytes"
                 min_length: 1
-                description: "The control's value bytes, whose count and meaning depend on ui_id."
+                max_length: 3
+                description: "Three bytes (red, green, blue) for the colour IDs, one byte for every other ID."
           ledglow_v2_system_power:
             description: "LEDGlow V2 system UI ID 0xF0: system power"
             protocol_id: 0x10
@@ -616,6 +661,21 @@ services:
                 type: "uint8"
                 min: 0
                 max: 255
+          ledglow_v2_courtesy_polarity:
+            description: >
+              LEDGlow V2 system UI ID 0xF2: how the door-switch wire that
+              drives the courtesy light is wired. Which value is which is
+              inferred from the labels beside the app's switch.
+            verification: "reported"
+            protocol_id: 0x10
+            ui_id: 0xF2
+            template: [0x05, 0xF2, "{value}"]
+            parameters:
+              value:
+                type: "uint8"
+                min: 0
+                max: 1
+                labels: ["Ground-switched", "12 V-switched"]
           ledglow_v2_low_voltage:
             description: "LEDGlow V2 system UI ID 0xF3: low voltage"
             protocol_id: 0x10
@@ -767,6 +827,55 @@ protocol_details:
       client_id_hex: "010203040506"
       message_index: 0
       handshake_frame_hex: "9507000000010203040506e4"
+    version_history: >
+      The advertised name, UUIDs, envelope start byte and handshake are the
+      same in moto app 1.1 to 1.9.1, V2 app 1.0 to 1.4.1 and golf cart app
+      1.2.1. Command payloads were not compared across those versions.
+  features_reply:
+    verification: "reported"
+    basis: "Static analysis of com.seeblue.ledglowv2 1.4.1. No capture is held."
+    command: "ledglow_v2_get_features"
+    protocol_id: 0x02
+    app_waits_ms: 500
+    packet:
+      - { offset: 0, name: "answered_message_index" }
+      - { offset: 1, name: "answered_command_id", value: 0x80 }
+      - offset: 2
+        name: "features"
+        bits:
+          0: "Display module connected"
+          1: "Reverse-light input kit: the app relabels the courtesy input as the reverse light and hides low-voltage shutoff"
+          "2-3": "Section count, 0-3"
+          4: "Courtesy colour kit"
+          5: "Single-colour kit"
+    notes: "Not shown to tell car controllers from golf cart ones."
+  zone_controls:
+    verification: "reported"
+    basis: "Static analysis of com.seeblue.ledglowv2 1.4.1. No capture is held."
+    ui_id: "zone base + offset"
+    zones:
+      - { base: 0x40, name: "wheel", command: "ledglow_v2_wheel_ui", notes: "Labelled wheel, or wheel well on wheel-well kits. Not the white wire, which is system UI ID 0xF9." }
+      - { base: 0x80, name: "interior", command: "ledglow_v2_interior_ui" }
+    controls:
+      - { offset: 0x00, name: "power", values: "1 = on, 0 = off" }
+      - { offset: 0x01, name: "link", values: "1 = linked to underbody, 0 = not linked" }
+      - { offset: 0x02, name: "color_a", values: "red, green, blue" }
+      - { offset: 0x03, name: "color_b", values: "red, green, blue" }
+      - { offset: 0x04, name: "color_c", values: "red, green, blue" }
+      - { offset: 0x05, name: "brightness_a", values: "0-255" }
+      - { offset: 0x06, name: "brightness_b", values: "0-255" }
+      - { offset: 0x07, name: "brightness_c", values: "0-255" }
+      - { offset: 0x08, name: "million_color_a", values: "1 = on, 0 = off" }
+      - { offset: 0x09, name: "million_color_b", values: "1 = on, 0 = off" }
+      - { offset: 0x0A, name: "million_color_c", values: "1 = on, 0 = off" }
+      - { offset: 0x0B, name: "fade", values: "1 = on, 0 = off" }
+      - { offset: 0x0C, name: "speed", values: "one byte" }
+      - { offset: 0x0D, name: "music", values: "1 = on, 0 = off; the app sends 1 only with a display module connected" }
+      - { offset: 0x0E, name: "mode", values: "one byte" }
+      - { offset: 0x0F, name: "strobe", values: "1 = on, 0 = off" }
+    brightness_notes: >
+      In every V2 zone the app sends its slider value plus 1, capped at 255,
+      and 0 for a colour slot the user has cancelled.
 
 remaining_unknowns:
   - "Whether the controller accepts any six-byte client id, remembers the first one, or needs a reset to take another."
@@ -790,7 +899,7 @@ entities:
       power path), so turning on restores the defined default state rather
       than the last user state — see direct_power_on.
   - platform: "light"
-    name: "Motorcycle LEDs"
+    name: "LEDGlow LEDs"
     variants: ["LEDGlow-V2"]
     features: ["brightness", "color", "effect"]
     state_characteristic: "0000ffe4-0000-1000-8000-00805f9b34fb"
@@ -809,7 +918,7 @@ helpful_urls:
     url: "https://www.ledglow.com/Instructions/Bluetooth_Installation_and_Pairing_Instructions.pdf"
     kind: "manual"
     description: >
-      Vendor instructions for the LEDGlow Bluetooth controller, a sibling of this hardware. Includes the four-second power-button hold — red to yellow — that puts the controller into pairing mode.
+      Vendor instructions for LEDGlow's older Bluetooth Classic control box, the one with built-in buttons, which advertises as LEDGlow-SEEBlue. This spec does not drive that box. The four-second power-button hold (red to yellow) that enters pairing mode applies only to it.
   - title: "LEDGlow Advanced Million Color motorcycle kit instructions (PDF)"
     url: "https://www.motorcycleledlights.com/content/instructions/Advanced-Million-Color-Motorcycle-Kit-New-CB.pdf"
     kind: "manual"

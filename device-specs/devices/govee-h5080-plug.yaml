@@ -20,8 +20,8 @@ device:
     payload][1-byte XOR checksum] — wire-verified (egold555 H5080.md,
     virtuald/govee-ble-plugs plugs.py), NOT IoT-style JSON ("turn"/"state"
     are keys of the app's internal IoT abstraction, not what goes on the
-    wire). The plug also has a 2.4 GHz WiFi radio (FCC 2AQA6-H5080 lists
-    2412-2462 MHz; manual spec panel "IEEE 802.11 b/g/n, 2.4GHz") and a
+    wire). The plug also has a 2.4 GHz WiFi radio (the FCC test report
+    for 2AQA6-H5080 documents 2412-2462 MHz; manual spec panel "IEEE 802.11 b/g/n, 2.4GHz") and a
     cloud binding; BLE local control works without WiFi or cloud.
 
     Family members:
@@ -29,13 +29,17 @@ device:
     - H5081: single plug variant (retail SKU, FCC 2AQA6-H5081; absent
       from the APK's h5080 package — family membership unproven)
     - H5082: dual plug (goodsType=50; RE'd — right=port0, left=port1)
-    - H5083: dual plug
+    - H5083: single plug (goodsType=43; an earlier revision of this spec
+      called it dual). The app offers its button lock and indicator-light
+      settings only from software 1.00.03 on hardware 4.01.00 or later
     - H5085: Smart Plug Pro, single plug with Matter support
-    - H5086: Smart Plug Pro Energy Monitoring (AA00 power metrics)
-    - H5089: triple plug (goodsType=90)
-    - H5160: triple plug variant
-    - H5161: triple v2 (goodsTypes seen in app: 43 single, 50 & 307 dual,
-      90 triple)
+    - H5086: Smart Plug Pro Energy Monitoring (goodsType=195; AA00
+      power metrics)
+    - H5089: dual plug with a night light (goodsType=307; an earlier
+      revision called it triple)
+    - H5160: triple plug (goodsType=90)
+    - H5161: triple plug v2 (goodsType=90)
+    The goodsTypes and outlet counts come from static analysis of the app.
 
     COMMAND MAP (20-byte packets written to …2b11; responses echo the
     command id and arrive on …2b10):
@@ -52,6 +56,8 @@ device:
       (all-ports selector — what the app's switch controller emits when
       it addresses every port at once). H5082: one byte per outlet, see
       below. H5086: 0x01 on / 0x00 off, as on Govee's lights.
+    - 3316 <6 bytes>: H5086 indicator light, always on or on a daily window
+    - 331F 02 <byte>: H5086 physical-button lock, 0x01 locked / 0x00 unlocked
     The device also sends unsolicited 3301 state notifications on
     physical-button presses, and the last manufacturer-data byte of the
     advertisement carries state (0x00/0x01; dual: bit0=right, bit1=left).
@@ -67,9 +73,14 @@ device:
     FIRMWARE LANDSCAPE: firmware 1.00.21 (with hardware 1.02.00, both
     in the RE captures) and 1.00.22 in the wild (2025-12 user report); the app
     treats fw <= 1.00.08 as an "old H5080" with reduced features (a
-    dedicated capability check in its feature gating). OTA is in-app only
-    — no public firmware
-    downloads.
+    dedicated capability check in its feature gating). The
+    FCC-tested unit was hardware 1.2 / software 1.00.08, so it falls in that
+    "old H5080" group. No H5080 firmware image has been identified, and
+    whether this model is offered updates at all is unproven: the app has
+    update plumbing shared across Govee products and tracks the BLE and WiFi
+    versions separately, but the known BLE command set has no image-write
+    command. The SoC is unidentified. The radio module has pads labelled
+    GND, TXD and RXD (FCC internal photos); what they do is untested.
 
     PHYSICAL: 15 A / 1800 W max, ETL + FCC certified (FCC-filed manual
     spec panel).
@@ -136,8 +147,9 @@ device:
               in the one that does not). That version byte is why hosts
               may report company 0x88XX instead of 0xEC88 — match the
               88 EC bytes at payload offset 0 or 1. Plug goodsTypes:
-              43=single, 50 & 307=dual, 90=triple. Last byte = on/off
-              state (0x00/0x01; dual: bit0=right, bit1=left).
+              43=single, 50 & 307=dual, 90=triple, 195=H5086 (single,
+              metering). Last byte = on/off state (0x00/0x01; dual:
+              bit0=right, bit1=left).
     identity:
       stable_keys: ["address"]
       display: "local_name"
@@ -244,15 +256,22 @@ device:
         advisory: CVE-2025-10910 (CERT Polska, 2025-12) — Govee cloud
         device-binding flaw (CWE-639) enabling account takeover of online
         devices; relevant because this plug IS cloud-connected.
-        Server-side fixes + OTA patches were deployed by Govee.
+        Server-side fixes + OTA patches were deployed by Govee; whether any
+        patch reached this model is unknown.
 
   pairing:
     required: false
     confidence: "medium"
-    security_mode: "none"
+    # No link-layer pairing; the 16-byte key (AAB1 / 33B2) is the gate.
+    security_mode: "app_layer"
     bonding: "none"
     enter_pairing_mode:
       required: false
+      notes: >
+        A client that already holds the plug's key needs nothing done at the
+        hardware. Obtaining the key the first time does: poll AAB1 while
+        somebody presses the plug's button, until a reply arrives with its
+        validity flag (frame byte 2) set to 0x01.
 services:
   - uuid: "00010203-0405-0607-0809-0a0b0c0d1910"
     name: "Govee H5080 Plug Service"
@@ -269,6 +288,17 @@ services:
           Response/notification channel (RECV char in govee-ble-plugs
           plugs.py). Carries command responses (command id echoed) and
           unsolicited 3301 state notifications on physical-button presses.
+          Replies are 20-byte frames with the same XOR checksum; byte
+          positions below count from 0 at the start of the frame.
+          33B2, correct key: 33 b2 00×17 81. A wrong key gets no reply at
+          all, so a client needs a timeout.
+          3301 write ack: 33 01 00×17 32, for on and off alike. It does not
+          carry the new state, so do not decode it as "off"; read AA01.
+          AA01 reply: state at byte 2 (0x00 off, 0x01 on; the app reads one
+          bit per port there, bit 0 = port 0, on multi-outlet models).
+          AAB1 reply: validity flag at byte 2, key at bytes 3-18.
+          H5086 acks: 33 16 00×17 25 (indicator light) and 33 1f 00×17 2c
+          (button lock).
 
       - uuid: "00010203-0405-0607-0809-0a0b0c0d2b11"
         name: "Control Write"
@@ -328,8 +358,71 @@ services:
             encoding: "bytes"
             verification: "reported"
             value: [0x33, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x32]
+          lock_button_h5086:
+            description: "H5086 only: lock the physical button. Full frame: 33 1f 02 01 00×15 2f. Ack: 33 1f 00×17 2c. Needs 33B2 first."
+            encoding: "bytes"
+            verification: "reported"
+            value: [0x33, 0x1F, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2F]
+            notes: >
+              From egold555 H5086.md and the app. Whether AAB1 still hands out
+              the key while the button is locked is not known, so store the
+              key before locking.
+          unlock_button_h5086:
+            description: "H5086 only: unlock the physical button. Full frame: 33 1f 02 00 00×15 2e. Ack: 33 1f 00×17 2c. Needs 33B2 first."
+            encoding: "bytes"
+            verification: "reported"
+            value: [0x33, 0x1F, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2E]
+            notes: >
+              The payload byte is documented by egold555 H5086.md and the app;
+              no source prints this whole frame, so its checksum is computed.
+          set_indicator_light_h5086:
+            description: "H5086 only: indicator light off, always on, or on during a daily window. Example, enabled and always on: 33 16 01 00 00 17 3b 01 00×11 09. Ack: 33 16 00×17 25. Needs 33B2 first."
+            encoding: "bytes"
+            verification: "reported"
+            fixed_length: 20
+            template: [0x33, 0x16, "{enable}", "{start_hour}", "{start_minute}", "{end_hour}", "{end_minute}", "{always_on}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, "{checksum}"]
+            parameters:
+              enable:
+                type: "uint8"
+                min: 0
+                max: 1
+                description: "1 = indicator enabled, 0 = disabled."
+              start_hour:
+                type: "uint8"
+                min: 0
+                max: 23
+                description: "Hour the light comes on, plain binary."
+              start_minute:
+                type: "uint8"
+                min: 0
+                max: 59
+                description: "Minute the light comes on, plain binary."
+              end_hour:
+                type: "uint8"
+                min: 0
+                max: 23
+                description: "Hour the light goes off, plain binary."
+              end_minute:
+                type: "uint8"
+                min: 0
+                max: 59
+                description: "Minute the light goes off, plain binary."
+              always_on:
+                type: "uint8"
+                min: 0
+                max: 1
+                description: "1 = always on, ignoring the window; 0 = follow the window."
+              checksum:
+                type: "uint8"
+                auto: "xor_checksum"
+                checksum_start: 0
+                description: "XOR of the preceding 19 frame bytes; encoder-filled, never a control."
+            notes: >
+              egold555 H5086.md labels the last field the other way round (1 =
+              use the timer). The app writes and reads 1 as always on, and that
+              reading is used here.
           get_state:
-            description: "Query on/off state (AA01). Response echoes AA01 on …2b10; state is also in the advertisement manufacturer-data last byte."
+            description: "Query on/off state (AA01). Response echoes AA01 on …2b10 with the state at frame byte 2 (0x00 off, 0x01 on; one bit per port on multi-outlet models); state is also in the advertisement manufacturer-data last byte."
             encoding: "bytes"
             verification: "confirmed"
             value: [0xAA, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xAB]
@@ -349,12 +442,12 @@ services:
             verification: "confirmed"
             value: [0xAA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xAA]
           get_auth_key:
-            description: "AAB1: read the static 16-byte auth key. Only returns the valid key (payload[0]=0x01) while the physical button is pressed; otherwise a random decoy (payload[0]=0x00)."
+            description: "AAB1: read the static 16-byte auth key. Only returns the valid key while the physical button is pressed; otherwise a random decoy. Reply: AA B1 <flag> <key> <xor>, flag at frame byte 2 (0x01 valid, 0x00 decoy), key at bytes 3-18."
             encoding: "bytes"
             verification: "confirmed"
             value: [0xAA, 0xB1, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1B]
           authenticate:
-            description: "33B2 <16-byte key>: authenticate this connection. Required before 3301 is honored; the app sends it immediately before every switch command. Full frame: 33 B2 <16 key bytes> 00 <xor>."
+            description: "33B2 <16-byte key>: authenticate this connection. Required before 3301 is honored; the app sends it immediately before every switch command. Full frame: 33 B2 <16 key bytes> 00 <xor>. A correct key is acknowledged with 33 b2 00×17 81; a wrong key gets no reply, so use a timeout."
             encoding: "bytes"
             verification: "confirmed"
             fixed_length: 20
@@ -419,8 +512,9 @@ helpful_urls:
   - title: "virtuald/govee-ble-plugs"
     url: "https://github.com/virtuald/govee-ble-plugs"
     description: >-
-      Working Python client for the H5080 plugs, and the wire-level check on the command bytes
-      recorded here.
+      Home Assistant custom integration that switches the H5080, H5082 and H5086 over this BLE
+      protocol (added to HACS as a custom repository), and the wire-level check on the command
+      bytes recorded here. It does not read the H5086's energy metrics.
   - title: "egold555/Govee-Reverse-Engineering"
     url: "https://github.com/egold555/Govee-Reverse-Engineering"
     description: >-
@@ -429,8 +523,7 @@ helpful_urls:
   - title: "LaggAt/hacs-govee (HACS)"
     url: "https://github.com/LaggAt/hacs-govee"
     description: >-
-      HACS Govee integration covering the cloud-API switches/plugs; no Home Assistant integration
-      speaks this BLE protocol directly yet.
+      HACS Govee integration covering the cloud-API switches/plugs.
 
   - title: "Govee H5080 smart plug manuals"
     url: "https://www.manualslib.com/products/Govee-H5080-11828283.html"

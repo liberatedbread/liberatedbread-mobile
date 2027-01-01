@@ -5,6 +5,10 @@
 # Sources (all public; clean-room — derived facts only):
 #   - Home Assistant reolink integration; ReolinkCameraAPI/reolinkapipy.
 #   - thirtythreeforty/neolink + its Baichuan Wireshark dissector.
+#   - starkillerOG/reolink_aio 0.21.18 (snapshot, recording search, firmware
+#     upload, battery-model handling).
+#   - Reolink's own user manuals and CGI command sheet v1.61.
+#   - Static analysis of the vendor app (firmware check only).
 
 device:
   name: "Reolink IP Camera / Doorbell / NVR"
@@ -16,17 +20,24 @@ device:
       Not driven against hardware by this project. The ports, RTSP URLs, the
       /cgi-bin/api.cgi login/token flow and the Baichuan (port 9000) header
       layout are from the Home Assistant integration, reolinkapipy and neolink's
-      dissector.
+      dissector. Snapshot, recording search, RTMP and firmware upload are from
+      Reolink's CGI command sheet v1.61, its user manuals and reolink_aio.
   protocol: "wifi"
   category: "camera"
   pictogram: "ip-camera"
   transport: "rtsp"
   notes: >
-    Reolink cameras, doorbells and NVRs are locally controllable with the
-    internet fully blocked: they serve an HTTP CGI JSON API, RTSP/RTMP/FLV
+    Mains- and PoE-powered Reolink cameras, doorbells and NVRs are locally
+    controllable with the internet fully blocked: they serve an HTTP CGI JSON API, RTSP/RTMP/FLV
     streams, ONVIF, and a proprietary "Baichuan" binary protocol on TCP 9000.
     Reolink is active and firmware-updates these, but the vendor app defaults to
     cloud/UID relay — so a local spec is the rescue for cloud-hesitant owners.
+
+    BATTERY AND 4G MODELS: battery-powered models are not ONVIF devices
+    (Reolink's PoE camera manual), and reolink_aio offers no RTSP stream for one
+    running on battery power. Local access varies by model: some have no HTTP
+    API and answer only on TCP 9000, and some need a Reolink Home Hub or NVR in
+    front of them. What the 4G models serve locally is not established.
 
     PORTS: HTTP 80, HTTPS 443, RTSP 554, RTMP 1935, ONVIF 8000 (events), TCP
     9000 (Baichuan / push events). On some models RTSP/ONVIF must be enabled in
@@ -39,6 +50,12 @@ device:
 
     RTSP: main rtsp://user:pass@{ip}/h264Preview_01_main, sub .../h264Preview_01_sub
     (or the :554/... form). RTSP carries 4K/H.265; FLV is lightest on the camera.
+
+    RTMP (port 1935, must be enabled on the camera):
+    rtmp://{ip}:1935/bcs/channel0_{main|sub|ext}.bcs?channel=0&stream={n}&user={user}&password={password}
+    with n = 0 for main and 1 for sub. For ext, a third stream, Reolink's CGI
+    command sheet v1.61 uses n = 2 and reolink_aio uses 0; the path name differs
+    per stream in both. reolink_aio sends the password unencoded here.
 
     BAICHUAN (TCP 9000): the only surface on some cameras (B800/D800, B400/D400,
     E1, Lumus, 510A have no ONVIF/RTSP). Frame: 4-byte LE magic 0x0abcdef0 at
@@ -105,8 +122,10 @@ device:
     required: true
     confidence: "low"
     notes: >
-      The camera joins the LAN (wired or Wi-Fi via the app/QR). On some models
-      RTSP and ONVIF ports must be enabled in the camera UI before RTSP works.
+      The camera joins the LAN by cable, or over Wi-Fi by reading a QR code
+      that the Reolink app shows on the phone. On some models RTSP and ONVIF
+      ports must be enabled in the camera UI before RTSP works; on an NVR, ONVIF
+      is enabled under Network > Advanced.
       Local HTTP login uses admin + a user-set password (some ship admin/123456).
     methods:
       - type: "device_ui"
@@ -116,9 +135,16 @@ device:
           off) enable the RTSP and ONVIF ports in the camera settings. Log in
           locally over /cgi-bin/api.cgi with admin + password.
         steps:
-          - action: "Onboard the camera onto the LAN (app/QR or wired)."
+          - action: "Wired camera or NVR: connect it to the router or PoE switch with an Ethernet cable. Skip the two Wi-Fi steps."
             actor: "user"
-          - action: "Enable RTSP/ONVIF ports in the camera settings if disabled."
+          - action: "Wi-Fi camera: add it in the Reolink app and enter the Wi-Fi password. The app then shows a QR code; hold the phone about 20 cm (8 inches) in front of the lens."
+            actor: "user"
+            expect: "The camera beeps or speaks a voice prompt."
+            notes: "Remove the protective film from the lens first. From Reolink's Wi-Fi and battery camera manuals."
+          - action: "Wi-Fi camera: join the router."
+            actor: "device"
+            timeout_seconds: 60
+          - action: "Enable RTSP/ONVIF ports in the camera settings if disabled (on an NVR, ONVIF is under Network > Advanced)."
             actor: "user"
             expect: "RTSP answers on 554 and ONVIF on 8000."
           - action: "Log in over /cgi-bin/api.cgi (cmd=Login) to obtain a token."
@@ -133,11 +159,30 @@ device:
       procedures:
         - name: "Reset button hold"
           verified: false
-          basis: "Reolink documents a reset-button hold per model; not replayed here."
+          basis: >
+            Reolink's camera user manuals name the reset button and say to press
+            it when no client can reach the camera, but give no hold time; not
+            replayed here.
           steps:
             - action: "Hold the camera's reset button until it reboots into setup."
               actor: "user"
               expect: "The camera returns to first-boot state."
+        - name: "NVR internal reset button"
+          verified: false
+          basis: "Reolink's PoE NVR user manual, troubleshooting section on a forgotten password; not replayed here."
+          applies_to: ["RLN8-410", "RLN16-410"]
+          description: >
+            The recorder's reset button is inside the case. The manual does not
+            describe a confirmation signal or list what the reset clears.
+          hold_seconds: 10
+          power_state: "on"
+          steps:
+            - action: "Open the NVR's case to reach the reset button."
+              actor: "user"
+            - action: "Keep the attached monitor on the live video page."
+              actor: "user"
+            - action: "Press and hold the internal reset button for 5-10 seconds."
+              actor: "user"
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -152,7 +197,8 @@ device:
       notes: >
         Local control uses the camera's own admin credential, set at first
         setup (only very old units shipped admin/123456; see pairing).
-        Onboarding is app-mediated and not documented here.
+        Wi-Fi onboarding is app-mediated; the contents of the QR code the
+        camera reads are not documented here.
   pairing:
     required: true
     confidence: "medium"
@@ -216,6 +262,9 @@ camera:
     On some models RTSP and ONVIF are disabled by default and must be enabled in
     the camera settings. Baichuan-only models (B800/D800, B400/D400, E1, Lumus,
     510A) have no RTSP — use the neolink bridge on TCP 9000 instead.
+    Battery-powered models are not ONVIF devices, and reolink_aio offers no RTSP
+    stream for one running on battery power; some answer only on TCP 9000 or
+    need a Home Hub or NVR in front.
   feed_host_source: "device"
   streams:
     - name: "Main stream (RTSP)"
@@ -265,6 +314,116 @@ http_endpoints:
     path: "/cgi-bin/api.cgi?cmd=GetDevInfo"
     name: "Device info"
     description: "Model, firmware and unique id — confirms a device is Reolink."
+  - method: "GET"
+    path: "/cgi-bin/api.cgi?cmd=Snap&channel=0&rs={random}"
+    name: "Snapshot (JPEG)"
+    description: >
+      Returns one current still image. rs is any random string of letters and
+      digits; channel is 0 on a single camera and the zero-based channel on an
+      NVR. Authorise by appending &token={token} from Login (what reolink_aio
+      does) or &user={user}&password={password} (Reolink's CGI command sheet
+      v1.61, an old document; not checked on current firmware). reolink_aio also
+      sends snapType=main or snapType=sub to pick the stream.
+    response_body:
+      content_type: "image/jpeg"
+  - method: "POST"
+    path: "/cgi-bin/api.cgi?cmd=Search"
+    name: "Search recordings"
+    description: >
+      Lists recordings between two times. Authorise as for the snapshot. Files
+      are in [0].value.SearchResult.File, which is absent when nothing was
+      recorded in the window. Play a returned file name with
+      rtmp://{ip}/vod/{file}?channel=0&stream=0&user={user}&password={password}
+      (stream=1 for a sub-stream recording); RTMP must be enabled on the camera,
+      and reolink_aio replaces each / in the file name with %20. It does not use
+      RTMP playback on NVRs and uses FLV there.
+    request_body:
+      content_type: "application/json"
+      fields:
+        - name: "channel"
+          type: "integer"
+          description: "Zero-based channel; 0 on a single camera."
+        - name: "onlyStatus"
+          type: "integer"
+          enum: [0, 1]
+          description: "0 returns the files; 1 returns only which days have recordings."
+        - name: "streamType"
+          type: "string"
+          enum: ["main", "sub"]
+        - name: "StartTime"
+          type: "object"
+          description: "Integers year, mon (1-12), day, hour (0-23), min, sec."
+        - name: "EndTime"
+          type: "object"
+          description: "Same members as StartTime."
+      example: '[{"cmd":"Search","action":0,"param":{"Search":{"channel":0,"onlyStatus":0,"streamType":"main","StartTime":{"year":2026,"mon":5,"day":1,"hour":0,"min":0,"sec":0},"EndTime":{"year":2026,"mon":5,"day":1,"hour":23,"min":59,"sec":59}}}}]'
+  - method: "POST"
+    path: "/cgi-bin/api.cgi?cmd=UpgradePrepare"
+    name: "Firmware upload: prepare"
+    description: >
+      Announces the image before the upload. restoreCfg 0 is what reolink_aio
+      sends. An NVR also takes ipcChnBit (a decimal string: 0 for the NVR
+      itself, 2^channel for an attached camera) and fileSize (bytes) in param.
+      Needs &token={token}.
+    request_body:
+      content_type: "application/json"
+      example: '[{"cmd":"UpgradePrepare","action":0,"param":{"restoreCfg":0,"fileName":"<firmware>.pak"}}]'
+    advanced: true
+    advanced_reason: >
+      First step of replacing the device's firmware. Use only the vendor file
+      for the exact model and hardware version, and do not continue without it.
+  - method: "POST"
+    path: "/cgi-bin/api.cgi?cmd=Upgrade&token={token}&clearConfig=0&file=upgrade-package"
+    name: "Firmware upload: image"
+    description: >
+      Takes the unzipped .pak or .paks image in order, 40960 bytes per request
+      (the last may be shorter). Each request is multipart/form-data with one
+      application/octet-stream part named upgrade-package, whose filename is
+      {fileName}&{uuid}&{chunk}&{total}: one UUID for the whole upload, the
+      zero-based chunk number and the image size in bytes. Each reply must have
+      code 0 and value.rspCode 200. As implemented by reolink_aio.
+    request_body:
+      content_type: "multipart/form-data"
+    advanced: true
+    advanced_reason: >
+      Replaces the device's firmware. The wrong image or a power cut during the
+      update may leave it unusable, and no recovery path is established. Match
+      the model and hardware version, keep it powered, and note your settings
+      first.
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["http_upload", "vendor_cloud"]
+      transport: ["http", "cloud", "usb"]
+      endpoint: "Firmware upload: image"
+      image:
+        signing: "unknown"
+        source: "public_url"
+        format: "Vendor zip holding one .pak (or .paks) file; unzip it before uploading."
+        notes: >
+          Images are at Reolink's Download Center,
+          https://reolink.com/download-center/. The model and hardware version
+          must match the image; whether the device enforces that is unknown.
+      enter:
+        how: "in_place"
+        notes: "The running device takes the image over its HTTP API, then reboots."
+      recovery:
+        interrupted: "unknown"
+        notes: "Reolink's NVR manual says not to power off the device during an upgrade."
+      verification: "reported"
+      notes: >
+        An owner can update from a downloaded vendor file: through the HTTP
+        upload endpoints here, or for a single camera with Reolink's desktop
+        client. An NVR takes the unzipped file from a USB drive in its
+        maintenance page, and can update an attached camera from a local file
+        (Upgrade IPC > Local Upgrade). In Reolink's own upgrade page, untick
+        "Update Configuration Files" to keep the settings. None of this has been
+        tested with the internet blocked. The app's own check asks
+        apis.reolink.com, keyed by the device UID and current build, and app
+        setup writes a regional update server into the camera. Sources:
+        Reolink's NVR, PoE and Wi-Fi manuals, reolink_aio 0.21.18 and static
+        analysis of the vendor app.
 
 helpful_urls:
   - title: "Home Assistant — Reolink integration"

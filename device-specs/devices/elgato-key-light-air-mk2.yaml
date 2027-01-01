@@ -116,7 +116,10 @@ device:
           TXT id is a dedupe hint, not a stable identity. Resolve serialNumber
           and displayName after the mTLS session is authorized; before then,
           the mDNS hostname is only a fallback identity and the instance name
-          is a display fallback.
+          is a display fallback. The default hostname has the form
+          elgato-key-light-air-mk-2-<4 hex digits>.local. Plain HTTP to the
+          same port connects and is then closed without a reply, so an empty
+          response is not a sign of the wrong address.
       - type: "ble_scan"
         ble:
           service_uuids: ["0d27fa90-f0d4-469d-afd3-605a6ebbdb13"]
@@ -365,6 +368,13 @@ services:
       before sending the next certificate chunk; the reviewed app does not
       impose a 100 ms per-chunk delay. The exact advertising window and any
       link-layer bond requirement are unverified.
+
+      The vendor app also defines, but never uses, four more UUIDs on this
+      base: 0d27fc00-f0d4-469d-afd3-605a6ebbdb13 (domain),
+      0d27fb92-f0d4-469d-afd3-605a6ebbdb13 (MAC address),
+      0d27fb96-f0d4-469d-afd3-605a6ebbdb13 (one-time-password token) and
+      0d27fb97-f0d4-469d-afd3-605a6ebbdb13 (wired-network configuration).
+      Their properties and payloads are not established; do not write them.
     characteristics:
       - uuid: "0d27fb93-f0d4-469d-afd3-605a6ebbdb13"
         name: "Provisioning state"
@@ -388,6 +398,16 @@ services:
         name: "Wi-Fi IPv4 address"
         properties: ["read", "notify"]
         notes: "First four bytes are the IPv4 address in network order. No IPv6 layout is asserted."
+      - uuid: "0d27fb9f-f0d4-469d-afd3-605a6ebbdb13"
+        name: "Identify"
+        properties: ["write"]
+        role: "command"
+        notes: "Locator for use during onboarding, before WSS is available. After onboarding use the identify JSON-RPC command."
+        commands:
+          ble_identify:
+            description: "Write one byte, 0x01, to blink the light being onboarded."
+            value: [1]
+            verification: "reported"
       - uuid: "0d27fb9b-f0d4-469d-afd3-605a6ebbdb13"
         name: "Certificate blob segments"
         properties: ["write"]
@@ -452,6 +472,13 @@ websocket:
     remains required. No WebSocket subprotocol or extra application header is
     documented.
 
+    Cipher suites matter. A public session report says the light offers only
+    the ECDHE-ECDSA CBC-SHA family and negotiates ECDHE-ECDSA-AES256-SHA, so
+    a client on OpenSSL 3 defaults fails the handshake until its security
+    level is lowered (cipher string suffix @SECLEVEL=0). Limit that setting
+    to this connection. See
+    protocol_details.wss_jsonrpc.tls_static_behavior.cipher_suites.
+
 protocol_details:
   wifi_onboarding:
     verification: "reported"
@@ -476,11 +503,35 @@ protocol_details:
         - {offset: 6, length: 2, name: "channel", type: "uint16", endianness: "little"}
         - {offset: 8, length: 2, name: "rssi", type: "int16", endianness: "little", unit: "dBm"}
         - {offset: 10, length: 2, name: "band", type: "uint16", endianness: "little", description: "Copy/report the raw band code; no unverified enum is assigned."}
-        - {offset: 12, length: 2, name: "security_type", type: "uint16", endianness: "little", description: "Copy this value unchanged into the credential frame for the selected network."}
+        - {offset: 12, length: 2, name: "security_type", type: "uint16", endianness: "little", description: "Copy this value unchanged into the credential frame for the selected network. security_type_values labels it for display and filtering only."}
         - {offset: 14, length: 2, name: "ssid_length", type: "uint16", endianness: "little", unit: "byte", description: "Number of following SSID bytes."}
         - {offset: 16, length: "ssid_length", name: "ssid", type: "bytes", description: "UTF-8 SSID bytes; length is dynamic."}
         - {offset: "16 + ssid_length", length: 2, name: "entry_crc", type: "uint16", endianness: "little", description: "Trailing scan-entry CRC. Its exact coverage is not asserted here; do not confuse it with the fully documented credential-frame CRC."}
       validation: "Require every fixed field and the declared SSID/trailing bytes to fit before using an entry. Copy security_type from the owner-selected entry; never derive it from SSID text or assume every network uses one security code."
+    security_type_values:
+      0: "open"
+      1: "WEP, pre-shared"
+      2: "WEP, shared key"
+      100: "WPA TKIP, pre-shared key"
+      101: "WPA AES, pre-shared key"
+      200: "WPA2 AES, pre-shared key"
+      201: "WPA2 TKIP, pre-shared key"
+      202: "WPA2 mixed, pre-shared key"
+      203: "WPA/WPA2 mixed"
+      204: "WPA2 AES-CMAC"
+      205: "WPA2 enterprise"
+      206: "WPA/WPA2 enterprise"
+      207: "WPA/WPA2 TKIP, pre-shared key"
+      208: "WPA/WPA2 AES, pre-shared key"
+      209: "WPA/WPA2 mixed, pre-shared key"
+      210: "WPA2 TKIP, enterprise"
+      211: "WPA2 AES, enterprise"
+      212: "WPA2 mixed, enterprise"
+      300: "WPA3 AES, pre-shared key"
+      500: "WPS, open"
+      501: "WPS, secure"
+      65535: "unknown"
+      notes: "Decimal codes from the vendor app, used only to label and filter the scan list. The app hides open networks, and Elgato documents only password-protected ones. Always send back the raw value from the scan entry, including one not listed here."
     credential_frame:
       layout: "[total_length u8][security_type u16 LE][ssid_length u16 LE][password_length u16 LE][ssid bytes][password bytes][crc16 u16 LE]"
       length_rule: "total_length counts every byte including total_length itself and the final two CRC bytes. It must fit in one octet; reject an SSID/password combination whose complete frame exceeds 255 bytes rather than truncating."
@@ -597,13 +648,47 @@ protocol_details:
     envelope: '{"id":"<string>","jsonrpc":"2.0","method":"<method>","params":{...}}'
     request_id: "Use a string; the reviewed app reuses one UUID-shaped string and serializes requests. A numeric JSON id was reported to be silently dropped. This spec's invented id 00000000-0000-4000-8000-000000000001 is an example, not a credential."
     concurrency: "One pending request per socket. Match result/error to the string id and tolerate notification.elgato.lights, notification.elgato.accessory-info and notification.elgato.lights.settings interleaved with replies."
+    error_codes:
+      -32600: "Invalid request. get.elgato.wifi-info is reported to answer this, so Wi-Fi details are not readable that way."
+      -32601: "Method not found."
+    unused_methods:
+      get.elgato.api-info: "No params. Reply shape unknown."
+      get.elgato.log: "Reads device logging state. Reply shape unknown."
+      put.elgato.log: "Params {enable, level}, both integers; level meanings unknown."
+      notes: "The vendor app defines these but never sends them. Board-214 firmware contains matching names; behaviour is untested, so no command is declared."
+    app_timeouts:
+      connect_seconds: 60
+      read_seconds: 120
+      write_seconds: 120
+      retries: 3
+      retry_delay_seconds: 5
+      notes: "The vendor app's own client settings, not limits measured on the light."
     replies: "Success carries result; failure carries error{message}. Require jsonrpc=2.0. Do not treat WebSocket delivery alone as application success."
     full_state_writes: "CCT put.elgato.lights commands send numberOfLights=1 and on/brightness/temperature together, sourced from the latest get.elgato.lights reply. Do not import classic HTTP partial-write semantics into WSS without a capture."
     tls_static_behavior:
       default: "TLS 1.2 with client verification enabled; missing stored verify setting defaults to 1."
+      cipher_suites:
+        app_preference:
+          - "TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA"
+          - "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA"
+          - "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256"
+          - "TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA384"
+          - "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256"
+          - "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384"
+        observed: "ECDHE-ECDSA-AES256-SHA (OpenSSL name) in a public session report, which found only the CBC-SHA family on offer."
+        openssl_3: "Default security levels refuse the handshake, per the same report. Append @SECLEVEL=0 to the cipher string for this connection only."
+      vendor_pki:
+        root: "CN=Elgato Lights Root CA, O=Corsair Memory, Inc.; EC P-256, ECDSA with SHA-256. The vendor app trusts only this root."
+        intermediate: "CN=Elgato Lights Intermediate CA, issued by the root; it issues the server and client leaves."
+        factory_server_leaf: "CN=ElgatoLightsServerLeaf, O=Elgato, C=DE, seen in a public session report on a light set up with the desktop app."
+        app_generated_server_leaf: "CN=server-<deviceId>, EC P-256, created on the phone and installed over BLE during Android onboarding."
+        notes: "Which server leaf a light presents after Android onboarding is unconfirmed. Do not match on a leaf CN; validate the chain."
       verify_setting: "put.wss-server requires the complete params map: integer client_verify_enable 0 or 1 plus idleTime=30 and pingInterval=30 (the app serializer defaults), because firmware reads every field. It persists the setting. WSS initialization skips loading the client CA when the stored value is 0; the mDNS marker changes to CERT_1_VER_DIS."
       reload_boundary: "Persistence and startup use are static code facts. Immediate reconfiguration of an already-listening socket is unverified; an attended post.elgato.restart or power cycle may be necessary."
       owner_pki_boundary: "The BLE installer stores arbitrary coherent artifacts, but custom-chain acceptance and exact mbedTLS profile requirements have not been observed live."
+  hardware:
+    fcc_id: "2AAFM-20LAM9901"
+    notes: "The public filing index lists the grant but no user-manual exhibit."
   firmware_update:
     verification: "reported"
     advanced: true
@@ -682,6 +767,43 @@ commands:
     action: "post.elgato.identify"
     body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"post.elgato.identify","params":{}}'
     example_body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"post.elgato.identify","params":{}}'
+    verification: "reported"
+  set_display_name:
+    description: "Rename the light. This is the name every Control Center user sees, so send it only when the owner asks."
+    action: "put.elgato.accessory-info"
+    body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"put.elgato.accessory-info","params":{"displayName":"{display_name}"}}'
+    example_body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"put.elgato.accessory-info","params":{"displayName":"Desk light"}}'
+    parameters:
+      display_name: {type: "string", required: true, description: "New name; JSON-escape it before substitution. Length limit not established."}
+    verification: "reported"
+  get_light_settings:
+    description: "Read power-on behaviour, fade times, presets (favourites) and indicator LED settings."
+    action: "get.elgato.lights.settings"
+    body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"get.elgato.lights.settings","params":{}}'
+    example_body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"get.elgato.lights.settings","params":{}}'
+    returns:
+      - {name: "result.powerOnBehavior", type: "integer", description: "1 restores the last state, 2 uses the powerOn* values; meanings documented on the classic HTTP family."}
+      - {name: "result.powerOnBrightness", type: "number", unit: "%"}
+      - {name: "result.powerOnTemperature", type: "integer", unit: "mired"}
+      - {name: "result.switchOnDurationMs", type: "integer", unit: "ms"}
+      - {name: "result.switchOffDurationMs", type: "integer", unit: "ms"}
+      - {name: "result.colorChangeDurationMs", type: "integer", unit: "ms"}
+      - {name: "result.favourites", type: "array", description: "Presets, each {on, brightness, temperature}."}
+      - {name: "result.ledIndicator", type: "object", description: "wifi, favourite1 and favourite2, each {brightness, color}; the colour string format is not established."}
+    verification: "reported"
+  set_power_on_defaults:
+    description: "Write what the light does when it gets power, keeping the current fade times. Read get_light_settings first."
+    action: "put.elgato.lights.settings"
+    body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"put.elgato.lights.settings","params":{"powerOnBehavior":{behavior},"powerOnBrightness":{brightness},"powerOnTemperature":{mireds},"switchOnDurationMs":{on_ms},"switchOffDurationMs":{off_ms},"colorChangeDurationMs":{change_ms}}}'
+    example_body: '{"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"put.elgato.lights.settings","params":{"powerOnBehavior":2,"powerOnBrightness":20,"powerOnTemperature":230,"switchOnDurationMs":100,"switchOffDurationMs":300,"colorChangeDurationMs":100}}'
+    parameters:
+      behavior: {type: "integer", required: true, min: 1, max: 2, description: "1 restores the last state, 2 uses the brightness and white point below."}
+      brightness: {type: "integer", required: true, min: 3, max: 100, unit: "%", description: "Brightness at power-on."}
+      mireds: {type: "integer", required: true, min: 143, max: 344, unit: "mired", description: "White point at power-on."}
+      on_ms: {type: "integer", source: "state:get_light_settings.result.switchOnDurationMs", unit: "ms", description: "Current fade-in time, preserved."}
+      off_ms: {type: "integer", source: "state:get_light_settings.result.switchOffDurationMs", unit: "ms", description: "Current fade-out time, preserved."}
+      change_ms: {type: "integer", source: "state:get_light_settings.result.colorChangeDurationMs", unit: "ms", description: "Current fade time for changes, preserved."}
+    notes: "The same method accepts optional favourites and ledIndicator objects, shaped as get_light_settings returns them. The vendor app omits them when unchanged, but whether the light then keeps the stored values is unverified: compare get_light_settings before and after."
     verification: "reported"
   disable_client_verification:
     description: "Persistently request client_verify_enable=0 with required idleTime=30 and pingInterval=30 companion fields from an already authorized WSS session. Do not treat the write as immediately effective; confirm CERT_1_VER_DIS and a fresh handshake without CertificateRequest after any required attended restart."

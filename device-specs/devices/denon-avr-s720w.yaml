@@ -326,31 +326,44 @@ device:
     required: true
     confidence: "medium"
     notes: >
-      Onboarding happens on the receiver itself, through its setup menu shown
-      on the connected TV (or on the front-panel display) — there is no
-      app-driven provisioning protocol to reimplement, and the control surface
-      needs no pairing once the unit is on the network. The step that matters
-      for every consumer of this spec is not the network join but the one
-      after it: Setup > Network > Network Control must be set to "Always On",
-      or the receiver's entire LAN surface — HTTP, port 23, UPnP and mDNS
-      alike — is powered down in standby, and no client can turn it back on.
-      The trade-off is real and the user's to make: "Always On" raises idle
-      power draw, and Denon ships it off on some model years.
+      Onboarding normally happens on the receiver itself, through its setup
+      menu shown on the connected TV. There is also a browser route: the
+      receiver can host its own setup network and take the Wi-Fi settings from
+      a page a PC or tablet opens. Its request format is not documented, so a
+      client can send the user to that page but cannot yet drive it. No route
+      needs a vendor account, and the control surface needs no pairing once
+      the unit is on the network. The setting that matters for every consumer
+      of this spec is Setup > Network > Network Control. On the AVR-S720W
+      "Always On" is the default (owner's manual, p.194), so this is something
+      to confirm rather than to set; the alternative, "Off In Standby",
+      suspends the network function in standby, and then no LAN client can
+      turn the receiver back on. The trade-off is the user's to make: "Always
+      On" raises standby power draw, and it also lets an already-paired
+      Bluetooth device power the unit on by connecting to it (p.75).
     methods:
       - type: "wired"
-        name: "Ethernet — plug in and take a DHCP lease"
+        name: "Ethernet — plug in and select the wired connection"
         role: "primary"
         verified: false
         description: >
-          Ethernet: plug into the NETWORK port and the receiver takes a DHCP
-          lease with no menu interaction. This is the reliable option for a
-          fixed installation — the Wi-Fi radio on this generation is 2.4/5 GHz
-          802.11n and the unit sits inside a metal chassis in a cabinet.
+          Ethernet: plug into the NETWORK port, select the wired connection in
+          the setup menu, and the receiver takes a DHCP lease (DHCP is on by
+          default). The menu step is documented because Connect Using defaults
+          to Wireless(Wi-Fi); the manual does not say what an unconfigured
+          unit does when a cable is simply inserted. This is the reliable
+          option for a fixed installation — the Wi-Fi radio on this generation
+          is 2.4/5 GHz 802.11n and the unit sits inside a metal chassis in a
+          cabinet.
         steps:
           - action: "Connect the NETWORK port to the LAN and power the receiver on."
             actor: "user"
-            expect: "Setup > Network shows an IP address; the Wi-Fi radio is disabled automatically when the cable is present."
-          - action: "Setup > Network > Network Control > Always On (same reason as above)."
+          - action: "Setup > Network > Connection > Connect Using > Wired(Ethernet)."
+            actor: "user"
+            expect: "Setup > Network > Information shows an IP address."
+            notes: >
+              Turning the Wi-Fi function off (Setup > Network > Connection >
+              Wi-Fi > Disabled) is optional; it stays enabled by default.
+          - action: "Confirm Setup > Network > Network Control is Always On, the default (see the setup notes)."
             actor: "user"
       - type: "device_ui"
         name: "Wi-Fi from the receiver's on-screen setup menu"
@@ -358,92 +371,109 @@ device:
         verified: false
         description: >
           Wi-Fi join from the receiver's own setup menu: Setup > Network >
-          Connection > Wi-Fi > Configuration, then pick the SSID and enter the
-          passphrase with the remote. Two shortcuts exist on this generation —
-          WPS push-button, and "Share Wi-Fi settings from an iOS device",
-          which copies the credentials over the USB cable from a connected
-          iPhone. The passphrase never crosses a link a third-party client
-          could implement, which is why `credentials` records it as not
-          applicable rather than plaintext.
+          Connection > Wi-Fi Setup. It offers four ways in. Scan Networks
+          picks the SSID from a list and takes the password on screen. Use iOS
+          Device joins the same network as an iPhone, iPod or iPad, either
+          over Wi-Fi (iOS 7 or later, from "SET UP NEW AIRPLAY SPEAKER..." in
+          the iOS Wi-Fi settings) or over a USB cable to the front port (iOS 5
+          or later). WPS Router uses the push button or a PIN. Manual takes a
+          typed SSID, security type and password. With Scan Networks and
+          Manual the passphrase is typed on the receiver; how the iOS routes
+          protect it is not documented.
         steps:
           - action: "Connect the receiver's MONITOR OUT to a TV so the setup GUI is visible."
             actor: "user"
             notes: "The front-panel display can drive the same menus, but the on-screen GUI is far easier."
-          - action: "Setup > Network > Connection > Wi-Fi, choose the SSID and enter the passphrase (or use WPS)."
+          - action: "Setup > Network > Connection > Connect Using > Wireless(Wi-Fi), the default."
             actor: "user"
-            expect: "The Network menu shows the assigned IP address."
-          - action: "Setup > Network > Network Control > Always On."
+          - action: "Setup > Network > Connection > Wi-Fi Setup > Scan Networks, choose the SSID and enter the password (or use one of the other three options)."
+            actor: "user"
+            expect: "Setup > Network > Information shows the assigned IP address."
+          - action: "Confirm Setup > Network > Network Control is Always On, the default."
             actor: "user"
             notes: >
-              Without this the receiver answers nothing on the LAN while in
-              standby, so a client can read state and control it only while
-              somebody has already switched it on by hand.
+              With "Off In Standby" the receiver answers nothing on the LAN
+              while in standby, so a client can read state and control it only
+              while somebody has already switched it on by hand.
           - action: "Confirm the goform surface answers from the LAN."
             actor: "client"
             request:
               protocol: "http"
               action: "GET /goform/formMainZone_MainZoneXmlStatusLite.xml"
             expect: "XML `<item>` document on port 80 carrying Power, InputFuncSelect, MasterVolume and Mute."
+      - type: "softap_http"
+        name: "Wi-Fi from a browser, over the receiver's own setup network"
+        role: "alternative"
+        verified: false
+        description: >
+          The receiver hosts a temporary Wi-Fi network and serves a settings
+          page to a PC or tablet (owner's manual, p.191). The prompt appears on
+          the front-panel display.
+          The manual gives only the network name, the address and the page's
+          Connect button. It does not say whether the setup network has a
+          password, nor give the page's port, form fields or request format,
+          so none of those are stated here; a client that wants to automate
+          this needs a capture first.
+        softap:
+          ssid_examples: ["Denon AVR-S720W"]
+          gateway_ip: "192.168.1.16"
+        steps:
+          - action: "With the receiver powered on, press and hold TUNE + and TUNE − on the front panel for at least 3 seconds."
+            actor: "user"
+            expect: "The display asks you to connect your Wi-Fi device to the network \"Denon AVR-S720W\"."
+          - action: "Join the Wi-Fi network \"Denon AVR-S720W\" from the PC or tablet."
+            actor: "user"
+          - action: "Open 192.168.1.16 in a browser."
+            actor: "user"
+          - action: "Enter the home network's settings on the page and select Connect."
+            actor: "user"
+          - action: "Rejoin the home network and find the receiver there by discovery."
+            actor: "client"
     factory_reset:
-      confidence: "low"
+      confidence: "medium"
       effect: >
-        Clears network settings, input renames, speaker/Audyssey calibration
-        and every menu setting; the receiver returns to its out-of-box state
-        and re-runs the setup assistant.
+        Returns the receiver's settings to their factory defaults, so network
+        settings, input renames and speaker/Audyssey calibration have to be
+        made again.
       description: >
-        Denon documents two different operations and they are not
-        interchangeable. "Reset network settings" (Setup > Network > Reset)
-        clears only the network configuration and is what a user wants when
-        moving to a new router — the front-panel procedure below is the full
-        microprocessor reset and throws away the Audyssey calibration too,
-        which is an hour of somebody's afternoon with a measurement
-        microphone. Neither procedure has been performed by this project, and
-        the front-panel button pair varies across the S-series and across
-        model years, so confirm it against the unit's own manual before
-        telling a user to hold anything.
+        The front-panel procedure is the only reset the AVR-S720W's manual
+        documents that covers network settings, and it is a full one: it
+        throws away the Audyssey calibration too, which is an hour of
+        somebody's afternoon with a measurement microphone. There is no
+        network-only reset in the Network menu, and moving to a new router
+        does not need one — see `rejoin`. When the reset is being done to
+        delete a Pandora account, sign out of Pandora first.
+        This project has not performed the procedure.
       procedures:
-        - name: "Reset network settings only (menu)"
+        - name: "Full factory reset (front panel)"
           verified: false
           basis: >
-            Denon's S-series setup-menu structure as described in the
-            AVR-S720W owner's manual; not performed here.
+            "Resetting factory settings" in the AVR-S720W's own owner's
+            manual, p.225; not performed here.
+          power_state: "off"
+          indicator: "\"Initialized\" appears on the front-panel display."
           steps:
-            - action: "Setup > Network > Reset (some model years: 'Restore Defaults' inside the Network menu)."
+            - action: "Turn the receiver off with the front-panel power button."
               actor: "user"
-              expect: "Network settings return to defaults; other settings and the Audyssey calibration survive."
-        - name: "Full microprocessor reset (front panel)"
-          verified: false
-          basis: >
-            The Denon S-series "Resetting factory settings" convention — power
-            off, then hold the two TUNER PRESET CH buttons while pressing the
-            power button until the display flashes. Recorded because it is the
-            first thing to try on a receiver whose menu is unreachable; the
-            exact button pair differs by model year and this project has not
-            run it.
-          indicator: "The front-panel display flashes at roughly one-second intervals."
-          steps:
-            - action: "Put the receiver into standby with the front-panel power button."
+            - action: "Press the power button while holding TUNER PRESET CH + and TUNER PRESET CH − together."
               actor: "user"
-            - action: "Press and hold TUNER PRESET CH + and TUNER PRESET CH − together, then press the power button."
+              expect: "\"Initialized\" appears on the front-panel display."
+            - action: "Release the two TUNER PRESET CH buttons once \"Initialized\" appears."
               actor: "user"
-            - action: "Release both buttons once the display begins flashing."
-              actor: "user"
-              expect: "The receiver restarts into its out-of-box state and re-runs the setup assistant."
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
       notes: >
         Re-running Setup > Network > Connection changes the network without
         touching anything else, and it does not need the old network to still
-        be up — the credentials are entered on the receiver, not handed to it
-        by a client. Ethernet takes precedence over Wi-Fi automatically when a
-        cable is present, so moving a Wi-Fi-provisioned unit onto a wired
-        network needs no menu work at all.
+        be up. To move a Wi-Fi-provisioned unit onto a wired network, connect
+        the cable and select Setup > Network > Connection > Connect Using >
+        Wired(Ethernet).
       steps:
-        - action: "Setup > Network > Connection > Wi-Fi > Configuration, pick the new SSID, enter the passphrase."
+        - action: "Setup > Network > Connection > Wi-Fi Setup > Scan Networks, pick the new SSID, enter the password (or use WPS Router, Use iOS Device or Manual)."
           actor: "user"
     credentials:
-      wifi_passphrase_protection: "not_applicable"
+      wifi_passphrase_protection: "unknown"
       stored_on_device:
         - "WiFi credentials"
         - "Spotify Connect user blob, once a Spotify client has added a user"
@@ -455,9 +485,11 @@ device:
         80 or port 23 has full control of the receiver — it can power it on at
         3 a.m. at whatever volume it likes — so network reachability IS the
         access-control model, and a consumer should say so rather than imply a
-        credential protects it. The Wi-Fi passphrase is typed on the receiver
-        (or copied over USB from an iOS device), so it never crosses a link a
-        client of this spec implements.
+        credential protects it. The Wi-Fi passphrase can be typed on the
+        receiver, but the browser setup route sends it across the receiver's
+        own setup network, and the iOS routes hand the network over from a
+        phone. The manual does not say how it is protected on either, so treat
+        it as possibly exposed during setup.
 
   pairing:
     required: false
@@ -503,7 +535,8 @@ device:
         - "The unit this spec was written against; scanned live 2026-08-23."
         - "AirPlay TXT records report the model without the hyphen, as AVRS720W (`am` and `model`)."
         - "Default hostname Denon-AVR-S720W.local, until the owner renames the receiver."
-        - "Single zone — the Zone2/Zone3 status documents and the Z2/Z3 command prefixes do not apply."
+        - "Main zone plus ZONE2, with its own power, input source and volume. ZONE2 plays from the SURROUND BACK terminals when the amp Assign Mode is ZONE2, the default."
+        - "The Z2 commands and the Zone2 status document are expected to apply but are unverified on this model; the manual describes no third zone."
         - "AirPlay 1 only (srcvers 190.9.p6); no AirPlay 2, no HEOS Built-in, no HEOS CLI on port 1255."
     - model: "AVR-S920W"
       name: "Denon AVR-S920W (2016, 7.2 ch)"
@@ -706,7 +739,8 @@ protocol_details:
           `STANDBY` there means the LAN surface is only answering at all because
           Network Control is "Always On". `ZonePower` (ASCII `ZM`) is the main
           zone, which on a multi-zone receiver can be off while the unit is on.
-          On the single-zone AVR-S720W the two move together.
+          The AVR-S720W is one of those: with ZONE2 on, turning the main zone
+          off does not put the unit in standby (its display shows "ZONE2 On").
         mute: >
           `on` or `off`, LOWER case in the status documents, while the ASCII
           command spelling is upper case (`MUON`/`MUOFF`). Compare
@@ -903,11 +937,13 @@ protocol_details:
         and `/goform/formNetAudio_StatusXml.xml` instead.
       airplay_2: "AirPlay 1 only — see `streaming_sinks.airplay`."
       zones: >
-        The AVR-S720W is single-zone. The `Zone2`/`Zone3` status documents and
-        the `Z2`/`Z3` command prefixes belong to the family, not to this model;
-        probing `/goform/formZone2_Zone2XmlStatusLite.xml` is how a consumer
-        finds out for a given unit, and a 404 or an empty document is the
-        answer.
+        No third zone is documented for the AVR-S720W, so do not expect the
+        family's `Zone3` status document or `Z3` command prefix to apply. It
+        does have a ZONE2 (an earlier version of this spec called it
+        single-zone). The family's `Z2` commands and Zone2 status document are
+        expected to drive it but have not been verified on this model: probe
+        `/goform/formZone2_Zone2XmlStatusLite.xml` to find out for a given
+        unit, and read a 404 or an empty document as a no.
       websocket_or_push_over_http: >
         None. HTTP state is polled, full stop; the only push is the port 23
         session. A poll every 5-10 seconds while a UI is on screen, and rather
@@ -1191,10 +1227,9 @@ commands:
     verification: "reported"
   main_zone_on:
     description: >
-      Turn the main zone on (ASCII ZM), leaving the unit itself powered. On
-      the single-zone AVR-S720W this is indistinguishable from power_on;
-      it is declared because the distinction is real on multi-zone siblings
-      covered by the same surface.
+      Turn the main zone on (ASCII ZM). Distinct from power_on, which
+      addresses the whole unit: the AVR-S720W also has a ZONE2, which can be
+      on while the main zone is off.
     transport: "http"
     method: "GET"
     path: "/goform/formiPhoneAppDirect.xml?ZMON"

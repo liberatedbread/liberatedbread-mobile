@@ -113,7 +113,9 @@ HTTPS, and Signify has announced plain-HTTP retirement on the BSB002. The
 certificate is a per-device leaf whose **subject CN is the bridgeid in
 lowercase hex**, issued by Signify's private bridge root CA (issuer CN
 `root-bridge`) — not a public chain, so stock TLS verification fails on
-every bridge by design. Verify the Hue way:
+every bridge by design. A bridge holding neither a provisioned nor a factory
+certificate generates a self-signed one, also with CN = bridgeid (reported,
+from BSB002 firmware), so do not insist on that issuer. Verify the Hue way:
 
 1. Check the leaf CN equals the bridgeid you expect (from mDNS TXT or
    `/api/config`).

@@ -1,7 +1,7 @@
-# Braun Silk-expert Pro 5 (PL5xxx)
+# Braun Skin i-expert (PL7xxx)
 
 > **Status**: In Progress (protocol fully mapped from the decompiled Braun IPL app; not yet replayed against hardware by this project)
-> **Protocol**: BLE (custom GATT command channel on P&G's shared grooming-SDK UUID scheme); some SKUs also have Wi-Fi, provisioned over BLE
+> **Protocol**: BLE (custom GATT command channel on P&G's shared grooming-SDK UUID scheme); the app can also provision Wi-Fi over BLE, on units that have it
 > **Manufacturer**: Braun (Procter & Gamble)
 > **Manufacturer Status**: Active — and it barely matters: the device works fully standalone
 
@@ -21,7 +21,13 @@
 
 ## Overview
 
-The Braun Silk-expert Pro 5 (PL5xxx family, Type 6031) is a mains-powered IPL
+!!! note "Not the Silk-expert Pro 5"
+    Earlier versions of this page named the Silk-expert Pro 5 (PL5xxx,
+    Type 6031). That was wrong: the app lists the Silk-expert Pro 5, Pro 3 and
+    Mini as non-connected products, and the Type 6031 manual cites no radio
+    standard. Nothing here applies to them.
+
+The Braun Skin i-expert (PL7xxx family, Type 6036) is a mains-powered IPL
 (intense pulsed light) hair-removal device. It is one of the easiest devices
 in this knowledge base to keep alive: **the hardware does everything that
 matters on its own.** Flashing is gated by the device's own skin-tone sensors
@@ -49,9 +55,9 @@ verification list.
 
 | Property | Value |
 |----------|-------|
-| Model Number | Silk-expert Pro 5, PL5xxx family (e.g. PL5124, PL5347), Type 6031 |
+| Model Number | Skin i-expert, PL7xxx family, Type 6036 |
 | Chipset | Unknown — firmware is built on P&G's shared "grooming" BLE SDK (the same one as the Oral-B iO line) |
-| Radio | BLE; some SKUs add Wi-Fi (provisioned over BLE, then AWS IoT MQTT). Which PL5xxx SKUs have Wi-Fi is an open question |
+| Radio | BLE (the manual cites 2.4 GHz radio standards without naming Bluetooth). The app can provision Wi-Fi over BLE, then AWS IoT MQTT; which PL7xxx SKUs have Wi-Fi, if any, is an open question |
 | FCC ID | Not recorded — needs a label photo |
 
 Mains-powered; 400,000-flash rated lifetime enforced by the hardware.
@@ -70,8 +76,10 @@ The standalone flow:
 
 1. Scan for a manufacturer-data AD structure (`0xFF`) with company ID
    `0x00DC` (wire bytes `DC 00`, little-endian) whose second payload byte —
-   the device type — is `0x61` (the Silk-expert Pro 5 generation). The vendor
-   app uses no name or service-UUID filter at all.
+   the device type — is `0x61`. That is the only type the app accepts, taken
+   to be the Skin i-expert because it is the app's only connected product; it
+   has not been seen on air. The vendor app uses no name or service-UUID
+   filter at all.
 2. Connect with `autoConnect=false`, negotiate **MTU 515**.
 3. Bond (see Pairing below).
 4. Subscribe to Status (`3C03`) and Push (`3C04`) notifications and Read
@@ -217,7 +225,8 @@ device starts and ends on its own), GET SESSION_DATA for the results.
 - The containing GATT service UUID(s) — enumerate on a real device.
 - Do the characteristics refuse an unbonded client? (Bonding is clearly
   intended; mandatory is unproven.)
-- Which PL5xxx SKUs carry Wi-Fi vs BLE-only.
+- Which PL7xxx SKUs, if any, carry Wi-Fi vs BLE-only.
+- Whether device type `0x61` really is the Skin i-expert (inferred, see above).
 - FlatBuffers schema of the Raw stream (`4C00`) — parse code exists in the
   app, schema not extracted.
 - What DEVICE_RESET (cmdId 49) actually clears; whether any physical reset
@@ -229,8 +238,7 @@ device starts and ends on its own), GET SESSION_DATA for the results.
 ## References
 
 - [Braun IPL on Google Play](https://play.google.com/store/apps/details?id=com.pg.grooming.braun.ipl) — the vendor app this was recovered from
-- [Braun Silk-expert Pro 5 service page (Type 6031)](https://service.braun.com/us/en/products/6031) — manuals, parts, head compatibility
-- [Braun Silk-expert Pro 5 manual](https://www.manualslib.com/manual/2134553/Braun-Silk-Expert-Pro-5.html) — the on-device safety behaviour (hardware skin-tone gating) and the 400,000-flash lifetime
+- Braun Skin i-expert (Type 6036) user manual, ref. S6036_3_NA — the on-device safety behaviour (hardware skin-tone gating) and the 400,000-flash lifetime
 - Analysis APK: `com.pg.grooming.braun.ipl` v3.3.3 (7067), sha256 `0ad7cfaa1249b64420de941d5467bd260111f365f4fdc86bd2cb4c80bd842b0c`
 
 ## Contributors

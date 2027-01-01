@@ -1,0 +1,442 @@
+# Beurer BM69 / BM69W (US: Series 800) blood pressure monitor spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+
+device:
+  name: "Beurer BM69 / Series 800 Blood Pressure Monitor"
+  manufacturer: "Beurer GmbH"
+  manufacturer_status: "active"
+  aliases: ["BM69", "BM 69", "BM69W", "Series 800", "Sanitas SBM69"]
+  distributors:
+    - name: "Beurer GmbH"
+      role: "manufacturer"
+      url: "https://www.beurer.com/"
+      notes: "Sold as BM 69; an owner also reports a Sanitas SBM 69 that advertises as BM69."
+    - name: "Beurer North America LP"
+      role: "distributor"
+      url: "https://www.shop-beurer.com/"
+      notes: "Sells the US version as BM69W, also listed by retailers as Series 800."
+  companion_apps:
+    - name: "beurer HealthManager Pro"
+      package: "com.beurer.healthmanager"
+      role: "primary"
+      platform: "cross_platform"
+      url: "https://play.google.com/store/apps/details?id=com.beurer.healthmanager"
+      notes: "The app the vendor names for the BM69W. The older beurer HealthManager app does not list this model."
+  testing:
+    status: untested
+    notes: >
+      No hardware was used. The protocol comes from static analysis of
+      HealthManager Pro 1.17.2 and 1.22.0, and from Gadgetbridge, whose BM69
+      support was added with an owner of the monitor. No Bluetooth capture and no
+      BM69 manual were available.
+  protocol: "ble"
+  type: "blood-pressure-monitor"
+  category: "health"
+  category_hierarchy: ["measurement", "health", "blood_pressure"]
+  notes: >
+    Upper-arm monitor for two users with 200 stored readings. It follows the
+    Bluetooth SIG Blood Pressure Profile: the client connects, enables indications
+    on 0x2A35, and the monitor sends its stored readings for both users, then
+    disconnects. There is no vendor command.
+
+    WHICH WAY ROUND. Readings flow the ordinary way: the monitor advertises and
+    serves them, the phone connects and listens. What looks reversed is the clock.
+    HealthManager Pro also turns the phone into a Current Time server and
+    advertises it, so that a device can ask the phone for the time. It does this
+    for every model, at start-up and when searching for a device. Nothing found so
+    far shows a BM69 using it, and Gadgetbridge reads the monitor without one. See
+    `client_hosted_services`.
+
+    Do not confuse it with the BM92, sold in the US as Premium 800 and covered by
+    beurer-series800-blood-pressure. That spec's file name predates finding out
+    that Series 800 is the BM69W. An older BM69 without Bluetooth also exists.
+  safety_advisory:
+    severity: "warning"
+    summary: >
+      Blood-pressure readings synced from the monitor are a personal log,
+      not a basis for a medication decision.
+    detail: >
+      A client reads measurements the monitor has already taken; it cannot start
+      one. Show systolic, diastolic and pulse as the record carries them, in the
+      unit its flag says (convert a kPa record, never label it mmHg), with the
+      time, the user and the irregular-heartbeat mark. Check whose reading it is:
+      both users' stored readings arrive together. A number that arrived through
+      this spec must never decide a dose or whether to seek care. The monitor's
+      display, its instructions and a healthcare professional govern. This spec is
+      experimental and unaffiliated with Beurer.
+    acknowledge_required: false
+
+  identification:
+    local_names: ["BM69", "SERIES800"]
+    service_uuids:
+      - "00001810-0000-1000-8000-00805f9b34fb"
+    require_name_and_service: true
+    notes: "Exact names from the vendor app's device table. SERIES800W is a different monitor, the BC87W for the wrist."
+  variants:
+    - model: "BM69"
+      identification:
+        local_name_prefix: "BM69"
+    - model: "Series 800 (BM69W)"
+      identification:
+        local_name_prefix: "SERIES800"
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            values: ["BM69", "SERIES800"]
+          service_uuids:
+            - "00001810-0000-1000-8000-00805f9b34fb"
+          require_name_and_service: true
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+      notes: "Whether the address is public or changes is not known."
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: >
+      No network and no account. Turn on automatic Bluetooth transfer and set the
+      clock on the monitor itself, then take a reading. The steps come from the
+      vendor app's BM69 tutorial.
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: >
+          Turn on transfer on the monitor, take a reading, and connect while it is
+          sending.
+        ble:
+          advertised_name: "BM69"
+          pairing_required: false
+        steps:
+          - action: "With the display off, hold SET for 5 seconds. Set the hour format with +, then the date and time with + and -, confirming each with SET."
+            actor: "user"
+            expect: "The Bluetooth setting comes next."
+            notes: "Set the clock here. No way to set it over Bluetooth is known, and a wrong clock gives wrong times on every stored reading."
+          - action: "If OFF flashes, press + to change it to ON, then confirm with SET."
+            actor: "user"
+            expect: "Automatic transfer is on."
+          - action: "Put on the cuff, press START to wake the monitor, press + to choose the user memory, then press START to measure."
+            actor: "user"
+            expect: "The monitor starts sending by itself after a successful measurement."
+          - action: "Connect to the monitor while it advertises. Do not ask for a bond first; accept one if the monitor asks."
+            actor: "client"
+            request:
+              protocol: "ble_gatt"
+          - action: "Enable updates on 0x2A35 through its CCCD: 02 00 if the characteristic indicates, 01 00 if it only notifies."
+            actor: "client"
+            request:
+              protocol: "ble_gatt"
+              service: "00001810-0000-1000-8000-00805f9b34fb"
+              action: "Enable 0x2A35 indications"
+            expect: "One update per stored reading, for both users, then the monitor disconnects. That is the normal end of a transfer."
+            notes: "Readings can arrive again on the next transfer. Skip any with the same user, time and values."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known. No source says whether a reset exists or what it would clear."
+      description: >
+        No BM69 manual was available and the vendor app offers no reset. Do not use
+        the BM92's button steps on this monitor.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "There is no network to rejoin. Any client can connect while the monitor is sending."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device:
+        - "Up to 200 readings for two users: personal health data"
+      issued_to_client: []
+
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: false
+      notes: "The monitor advertises after a measurement if automatic transfer is on."
+    unpair:
+      supported: "unknown"
+      notes: "Forget the monitor in the phone's Bluetooth settings. How to clear the monitor's side is not known."
+    notes: >
+      Gadgetbridge connects without asking for a bond, and HealthManager Pro never
+      asks for one in its own code. The app does have a wrong-code error screen for
+      the BM69, so some units may show a code the first time. If the phone asks for
+      one, look at the monitor's display.
+
+services:
+  - uuid: "00001810-0000-1000-8000-00805f9b34fb"
+    name: "Blood Pressure Service"
+    notes: "Standard service, served by the monitor. All readings come through it."
+    characteristics:
+      - uuid: "00002a35-0000-1000-8000-00805f9b34fb"
+        name: "Blood Pressure Measurement"
+        properties: ["indicate"]
+        verification: "reported"
+        notes: >
+          One standard record per stored reading, little-endian throughout. The
+          format below is the fixed part. The time, pulse, user and status follow,
+          each only if its flag is set: see payload_formats.BloodPressureMeasurement.
+          The property is the one the profile requires; no GATT dump exists.
+          The BM85 and BM59 send the pulse with its two bytes swapped. The vendor
+          app does not swap them for this model.
+        format:
+          - offset: 0
+            length: 1
+            name: "flags_unit_kpa"
+            type: "uint8"
+            mask: 0x01
+            role: "framing"
+            values:
+              0: "mmHg"
+              1: "kPa"
+            notes: "Bit 0: unit of the three pressures. Multiply kPa by 7.50061683 for mmHg."
+          - offset: 0
+            length: 1
+            name: "flags_timestamp_present"
+            type: "uint8"
+            mask: 0x02
+            role: "framing"
+            values:
+              0: "absent"
+              1: "present"
+            notes: "Bit 1: a 7-byte timestamp follows at offset 7."
+          - offset: 0
+            length: 1
+            name: "flags_pulse_present"
+            type: "uint8"
+            mask: 0x04
+            role: "framing"
+            values:
+              0: "absent"
+              1: "present"
+            notes: "Bit 2: a pulse SFLOAT comes next."
+          - offset: 0
+            length: 1
+            name: "flags_user_id_present"
+            type: "uint8"
+            mask: 0x08
+            role: "framing"
+            values:
+              0: "absent"
+              1: "present"
+            notes: "Bit 3: a one-byte user memory number comes next."
+          - offset: 0
+            length: 1
+            name: "flags_status_present"
+            type: "uint8"
+            mask: 0x10
+            role: "framing"
+            values:
+              0: "absent"
+              1: "present"
+            notes: "Bit 4: a two-byte measurement status ends the record."
+          - offset: 1
+            length: 2
+            name: "systolic_sfloat"
+            type: "uint16"
+            endianness: "little"
+            unit: "mmHg"
+            unit_source: "device_setting"
+            unit_reference: "00002a35-0000-1000-8000-00805f9b34fb.flags_unit_kpa"
+            unit_values:
+              0: "mmHg"
+              1: "kPa"
+            notes: "IEEE-11073 SFLOAT: low 12 bits are a signed mantissa, high 4 bits a signed power of ten. Do not show the raw number."
+          - offset: 3
+            length: 2
+            name: "diastolic_sfloat"
+            type: "uint16"
+            endianness: "little"
+            unit: "mmHg"
+            unit_source: "device_setting"
+            unit_reference: "00002a35-0000-1000-8000-00805f9b34fb.flags_unit_kpa"
+            unit_values:
+              0: "mmHg"
+              1: "kPa"
+            notes: "Same encoding and unit rule as systolic_sfloat."
+          - offset: 5
+            length: 2
+            name: "map_sfloat"
+            type: "uint16"
+            endianness: "little"
+            unit: "mmHg"
+            unit_source: "device_setting"
+            unit_reference: "00002a35-0000-1000-8000-00805f9b34fb.flags_unit_kpa"
+            unit_values:
+              0: "mmHg"
+              1: "kPa"
+            notes: "Mean arterial pressure, same encoding and unit rule."
+
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information Service"
+    notes: "An owner's Gadgetbridge report shows firmware 2.0 and hardware 7100, which are read from here."
+    characteristics:
+      - uuid: "00002a26-0000-1000-8000-00805f9b34fb"
+        name: "Firmware Revision String"
+        properties: ["read"]
+        format:
+          - offset: 0
+            length: 16
+            name: "firmware_revision"
+            type: "string"
+            role: "identity"
+            notes: "Maximum length unverified."
+      - uuid: "00002a27-0000-1000-8000-00805f9b34fb"
+        name: "Hardware Revision String"
+        properties: ["read"]
+        format:
+          - offset: 0
+            length: 16
+            name: "hardware_revision"
+            type: "string"
+            role: "identity"
+            notes: "Maximum length unverified."
+
+client_hosted_services:
+  - uuid: "00001805-0000-1000-8000-00805f9b34fb"
+    name: "Current Time Service (on the phone)"
+    requirement: "unknown"
+    link: "unknown"
+    advertised: true
+    characteristics:
+      - uuid: "00002a2b-0000-1000-8000-00805f9b34fb"
+        name: "Current Time"
+        properties: ["read", "notify"]
+        notes: >
+          10 bytes: year (uint16 LE), month, day, hour, minute, second, weekday
+          (1 = Monday), fraction of a second in 1/256, reason for the change. Local
+          time. A read answers with reason 0. Subscribers are notified every minute
+          (reason 0), when the clock is set (1) and when the time zone changes (4).
+      - uuid: "00002a0f-0000-1000-8000-00805f9b34fb"
+        name: "Local Time Information"
+        properties: ["read"]
+        notes: "2 bytes: time zone in quarter hours from UTC (signed), then daylight saving (0 none, 2 half an hour, 4 one hour, 8 two hours, 255 unknown)."
+    verification: "reported"
+    notes: >
+      HealthManager Pro serves this for every device it supports, with no pairing
+      needed to read it, and keeps advertising it while it runs. That shows what the
+      app offers, not what the BM69 uses. The monitor could ask over the link the
+      phone opened, or connect to the phone's advertisement; neither has been seen.
+      Against it being needed: the owner sets the clock on the monitor, and
+      Gadgetbridge works without this service. Build the 0x1810 client first, and
+      add this only if a capture shows the monitor asking.
+
+payload_formats:
+  BloodPressureMeasurement:
+    description: >
+      One 0x2A35 update. Offsets 0-6 are fixed; the rest depends on the flags. The
+      worked examples are built from the layout, not captured.
+    fields:
+      - name: "flags"
+        description: "Byte 0. bit0 unit (0 mmHg, 1 kPa); bit1 time; bit2 pulse; bit3 user; bit4 status."
+      - name: "systolic"
+        description: "Bytes 1-2, SFLOAT LE."
+        unit: "mmHg"
+      - name: "diastolic"
+        description: "Bytes 3-4, SFLOAT LE."
+        unit: "mmHg"
+      - name: "mean_arterial_pressure"
+        description: "Bytes 5-6, SFLOAT LE."
+        unit: "mmHg"
+      - name: "timestamp"
+        description: "7 bytes when flags bit1 is set: year uint16 LE, month, day, hour, minute, second, from the monitor's own clock."
+      - name: "pulse_rate"
+        description: "SFLOAT LE when flags bit2 is set."
+        unit: "bpm"
+      - name: "user_id"
+        description: "One byte when flags bit3 is set: the user memory. Whether the monitor counts from 0 or 1 is not known."
+      - name: "measurement_status"
+        description: "uint16 LE when flags bit4 is set. Bit 2 is an irregular heartbeat; the vendor app shows no other bit for this model as a health result."
+    parse_rules:
+      - "Require at least 7 bytes. Decode the pressures as little-endian SFLOATs."
+      - "From offset 7, take the optional fields in flag order: time (7 bytes), pulse (2), user (1), status (2)."
+      - "The vendor app instead reads fixed places: pulse at 14, user at 16, status at 17. Both agree when flags bits 1 to 4 are all set."
+      - "Worked (every field): 1e 78 00 50 00 5d 00 ea 07 0c 1f 08 1e 0f 48 00 02 04 00 = 120/80, MAP 93, 2026-12-31 08:30:15, pulse 72, user byte 2, irregular heartbeat."
+      - "Worked (kPa): 05 a0 f0 6b f0 7c f0 48 00 = 16.0/10.7/12.4 kPa, which is 120.0/80.3/93.0 mmHg, pulse 72."
+    example: "1e 78 00 50 00 5d 00 ea 07 0c 1f 08 1e 0f 48 00 02 04 00"
+
+entities:
+  - platform: "sensor"
+    name: "Systolic Pressure"
+    unit: "mmHg"
+    state_characteristic: "00002a35-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "systolic_sfloat"
+    notes: "Arrives after the client enables indications; it cannot be polled. Needs SFLOAT decoding."
+  - platform: "sensor"
+    name: "Diastolic Pressure"
+    unit: "mmHg"
+    state_characteristic: "00002a35-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "diastolic_sfloat"
+    notes: "Arrives after the client enables indications; it cannot be polled. Needs SFLOAT decoding."
+  - platform: "sensor"
+    name: "Mean Arterial Pressure"
+    unit: "mmHg"
+    state_characteristic: "00002a35-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "map_sfloat"
+    notes: "Arrives after the client enables indications; it cannot be polled. Needs SFLOAT decoding."
+
+local_access:
+  status: "native"
+  summary: >
+    Stored readings reach any Blood Pressure Profile client over Bluetooth, with
+    no vendor app, account or cloud. Gadgetbridge already does this.
+  covers:
+    - "Stored readings for both users: systolic, diastolic, mean pressure, pulse, time, user and irregular heartbeat"
+    - "Firmware and hardware version"
+  not_covered:
+    - "Starting a measurement or watching the cuff pressure: no such command was found"
+    - "Setting the clock, choosing the user or deleting readings over Bluetooth: no such command was found"
+
+remaining_unknowns:
+  - "Whether the BM69 ever reads the phone's Current Time Service, and over which connection. A capture of HealthManager Pro's first pairing would settle it: look for 0x1805 discovery or 0x2A2B reads coming from the monitor."
+  - "Whether the monitor asks for a bond or shows a code, and whether that differs between versions."
+  - "Whether each transfer sends every reading or only new ones."
+  - "Whether it has a Battery Service, a Blood Pressure Feature value (0x2A49) or live cuff pressure (0x2A36)."
+
+helpful_urls:
+  - title: "Gadgetbridge issue 6687: BM69 / SBM69 support"
+    url: "https://codeberg.org/Freeyourgadget/Gadgetbridge/issues/6687"
+    description: "An owner's report with the advertised name and versions, and the work that added support."
+  - title: "Gadgetbridge"
+    url: "https://codeberg.org/Freeyourgadget/Gadgetbridge"
+    description: "Open-source Android app that imports the BM69's readings (version 0.94.0 reviewed)."
+  - title: "Beurer BM69W product page"
+    url: "https://www.shop-beurer.com/products/bm69w-automatic-upper-arm-blood-pressure-monitor-bluetooth-xldisplay"
+    description: "Vendor page: two users, 200 readings, HealthManager Pro."
+  - title: "Bluetooth SIG Blood Pressure Profile"
+    url: "https://www.bluetooth.com/specifications/specs/blood-pressure-profile-1-1-1/"
+    description: "The published profile the monitor follows."
+  - title: "Bluetooth SIG Current Time Service"
+    url: "https://www.bluetooth.com/specifications/specs/current-time-service-1-1/"
+    description: "The service HealthManager Pro hosts on the phone."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "com.beurer.healthmanager v1.22.0 (versionCode 2026080603)"
+      sha256: "00beb81e129ee7b15d23522646888e658dde3463fc0d5c92020636cea2bc903c"
+      obtained_via: "third-party APK mirror, 2026-12"
+      description: >
+        Names, the 0x1810/0x2A35 pair, the record decoder and which models get the
+        swapped pulse, the phone-side time server and when it starts, and the setup
+        steps.
+    - type: "static_analysis"
+      artifact: "com.beurer.healthmanager v1.17.2 (versionCode 2025072508)"
+      sha256: "d88e3c34c0baae79f4e4c96b2ca193195211175d3f77cae1156cb14541699126"
+      obtained_via: "third-party APK mirror, 2026-08"
+      description: "The same BM69 entry and the same phone-side time server."
+    - type: "community_implementation"
+      url: "https://codeberg.org/Freeyourgadget/Gadgetbridge"
+      description: >
+        Version 0.94.0 reads the BM69 as a plain Blood Pressure Profile device, with
+        no bond requested, and takes the disconnect as the end of a transfer.

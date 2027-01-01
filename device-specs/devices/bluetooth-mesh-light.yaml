@@ -7,6 +7,8 @@
 #     sample messages are reproduced by tests/test_bluetooth_mesh_light_spec.py.
 #   - Read for cross-checking, no code used: BlueZ's mesh daemon and tests, and
 #     Nordic's nRF Connect SDK light clients.
+#   - Luminar (snwagbata/luminar on GitHub, MIT, commit a408d04), an independent
+#     client for Sengled bulbs. Read for cross-checking, no code used.
 #   - Interoperability facts from two vendor lighting apps (Sengled, Lume Cube).
 
 device:
@@ -89,7 +91,7 @@ device:
           write_characteristic: "00002adb-0000-1000-8000-00805f9b34fb"
           read_characteristic: "00002adc-0000-1000-8000-00805f9b34fb"
           pairing_required: false
-          pin_source: "Usually none. The capabilities message says whether the device wants a printed code or shows one."
+          pin_source: "Usually none. The capabilities message says whether the device wants a printed code or shows one. Sengled's own app uses no code, even when the light offers a printed one, unless a code was stored for that light."
         steps:
           - action: "Power the light. If it was used before, reset it first."
             actor: user
@@ -290,6 +292,18 @@ protocol_details:
       - {name: "Node reset", opcode: "8049", parameters: "none", reply: "804a", caution: "Removes the light from the mesh and wipes its keys."}
       - {name: "Group add", opcode: "801b", parameters: "element address[2], group address[2], model ID[2]", reply: "801f: status[1], then the same fields"}
       - {name: "Group remove", opcode: "801c", parameters: "same as group add", reply: "801f: status[1], then the same fields"}
+      - {name: "Publication set", opcode: "03", parameters: "element address[2], publish address[2], application key index and flags[2], hop limit[1], period[1], retransmit[1], model ID[2]", reply: "8019: status[1], then the same fields"}
+    publication:
+      notes: >
+        Makes a model send its state by itself. Key index is the low 12 bits; bit
+        12 is a flag for low-power nodes. Hop limit ff is the node's default.
+        Period is steps (low 6 bits) with the unit in the top 2 bits:
+        0 = 100 ms, 1 = 1 s, 2 = 10 s, 3 = 10 min.
+        Retransmit is a count (low 3 bits) and interval steps (top 5 bits).
+      sengled_app_example:
+        verification: "reported"
+        parameters: "0200ffff0010ff5e150012"
+        meaning: "Element address 2 sends the time (model 1200) to every light each 30 s. Sent only to a light that lists model 1200. It sets the low-power flag; that is the app's choice, not advice."
     order: "Read composition data, add the application key, then bind it to each light model listed. Status 0 is success."
   models:
     - {id: "1000", name: "Generic OnOff Server", controls: "on and off"}
@@ -303,7 +317,9 @@ protocol_details:
     applies_to: "Sengled plug B1C-NB7, product ID 101."
     verification: "reported"
     basis: "Read from Sengled's app. Never seen on the air."
+    company_id: 0x0171
     get: {opcode: "fb7101", parameters: "55, state[1] (0 off, 1 on), count[1]"}
+    set: {opcode: "fb7101", parameters: "40, state[1] (0 off, 1 on), count[1]"}
     status:
       opcode: "fc7101"
       first_byte: 0x55
@@ -311,10 +327,47 @@ protocol_details:
       scale: 0.1
       endianness: "little"
       layouts:
-        - {total_length: 15, power_offset: 2, power_length: 5}
+        - {total_length: 15, power_offset: 2, power_length: 4}
         - {total_length: "any other", power_offset: 1, power_length: 4}
       example: {parameters: "557b000000", watts: 12.3}
-    notes: "Ignore a status that does not start with 55. When the second layout is longer than nine bytes, the app shows the power only if byte 9 is 1."
+    notes: "Ignore a status that does not start with 55. When the second layout is longer than nine bytes, the app shows the power only if byte 9 is 1. Get and set share an opcode and differ in the first byte. The last two opcode bytes are the company ID, low byte first. The app defines get and set, but no place that sends either was found, so what they do is unknown; it only listens for the status. Set may take the optional fade bytes."
+  sengled_product_ids:
+    verification: "reported"
+    basis: "The product list in Sengled's app. It is a catalogue, not proof that each model works with this spec."
+    notes: >
+      Compare with `product` in the composition data, but only when the device is
+      already known to be Sengled's. Other makers use the same numbers for other
+      things. The company ID that Sengled's bulbs report is not known.
+    products:
+      - {id: 6, model: "B11-N11"}
+      - {id: 7, model: "B11-U21"}
+      - {id: 8, model: "B11-N1E"}
+      - {id: 9, model: "B11-U31"}
+      - {id: 10, model: "B11-U2E"}
+      - {id: 11, model: "B12-N11"}
+      - {id: 12, model: "B1K-N1G"}
+      - {id: 13, model: "B11-U3E"}
+      - {id: 15, model: "B11-N12"}
+      - {id: 101, model: "B1C-NB7"}
+      - {id: 102, model: "B1F-N5E"}
+      - {id: 103, model: "B16-N1E"}
+      - {id: 104, model: "B11-N13"}
+      - {id: 105, model: "B11-N14"}
+      - {id: 107, model: "B11-N1E1"}
+      - {id: 201, model: "B12-N1E"}
+      - {id: 202, model: "B11-J11"}
+      - {id: 203, model: "B11-J12"}
+      - {id: 204, model: "B16-N11"}
+      - {id: 205, model: "B16-N12"}
+      - {id: 206, model: "B11-N15"}
+      - {id: 207, model: "B11-N16"}
+      - {id: 301, model: "B1G-G8E"}
+      - {id: 302, model: "B11-J1E"}
+      - {id: 303, model: "B1F-N5G"}
+      - {id: 304, model: "B1G-G8EX"}
+      - {id: 305, model: "B1G-G8EY"}
+      - {id: 503, model: "B1E-G7F"}
+      - {id: 1025, model: "B11-N1E2"}
   light_messages:
     notes: >
       Offer only what the light's model list includes. Some lights list these
@@ -354,6 +407,13 @@ protocol_details:
       brightness, colour temperature and colour are separate models. Then send a light message
       to the group address as if it were one light. Use the unacknowledged form, or
       every light replies.
+    sengled_app:
+      verification: "reported"
+      notes: >
+        Sengled's app uses c000 to c006 for rooms, and d000 to d006 for its plug
+        in the same rooms (c000 pairs with d000, and so on). It adds the group to
+        whichever of models 1000, 1300, 1303, 1306 and 1307 the device lists.
+        These are the app's habits, not limits of the bulbs.
   scenes:
     models: {server: "1203", setup: "1204"}
     messages:
@@ -366,6 +426,11 @@ protocol_details:
     needs: >
       A light runs schedules only if it knows the time. If it has no time model, its
       schedules may never run. Set the time after setup and after any power cut.
+      Luminar's author reports one Sengled bulb with a single element, models 0000,
+      1000, 1300, 1303, 1304, 1203, 1204, 1206 and 1207, one vendor model, and no
+      time model. It lists the schedule models but may never run one. Do not assume other
+      Sengled products match.
+    slots: "16 (0 to 15). Sengled's app stops at ten schedules per light; that is the app's limit."
     messages:
       - {name: "Set time", opcode: "5c", parameters: "seconds[5], fraction[1], uncertainty[1], authority and leap seconds[2], zone[1]", reply: "5d: same fields"}
       - {name: "Set schedule", opcode: "60", unacknowledged: "61", parameters: "entry[10]", reply: "5f: entry[10]"}
@@ -392,6 +457,32 @@ protocol_details:
         values: {slot: 0, year: 100, months: 0xfff, day: 0, hour: 7, minute: 30, second: 0, weekdays: 0x1f, action: 1, fade: 0, scene: 0}
         meaning: "Slot 0: on at 07:30, Monday to Friday. Worked out from the rules, not captured."
     clear: "Write the slot again with action 15."
+  telink_online_status:
+    verification: "reported"
+    basis: "Read from Sengled's app, which uses it only if the service is there. Never seen on the air, and not known to be on any retail Sengled bulb."
+    optional: true
+    service: "00010203-0405-0607-0809-0a0b0c0d1a10"
+    characteristic: "00010203-0405-0607-0809-0a0b0c0d1a11"
+    start: "Subscribe, then write 01 without response to the same characteristic."
+    notes: >
+      A chip maker's extra, not part of the standard. One connected light reports
+      the state of the others. The notification is encrypted, so its raw bytes
+      past the first four mean nothing until decrypted. It has no proxy framing.
+    packet: "header[4] in the clear, encrypted records, check value[2]."
+    key: 'The network''s beacon key: k1(network key, s1("nkbk"), "id128" || 01).'
+    decryption: >
+      XOR the records with AES-ECB(key, block number[1] || header[4] || eleven
+      zero bytes), one block per 16 bytes, numbered from 0. To check, start with
+      X = AES-ECB(key, header[4] || record bytes length[1] || eleven zero bytes);
+      for each 16 decrypted bytes (the last block may be short), XOR them into X
+      and set X = AES-ECB(key, X). The check value is the first 2 bytes of X.
+    header: "Byte 0 is 62. The low 4 bits of byte 1 are the length of one record. Ignore the packet if byte 0 differs."
+    record:
+      address: "[2], little-endian, top bit ignored. 0 ends the list."
+      sequence: "[1]. 0 means that light is offline."
+      brightness: "[1]. 0 is off. The scale was not established."
+      colour_temperature: "[1]. The scale was not established."
+      unused: "[1] or more. The app needs at least this one byte but ignores it."
   standard_samples:
     notes: "Sample keys and messages printed in the Bluetooth Mesh specification. Public test values, not anybody's keys."
     keys:
@@ -494,12 +585,16 @@ evidence:
   standard: "Key derivation, network packets, segmentation and encryption reproduce sample messages 6 and 22 from the Mesh specification exactly."
   cross_checks: >
     Setup order and key rules agree with BlueZ. Light message layouts agree
-    between Nordic's SDK and the messages Sengled's app sends. The
+    between Nordic's SDK and the messages Sengled's app sends. Luminar, an
+    independent client for Sengled bulbs, uses the same opcodes for setup, on/off,
+    brightness, colour temperature, scenes and schedules. Its tests run against a
+    simulated bulb, and it covers neither colour nor makers' own messages. The
     worked examples were computed here from the standard's sample keys.
   hardware: "None tried."
+  sengled_hardware: "Sengled's certified Bluetooth modules use Telink TLSR825x chips, per their FCC manuals. Which bulbs contain them is not established."
 
 remaining_unknowns:
-  - "Whether any particular retail bulb accepts setup from an app other than its maker's. The standard allows it; makers can demand a code."
+  - "Which retail bulbs accept setup from an app other than their maker's. Luminar's author reports setting up reset Sengled Dual Mode bulbs with no code. We have not tried it, and other brands are unknown; makers can demand a code."
   - "The hardware reset for each product."
   - "Which retail lights list the standard light models and still need vendor messages."
 

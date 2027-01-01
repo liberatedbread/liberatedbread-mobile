@@ -22,7 +22,9 @@ not retained device captures.
 !!! warning "Enable consumer models before the cloud is needed"
 
     Element and 2nd Edition require **prior Local API activation** in the
-    consumer app. This document supplies no offline activation procedure and
+    consumer app. The app's switch is an account-authorised command to Awair's
+    cloud, with no LAN or Bluetooth equivalent in either vendor app. This
+    document supplies no offline activation procedure and
     does not establish that a reset or never-activated unit can be enabled
     without the vendor service. Omni and Surface/In-Wall Mount are documented
     as default-enabled, but that does not prove cloud-free first-run onboarding.
@@ -49,19 +51,27 @@ yet known, the two read-only candidates are `/settings/data`, then
 and configuration shape. Consumer models get only their established path.
 
 **Excluded:** Awair 1st Edition/v1, Glow and Glow C have no documented Local API
-support and are outside this spec. Mint compatibility, activation and path
+support and are outside this spec. The vendor app's Local API help text lists a
+`MINT-` hostname, which suggests Mint support, but its activation and path
 selection remain unestablished. Do not route either group by brand name alone.
 
 ## Setup, addressing and pairing
 
 Initial network setup uses the official consumer or business app, depending on
-the model. No alternative first-run provisioning flow is asserted here. Once
-the Local API precondition is met, a monitoring client needs no account,
+the model. For an Omni on a Surface Mount, Awair also documents a wired first
+setup: connect a PC directly to the mount's Ethernet port, open its
+configuration page at the factory address (`surface_mount_wired_setup` in the
+spec), save the IP settings, then set the mode switch to 2
+(DHCP) or 3 (static). Awair says the Local API keeps serving there with cloud
+and BACnet both disabled. This is untested here, and Awair recommends updating
+the firmware online first. No app-free Wi-Fi setup is asserted. Once the Local API precondition is met, a monitoring client needs no account,
 pairing, cookie, bearer token or key.
 
 Prefer an address already known to the owner or found beside the intended
-monitor in the router's DHCP/hostname list. Vendor documentation also describes
-`.local` hostnames, but actual DNS-SD advertisements and unique TXT matchers
+monitor in the router's DHCP/hostname list. Awair documents the names
+`AWAIR-ELEM-`, `AWAIR-R2-`, `AWAIR-OMNI-` and, for the Surface Mount,
+`AWAIR-SM-`, each followed by the last six characters of the MAC, which begins
+`70:88:6B`. It describes `.local` addresses for the first three, but actual DNS-SD advertisements and unique TXT matchers
 were not established. A hostname, OUI, open port 80 or generic `_http._tcp`
 answer is therefore only a **candidate**, never proof of identity.
 
@@ -121,7 +131,9 @@ Missing measurements are unavailable, **not zero**. Preserve numeric values as
 reported and do not invent missing fields. The spec uses only the documented
 Celsius default. It does not send `temp_unit=f`, `current_time` or other query
 parameters: Fahrenheit was still marked as forthcoming, a public local client
-rejects it, and query-related timestamp behavior needs hardware evidence.
+rejects it. Awair documents `current_time`, but a comment in `python_awair`
+says any query parameter blanks the timestamp; which models and firmware do
+that needs hardware evidence.
 
 ### Configuration reads
 
@@ -135,6 +147,17 @@ For a nested response, use the `omni` object as monitor identity and
 inside `surface-mount`, and do not confuse the two firmware versions.
 
 No display, LED, BACnet or other setting setter is declared.
+
+## Other interfaces, recorded but not implemented
+
+- **Modbus TCP and BACnet:** Awair documents both for an Omni on a Surface Mount
+  with the Ethernet backpack. Modbus TCP listens on port 502; the register map
+  is not recorded here.
+- **Bluetooth setup:** the spec's `protocol_details.ble_provisioning` describes
+  the JSON messages the vendor apps exchange during setup. They come from static
+  analysis, have not been run, and are not a cloud-free setup method: the
+  connection test and account claim need Awair's servers. The Wi-Fi password is
+  sent without application-layer encryption.
 
 ## Factory reset and rebinding
 
@@ -166,14 +189,15 @@ no client credential to recover.
 
 This spec does **not** implement or claim:
 
-- BLE `set_mqtt_token`, arbitrary-token installation or device-side token
+- sending BLE `set_mqtt_token`, arbitrary-token installation or device-side token
   acceptance;
 - a device-local MQTT listener, broker credentials, topics or redirection;
-- offline Local API activation or cloud-free initial provisioning;
+- offline Local API activation or a tested cloud-free initial provisioning;
 - recovery of a device token from an app backup;
 - configuration writes, firmware update, local history, cloud APIs or controls.
 
-The evidence is vendor documentation plus
+The evidence is vendor documentation, static analysis of the two vendor apps
+(for the Bluetooth and activation facts), plus
 [`python_awair`](https://github.com/ahayworth/python_awair/tree/683cb0696cadf343391a4dc695adcf3cb73b9555)
 and
 [`homebridge-awair-local`](https://github.com/deanlyoung/homebridge-awair-local/tree/5eb20531be9d5355af8f9b1c4ba69e4bb0241b01).

@@ -338,7 +338,8 @@ def bmw_module_init(elm: Elm327, addr: int) -> None:
 def bmw_scan_modules(elm: Elm327, addresses: range, verbose: bool) -> list[dict[str, object]]:
     """Sweep BMW module addresses and report which answer. Read-only.
 
-    MotoScan's module addresses are not published, so find them: for each address,
+    The spec lists module addresses read from the app, but nobody has checked them
+    on a bike, so this sweep tests them: for each address,
     set up the 6F1 stack and ask for the standard VIN DID. Anything that answers —
     positively or with a negative response code — is a live module.
     """

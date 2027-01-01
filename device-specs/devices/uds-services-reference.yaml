@@ -7,7 +7,7 @@ device:
   transport: obd2
   # Schema `protocol` has no member for a standards document. UDS is reached over
   # the diagnostic connector, so 'obd2' is the accurate family; the exact
-  # standard is preserved in `model` above and `transport: obd2`.
+  # standard is preserved in `coverage` above and `transport: obd2`.
   protocol: obd2
   # See iso15765-2-can-transport.yaml: 'active' is the schema's label for
   # "still in business, protocol closed/paywalled". Was: standard.
@@ -32,6 +32,17 @@ device:
     Convention: positive response = request service + 0x40 (0x22 → 0x62).
     Negative response = 0x7F + service + NRC. Every vehicle spec uses this,
     so a negative response to a read is '7F 22 XX' where XX is the NRC.
+    Bit 7 (0x80) of the subfunction byte asks the ECU to suppress the
+    positive response, on services that have a subfunction and support it
+    (3E 80 = TesterPresent without a reply). It does not ask the ECU to
+    suppress negative responses.
+
+    SAFE USE (this project's guidance, not text from the standard): do not
+    use SecurityAccess (0x27) or Authentication (0x29) to identify an ECU, or
+    ECUReset (0x11) to test the connection. Resets, output control, routines,
+    DID and memory writes, DTC clearing and transfers are not part of
+    read-only use. When a request is refused, report both the service ID and
+    the NRC rather than a generic failure.
 
 # Vendor-specific protocol detail this schema does not model. Namespaced so the
 # top level can stay closed; nothing here is a declared contract.
@@ -100,7 +111,7 @@ protocol_details:
       description: Keepalive — tells the ECU the tester is still here
       sub_functions:
         - "00": Zero sub-function (standard keepalive)
-      typical_use: "Send every 2-3 seconds after entering a non-default session, or the ECU drops back to default and locks itself. Service 10 01 is not enough — you must stay in the session."
+      typical_use: "Send periodically after entering a non-default session, or the ECU drops back to default and locks itself. Every 2-3 seconds is common field guidance, not an ISO-mandated interval: the ISO 14229-2 S3 session timeout defaults to 5 s, and the ECU's configured timing governs. Service 10 01 is not enough — you must stay in the session."
       note: Suppress response byte 0x80 = no response needed (reduces bus load).
 
     - sid: "83"
@@ -138,6 +149,7 @@ protocol_details:
       description: Read a value by its 2-byte DID (Data Identifier). The workhorse of UDS reads.
       request_format: "22 <DID_hi> <DID_lo>"
       response_format: "62 <DID_hi> <DID_lo> <data...>"
+      example: "22 F1 90 -> 62 F1 90 <VIN data> (DID 0xF190 = VIN)"
       typical_use: Every read in a vehicle spec — odometer, service distance, VIN, ECU serial
 
     - sid: "23"
@@ -357,7 +369,7 @@ protocol_details:
       meaning: TransferData frames out of sequence
     - nrc: "78"
       name: Request correctly received — response pending
-      meaning: Not an error. ECU needs more time. Poll or wait for the final response.
+      meaning: Not an error. ECU needs more time. Wait for the final response under the ECU's timing rules; do not re-send the request.
     - nrc: "7E"
       name: Sub-function not supported in active session
       meaning: The service is there, but this session level doesn't allow it
@@ -428,4 +440,8 @@ protocol_details:
 evidence:
   standard: ISO 14229-1:2020 (3rd edition, current — Amd 1:2022 is Withdrawn per the ISO catalog, June 2026)
   cross_check: python-udsoncan (pylessard/python-udsoncan) ResponseCode.py and services/*.py
-  date_spec: "2026-07-28"
+  verification_scope: >
+    Reported, from documents and open-source code only. No vehicle, adapter or
+    ECU was contacted, so nothing here shows that a given ECU implements a
+    listed service.
+  date_spec: "2026-12-30"

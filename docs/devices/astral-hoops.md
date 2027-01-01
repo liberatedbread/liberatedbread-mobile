@@ -7,9 +7,9 @@
 
 ## Overview
 
-The [Astral Hoops](https://astralhoops.com/) Atomic V line — LED hula hoops, wands and fans —
+The [Astral Hoops](https://astralhoops.com/) Atomic V line — LED hula hoops and wands —
 are programmable flow props driven by the vendor's **Astral** app (`com.astral.astral`). The
-props speak a clean ASCII protocol over a standard transparent-UART BLE module, need no
+props speak a simple `#`-command protocol over a standard transparent-UART BLE module, need no
 account and no cloud, and even their firmware updates are public downloads — an unusually
 friendly target for local control. The full machine-readable protocol is in
 [`device-specs/devices/astral-hoops.yaml`](https://github.com/liberatedbread/liberatedbread-protocol-specs/blob/main/device-specs/devices/astral-hoops.yaml).
@@ -22,11 +22,11 @@ use is fetching firmware images and pattern packs from public HTTPS URLs.
 
 | Property | Value |
 |----------|-------|
-| Models | Atomic V Hoop / Wand / Fan (AF series) |
+| Models | Atomic V Hoop / Wand (AF series) |
 | MCU | Microchip/Atmel SAM D21 (ARM Cortex-M0+) |
 | Radio | BLE via Microchip/ISSC transparent-UART module |
 | Firmware | Public: `a5.ver` = 5.2.5 (beta 5.3.0), raw flash image `af5.bin` |
-| FCC ID | Unknown |
+| FCC ID | Contains A8TBM71S2 (Microchip BM71-series Bluetooth module), as printed in the AF hoop manual |
 
 ## Initial Setup
 
@@ -62,43 +62,52 @@ the old phone first; a phone that keeps auto-reconnecting will hold the link.
 | `49535343-1e4d-4bd9-ba61-23c647249616` | TX | Phone → device (write) |
 | `49535343-8841-43f4-a8d4-ecbe34729bb3` | RX | Device → phone (notify) |
 
-Transparent UART: plain ASCII bytes both ways, no framing. The app never negotiates an MTU —
+Transparent UART: plain bytes both ways, no framing. The app never negotiates an MTU —
 split long writes into 16-byte GATT writes with ~10 ms spacing.
 
 ### Commands
 
-App → device commands are `#`-prefixed ASCII strings. The most useful:
+App → device commands start with a `#`-prefixed ASCII opcode. Operands are **raw bytes**, not
+ASCII digits, except in `#SM2`, `#SM3` and `#SN`. The most useful:
 
 | Command | Description |
 |---------|-------------|
 | `#GM` | Query current mode (replies `&M…`) |
 | `#GV` | Query firmware version |
 | `#GS`/`#GT`/`#GD`/`#GA`/`#GO`/`#GE`/`#GL`/`#GN` | Settings query chain: sleep seconds, POV stabilization, LED count, battery type, prop type, LED type, battery level, product ID |
-| `#SM2=<mode>;1=<item>;` | Set display mode and menu item |
-| `#SM3=<speed>;4=<hue>;` | Set custom speed and hue |
-| `#SO<i>` / `#SE<i>` / `#SA<i>` | Set prop type / LED type / battery type index |
-| `#SD<hi><lo>` | Set LED count (2 raw big-endian bytes on fw ≥ 5.2; 1 byte older) |
-| `#SS<n>` | Set auto-sleep seconds (0 = off) |
-| `#ST0` / `#ST1` | POV stabilization off / on |
-| `#V` + byte(46+slot) | Preview stored pattern slot |
+| `#SM2=<group>;1=<item>;` | Select a pattern: menu group 0–12, item 1–19 (ASCII decimal) |
+| `#SM3=<speed>;4=<hue>;` | Set custom speed 0–9 and hue 0–33 (32 = white, 33 = rainbow; ASCII decimal) |
+| `#SO` / `#SE` / `#SA` + byte | Set prop type / LED type / battery type index (tables in the spec) |
+| `#SD<hi><lo>` | Set LED count, 1–499 (2 raw big-endian bytes on fw ≥ 5.2; 1 byte older) |
+| `#SS` + byte | Set auto-sleep seconds, 5–120 (`0x00` = off) |
+| `#ST` + `0x00` / `0x01` | POV stabilization off / on |
+| `#V` + slot byte | Save the image just uploaded into a pattern slot |
 | `#D` | Begin pattern image upload (expect `OK`) |
 | `#WIPE` / `#FORMAT` | Clear customizations / reformat pattern storage |
 | `#B` + `MCURESET` | Enter firmware-update bootloader (expect `BL`) |
 
 Device → phone messages on RX are `&`-prefixed status records (`&M` mode, `&L` battery 0-7,
 `&S` sleep, `&B` brightness, `&T` POV stabilization, `&D` LED count, `&A`/`&O`/`&E` type
-indices, `&N` product ID, `&V` version), pushed spontaneously on state change and in reply to
+indices, `&N` product ID, `&V` version; the value is one raw byte except for the text in `&N`
+and `&V`), pushed spontaneously on state change and in reply to
 the `#G*` queries, plus simple ACKs: `OK`, `BL`, and single-byte `0x06` ACK / `0x18` CAN on
 the XMODEM path.
+
+`&M` is followed by four raw bytes: item (1–19), group (0–12), hue (0–32), speed (0–9). Note
+that `#SM2` sends group first.
 
 ### Pattern upload
 
 Custom POV patterns persist on the prop in numbered slots:
 
 1. Send `#D`, wait for `OK`.
-2. Send a 10-byte header: `[width, height, 3, 0,0,0,0,0,0,0]` (3 = RGB888).
+2. Send a 10-byte header: `[height + pad, width + pad, 3, 0,0,0,0,0,0,0]` (3 = RGB888), wait
+   for `OK`. The app's pad is 5 by default, sent as zero pixels; its wand orientation swaps the
+   two dimensions.
 3. Send gamma-corrected RGB888 pixel data in **20-byte chunks**, waiting for `OK` after each.
-4. Send one final byte = the pattern slot to save into, expecting `OK`.
+4. Send `#V`, then one raw byte = the pattern slot to save into. Slots 46–60 are Designer 1
+   positions 1–15 and 61–75 are Designer 2 positions 1–15; the factory restore uses slots
+   counting up from 1.
 
 `#FORMAT` erases pattern storage; the factory art is then restored by re-uploading images the
 same way. Free pattern packs are hosted at
@@ -118,7 +127,8 @@ been replayed against a live unit by this project.
 ## Open Questions
 
 - Exact `#GV`/`&V` reply layout (string vs `0x05`-led binary triplet) — needs a live capture.
-- `&M` payload semantics and the mode/item index tables (they live in app UI resources).
+- Byte order of a two-byte `&D` (LED count) reply.
+- How pattern slots 1–45 map to the POV menu groups.
 - Whether the XMODEM block path in the bootloader is still used, or legacy.
 - Exact gamma-correction table used for pattern upload (a standard LED gamma ramp is a close
   approximation; capture for bit-exact colours).

@@ -13,6 +13,10 @@
 #     vectors below (identifying serials replaced with invented ones).
 #   - INMOTION user manuals filed with the FCC (V11, V12, V12 Pro, V13): the BLE
 #     name convention.
+#   - INMOTION's V10/V10F and V8 user manuals and the V5 / Solowheel Glide 2
+#     manual, from a dealer's knowledge base (the V8 copy has a Solowheel Glide
+#     3 cover): the legacy BLE names and initial password (V8, V10), and the
+#     absence of a reset procedure.
 #   - A vendor app-store listing screenshot (Vehicle Information screen): the
 #     name-to-serial relation and the per-board firmware list. Serial, name
 #     suffix and account handle in it are NOT reproduced; placeholders only.
@@ -105,8 +109,10 @@ device:
     UART UUIDs), so match on the advertised name, never on a service UUID
     alone. INMOTION's manuals give the V2 BLE name as model, hyphen, and the
     last eight characters of the 16-character serial number (V11-XXXXXXXX,
-    V12Pro-XXXXXXXX, V13-XXXXXXXX), so the name identifies model and unit
-    before connecting. After connecting, the presence of
+    V12Pro-XXXXXXXX, V13-XXXXXXXX), and the V8 and V10 manuals give the same rule
+    for those legacy wheels (V8-XXXXXXXX, V10-XXXXXXXX), so the name identifies
+    model and unit before connecting. The V5 and Glide 3 names are not
+    established. After connecting, the presence of
     6e400001-b5a3-f393-e0a9-e50e24dcca9e means V2; a wheel with
     0000ffe0-0000-1000-8000-00805f9b34fb and
     0000ffe5-0000-1000-8000-00805f9b34fb and no Nordic UART service is legacy.
@@ -118,7 +124,9 @@ device:
     layout and two command bytes with its main-board firmware (before and after
     1.4), which the V2 versions reply reports.
 
-    NOT COVERED: main-controller and co-processor firmware-update byte layouts
+    NOT COVERED: INMOTION's V6, V18, P6, X1, E10, E20 and E25 unicycles, which
+    the vendor app supports but whose protocol is not established (do not
+    assume V2), main-controller and co-processor firmware-update byte layouts
     (left out so nobody bricks a wheel), the eSIM (LPA) BLE service on cellular
     models, the vendor cloud, INMOTION's kick scooters (Climber, L-series and
     relatives) and SCV self-balancing vehicles, and Ninebot Z wheels, which use
@@ -128,16 +136,19 @@ device:
     euc_frame_formats.ninebot_z there.
 
   identification:
-    local_name_prefixes: ["V11-", "V12Pro-", "V13-"]
+    local_name_prefixes: ["V8-", "V10-", "V11-", "V12Pro-", "V13-"]
     notes: >-
-      These three prefixes are the ones INMOTION's own manuals state (V11 and
-      V12 Pro) or show in the app (V13): model, hyphen, then the last eight
-      characters of the serial number. The same convention very likely holds
+      These prefixes are the ones INMOTION's own manuals state (V8, V10, V11
+      and V12 Pro) or show in the app (V13): model, hyphen, then the last eight
+      characters of the serial number. The V10 manual covers the V10 and V10F;
+      the V8 manual names only the V8. The same convention very likely holds
       for the V9, V11Y, V12 HS/HT, V12S, V13 Pro and V14, and possibly for the
-      legacy V5/V8/V10 wheels, but none of those names is recorded in a source
-      read here, so they are matched only by the broader pattern in
-      discovery.methods[0].ble.local_name. The Glide 3's name is unknown. Do not
-      add 0000ffe0-0000-1000-8000-00805f9b34fb or
+      V5, V8F/V8S and other V10 versions, but none of those names is recorded
+      in a source read here, so they are matched only by the broader pattern in
+      discovery.methods[0].ble.local_name. The Glide 3's name is not
+      established: its manual is the V8 text under a Solowheel cover, so V8- is
+      a lead there, not a fact. Do not add
+      0000ffe0-0000-1000-8000-00805f9b34fb or
       6e400001-b5a3-f393-e0a9-e50e24dcca9e here; both would claim thousands of
       unrelated devices.
 
@@ -150,10 +161,14 @@ device:
             value: "^V[0-9]{1,2}[A-Za-z]*-[0-9A-Za-z]{8}$"
         notes: >-
           Model token (V plus one or two digits, optional letters such as Pro,
-          S or Y), a hyphen, and eight serial characters. Established for V11,
-          V12 Pro and V13 (vendor manuals and app screenshot); assumed for the
-          other V2 models and unconfirmed for legacy wheels. Confirm after
-          connecting from the GATT table and the model code (device.notes).
+          S or Y), a hyphen, and eight serial characters. Established for V8,
+          V10, V11, V12 Pro and V13 (vendor manuals and app screenshot);
+          assumed for the other V2 models and unconfirmed for the V5, V8F/V8S
+          and Glide 3. The pattern also accepts names of the V6 and V18, whose
+          protocol is not established, so confirm the GATT table and the model
+          code after connecting, before decoding or sending controls
+          (device.notes). It does not match names starting P6, X1 or E10, E20
+          or E25, which are other INMOTION unicycles outside this spec.
     identity:
       stable_keys: ["local_name", "address"]
       display: "local_name"
@@ -287,9 +302,12 @@ device:
       description: >-
         Basis for "unknown": the V11, V12, V12 Pro and V13 user manuals filed
         with the FCC were read for reset, restore and password instructions and
-        contain none, and WheelLog sends no reset command. A forgotten legacy
-        password has no documented recovery path beyond the vendor's own app or
-        service.
+        contain none. The V5 / Solowheel Glide 2, V8 and V10 manuals were
+        also read and describe no reset; the V8 and V10 ones do state the
+        initial Bluetooth password, 000000, and that only the authenticated
+        owner can change it, in the vendor app. WheelLog sends no reset
+        command. A forgotten legacy password has no documented recovery path
+        beyond the vendor's own app or service.
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -333,7 +351,9 @@ device:
       0x0F550307) that the client sends before polling; see the ffe0 service's
       initialization. V2 wheels have no known credential at all. The speaker on
       audio-equipped wheels pairs separately as an ordinary Bluetooth audio
-      device, which has nothing to do with this control link.
+      device, which has nothing to do with this control link. On the V10 the
+      vendor manual names that Bluetooth 3.0 speaker "Unicycle Audio"; it is
+      not the wheel's control name (V10-XXXXXXXX).
 
   host_compatibility:
     - stack: android
@@ -348,23 +368,29 @@ device:
     - stack: corebluetooth
       status: compatible
       verification: reported
-      variants: ["V11", "V12 HS / HT / Pro", "V13 / V13 Pro"]
+      variants: ["V8", "V10 / V10F / V10T / V10FT / V10S / V10SF", "V11", "V12 HS / HT / Pro", "V13 / V13 Pro"]
       basis: >-
         The V11, V12 Pro and V13 manuals list iOS support for the vendor app,
-        which reaches these wheels through CoreBluetooth. Nothing records an
-        iOS client for the legacy wheels or for the other V2 models.
+        and the V8 and V10/V10F manuals send users to the Apple App Store for
+        it; on iOS it reaches these wheels through CoreBluetooth. The remaining
+        V10 versions are inferred from the V10 and V10F. Nothing read here
+        records an iOS client for the other V2 models.
 
   variants:
     - model: "V5 / V5+ / V5F / V5D"
       notes: "Legacy protocol; model codes 50-53. No decorative-LED control and no dedicated beep command (WheelLog plays sound 4 instead)."
     - model: "V8"
-      notes: "Legacy protocol; model code 80. Decorative LEDs; beep via sound 4."
+      identification:
+        local_name_prefix: "V8-"
+      notes: "Legacy protocol; model code 80. Decorative LEDs; beep via sound 4. Prefix from the V8 manual."
     - model: "V8F / V8S"
       notes: "Legacy protocol; model codes 86 and 87. Decorative LEDs, dedicated beep, ride-mode setting. The FCC granted a V8S in 2024 (2ADUSV8S); whether that revision still speaks the legacy protocol is not established."
     - model: "Glide 3"
       notes: "Legacy protocol; model code 85 (sold under the Solowheel brand). Decorative LEDs; beep via sound 4."
     - model: "V10 / V10F / V10T / V10FT / V10S / V10SF"
-      notes: "Legacy protocol; model codes 140-143, 100 and 101. Decorative LEDs, dedicated beep, ride-mode setting."
+      identification:
+        local_name_prefix: "V10-"
+      notes: "Legacy protocol; model codes 140-143, 100 and 101. Decorative LEDs, dedicated beep, ride-mode setting. The prefix is from the V10 manual, which covers the V10 and V10F only; it is inferred for the V10T, V10FT, V10S and V10SF."
     - model: "V9"
       notes: "V2 protocol; model code 121. Real-time layout of the V14 family."
     - model: "V11"
@@ -481,8 +507,10 @@ services:
               Password message with the digits 000000 (ID 0x0F550307), which is
               what WheelLog always sends: it pads an empty password with zeros
               and has no way to enter another. It authenticates only to a wheel
-              whose password is still 000000 (presumably the factory setting;
-              unconfirmed). For any other password, build the message with the
+              whose password is still 000000, the initial password INMOTION's
+              V8 and V10 manuals state; the owner can change it in the vendor
+              app. The initial password of the V5 and Glide 3 is not separately
+              documented. For any other password, build the message with the
               owner's digits (protocol_details.legacy.password_message).
             value: [0xaa, 0xaa, 0x07, 0x03, 0xa5, 0x55, 0x0f, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x00, 0x00, 0x08, 0x05, 0x00, 0x00, 0x9b, 0x55, 0x55]
             verification: "reported"
@@ -1623,8 +1651,8 @@ features:
         signing: "unknown"
         source: "vendor_cloud"
         notes: >-
-          The vendor app fetches images from its cloud (the download base URL
-          is obfuscated in the app build examined and is not recorded) and
+          The vendor app fetches images from its cloud (the firmware
+          download URL was not identified in the app build examined) and
           bundles none. No image has been examined.
       enter:
         how: "unknown"
@@ -1643,9 +1671,8 @@ features:
       verification: "reported"
       notes: >-
         From static analysis of the vendor app only (JieLi OTA library, the
-        firmware block/status message types, the obfuscated download
-        endpoint). The UI lists five separately versioned boards (driver,
-        HMIC, BT, BMS 1, BMS 2), so there are probably several update paths
+        firmware block/status message types); the firmware download URL was not
+        identified. The UI lists five separately versioned boards (driver, HMIC, BT, BMS 1, BMS 2), so there are probably several update paths
         relayed through the BT board. Store reviews report updates failing
         part-way and a V5F whose sound transfer crashed its controller.
 
@@ -1761,10 +1788,10 @@ protocol_details:
   gatt_fingerprints:
     notes: "WheelLog picks the protocol by matching the full discovered GATT table against res/raw/bluetooth_services.json. Legacy: 180a (2a23, 2a26, 2a29), 180f (2a19), ffe0 (ffe4), ffe5 (ffe9), fff0 (fff1-fff9), ffd0 (ffd1-ffd4), ffc0 (ffc1, ffc2), ffb0 (ffb1-ffb4), ffa0 (ffa1, ffa2), ff90 (ff91-ff9a), fc60 (fc64), fe00 (fe01-fe06), all 16-bit on the Bluetooth base. V2: 1800 (2a00, 2a01, 2a04, 2aa6), 1801 (2a05, or empty), 6e400001 (6e400002, 6e400003); one V2 variant also has ffe5 (ffe9) and ffe0 (ffe4)."
   discrepancies:
-    fff1_family: "Our research notes said newer wheels (V11/V13 generation) use an 'fff1 family' of UUIDs. That is not supported: WheelLog drives V2 wheels over the Nordic UART UUIDs, the vendor app's string table carries the Nordic UART trio, ffe0/ffe4 and ffe5/ffe9 and no fff1 UUID, and the only fff0/fff1 service in any source is the unused module service in WheelLog's LEGACY fingerprint. Treated as an error in the notes, unverified until a wheel is scanned."
+    fff1_family: "Our research notes said newer wheels (V11/V13 generation) use an 'fff1 family' of UUIDs. That is not supported: WheelLog drives V2 wheels over the Nordic UART UUIDs, the vendor app's string table carries the Nordic UART trio, ffe0/ffe4 and ffe5/ffe9 and no full-length fff1 UUID (it does hold the short strings fff0, fff1 and fff2, whose use is untraced; an earlier version of this spec said it had no fff1 at all), and the only fff0/fff1 service tied to a wheel in any source is the unused module service in WheelLog's LEGACY fingerprint. Treated as an error in the notes, unverified until a wheel is scanned."
     unexplained_vendor_uuids: "Two UUID-shaped strings in the vendor app turned out not to be GATT UUIDs: b48903b0-a70e-… is a help-desk chat widget key in the app's bundled help pages, and 383f2407-53f9-475b-87bd-6d2f1ce12105 sits among HTTP/WebSocket library constants, next to the RFC 6455 WebSocket GUID."
     v12_manual_name: "The V12 user manual filed with the FCC gives the BLE ID as V11-XXXXXXXX, text evidently copied from the V11 manual; the V12's real prefix is not established."
-  vendor_app_findings: "com.inmotion.android.app 8.1.34 is a heavily obfuscated Flutter app. Its string table carries the UUIDs above (legacy pair, Nordic UART trio, CCCD, JieLi ae00-ae02). Its decoders are organised per product generation, and the newer generations have separate message types for BMS cell voltages, BMS warnings and protection, real-time errors and total statistics, so there is BMS detail beyond WheelLog's battery message whose layout is not recorded. It embeds a JieLi OTA library, an eSIM LPA stack on BLE service 0000ff00-0000-1000-8000-00805f9b34fb (0000ff02/0000ff03 on the same base) for cellular models, and firmware block/status messages for main-controller updates. Its listing screenshots show lock, lights, speaker (wheels only), Owner Authorization, and a Vehicle Information screen with five board versions (driver, HMIC, BT, BMS 1, BMS 2)."
+  vendor_app_findings: "com.inmotion.android.app 8.1.34 is a Flutter app whose Java layer is partly obfuscated and whose Dart code keeps its names. Its string table carries the UUIDs above (legacy pair, Nordic UART trio, CCCD, JieLi ae00-ae02). Its decoders are organised per product generation, and the newer generations have separate message types for BMS cell voltages, BMS warnings and protection, real-time errors and total statistics, so there is BMS detail beyond WheelLog's battery message whose layout is not recorded. It embeds a JieLi OTA library, an eSIM LPA stack on BLE service 0000ff00-0000-1000-8000-00805f9b34fb (0000ff02/0000ff03 on the same base) for cellular models, and firmware block/status messages for main-controller updates. It also has unicycle support for the V6, V18, P6, X1, E10, E20 and E25, which this spec does not cover; whether they use the V2 framing is not established. Its listing screenshots show lock, lights, speaker (wheels only), Owner Authorization, and a Vehicle Information screen with five board versions (driver, HMIC, BT, BMS 1, BMS 2)."
   client_defects:
     notes: "WheelLog behaviours that explain field symptoms; wrong turns not to copy."
     unescaped_checksum: "Both WheelLog writers append the checksum without escaping it. A frame whose checksum is AA or A5 (and, on legacy, 55) would be misread by the wheel. The declared commands avoid this; a general framer should escape."
@@ -1807,12 +1834,20 @@ evidence:
     The user manuals INMOTION filed with the FCC for the V11, V12, V12 Pro and
     V13 (the V11 and V13 text layers are glyph-shifted, so the relevant pages
     were read from renders). They give the BLE name convention and iOS/Android
-    app support, and none documents a reset. The FCC grant pages for
+    app support, and none documents a reset. Also three
+    legacy manuals from a dealer's knowledge base: INMOTION's V10/V10F manual (sections 4.6, 4.8 and 4.10),
+    its V8 manual in a copy with a Solowheel Glide 3 cover (sections 4.7 and
+    4.10), and the Solowheel Glide 2 manual the dealer files as the V5 / V5F
+    one. The V8 and V10 manuals give the BLE names, the initial password 000000
+    and Apple App Store availability of the vendor app, and the V10's the
+    speaker name; the Glide 2 manual gives no BLE name or password. None of
+    the three documents a reset. The FCC grant pages for
     2ADUSV11, 2ADUSV12, 2ADUSV12PRO, 2ADUSV13 and 2ADUSV8S give BLE-band
     operation, the V12 grant's list of related model numbers, and the V13's
     4G antenna.
   app_static_analysis: >-
-    com.inmotion.android.app 8.1.34, a heavily obfuscated Flutter build:
+    com.inmotion.android.app 8.1.34, a Flutter build whose Java layer is
+    partly obfuscated and whose Dart code keeps its names:
     string-table and decompile search for UUIDs, OTA and eSIM stacks, and
     firmware-update message types. Used for corroboration and scope only
     (protocol_details.vendor_app_findings); no byte layout in this spec comes
@@ -1828,7 +1863,7 @@ evidence:
     2026-09-22) supplied the troubleshooting symptoms.
   open_questions: >-
     See remaining_unknowns. First things to settle with a wheel in hand: the
-    V2 names of the V9, V12 HS/HT, V14 and legacy wheels, whether a legacy
+    names of the V9, V12 HS/HT, V14, V5, V8F/V8S and Glide 3, whether a legacy
     wheel with a non-default password withholds data, what lock and
     transport mode do to a wheel, and a capture of the vendor app's settings
     and firmware exchanges.
@@ -1843,6 +1878,16 @@ evidence:
       url: "https://fccid.co/fcc/2ADUSV13"
       obtained_via: "fccid.co, harvested 2026-09-26"
       description: "BLE name convention (V11-, V12Pro-, V13- plus the last eight serial characters), app platform support; no reset procedure."
+    - type: "vendor_documentation"
+      artifact: "INMOTION SCV V10 / V10F series user manual (24 pages)"
+      url: "https://s3.amazonaws.com/helpscout.net/docs/assets/5b2d55e40428632c466b3db0/attachments/5b90629f0428631d7a8ac15c/V10-User-Manual---web.pdf"
+      obtained_via: "dealer knowledge base (support.euco.us), 2026-09-27"
+      description: "BLE name V10- plus the last eight serial characters, initial password 000000, speaker name Unicycle Audio, vendor app on the Apple App Store; no reset procedure."
+    - type: "vendor_documentation"
+      artifact: "INMOTION V8 user manual, copy with a Solowheel Glide 3 cover (31 pages)"
+      url: "https://s3.amazonaws.com/helpscout.net/docs/assets/5b2d55e40428632c466b3db0/attachments/5b915dc92c7d3a03f89e8811/G3-User-Manual-web.pdf"
+      obtained_via: "dealer knowledge base (support.euco.us), 2026-09-27"
+      description: "BLE name V8- plus the last eight serial characters, initial password 000000, vendor app on the Apple App Store; no reset procedure."
     - type: "fcc_filing"
       artifact: "FCC IDs 2ADUSV11, 2ADUSV12, 2ADUSV12PRO, 2ADUSV13, 2ADUSV8S (INMOTION TECHNOLOGIES CO., LTD.)"
       url: "https://fccid.co/fcc/2ADUSV11"
@@ -1851,16 +1896,17 @@ evidence:
     - type: "static_analysis"
       artifact: "com.inmotion.android.app 8.1.34 (XAPK)"
       obtained_via: "third-party APK mirror, 2026-09"
-      description: "Corroboration only: UUID set, JieLi OTA, eSIM LPA stack, firmware block/status messages, obfuscated cloud endpoint; no fff1 UUID."
+      description: "Corroboration only: UUID set, JieLi OTA, eSIM LPA stack, firmware block/status messages, unicycle families outside this spec. The firmware download URL was not identified. No full-length fff1 UUID; short fff0/fff1/fff2 strings are present, use untraced."
     - type: "vendor_store_listing"
       artifact: "INMOTION app Google Play listing screenshots (5) and reviews (188 sampled)"
       obtained_via: "Play store scrape, 2026-09-22"
       description: "UI survey (control surface, five-board version list, BLE name/serial relation) and field symptoms. Identifiers in the screenshots are not reproduced."
 
 remaining_unknowns:
-  - "Advertised names of the V9, V11Y, V12 HS/HT, V12S, V13 Pro and V14, and of every legacy wheel. Only V11-, V12Pro- and V13- are sourced."
+  - "Advertised names of the V9, V11Y, V12 HS/HT, V12S, V13 Pro and V14, and of the V5, V8F/V8S and Glide 3. Only V8-, V10- (V10 and V10F), V11-, V12Pro- and V13- are sourced. The Glide 3's manual carries the V8 text, so V8- is a lead there."
+  - "Which protocol the V6, V18, P6, X1, E10, E20 and E25 use. The vendor app supports these unicycles; nothing read here shows whether they speak V2."
   - "Whether the wheels use public or random BLE addresses, and whether they accept more than one central."
-  - "Whether a legacy wheel whose owner set a non-default password withholds data from a client that sends the wrong one, and whether 000000 is the factory default."
+  - "Whether a legacy wheel whose owner set a non-default password withholds data from a client that sends the wrong one, and whether 000000 is also the initial password on the V5 and Glide 3 (it is documented for the V8 and V10)."
   - "What the wheel does with lock, power-off, calibration or ride-mode commands received while moving. Treat as dangerous until established."
   - "What V2 lock actually does (immobiliser, alarm, both) and how lock state is reported on models other than the V11."
   - "Whether clearing transport mode over BLE is enough to make a factory-new V2 wheel rideable without the vendor's cloud activation."

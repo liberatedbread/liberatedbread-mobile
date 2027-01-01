@@ -130,7 +130,9 @@ truncating them. For each connection:
 2. Write `0c || rand1 || reverse(RAW(pad16(rand1), key0)[8..15])` to `1914`.
    The reversed argument order is intentional.
 3. Read exactly 17 bytes `op || rand2[8] || check[8]`. Require `op == 0x0d`;
-   `0x0c` is rejection and every other value is invalid.
+   anything else is a failure. `0x0e` is the login-failure opcode the vendor
+   app recognises (from static analysis, not a capture); `0x0c` is the request
+   opcode, not a rejection.
 4. Verify `check` against
    `reverse(RAW(pad16(rand2), key0)[8..15])` in constant time.
 5. Only then derive `session_key = E(key0, rand1 || rand2)`.
@@ -155,7 +157,9 @@ The spec gives the exact command IV, CBC-MAC/CTR steps and a complete encrypted
 Notifications are also exactly 20 bytes. Decrypt offsets 7–19, then verify the
 two-byte MAC at offsets 5–6 in constant time **before parsing**. Ordinary vendor
 responses inside the authenticated 13-byte payload start `ea 11 02`. Reject
-wrong lengths, prefixes, selectors and nonzero declared padding.
+wrong lengths, prefixes, unknown selectors and nonzero declared padding. While
+waiting for a query response, ignore the other authenticated notifications the
+spec lists, such as the unsolicited `49` scene/loop update, and keep waiting.
 
 | Params before encryption | Purpose |
 |--------------------------|---------|

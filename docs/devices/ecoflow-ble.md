@@ -46,7 +46,9 @@ and the per-frame AES. The commands in the spec are written as inner packets
 
 First-generation RIVER and DELTA units, whose serials have two-letter
 prefixes such as `R7`, `D5` or `DA`, use an older protocol that nobody has
-documented for BLE. They are not covered.
+documented for BLE. They are not covered. Neither is the DELTA Pro Ultra X
+(serial `P101`, name `EF-P10…`): its settings packets use source `0x21`, not
+`0x20`, so do not send it the generic V3 commands.
 
 ### Identifying a model
 
@@ -144,7 +146,8 @@ recorded.
 Type 0 carries handshake messages in the clear. Type 1 carries an AES-128-CBC
 encrypted inner packet. The CRC covers every byte before it. When reassembling,
 find `5A 5A`, wait for `6 + length` bytes and check the CRC. On a bad CRC,
-skip two bytes and rescan.
+skip two bytes and rescan. If no `5A 5A` is found, keep a trailing single `5A`:
+it may be half of a marker split across two notifications.
 
 ### Inner packet
 
@@ -289,12 +292,20 @@ V3 auth frame, an encrypted AC-on frame and decoded V3/V2 status, is in
 
 ### Firmware update
 
-Unknown. The spec records a `firmware_update` feature with every mechanism
-field marked unknown.
+Mostly unknown. Static analysis of the vendor Android app (6.16.8.24) shows an
+update flow for a Wi-Fi module: the phone joins the module's own access point
+and sends the image over plain TCP to `192.168.4.1:6093` in 240-byte chunks.
+The spec's `firmware_update` feature has the frame layout and sequence. Nobody
+has established which retail models contain that module or what it checks before
+accepting an image. How the main controller, battery and inverter firmware is
+updated is unknown.
 
 ## Tools Used
 
-- Source review only: no hardware, capture, vendor app or account was used.
+- Source review of the open clients listed below.
+- Static analysis of the vendor Android app 6.16.8.24, for the firmware update
+  section only. The app was not run.
+- No hardware, capture or account was used.
 
 ## References
 

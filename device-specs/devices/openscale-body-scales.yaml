@@ -86,6 +86,10 @@ device:
       - "000078b2-0000-1000-8000-00805f9b34fb"   # Medisana BS44x/BS430
       - "00007802-0000-1000-8000-00805f9b34fb"   # Trisa Body Analyze 4.0
     local_name_prefixes: ["013197", "013198", "0202B6", "0203B", "01257B", "11257B"]
+    mac_prefixes:
+      - prefix: "E4:54:EB"
+        confidence: "low"
+        notes: "openScale's wiki documents this prefix for the Medisana BS444 only. It is a ranking hint, never a sole matcher."
     notes: >
       0xFFE0 is deliberately not identity: it is the generic HM-10-style
       serial service on countless unrelated peripherals. Beurer/Sanitas/
@@ -96,7 +100,11 @@ device:
       by the 0x78b2 service or the name prefixes 013197/013198/0202B6
       (BS444/BS440) and 0203B (BS430); Trisa by the name prefixes
       01257B/11257B. Those prefixes are openScale's, compared
-      case-insensitively for Medisana.
+      case-insensitively for Medisana. After connecting, both the Medisana
+      BS444 and the Trisa report manufacturer name "Transtek" in Device
+      Information (0x180A / 0x2A29). That suggests a shared OEM, which would
+      explain the shared 0x8a2x characteristic UUIDs, but it is an inference
+      and does not make their protocols interchangeable.
 
   discovery:
     methods:
@@ -135,6 +143,10 @@ device:
         notes: >
           openScale matches Trisa on the 01257B / 11257B name prefixes only;
           0x7802 is also listed because it is this scale's own weight service.
+          The name is 11257B* until a host sets a broadcast id
+          (trisa_set_broadcast_id); it then becomes 01257B followed by the id
+          as eight uppercase hex digits. 01257B therefore says that some host
+          has set an id, not that this client holds the matching password.
     identity:
       stable_keys: ["address"]
       display: "local_name"
@@ -158,6 +170,8 @@ device:
         ble:
           pairing_required: false
         steps:
+          - action: "Trisa first contact only: before connecting, put the scale in pair mode by holding its button for several seconds. The source does not say which button or give an exact time."
+            actor: "user"
           - action: "Connect and subscribe to the measurement/indicate characteristic for the family."
             actor: "client"
           - action: "Beurer/Sanitas: register a user (0x31) / request measurements (0x41). Medisana: enable 8a22 then 8a21 indications (8a82 optionally), select the model epoch, and send medisana_set_time with an ordinary ATT Write Request. Trisa: complete the challenge-response."
@@ -192,7 +206,8 @@ device:
       stored_on_device:
         - "Registered user profiles"
         - "Trisa: a broadcast-id / password bound during pairing"
-      issued_to_client: []
+      issued_to_client:
+        - "Trisa: 4-byte password received on first contact, needed for every later connection"
       notes: >
         No Wi-Fi. Trisa binds a 32-bit password during pairing used in its XOR
         challenge-response; the others are unauthenticated local reads.
@@ -214,6 +229,20 @@ device:
       still needs hardware confirmation.
     enter_pairing_mode:
       required: false
+      notes: >
+        No button step is documented for Beurer/Sanitas or Medisana. Trisa is
+        the exception, on first contact only: it offers its password after it
+        has been put in pair mode. Later connections use the saved password.
+      procedures:
+        - name: "Trisa Body Analyze 4.0: hold the button"
+          verified: false
+          basis: "openScale's Trisa Body Analyze wiki page, which says only to hold the button for several seconds."
+          applies_to: ["Trisa Body Analyze 4.0"]
+          description: >
+            Hold the scale's button for several seconds, then connect and
+            enable the 0x8a21, 0x8a22 and 0x8a82 indications. An 0x8a82
+            indication starting a0 carries the password and shows it worked.
+            Which button and the exact time are not documented.
 services:
   - uuid: "0000ffe0-0000-1000-8000-00805f9b34fb"
     name: "Beurer / Sanitas scale service"
@@ -222,7 +251,18 @@ services:
       0x4F user-ID query, 0x4D set unit, 0x31 add user, 0x33 request users, 0x40
       perform measurement, 0x41 request saved measurements. 22-byte record:
       timestamp, weight (BE, g/50), impedance, fat, water, muscle, bone, BMR,
-      AMR, BMI.
+      AMR, BMI. Frame layouts, acknowledgements and the remaining commands are
+      in protocol_details.beurer_sanitas_session.
+    initialization:
+      - characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+        subscribe: true
+        when: "connect"
+      - description: "Write e6 01 or f6 01 and wait for the notification e6 00 20 or f6 00 20. The alternative start bytes keep the high nibble of the normal one (e7 with e6/e9/ea, f7 with f6/f9/fa). Which models use the e family and which the f family is unresolved, so no fixed bytes are given here."
+        when: "connect"
+      - description: "Write e9 or f9 followed by the current Unix time in seconds, 4 bytes. The source does not state its byte order; the measurement record's timestamp is big-endian."
+        when: "connect"
+      - description: "Write e7 4f or f7 4f followed by the 8-byte big-endian user id, and wait for the status frame in protocol_details.beurer_sanitas_session.status_frame. An all-zero user id only queries the scale status."
+        when: "connect"
     characteristics:
       - uuid: "0000ffe1-0000-1000-8000-00805f9b34fb"
         name: "Command / measurement"
@@ -314,6 +354,100 @@ services:
                 unit: "s"
                 description: "Required current Unix seconds for BS430 (0203B*); current Unix seconds minus 1262304000 for BS440/BS444 (013197*, 013198*, 0202b6*). Unknown-name units need epoch confirmation before writing."
             verification: "reported"
+  - uuid: "00007802-0000-1000-8000-00805f9b34fb"
+    name: "Trisa Body Analyze 4.0 weight service"
+    notes: >
+      Same 0x8a2x characteristic UUIDs as the Medisana service, different
+      protocol. First contact (scale in pair mode): 0x8a82 delivers a0 and a
+      4-byte password; store it, send trisa_set_broadcast_id, then
+      trisa_disconnect, and close the link. Every later connection: 0x8a82
+      delivers a1 and a 4-byte challenge; send trisa_challenge_response, then
+      trisa_set_time, and past and new measurements arrive on 0x8a21. Finish
+      with trisa_disconnect.
+    initialization:
+      - characteristic: "00008a21-0000-1000-8000-00805f9b34fb"
+        subscribe: true
+        when: "connect"
+      - characteristic: "00008a22-0000-1000-8000-00805f9b34fb"
+        subscribe: true
+        when: "connect"
+      - characteristic: "00008a82-0000-1000-8000-00805f9b34fb"
+        subscribe: true
+        when: "connect"
+      - description: "Wait for the 0x8a82 indication. If it starts a1, XOR its 4 challenge bytes with the 4 stored password bytes, position by position, send the result with trisa_challenge_response, then send trisa_set_time. If it starts a0 the scale is in pair mode: store the 4 password bytes, send trisa_set_broadcast_id and trisa_disconnect, and close the link."
+        when: "connect"
+    characteristics:
+      - uuid: "00008a20-0000-1000-8000-00805f9b34fb"
+        name: "Trisa feature"
+        properties: ["read"]
+        notes: "Read 00 00 on the documented unit; no meaning is established."
+      - uuid: "00008a21-0000-1000-8000-00805f9b34fb"
+        name: "Trisa weight measurement"
+        properties: ["indicate"]
+        role: "notify"
+        notes: >
+          Fields after byte 4 are present only when their flag is set, so they
+          have no fixed offsets. Decode with
+          protocol_details.reassembled_records.trisa_body_analyze.
+      - uuid: "00008a22-0000-1000-8000-00805f9b34fb"
+        name: "Trisa append measurement"
+        properties: ["indicate"]
+        notes: "Enable it as the documented client sequence does; its payload is undocumented."
+      - uuid: "00008a82-0000-1000-8000-00805f9b34fb"
+        name: "Trisa password / challenge"
+        properties: ["indicate"]
+        role: "notify"
+        notes: "The password is a live credential: store it, never show or log it."
+        format:
+          - {offset: 0, length: 1, name: "message_type", type: "uint8", role: "framing", notes: "0xa0 = password (pair mode); 0xa1 = challenge (every later connection)."}
+          - {offset: 1, length: 4, name: "password_or_challenge", type: "bytes", role: "key_material", notes: "Use the bytes in the order received."}
+      - uuid: "00008a81-0000-1000-8000-00805f9b34fb"
+        name: "Trisa command"
+        properties: ["write"]
+        role: "command"
+        notes: "Write with response."
+        commands:
+          trisa_set_broadcast_id:
+            description: "Pairing only: set the broadcast id to the password just received, 21 followed by its 4 bytes in the order received. The advertised name then changes to 01257B plus the id in uppercase hex."
+            encoding: "bytes"
+            template: [0x21, "{password}"]
+            parameters:
+              password:
+                type: "bytes"
+                min_length: 4
+                max_length: 4
+                source: "credential:trisa_password"
+                description: "The 4 bytes that followed a0 on 0x8a82."
+            verification: "reported"
+          trisa_challenge_response:
+            description: "Authenticate a connection: 20 followed by the 4 challenge bytes XORed with the 4 stored password bytes."
+            encoding: "bytes"
+            template: [0x20, "{response}"]
+            parameters:
+              response:
+                type: "bytes"
+                min_length: 4
+                max_length: 4
+                description: "Computed by the client, not entered by a user: challenge[i] XOR password[i] for i = 0..3."
+            verification: "reported"
+          trisa_set_time:
+            description: "Set the scale clock after trisa_challenge_response; measurements start arriving afterwards."
+            encoding: "bytes"
+            template: [0x02, "{timestamp}"]
+            parameters:
+              timestamp:
+                type: "uint32"
+                endianness: "little"
+                min: 0
+                max: 4294967295
+                unit: "s"
+                description: "Seconds since 2010-01-01T00:00:00Z: current Unix seconds minus 1262304000."
+            verification: "reported"
+          trisa_disconnect:
+            description: "Tell the scale the session is over, then close the link. Also completes first-contact pairing."
+            encoding: "bytes"
+            value: [0x22]
+            verification: "reported"
 
 protocol_details:
   reassembled_records:
@@ -378,16 +512,97 @@ protocol_details:
       layout: "Five fixed bytes followed by compact flag-conditioned fields in timestamp, resistance-1, resistance-2, user, status order. The full 20-byte example is not a universal record length."
       example_hex: "df 28 1e 00 fe 04 0a 70 10 00 00 00 ff 60 14 00 ff 00 09 00"
       example_weight_kg: 77.20
+      additional_example:
+        example_hex: "9f b0 1d 00 fe dc 2f 81 10 00 00 00 ff 0a 15 00 ff 00 09 00"
+        weight_kg: 76.0
+        timestamp_utc: "2018-10-10T21:10:52Z"
+        resistance_1: 0
+        resistance_2: 538.6
+        user_id: 0
+        measurement_status: "0x09: weight stable, impedance finished"
+      measurement_status_bits:
+        weight_stable: "Bit 0: 0 = unstable, 1 = stable."
+        impedance_state:
+          mask: 0x0e
+          values_in_place: {0x00: "idle", 0x02: "processing", 0x04: "shoes", 0x06: "barefoot", 0x08: "finished", 0x0a: "error"}
+          notes: "Values are status & 0x0e, not shifted down."
+        append_measurement: "Bit 4: append measurement present; its meaning is unknown and it was always 0 in the source's captures."
       fields:
         - {offset: 0, length: 1, name: "flags", type: "uint8", notes: "Bits 0-4 condition timestamp, resistances, user and status. Bits 5-6 select kg/lb/st; the 0x60 alias is unresolved."}
         - {offset: 1, length: 3, name: "weight_mantissa", type: "uint24", endianness: "little"}
         - {offset: 4, length: 1, name: "weight_exponent", type: "int8", notes: "Weight = mantissa * 10^exponent; example mantissa 7720, exponent -2."}
         - {offset: 5, length: 4, name: "seconds_since_2010", type: "uint32", endianness: "little", unit: "s", presence: "flag bit 0", advance_on_present: true}
-        - {offset: 5, length: 4, name: "resistance_1", type: "bytes", presence: "flag bit 1", advance_on_present: true, notes: "Starts after the fixed header and any timestamp already consumed; 24-bit LE mantissa plus signed exponent."}
-        - {offset_formula: "5 + 4*(flag bit 0) + 4*(flag bit 1)", length: 4, name: "resistance_2", type: "bytes", presence: "flag bit 2", advance_on_present: true, notes: "Starts at 9 when timestamp is present but R1 is absent, at 13 when both are present, and at 5 when both are absent. 24-bit LE mantissa plus signed exponent."}
+        - {offset: 5, length: 4, name: "resistance_1", type: "bytes", presence: "flag bit 1", advance_on_present: true, notes: "Starts after the fixed header and any timestamp already consumed; 24-bit LE mantissa plus signed exponent. Seems to be always 0; no unit is stated."}
+        - {offset_formula: "5 + 4*(flag bit 0) + 4*(flag bit 1)", length: 4, name: "resistance_2", type: "bytes", presence: "flag bit 2", advance_on_present: true, notes: "Starts at 9 when timestamp is present but R1 is absent, at 13 when both are present, and at 5 when both are absent. 24-bit LE mantissa plus signed exponent. This is the resistance that carries a value; the source states no unit."}
         - {offset_formula: "5 + 4*(flag bit 0) + 4*(flag bit 1) + 4*(flag bit 2)", length: 1, name: "user_id", type: "uint8", presence: "flag bit 3", advance_on_present: true}
-        - {offset_formula: "5 + 4*(flag bit 0) + 4*(flag bit 1) + 4*(flag bit 2) + (flag bit 3)", length: 1, name: "measurement_status", type: "uint8", presence: "flag bit 4"}
+        - {offset_formula: "5 + 4*(flag bit 0) + 4*(flag bit 1) + 4*(flag bit 2) + (flag bit 3)", length: 1, name: "measurement_status", type: "uint8", presence: "flag bit 4", notes: "Decode with measurement_status_bits."}
         - {offset_formula: "19 only when all optional fields are present", length: 1, name: "reserved", type: "uint8", presence: "full example only; trailing role/length not established for shorter records"}
+
+  beurer_sanitas_session:
+    verification: "reported"
+    source: "openScale's Beurer/Sanitas wiki page. No byte capture is published there, so nothing here has a test vector."
+    channel: "Every frame is a write to, or a notification from, 0xffe1."
+    start_bytes:
+      sb: "e7 or f7"
+      alternative: "e6/e9/ea or f6/f9/fa, used by the init, time and disconnect frames"
+      unresolved: "Which models use the e family and which the f family. The commands below are therefore a reference table, not ready-to-send templates."
+    field_encodings:
+      uid: "User id, 8 bytes big-endian."
+      name: "3 characters, 3 bytes."
+      timestamp: "Unix seconds, 4 bytes; big-endian in measurement records."
+      weight: "2 bytes big-endian, units of 50 g."
+      impedance: "2 bytes big-endian."
+      user_record: "<name> <year> <month> <day> <height> <sex_activity>"
+      year: "Encoding unresolved; the source does not say how the year is stored."
+      month: "January = 0."
+      sex_activity: "Sex bit (0x80 male, 0x00 female) OR activity level 1-5."
+    replies: "Most commands are answered <sb> f0 <cmd> 00. Exceptions: 0x4f returns the status frame, 0x41 returns <sb> f0 41 <count> 00, and 0x33 and 0x36 append data after the 00."
+    status_frame:
+      request: "<sb> 4f <uid>"
+      notes: "One byte per field is the natural reading of the source, which does not state widths."
+      fields:
+        - {offset: 0, length: 1, name: "start_byte", type: "uint8", notes: "e7 or f7."}
+        - {offset: 1, length: 1, name: "reply_marker", type: "uint8", notes: "f0."}
+        - {offset: 2, length: 1, name: "command", type: "uint8", notes: "4f."}
+        - {offset: 3, length: 1, name: "unknown_3", type: "uint8"}
+        - {offset: 4, length: 1, name: "battery_raw", type: "uint8", notes: "Battery level; unit, scale and range are not documented, so do not publish it as a percentage."}
+        - {offset: 5, length: 1, name: "weight_threshold", type: "uint8", scale: 0.1, unit: "kg", notes: "100 g units: 0x28 = 4.0 kg."}
+        - {offset: 6, length: 1, name: "fat_threshold", type: "uint8", scale: 0.1, unit: "%", notes: "0xdc = 22.0."}
+        - {offset: 7, length: 1, name: "unit", type: "uint8", values: {1: "kg", 2: "lb", 4: "st"}}
+        - {offset: 8, length: 1, name: "user_exists", type: "uint8"}
+        - {offset: 9, length: 1, name: "user_reference_weight_exists", type: "uint8"}
+        - {offset: 10, length: 1, name: "user_measurement_exists", type: "uint8"}
+        - {offset: 11, length: 1, name: "scale_version", type: "uint8"}
+    acknowledgements:
+      multi_part: "Answer every 0x34, 0x42, 0x47, 0x4c and 0x59 notification with <sb> f1 <cmd> <count> <current>, copying count and current from it. The transfer ends when current equals count."
+      live_weight: "Answer every 0x58 notification with <sb> f1 58 <status> <weight MSB>. This one does not use count/current."
+    live_measurement:
+      - "Write <sb> 40 <uid>; the scale replies <sb> f0 40 00."
+      - "The scale sends <sb> 58 <status> <weight> repeatedly; acknowledge each. Status 0 is a stable weight, 1 is not yet stable."
+      - "The first 0x59 notification is a header, <sb> 59 <count> <current> 01 <uid>. Acknowledge it but leave it out of the record."
+      - "Each later 0x59 notification is <sb> 59 <count> <current> <11 data bytes>. Acknowledge each until current equals count."
+      - "Join the 11-byte chunks into the 22-byte record in reassembled_records.beurer_sanitas."
+    saved_measurements:
+      - "Write <sb> 41 <uid>; the scale replies <sb> f0 41 <count> 00."
+      - "The scale sends <sb> 42 <count> <current> <11 data bytes>; acknowledge each until current equals count. There is no header notification."
+      - "Join the chunks: count / 2 records of 22 bytes."
+    user_list:
+      - "Write <sb> 33; the scale replies <sb> f0 33 00 <count> <max>."
+      - "The scale sends one whole entry per notification, <sb> 34 <count> <current> <uid> <name> <year>; acknowledge each until current equals count."
+    unknown_measurements:
+      - "Write <sb> 46; the scale replies <sb> f0 46 00."
+      - "The scale sends one whole entry per notification, <sb> 47 <count> <current> <mem> <timestamp> <weight> <impedance>; acknowledge each until current equals count. mem is the memory index and does not change when other entries are removed."
+      - "To assign one to a user, write <sb> 4b <uid> <timestamp> <weight> <impedance> <mem>. The scale replies <sb> f0 4b 00, then sends the full record as <sb> 4c <count> <current> <11 data bytes>; acknowledge and join as for 0x59, without a header."
+    other_commands:
+      - {name: "set_unit", write: "<sb> 4d <unit>", notes: "1 = kg, 2 = lb, 4 = st."}
+      - {name: "set_thresholds", write: "<sb> 4e <weight threshold> <fat threshold>", notes: "Same units as the status frame. After a scale reset both are 0x14 (2.0 and 2.0)."}
+      - {name: "add_user", write: "<sb> 31 <uid> <user_record>", notes: "Replies <sb> f0 31 <result>: 00 ok, 01 scale full, 02 user id taken, 03 name used. Follow with an initial measurement."}
+      - {name: "get_user", write: "<sb> 36 <uid>", notes: "Replies <sb> f0 36 00 <user_record>."}
+      - {name: "update_user", write: "<sb> 35 <uid> <user_record>"}
+      - {name: "delete_user", write: "<sb> 32 <uid>", destructive: true, notes: "Deletes the user profile; no undo is documented."}
+      - {name: "delete_saved_measurements", write: "<sb> 43 <uid>", destructive: true, notes: "Deletes that user's saved measurements. Read them with 0x41 first."}
+      - {name: "delete_unknown_measurement", write: "<sb> 49 <mem>", destructive: true, notes: "Deletes one unassigned measurement. Read it with 0x46 first."}
+      - {name: "force_disconnect", write: "ea 02 or fa 02"}
 
   medisana_session:
     verification: "reported"

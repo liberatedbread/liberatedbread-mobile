@@ -1,10 +1,11 @@
 # BMW Motorcycle Diagnostics (MotoScan) — Device Specification
 # Status: In Progress — addressing scheme and service data model recovered from the
-#         shipped MotoScan app (de.wgsoft.motoscan, SHA-256
+#         shipped MotoScan app (de.wgsoft.motoscan version 1.108, SHA-256
 #         21b590cb76641731bc448cd992114c5f2b83cc38eb87f8811b91aaf51d2c9055, signature
 #         verified as the genuine WGSoft.de build). The reset frames were recovered from
 #         the Kotlin control-unit classes — NOT from the native library, which holds the
 #         ECU description database rather than the wire protocol.
+#         Version 1.110 (Google Play, 2026-08-17) has not been analysed.
 # Copyright 2026 Pigs Can Fly Labs LLC
 # SPDX-License-Identifier: Apache-2.0
 
@@ -19,7 +20,10 @@ device:
   notes: >
     BMW motorcycles (C-, F-, G-, K-, R- and S-series) expose service interval reset, fault
     codes, live data, adaptations and ECU coding over the diagnostic connector. All of it
-    is dealer- or paid-tool-gated; MotoScan is the tool that covers it.
+    is dealer- or paid-tool-gated; MotoScan is the tool that covers it. The app also covers
+    BMW-era Husqvarna models such as the Nuda 900. That is the app's coverage, not this
+    spec's: apart from the kwp_* entries, the request definitions here do not apply to the
+    older KWP2000 bikes.
 
     Addressing is BMW's 6F1 scheme: the tester transmits on a single CAN ID 0x6F1 with the
     target ECU address carried as the first payload byte via CAN extended addressing
@@ -35,7 +39,8 @@ device:
     kilometres — no scaling, unlike the Triumph Tiger 900's divide-by-100.
 
     CONFIDENCE: derived from the shipped app (verification: reported). Nothing has been
-    executed against a bike. Module addresses are still unknown.
+    executed against a bike. That includes the module addresses in obd.ecus, which were
+    recovered from the app and have not been tried.
 
     SCOPE: this exists for repair-café and owner maintenance. The service reset is a write
     and is meant to be used — stationary bike, engine off, owner's consent, values read
@@ -43,9 +48,13 @@ device:
     being excluded: a salvaged module has to be coded to the bike before it works at all.
     Dump the existing coding before changing it.
 
-    Module addresses are not published. Sweep them: every module is reached identically
-    with only the address byte changing, so scripts/obd_discover.py --bmw-scan finds the
-    live ones by asking each address for the standard VIN DID.
+    The sweep is the way to check the module addresses on a given bike: every module is
+    reached identically with only the address byte changing, so scripts/obd_discover.py
+    --bmw-scan finds the live ones by asking each address for the standard VIN DID, 0xF190.
+    The addresses in obd.ecus are for the newer UDS modules. The app's older KWP2000 units
+    mostly share them, with two differences: tyre pressure monitoring is at 0x41, the same
+    address as the alarm, and some ABS units (the FTE integral ABS and one Bosch
+    generation) are at 0x28.
 
   discovery:
     none: >
@@ -104,10 +113,12 @@ device:
       issued_to_client: []
       notes: >
         Access control is physical: whoever can reach the connector can talk to
-        the vehicle. ECU coding implies a UDS SecurityAccess (0x27) seed/key
-        exchange somewhere in the stack, but that is a HYPOTHESIS: no 0x27
-        request construction was located in the shipped app — the service
-        reset DIDs above need no diagnostic session and no security access.
+        the vehicle. The app's ECU-coding path does use UDS SecurityAccess: it
+        sends 27 01 FF FF FF FF, takes an 8-byte challenge from offset 2 of a
+        10-byte reply, and answers with 27 02 plus a computed response. The
+        service-interval reads and writes below use neither a diagnostic
+        session change nor security access. (An earlier revision said no 0x27
+        exchange was present in the app; that was wrong.)
   pairing:
     required: false
     confidence: "medium"
@@ -131,11 +142,12 @@ device:
       to the connector with the ignition on. No session or security preamble
       was recovered in front of the 31 FA actuator tests either, though that
       is less firmly established.
-      ECU coding is the open question — it is commonly assumed to sit behind a
-      0x27 seed/key, but no seed/key construction was found in the analysed
-      app, so that gate is unestablished rather than absent, and this spec
-      documents no coding writes that would need it. Any Bluetooth pairing
-      belongs to the adapter (obd2-bluetooth-adapter.yaml), not the bike.
+      ECU coding is different: the app's coding path performs a SecurityAccess
+      exchange first (27 01 with four FF bytes, an 8-byte challenge, then 27 02
+      with a computed response). How the response is computed is not recorded
+      here, and this spec documents no coding writes that would need it. Any
+      Bluetooth pairing belongs to the adapter (obd2-bluetooth-adapter.yaml),
+      not the bike.
 
 obd:
   role: "vehicle"
@@ -144,7 +156,10 @@ obd:
     standard: "sae-j1962"
     model_years: >
       ~2017+ (EU4) bikes. Pre-2017 models use BMW's round 10-pin diagnostic
-      plug and need a 10-pin to OBD adapter cable.
+      plug and need a 10-pin to OBD adapter cable. The app's coverage starts
+      at about 1998, with Motronic MA2.4 bikes. Older bikes with a 3-pin plug
+      and Motronic MA2.2 report faults by blink code only and cannot be read
+      with a diagnostic tool.
     verification: "reported"
 
   transport:
@@ -163,13 +178,16 @@ obd:
       ATCEA<aa>, ATCM7FF, ATCF6<aa>, ATST90, ATBI, then STCSEGT1 / STCFCPC on
       STN adapters.
 
-      D-CAN is only the 2017+ side. The app implements six KWP2000-over-K-line
+      The app also implements six KWP2000-over-K-line
       protocol variants alongside it — "BMW Motorcycle KWP2000", "BMW KWP2000
       FAST", "BMW Motorcycle KWP2000 FTE intialisation" [sic], "... FTE work",
       "... OLD ABS ECU" and "... OLD MOT ECU" — which is what the pre-2017
-      10-pin K-line bikes (see obd.connector) are spoken to with. Their wire
-      format is not recovered here; this spec's request definitions are D-CAN
-      only.
+      10-pin K-line bikes (see obd.connector) are spoken to with. Their link
+      setup is not recovered here. The older KWP2000 modules can open a session
+      either over K-line or over this 6F1 CAN path, so which one a given bike
+      uses is not settled. The service-interval frames of the older clusters
+      are recovered: see the kwp_* requests. The UDS requests (services 22 and
+      2E) are D-CAN only.
 
   # BMW's own toolchain describes each module with an EDIABAS SGBD (.prg), selected by a
   # group file (.grp). Naming them lets a consumer resolve jobs, results and scaling from
@@ -190,6 +208,7 @@ obd:
     - "CAN extended addressing (ATCEA) is mandatory — without it no BMW ECU is reachable."
     - "Client-supplied flow control (ATFCSH/ATFCSD/ATFCSM) with a per-target header."
     - "Long messages: coding and adaptation writes exceed a single frame. The UniCarScan UCSI-2100 handles this with a 255-byte message mode; STN adapters use STCSEGT1/STCFCPC."
+    - "Old FTE ABS modules (some R1150GS-generation bikes with Motronic MA2.4): if pin 2 is present in the bike's diagnostic connector, the ABS module reports by blink codes only. If pin 2 is absent, it needs a UniCarScan UCSI-2000/2100 or an OBDLink LX/MX/MX+."
     - >
       MotoScan ships its own adapter classification — ELM327_CLONE,
       ELM327_ORIGINAL,
@@ -200,8 +219,12 @@ obd:
       has been shipping since mid-2026 (dealer announcement); its behaviour is
       expected to follow the UCSI-2100 but is not verified.
 
+  # Reply IDs are 0x600 + module address (so KOMBI is module 0x60). The addresses come from
+  # the app's control-unit definitions and have not been tried on a bike.
   ecus:
     - name: "KOMBI (instrument cluster)"
+      request_id: "0x6F1"
+      response_id: "0x660"
       owns:
         - "service interval (distance)"
         - "service date"
@@ -221,22 +244,47 @@ obd:
             module address are authoritatively defined. Exact filename per model family is
             not yet confirmed.
     - name: "ZFE (central body electronics)"
+      request_id: "0x6F1"
+      response_id: "0x672"
       verification: "reported"
     - name: "BMS (engine management)"
+      request_id: "0x6F1"
+      response_id: "0x612"
       verification: "reported"
     - name: "ABS (brake modulator)"
+      request_id: "0x6F1"
+      response_id: "0x629"
       verification: "reported"
     - name: "RDC (tyre pressure monitoring)"
+      request_id: "0x6F1"
+      response_id: "0x620"
       verification: "reported"
     - name: "DWA (alarm system)"
+      request_id: "0x6F1"
+      response_id: "0x641"
       verification: "reported"
     - name: "ESA (electronic suspension adjustment)"
+      request_id: "0x6F1"
+      response_id: "0x638"
       verification: "reported"
     - name: "EWS4 (immobiliser)"
+      request_id: "0x6F1"
+      response_id: "0x640"
       verification: "reported"
-    - name: "TPM (tyre pressure, alongside RDC)"
+    - name: "TPM (telematics platform module)"
+      request_id: "0x6F1"
+      response_id: "0x661"
       verification: "reported"
-    - name: "OBC (on-board computer)"
+    - name: "OBC (on-board charger)"
+      request_id: "0x6F1"
+      response_id: "0x615"
+      verification: "reported"
+    - name: "AUDIO (audio/radio)"
+      request_id: "0x6F1"
+      response_id: "0x663"
+      verification: "reported"
+    # Found only among the older KWP2000 units, whose transport is not settled, so no CAN IDs.
+    - name: "RBT (radio operating unit, older KWP2000 bikes only, module address 0x73)"
       verification: "reported"
   # NOTE: no ILAF (adaptive headlight) ECU is listed — the only ILAF string in
   # the app is a microcontroller status text ("Resets wegen illegalem
@@ -253,10 +301,9 @@ obd:
 
   requests:
     # ---- Service interval reset: UDS WriteDataByIdentifier on the 0xE1xx family ----
-    # The reset is implemented per cluster generation: the app's shared reset
-    # routine is overridden for four separate cluster types, so
-    # behaviour may differ between KOMBI generations. The frames below are the
-    # variant recovered from the app's instrument-cluster class.
+    # One reset routine serves every UDS module in the app, and the 2E frames below are
+    # it. The older KWP2000 clusters use a second one with different frames: see the
+    # kwp_* requests.
     - name: "set_cluster_clock"
       description: >
         Write the cluster clock from the current date and time. Issued for the SI_DATE_CAR
@@ -267,7 +314,10 @@ obd:
       request: "2E E1 2B ?? ?? ?? ?? ?? ?? ??"
       writes: true
       verification: "reported"
-      notes: "Fields hh mm ss dd MM yyyy_hi yyyy_lo. 2000 ms timeout, 1500 ms settle after."
+      notes: >
+        Fields hh mm ss dd MM yyyy_hi yyyy_lo. 2000 ms timeout, 1500 ms settle after.
+        Written first because the bike works out the interval from its own date: a wrong
+        clock (common after a battery disconnect) keeps the SERVICE message lit.
     - name: "set_service_date"
       description: "Write the next service date. Issued for the SI_DATE and SI_ALL scopes."
       command_class: "advanced"
@@ -276,17 +326,27 @@ obd:
       request: "2E E1 2C ?? ?? ?? ??"
       writes: true
       verification: "reported"
-      notes: "Fields dd MM yyyy_hi yyyy_lo."
+      notes: >
+        Fields dd MM yyyy_hi yyyy_lo. Normally one year ahead of today. 2000 ms timeout,
+        1500 ms settle after.
     - name: "set_service_distance"
       description: >
-        Write the service distance. Issued for the SI_MILEAGE and SI_ALL scopes. Plain
-        uint16 kilometres — no scaling, in contrast to the Triumph Tiger 900.
+        Write the distance remaining to the next service. Issued for the SI_MILEAGE and
+        SI_ALL scopes. Plain uint16 kilometres — no scaling, in contrast to the Triumph
+        Tiger 900.
       command_class: "advanced"
       requires: ["custom_headers", "multiframe_tx", "flow_control"]
       service: "2E"
       request: "2E E1 2D ?? ??"
       writes: true
       verification: "reported"
+      notes: >
+        Fields km_hi km_lo. The value is the distance still to ride, not an odometer
+        target: for a normal interval write 10000 (27 10), whatever the odometer reads.
+        2000 ms timeout, 1500 ms settle after. Per the app vendor, the cluster refuses
+        intervals much beyond 1 year or 10000 km, some models need the ignition switched
+        off and on before the SERVICE message clears, and the service display exists on
+        bikes from August 2007.
 
     # ---- Reads. Payload begins at offset 3 in every reply. Read-side timeout is 1000 ms. ----
     - name: "read_odometer"
@@ -297,7 +357,18 @@ obd:
       request: "22 E1 19"
       writes: false
       verification: "reported"
-      results: ["STAT_SERVICE_KMSTAND_DATA"]
+      notes: >
+        The app's embedded database ties this DID to the total distance. The exact result
+        name is not shown, so none is given here.
+    - name: "read_vin"
+      description: "VIN. 20-byte reply, 17 ASCII characters at offset 3."
+      command_class: "advanced"
+      requires: ["custom_headers", "multiframe_rx"]
+      service: "22"
+      request: "22 F1 90"
+      writes: false
+      verification: "reported"
+      notes: "A first character of 00 or FF means the module holds no VIN. 1000 ms timeout."
     - name: "read_cluster_clock"
       description: "Cluster clock. 10-byte reply: hh@3 mm@4 ss@5 dd@6 MM@7 yyyy@8-9."
       command_class: "advanced"
@@ -323,12 +394,77 @@ obd:
       request: "22 E1 2D"
       writes: false
       verification: "reported"
-      results: ["STAT_VENTILSPIELSERVICE_RESTWEG_WERT"]
+      results: ["STAT_RESTWEG_WERT"]
       notes: >
-        Result name association is inferred from the embedded database, not confirmed —
-        the reply may carry the oil-service distance rather than the valve-clearance one.
+        Distance remaining to the next service, in km. The app's embedded database ties
+        this DID to the general service's remaining distance. The valve-clearance service
+        is a separate entry there.
 
-    # ---- Actuator tests: UDS RoutineControl (0x31), routine family 0xFAxx, on the cluster ----
+    # ---- Older KWP2000 clusters: the same data under one-byte local identifiers ----
+    # Service 0x3B (WriteDataByLocalIdentifier) and 0x21 (ReadDataByLocalIdentifier). All
+    # seven older cluster variants in the app use these frames. Whether a given bike takes
+    # them over K-line or over the 6F1 CAN path is not settled: see obd.transport.notes.
+    # Read-side timeout is 3000 ms too, and there is no settle delay between writes.
+    - name: "kwp_set_cluster_clock"
+      description: "KWP2000 clusters only. Write the cluster clock; send before the service values."
+      command_class: "advanced"
+      requires: ["custom_headers", "multiframe_tx", "flow_control"]
+      service: "3B"
+      request: "3B 10 ?? ?? ?? ?? ?? ?? ??"
+      writes: true
+      verification: "reported"
+      notes: "Fields hh mm ss dd MM yyyy_hi yyyy_lo. 3000 ms timeout."
+    - name: "kwp_set_service_date"
+      description: "KWP2000 clusters only. Write the next service date, normally one year ahead."
+      command_class: "advanced"
+      requires: ["custom_headers"]
+      service: "3B"
+      request: "3B 11 ?? ?? ?? ??"
+      writes: true
+      verification: "reported"
+      notes: "Fields dd MM yyyy_hi yyyy_lo. 3000 ms timeout."
+    - name: "kwp_set_service_distance"
+      description: >
+        KWP2000 clusters only. Write the distance remaining to the next service (not an
+        odometer target), plain uint16 kilometres.
+      command_class: "advanced"
+      requires: ["custom_headers"]
+      service: "3B"
+      request: "3B 12 ?? ??"
+      writes: true
+      verification: "reported"
+      notes: "Fields km_hi km_lo. 3000 ms timeout."
+    - name: "kwp_read_cluster_clock"
+      description: "KWP2000 clusters only. 9-byte reply: dd@5 MM@6 yyyy@7-8, big-endian year."
+      command_class: "advanced"
+      requires: ["custom_headers", "multiframe_rx"]
+      service: "21"
+      request: "21 10"
+      writes: false
+      verification: "reported"
+      notes: >
+        The app decodes only the date. Bytes 2-4 are presumably hh mm ss, matching the
+        write, but no decode of them was found.
+    - name: "kwp_read_service_date"
+      description: "KWP2000 clusters only. 6-byte reply: dd@2 MM@3 yyyy@4-5, big-endian year."
+      command_class: "advanced"
+      requires: ["custom_headers"]
+      service: "21"
+      request: "21 11"
+      writes: false
+      verification: "reported"
+    - name: "kwp_read_service_distance"
+      description: "KWP2000 clusters only. 4-byte reply, big-endian uint16 km at offset 2."
+      command_class: "advanced"
+      requires: ["custom_headers"]
+      service: "21"
+      request: "21 12"
+      writes: false
+      verification: "reported"
+
+    # ---- Actuator tests: service 0x31, routine family 0xFAxx, on the cluster ----
+    # The frames were recovered from two older KWP2000-family clusters. Support on the newer
+    # UDS clusters is not established.
     # Semantics recovered from the app's actuator-test table: each test is
     # a named WGS_ACTOR_* entry with a start and a stop frame. App-derived, not run
     # against a bike — do not guess further routines against a vehicle.
@@ -390,7 +526,7 @@ obd:
       type: "date"
       verification: "reported"
     - did: "0xE12D"
-      name: "Service distance"
+      name: "Distance remaining to next service"
       type: "uint16"
       unit: "km"
       verification: "reported"
@@ -401,6 +537,10 @@ obd:
     - did: "0xF186"
       name: "Identity DID (app builds 22 F1 86 alongside 22 F1 50)"
       type: "bytes"
+      verification: "reported"
+    - did: "0xF190"
+      name: "VIN"
+      type: "string"
       verification: "reported"
     - did: "0xF18A"
       name: "Identity DID (app builds 22 F1 8A alongside 22 F1 50)"

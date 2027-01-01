@@ -4,7 +4,8 @@
 #
 # Sources: public reverse-engineering of Synology's findhostd discovery service
 # (the "SYNO" packet magic on UDP 9999 used by Synology Assistant /
-# find.synology.com) plus Synology's own port documentation. NO vendor assets.
+# find.synology.com) plus Synology's own port documentation, DSM web API guides
+# and DS923+ hardware documents. NO vendor assets.
 # This project has no hardware for this spec — testing.status: untested; the
 # signature is from public documentation, not a capture we made.
 
@@ -13,12 +14,22 @@ device:
   manufacturer: "Synology Inc."
   manufacturer_status: "active"
   openness:
-    status: "undocumented"
+    status: "documented_api"
     reverse_engineered: true
     upstream_docs:
       - url: "https://kb.synology.com/en-us/DSM/tutorial/What_network_ports_are_used_by_Synology_services"
         title: "Synology — network ports used by Synology services"
         covers: "Synology Assistant / findhostd discovery on UDP 9997-9999; DSM web on 5000/5001"
+      - url: "https://global.download.synology.com/download/Document/Software/DeveloperGuide/Os/DSM/All/enu/DSM_Login_Web_API_Guide_enu.pdf"
+        title: "Synology — DSM Login Web API Guide"
+        covers: "DSM web API discovery, login, two-factor codes, session tokens, logout and error codes"
+      - url: "https://global.download.synology.com/download/Document/Software/DeveloperGuide/Package/FileStation/All/enu/Synology_File_Station_API_Guide.pdf"
+        title: "Synology — File Station Official API guide"
+        covers: "File operations over the DSM web API, and the older query.cgi / auth.cgi paths"
+    notes: >
+      Synology publishes the DSM web API, which this spec summarises but does
+      not use. It does not publish the findhostd discovery protocol this spec
+      identifies by; that part comes from third-party analysis.
   testing:
     status: untested
     notes: >
@@ -65,6 +76,10 @@ device:
     Admin: DSM at https://<ip>:5001/ (HTTPS default) or http://<ip>:5000/
     (HTTP default). Both ports are DSM defaults and are commonly reconfigured
     by the owner.
+
+    `protocol: "wifi"` here means the LAN, not a radio. The DS923+ is wired
+    only: two 1GbE RJ-45 ports, an optional 10GbE module, and no radio in its
+    published specifications. Other models were not checked.
   identification:
     default_port: 9999
 
@@ -100,9 +115,10 @@ device:
       - type: "none"
         verified: false
         description: >
-          No provisioning by this app. The NAS is set up through DSM's own
-          first-run flow; afterwards it is discovered by its findhostd reply on
-          UDP 9999.
+          No provisioning by this app. The owner installs DSM from a browser on
+          the same LAN, at find.synology.com or synologynas:5000 (per the
+          DS923+ manual); the NAS needs Internet access for that installer.
+          Afterwards it is discovered by its findhostd reply on UDP 9999.
     factory_reset:
       applicable: false
       confidence: high
@@ -136,8 +152,12 @@ device:
         An account the owner creates in DSM's first-run wizard. There is no
         product-wide default credential on DSM 7: the wizard has the owner
         create the administrator account with a name of their choosing, and
-        the built-in "admin" account is disabled. Optional two-factor
-        authentication adds a per-account code from an authenticator app.
+        the built-in "admin" account is disabled. The exception, per the
+        DS923+ manual: leaving the installer before it finishes leaves an
+        "admin" login with a blank password. A mode-1 reset also puts the
+        "admin" password back to its default. Set a password at once in either
+        case. Optional two-factor authentication adds a per-account code from
+        an authenticator app.
     exclusivity:
       single_connection: false
       single_bond: false
@@ -147,9 +167,12 @@ device:
         client retrying a stale password can lock its own host out. Remove
         the address from the block list in DSM, or add the client to the
         allow list. A forgotten administrator password is recovered with
-        the recessed RESET button's mode-1 reset (held about four seconds),
-        which resets the administrator password and network settings but
-        not data or other settings.
+        the recessed RESET button's mode-1 reset (hold until it beeps),
+        which resets the administrator password and the IP address and DNS
+        server settings but not data or other settings. Mode 2 is a different
+        action that reinstalls DSM: hold until the beep, release at once, then
+        hold again within 10 seconds. Back up before using mode 2; the DS923+
+        manual does not say whether data survives it.
       notes: >
         DSM serves many concurrent sessions and users.
     unpair:
@@ -195,6 +218,68 @@ protocol_details:
       "0x7c": "MAC address of the sender, as 17 characters of text"
     unknown_types: "Which types carry the hostname, model, serial number and firmware version."
     basis: "TALOS-2020-1173 and the 2021 findhostd analysis by cq674350529; read, not replayed."
+  # Reference only: this spec is identify-only and nothing here calls DSM.
+  dsm_webapi:
+    verification: "reported"
+    basis: "Synology's DSM Login Web API Guide (2023) and File Station API guide; read, not exercised."
+    base_url: "https://<ip>:5001 (HTTPS default) or http://<ip>:5000 (HTTP default)"
+    response: "JSON: success (true/false), then data on success or error.code on failure."
+    api_discovery:
+      auth_required: false
+      request: "GET /webapi/entry.cgi?api=SYNO.API.Info&version=1&method=query"
+      older_request: "GET /webapi/query.cgi?api=SYNO.API.Info&version=1&method=query&query=all"
+      reply_fields:
+        path: "Path of that API under /webapi/. Use it rather than a fixed one."
+        minVersion: "Lowest version the NAS accepts."
+        maxVersion: "Highest version the NAS accepts. Send a version inside this range."
+        requestFormat: "Sometimes present. \"JSON\" means JSON-encode the values of the API's other parameters."
+    login:
+      api: "SYNO.API.Auth"
+      method: "login"
+      versions: "3 to 7; the login guide recommends 6. The File Station guide uses 3, at /webapi/auth.cgi."
+      parameters:
+        account: "Login account name."
+        passwd: "Login password. The guide's examples put it in the URL; prefer a POST body over HTTPS, which keeps it out of logs."
+        session: "Optional session name for a DSM application, e.g. FileStation."
+        format: "Optional. \"cookie\" (default) sets the session ID in the \"id\" cookie; \"sid\" returns it in the JSON only."
+        otp_code: "Two-factor code, for accounts that need one."
+        enable_syno_token: "Version 6 and later. \"yes\" asks for a synotoken."
+        enable_device_token: "Version 6 and later. \"yes\" lets this device skip the two-factor code next time."
+        device_name: "Version 6 and later. Name of the device; send the same name with device_id."
+        device_id: "Version 6 and later. The did from an earlier login, sent to skip the two-factor code."
+      reply_fields:
+        sid: "Session ID."
+        did: "Version 6 and later. Device ID; send it later as device_id."
+        synotoken: "Version 6 and later, optional. Cross-site request forgery token."
+      error_codes:
+        "400": "no such account, or wrong password"
+        "403": "two-factor code required"
+        "404": "two-factor code failed"
+        "406": "two-factor authentication is enforced"
+        "407": "source IP address is blocked"
+    session: "Send the login cookie or _sid=<sid> with each request, plus SynoToken=<synotoken> if the login returned one."
+    logout: "SYNO.API.Auth method logout, with the cookie or _sid."
+  # DS923+ only. Identifies an image file; not an update procedure.
+  firmware_images:
+    verification: "reported"
+    model: "DS923+"
+    images:
+      - version: "7.4-90075"
+        size_bytes: 424866076
+        sha256: "5e330432b886d4f75137887047a8870fc1395da5d88cc07acdc0dc0b8369974e"
+        url: "https://global.download.synology.com/download/DSM/release/7.4/90075/DSM_DS923%2B_90075.pat"
+      - version: "7.4.1-90080"
+        size_bytes: 425838266
+        sha256: "da70565a46bb5ba1f4680964b7c2d1fb6ac3214fcea9f11e381b70338468e97b"
+        url: "https://global.download.synology.com/download/DSM/release/7.4.1/90080/DSM_DS923%2B_90080.pat"
+    container:
+      magic: "Offset 0, u32 big-endian; masked with 0x00ffffff it is 0x00adbeef. The top byte differs between images."
+      header_length: "Offset 4, u32 little-endian, in bytes; 2267 in both images. The header follows at offset 8."
+      after_header: "A 64-byte header signature, then encrypted entries, according to the public analyzer synacktiv/synodecrypt. Not checked on these images."
+    notes: >
+      The sizes, hashes and first 8 bytes were read from the downloaded files.
+      Nothing was decrypted, signature-verified or installed, so these values
+      do not show that a given NAS accepts either image.
 
 remaining_unknowns:
   - >
@@ -218,4 +303,5 @@ helpful_urls:
     url: "https://kb.synology.com/en-global/DSM/help"
     kind: "vendor_support"
     description: >
-      Vendor documentation for DSM itself, which is where the API this spec uses is configured.
+      General vendor help for DSM. This spec calls no DSM API; the published
+      API guides are listed under device.openness.upstream_docs.

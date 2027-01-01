@@ -31,7 +31,7 @@ spec's `device.setup` block; the patterns are explained in
 |--------|----------|--------|-------|-------------|
 | [Ember Mug](ember-mug.md) | BLE | Complete | Pairing, and a claim if new or reset | Ember Technologies |
 | [Bluetooth LED Name Badge](bluetooth-led-name-badge.md) | BLE | Complete | None needed | Generic (multiple vendors) |
-| [iDotMatrix](idotmatrix.md) | BLE | Complete | None needed | iDotMatrix / LedHun |
+| [iDotMatrix](idotmatrix.md) | BLE | Complete | None needed | Shenzhen Heaton Technology (iDotMatrix / LedHun) |
 | [LEDs2RAVE4 / Lunchbox Dream LED](leds2rave4-lunchbox-led.md) | BLE | Minimally verified (SPOTLED) | None needed | LEDs2RAVE4 / Lunchbox Packs (SP107E / SP110E / SPOTLED) |
 | [iLEDColor LED Matrix Panels](iledcolor-led-panel.md) | BLE | Minimally verified | None needed; optional app password | Shenzhen I-ledshow |
 | [SPOTLED LED Panels](spotled-led-panel.md) | BLE | Minimally verified | None needed | Host No.4 Technology / generic OEM |
@@ -55,7 +55,7 @@ spec's `device.setup` block; the patterns are explained in
 | [iDeal LED Pixel Strings](ideal-led.md) | BLE | Spec Available | None needed | Heaton OEM |
 | [Hello Fairy String/Curtain Lights](hello-fairy.md) | BLE | Spec Available | None needed | Avatar Controls (Lenze/ESP32/Bluetrum) |
 | [CHEMION LED Glasses & Hat](chemion-glasses.md) | BLE | Spec Available | None needed | CHEMION (Funiot) |
-| [Aurora LED Shoes](aurora-led-shoes.md) | BLE | Spec Available | None needed | jtkj OEM |
+| [Aurora LED Shoes](aurora-led-shoes.md) | BLE | Spec Available | None needed | HUIZHOU YONGHE (app by jtkj) |
 | [EmazingLights Spectra Gloves](emazinglights-spectra.md) | BLE (hub → 2.4 GHz gloves) | Spec Available | Hub pairing mode (medium) | EmazingLights (app delisted) |
 | [SugarFur Light DJ / Zengge LEDnetWF](sugarfur-lightdj.md) | BLE GATT | Spec Available (untested) | Direct connection; controller security unknown (low) | SugarFur / Zengge |
 | [Ignis Pixel Flow Props](ignis-pixel.md) | BLE (+ nRF24 prop sync) | Spec Available | None needed | Ignis Pixel |
@@ -70,7 +70,7 @@ spec's `device.setup` block; the patterns are explained in
 | [EcoTech Marine Mobius / Radion G6](ecotech-mobius.md) | BLE + existing Thread mesh relay | Identify-only (untested) | Direct BLE none; existing tank for group/relay (medium) | EcoTech Marine |
 | [KingSmith WalkingPad](kingsmith-walkingpad.md) | BLE | Complete | None needed | KingSmith Fitness (Xiaomi ecosystem) |
 | [UREVO Walking Pad](urevo-walking-pad.md) | BLE | In Progress | None needed | UREVO |
-| [Kwikset Kevo](kwikset-kevo.md) | BLE (lock is central) | In Progress | BLE tap-to-enroll (medium) | Kwikset / ASSA ABLOY (UniKey) |
+| [Kwikset Kevo](kwikset-kevo.md) | BLE (lock is central) | In Progress | BLE tap-to-enroll (low) | Kwikset / ASSA ABLOY (UniKey) |
 | [Schlage Smart Locks](schlage-smart-locks.md) | BLE (uWeave; WiFi is cloud-relay only) | Complete | BLE SPAKE2 pairing, printed programming code (medium) | Schlage / Allegion |
 | [Inkbird IBS-TH1/TH2 Hygrometer](inkbird-ibs-th.md) | BLE | Complete | None needed | Inkbird |
 | [ThermoPro TP357-family Hygrometers](thermopro-tp357.md) | BLE | Complete | None needed | ThermoPro (Adsmart) |
@@ -135,7 +135,7 @@ spec's `device.setup` block; the patterns are explained in
 | [SmartThings Hub v2](smartthings-hub-v2.md) | WiFi | Research | Wired + cloud account (low) | Samsung SmartThings |
 | [devolo Home Control](devolo-home-control.md) | Z-Wave | Spec Available | Exclude/re-include to any Z-Wave controller (medium) | devolo AG |
 | [OBD-II Bluetooth Adapters](obd2-bluetooth-adapter.md) | BLE + Bluetooth Classic | Complete | Pairing (medium) | Generic / ScanTool / Vgate |
-| [OBDLink MX+](obdlink-mx-plus.md) | BLE + Bluetooth Classic | In Progress | Button pairing (medium) | OBD Solutions / ScanTool |
+| [OBDLink MX+](obdlink-mx-plus.md) | Bluetooth Classic | In Progress | Button pairing (medium) | OBD Solutions / ScanTool |
 | [RaceChrono DIY GPS and CAN Devices](racechrono-ble-diy.md) | BLE | Spec Available (untested) | None needed (medium) | Home-built |
 | [Quin / Daviky Smart Pill Boxes](quin-pillcalendar.md) | Bluetooth Classic SPP (BLE discovery) | Mostly verified (A170) | None needed; wake box (medium) | ZHUHAI QUIN TECHNOLOGY / Daviky |
 | [Quin / Daviky A-1281 Pill Dispenser](quin-a1281.md) | Bluetooth Classic SPP (BLE discovery) | Spec Available | None needed; wake it (medium) | ZHUHAI QUIN TECHNOLOGY / Daviky |
@@ -149,10 +149,11 @@ spec's `device.setup` block; the patterns are explained in
 | [NIU Electric Scooter](niu-escooter.md) | Cloud HTTP + BLE | Research | Cloud account only (low) | Niu Technologies |
 | [WLED Addressable LED Controller](wled-controller.md) | WiFi | Complete | SoftAP portal (medium) | WLED project (open firmware) |
 | [Rabbit Air Purifiers](rabbit-air-purifier.md) | WiFi (UDP 9009) | Complete | BLE-assisted / SoftAP via vendor app (medium) | Rabbit Air (vendor publishes the LAN library) |
+| [Beurer BM69 / Series 800 Blood Pressure Monitor](beurer-bm69-blood-pressure.md) | BLE (standard BP profile) | Spec Available | Not known if it bonds (low) | Beurer |
 | [Beurer PO60 Pulse Oximeter](beurer-po60-pulse-oximeter.md) | BLE | Spec Available | BLE passkey bonding (medium) | Beurer |
-| [Beurer Series 800 (BM92) Blood Pressure Monitor](beurer-series800-blood-pressure.md) | BLE (standard BP profile) | Spec Available | BLE bonding (medium) | Beurer |
+| [Beurer Premium 800 (BM92) Blood Pressure Monitor](beurer-series800-blood-pressure.md) | BLE (standard BP profile) | Spec Available | Not known if it bonds (low) | Beurer |
 | [FOREO Peach 2 IPL](foreo-peach-2.md) | BLE | Minimally verified (replay; unlock untested) | None — offline MAC-derived unlock (reported); Pro is app-gated only | FOREO |
-| [Braun Silk-expert Pro 5 IPL](braun-silk-expert-pro5.md) | BLE | Spec Available | BLE bonding (medium) | Braun / P&G |
+| [Braun Skin i-expert (PL7xxx) IPL](braun-silk-expert-pro5.md) | BLE | Spec Available | BLE bonding (medium) | Braun / P&G |
 | [Silk'n Infinity / Silk'n 7 IPL](silkn-infinity.md) | BLE | Spec Available | None needed | Silk'n (Home Skinovations) |
 | [Hyperice Hypervolt Plus](hyperice-hypervolt-plus.md) | BLE | Spec Available | None needed | Hyperice |
 | [BIO-key TouchLock Fingerprint Locks](biokey-touchlock-fingerprint-lock.md) | BLE | Spec Available | BLE enrollment (medium) | BIO-key / Champion OEM |
@@ -165,12 +166,12 @@ spec's `device.setup` block; the patterns are explained in
 | [Brava Oven](brava-oven.md) | WiFi (app control is cloud-only) | Research | Cloud account — vendor defunct, cloud zombie (low) | Brava / Middleby |
 | [Green Mountain Grills Wi-Fi Pellet Grills](green-mountain-grills.md) | WiFi (UDP 8080) | Spec Available (untested) | Vendor app Wi-Fi mode, Server Mode off (low) | Green Mountain Grills |
 | [iPixel Color LED Panels](ipixel-color-led-panel.md) | BLE | Spec Available | None needed | TIRO / Heaton (JTPD-03-011, HCZ-001/002 SKUs) |
-| [XYAO LED Matrix](xyao-led-matrix.md) | BLE | Research (untested; handshake unsolved) | None needed; recorded handshake (medium) | Unknown (XYAO LED app) |
+| [XYAO LED Matrix](xyao-led-matrix.md) | BLE | Research (untested; handshake unsolved) | None needed; recorded handshake (medium) | Unconfirmed; likely GuangDong Xingyao Photoelectric Technology (XYAO LED app) |
 | [Triones / HappyLighting LED Strips](qh-happylighting-led-strips.md) | BLE | Spec Available | None needed | Qianghe (QHM) |
 | [Tuya Bluetooth Soil Tester](tuya-bt-soil-tester.md) | BLE (encrypted GATT) | Spec Available | Tuya pairing + local key (medium) | Tuya OEM (HaiHao SGS01) |
 | [Adaprox Fingerbot / Fingerbot Plus](adaprox-fingerbot.md) | BLE (Tuya v3 encrypted GATT) | Identify-only (untested) | Vendor binding + local key; attended actuation only (medium) | Adaprox |
 | [Zigbee Soil Tester (TS0601 family)](zigbee-soil-tester.md) | Zigbee | Spec Available | Any Zigbee coordinator — Z2M native (low) | Tuya OEM (GIEX/HOBEIAN/COOLO) |
-| [Vevor VT256 Thermal Imager](vevor-vt256-thermal-imager.md) | WiFi (device AP; RTSP + TCP 8080) | Spec Available | Join device AP (low) | Vevor / Hti-Xintai HT-W01 |
+| [Hti HT-W01 Thermal Imager (listed as Vevor VT256)](vevor-vt256-thermal-imager.md) | WiFi (device AP; RTSP + TCP 8080) | Spec Available | Join device AP (low) | Vevor / Hti-Xintai HT-W01 |
 | [Flowtoys Props (Connect bridge)](flowtoys-props.md) | BLE + WiFi-OSC bridge → nRF24 RF | Spec Available | None needed (bridge) | Flowtoys (open-source bridge firmware) |
 | [Enphase IQ Battery / Enpower BLE](enphase-iqbattery-ble.md) | BLE (Digi XBee 3 service) | Discovery + status reads | SRP-6a unlock (medium) | Enphase Energy |
 | [LimitlessLED / Mi-Light WiFi Bridge](limitlessled-milight-bridge.md) | WiFi (UDP 8899 / 48899) | Spec Available | None needed | LimitlessLED / Mi-Light (High-Flying module) |
@@ -188,7 +189,7 @@ spec's `device.setup` block; the patterns are explained in
 | [Bose SoundTouch Speakers](bose-soundtouch.md) | WiFi (HTTP 8090) | Spec Available | App/wired (local since 2026) | Bose |
 | [AURALiC Lightning DS Streamers](auralic-lightning-streamer.md) | WiFi (SSDP + UPnP SOAP: OpenHome + UPnP AV) | Spec Available (untested) | Ethernet / front panel / setup hotspot (low) | AURALiC (ceased trading 2025-09; OTA updates ended 2026-11-24) |
 | [Frontier Silicon FSAPI Internet Radios](frontier-silicon-fsapi.md) | WiFi (SSDP + HTTP/XML FSAPI, port 80 or 2244; PIN 1234) | Spec Available (untested) | On-radio network wizard / Ethernet / UNDOK app (medium) | Frontier Smart modules; Hama, TechniSat, Roberts, Revo, Medion, SilverCrest, Teufel, Como Audio and more |
-| [Samsung Wireless Audio Multiroom (WAM)](samsung-wam-multiroom.md) | WiFi (HTTP 55001 UIC/CPM XML-in-query + push stream; SSDP) | Spec Available (untested) | Setup button + vendor app / Ethernet (low) | Samsung (line discontinued ~2017; Multiroom app unmaintained) |
+| [Samsung Wireless Audio Multiroom (WAM)](samsung-wam-multiroom.md) | WiFi (HTTP 55001 UIC/CPM XML-in-query + push stream; SSDP) | Spec Available (untested) | Setup button + vendor app / Ethernet (low) | Samsung (line discontinued ~2017; Multiroom app still listed, updated January 2026) |
 | [Logitech Harmony Hub](logitech-harmony-hub.md) | WiFi (WS 8088) | Spec Available | App config, then local (medium) | Logitech |
 | [Google Chromecast (CASTv2)](chromecast-castv2.md) | WiFi (TLS 8009) | Spec Available | Google Home app (low) | Google |
 | [Magic Home / Zengge LED](magic-home-zengge-wifi.md) | WiFi (TCP 5577) | Spec Available | SoftAP + UDP 48899 (low) | Zengge |
@@ -206,7 +207,7 @@ spec's `device.setup` block; the patterns are explained in
 | [Smarter iKettle / Coffee](smarter-ikettle.md) | WiFi (port 2081) | Spec Available | SoftAP (low) | Smarter |
 | [WeatherFlow Tempest](weatherflow-tempest-udp.md) | WiFi (UDP 50222) | Spec Available | App onboarding (low) | WeatherFlow-Tempest |
 | [Fronius Solar Inverter](fronius-solar-api.md) | WiFi (HTTP REST) | Spec Available | Device web UI (low) | Fronius |
-| [OpenEVSE Charging Station](openevse.md) | WiFi (HTTP/MQTT) | Spec Available | SoftAP (low) | OpenEVSE |
+| [OpenEVSE Charging Station](openevse.md) | WiFi (HTTP/MQTT) | Spec Available | SoftAP (medium) | OpenEVSE |
 | [Xiaomi miIO Protocol](xiaomi-miio.md) | WiFi (UDP 54321) | Spec Available | Mi Home + token (low) | Xiaomi ecosystem |
 | [Aqara Hub family (M1S Gen 2 / M2 / P3)](aqara-hub.md) | WiFi (mDNS + UDP 10008 onboarding) | Spec Available | Cloud account binding (hard); steady-state control cloud-relayed | Lumi United (Aqara) |
 | [Roborock Robot Vacuum (local)](roborock-local.md) | WiFi (TCP 58867) | Spec Available | Cloud login for local key (low) | Roborock |
@@ -223,7 +224,7 @@ spec's `device.setup` block; the patterns are explained in
 | [iHealth Wireless Scale HS3](ihealth-hs3.md) | Bluetooth Classic SPP | Spec Available (live weight; untested) | Host pairing uncertain (low) | iHealth Labs / Andon Health |
 | [Victron Instant Readout (BLE)](victron-instant-readout-ble.md) | BLE (broadcast) | Spec Available | Key from VictronConnect (high) | Victron Energy |
 | [JBD / Xiaoxiang Smart BMS](jbd-xiaoxiang-bms-ble.md) | BLE | Spec Available | None needed | Shenzhen Jiabaida (JBD) |
-| [Renogy BT-1 / BT-2 Solar Controllers](renogy-bt-ble.md) | BLE | Spec Available | None needed | Renogy |
+| [Renogy BT-1 / BT-2 Bluetooth Modules](renogy-bt-ble.md) | BLE | Spec Available | None needed | Renogy |
 | [Anki Overdrive / Drive Cars](anki-overdrive-ble.md) | BLE | Spec Available | None needed | Anki (defunct) |
 | [TTLock / Sciener BLE Locks](ttlock-sciener-ble.md) | BLE | Spec Available | App pairing → per-lock key (medium) | Sciener (many OEM rebrands) |
 | [SESAME (CANDY HOUSE) Locks](sesame-candyhouse-ble.md) | BLE | Spec Available | ECDH registration (high) | CANDY HOUSE |
@@ -417,7 +418,7 @@ spec's `device.setup` block; the patterns are explained in
 | [Sensirion SHT31 Smart Humigadget](sensirion-sht31-smart-gadget.md) | BLE | Spec Available (untested) | ble_direct (medium) | Sensirion |
 | [Spotify Car Thing with Bridgething](spotify-car-thing-bridgething.md) | Bluetooth Classic RFCOMM + iAP2/WebSocket | Identify-only (untested) | Custom firmware + Bluetooth pairing (medium) | Spotify / Bridgething |
 | [Nabaztag/tag with ServerlessNabaztag](nabaztag-tag-serverless.md) | WiFi HTTP | Spec Available (untested) | Custom firmware + head-button SoftAP (medium) | Violet / Mindscape / ServerlessNabaztag |
-| [PicoBrew PicoStill](picobrew-picostill.md) | WiFi HTTP (read-only) | Identify-only (untested) | Already networked; no client onboarding (medium) | PicoBrew |
+| [PicoBrew PicoStill](picobrew-picostill.md) | WiFi HTTP (read-only) | Identify-only (untested) | Setup through the still's own access point, or already networked | PicoBrew |
 | [Blackmagic Cinema Cameras with Bluetooth](blackmagic-cinema-cameras.md) | BLE GATT | Spec Available (untested) | Six-digit camera-screen bonding (medium) | Blackmagic Design |
 | [Combustion Predictive Thermometer](combustion-predictive-thermometer.md) | BLE (passive + GATT) | Spec Available (untested) | None needed (medium) | Combustion Inc. |
 | [Hunter NODE-BT](hunter-node-bt.md) | BLE GATT | Spec Available (untested; upstream two-station core) | Owner-PIN application login (high) | Hunter Industries |
@@ -454,7 +455,7 @@ spec's `device.setup` block; the patterns are explained in
 | [Specialized Turbo TCX2 (owner-export session)](specialized-turbo-tcx2.md) | BLE (CRC + AES-128-CTR) | Identify-only (untested) | Existing wrapped/raw owner key + dedicated encrypted-session handler; initial cloud key retrieval | Specialized |
 | [Withings Body Smart WBS13 / Body Comp WBS12](withings-body-smart-comp-ble.md) | BLE (WPP) | Identify-only (untested) | Existing kl + six-digit bond + dedicated WPP handler | Withings |
 | [Withings Body / Nokia Body WBS06](withings-body-wbs06-classic.md) | Bluetooth Classic (incoming RFCOMM) | Identify-only (untested) | Existing kl + Just Works bond + local BlueZ listener | Withings |
-| [Jawbone Jambox / Big Jambox / Mini Jambox](jawbone-jambox.md) | Bluetooth Classic (SPP control + A2DP/HFP); USB firmware | Identify-only (untested) | bt_classic_pairing (low); dedicated control handler needs tag order/reply layout | Jawbone (AliphCom) |
+| [Jawbone Jambox / Big Jambox / Mini Jambox](jawbone-jambox.md) | Bluetooth Classic (SPP control + A2DP/HFP); USB firmware | Identify-only (untested) | bt_classic_pairing (low); control channel documented, never replayed on hardware | Jawbone (AliphCom) |
 | [LeakSmart Zigbee Water Valve](leaksmart-valve-zigbee.md) | Zigbee HA 1.2 | Spec Available (untested) | Replacement coordinator + five-press join (medium) | Waxman Consumer Products Group |
 | [Wyze Lock Bolt v1 (WLCKB1)](wyze-lock-bolt.md) | BLE (encrypted L1/L2) | Identify-only (untested) | Manual v1 selection + exported credentials + dedicated legacy handler | Wyze Labs |
 | [Danalock V3 (DMI BLE)](danalock-v3-ble.md) | BLE (DMI/RPD/TLS/AFI) | Identify-only (untested; BTZE author evidence only) | Cached unexpired token + dedicated validated-session handler | Danalock / Salto |
@@ -462,11 +463,13 @@ spec's `device.setup` block; the patterns are explained in
 | [Slingbox (all models)](slingbox.md) | LAN (UDP 5004 discovery, TCP control + ASF stream) | Identify-only (untested; dedicated TEA/session handler) | Admin or guest password from the box's setup (medium) | Sling Media / DISH (servers shut down 2022-11-09) |
 | [Anki Cozmo Robot](anki-cozmo.md) | WiFi (robot AP, UDP 5551) | Identify-only (untested; dedicated ARQ session handler) | Join the robot's AP; passphrase shown on its face (medium) | Anki / Digital Dream Labs (shutdown) |
 | [Echelon Connect Bikes and Stride Treadmills](echelon-connect.md) | BLE | Identify-only (untested; pre-July-2025 firmware only; variant-safe handler required) | None needed (connect and subscribe) | Echelon (active; later firmware requires a server challenge) |
-| [BowFlex SelectTech 560 Smart Dumbbells](bowflex-selecttech-560.md) | BLE | Identify-only (untested; GATT table only, formats and challenge handshake unknown) | None needed (sensor works standalone); app-layer challenge unresolved (low) | BowFlex / Nautilus (Chapter 11 2024; app delisted) |
+| [BowFlex SelectTech 560 Smart Dumbbells](bowflex-selecttech-560.md) | BLE | Identify-only (untested; formats and commands read from the app) | None needed (sensor works standalone); app-layer challenge unresolved (low) | BowFlex / Nautilus (Chapter 11 2024; app delisted) |
 | [Fossil Hybrid HR / Gen 6 Hybrid (Skagen, Citizen CZ)](fossil-hybrid-hr.md) | BLE (AES-keyed session, encrypted file transfer) | Identify-only (untested) | Owner-exported 16-byte watch key (high) | Fossil (abandoned smartwatches) |
 | [BGH Smart Control (Wi-Fi ACs and HPA-4911 kit)](bgh-smart-control.md) | WiFi (UDP 20910/20911) | Identify-only (untested; asynchronous climate-state handler required) | Setup AP join frame, then IR pairing and codec learning (medium) | BGH (cloud shut down 2025-12-31) |
 | [Fujitsu FGLair Wi-Fi adapters (UTY-TFSXW1/TFSXZ1, Ayla)](fujitsu-fglair.md) | WiFi (HTTP 80 + module callbacks, AES/HMAC) | Identify-only (untested; needs an Ayla LAN-mode server and a cloud-fetched LAN key) | FGLair app (WPS or AC-UTY- AP), then LAN key fetched once from Ayla cloud (medium) | Fujitsu General (FGLair superseded by AIRSTAGE) |
 | [Samsung legacy Wi-Fi air conditioners (Smart Air Conditioner era)](samsung-legacy-ac.md) | WiFi (TLS 1.0 line-XML on 2878; HTTPS REST on 8888) | Identify-only (untested; TLS 1.0 mutual-TLS handler required) | WPS or SMARTAIRCON AP, then token by powering the unit on within 30 s (medium) | Samsung (Smart Appliance service shut down 2026-12-01) |
+| [Samsung Bespoke AI Laundry Combo (WD18DB8995BZT1 and the OCF-PKI generation)](samsung-bespoke-ai-laundry-combo.md) | WiFi (OCF: CoAP/DTLS, plaintext UDP 5683 + DTLS 5684/4915x); SmartThings cloud | Identify-only (untested; local control not open on this generation, blocking FW updates is) | Per-appliance OCF credential; community cert refused with unknown_ca (low) | Samsung Electronics |
+| [Samsung SmartThings appliances (OCF local-control generation)](samsung-smartthings-ocf-appliances.md) | WiFi (OCF: CoAP/DTLS, plaintext UDP 5683 + per-unit DTLS) | Identify-only (untested); locally controllable via a community stack — `local_access` native | SmartThings onboarding, then local control by IP; fleet cert auto-obtained (medium) | Samsung Electronics |
 | [Coway Airmega Wi-Fi Purifiers (local server)](coway-air-purifier-local.md) | WiFi (MQTT/TLS, fan-initiated; BLE or hotspot setup) | Identify-only (untested; dedicated fan-as-MQTT-client handler required) | BLE or hotspot setup pointed at an owner-run server (high) | Coway (active) |
 | [GE Cync / C by GE Bluetooth lights, plugs and switches (Telink BLE mesh)](ge-cync-ble-mesh.md) | BLE (Telink mesh, AES session) | Identify-only (untested) | Owner-exported mesh name, password and node addresses; dedicated Telink handler (high) | GE Lighting / Savant (active) |
 | [EcoFlow Power Stations (BLE)](ecoflow-ble.md) | BLE (ECDH + AES-128-CBC session) | Identify-only (untested) | Owner's account user ID, looked up once; dedicated session handler (high) | EcoFlow (active) |

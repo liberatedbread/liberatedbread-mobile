@@ -117,56 +117,142 @@ protocol_details:
     fixed_read: "01, register, size[2], payload, checksum"
     variable_read: "03, register, 00, size[2], payload, checksum. Ask with size 00."
     write: "05, register"
+    continuous_frame: >
+      With register 25 set to 2, frames arrive without being asked for. They start with 09 instead
+      of 03 and are otherwise the same, and one can arrive ahead of another reply. From
+      the maker's library only; the open project never used this mode.
   registers:
     - {address: "00", size: 6, name: "Magic letters", access: "read"}
     - {address: "06", size: 1, name: "Protocol version", access: "read"}
     - {address: "07", size: 1, name: "Firmware major", access: "read"}
     - {address: "08", size: 1, name: "Firmware minor", access: "read"}
     - {address: "09", size: 2, name: "Firmware build", access: "read"}
+    - {address: "0b", size: 1, name: "Firmware release", access: "read"}
+    - {address: "0c", size: 2, name: "Device ID", access: "read"}
+    - {address: "0e", size: 1, name: "Device revision", access: "read"}
+    - {address: "0f", size: 0, name: "Serial number: text, padded with ff on the measured unit", access: "read, variable size"}
     - {address: "10", size: 2, name: "Sensor columns", access: "read"}
     - {address: "12", size: 2, name: "Sensor rows", access: "read"}
     - {address: "14", size: 4, name: "Active width in micrometres", access: "read"}
     - {address: "18", size: 4, name: "Active height in micrometres", access: "read"}
+    - {address: "1c", size: 0, name: "Compressed grid (see frame.source_grid)", access: "read, variable size"}
+    - {address: "20", size: 2, name: "Highest frame rate, unit not known (2000 on the measured unit)", access: "read and write"}
+    - {address: "22", size: 1, name: "Frame buffering: 0 off, otherwise how many frames to hold", access: "read and write"}
     - {address: "23", size: 1, name: "Detail: 0 high, 1 medium, 2 low", access: "read and write"}
     - {address: "24", size: 1, name: "What each frame holds (see frame.contents)", access: "read and write"}
-    - {address: "25", size: 1, name: "Scanning: 0 off, 1 on request", access: "read and write"}
+    - {address: "25", size: 1, name: "Scanning: 0 off, 1 on request, 2 continuous (see replies.continuous_frame)", access: "read and write"}
     - {address: "26", size: 0, name: "Read one frame", access: "read, variable size"}
     - {address: "28", size: 1, name: "Frame contents this unit supports", access: "read"}
     - {address: "40", size: 1, name: "Most touches at once", access: "read"}
+    - {address: "41", size: 1, name: "Merge nearby touches: 0 off, 1 on", access: "read and write"}
+    - {address: "47", size: 2, name: "Smallest force that counts as a touch (24 on the measured unit)", access: "read and write"}
     - {address: "4b", size: 1, name: "Extra fields per touch", access: "read and write"}
+    - {address: "60", size: 2, name: "Tilt sensor x, signed", access: "read"}
+    - {address: "62", size: 2, name: "Tilt sensor y, signed", access: "read"}
+    - {address: "64", size: 2, name: "Tilt sensor z, signed", access: "read"}
+    - {address: "70", size: 1, name: "Battery status, values not known", access: "read"}
     - {address: "71", size: 1, name: "Battery percent", access: "read"}
+    - {address: "72", size: 1, name: "Power button pressed", access: "read"}
+    - {address: "80", size: 0, name: "Brightness of every light (see lights)", access: "read and write, variable size"}
+    - {address: "81", size: 1, name: "Bytes per light in register 80", access: "read"}
+    - {address: "82", size: 2, name: "Highest light brightness", access: "read"}
     - {address: "84", size: 1, name: "Number of lights", access: "read"}
     - {address: "a0", size: 1, name: "Position scale, as a power of two", access: "read"}
     - {address: "a1", size: 1, name: "Force scale, as a power of two", access: "read"}
+    - {address: "a2", size: 1, name: "Area scale, as a power of two", access: "read"}
+    - {address: "a3", size: 1, name: "Angle scale, as a power of two", access: "read"}
+    - {address: "a4", size: 1, name: "Time scale, as a power of two", access: "read"}
+    - {address: "d0", size: 1, name: "Device open. Listed by the maker but never used by its library, so the effect is not known", access: "not known"}
+    - {address: "e0", size: 1, name: "Soft reset: writing 1 restarts the unit, so never use it as a probe", access: "write"}
+    - {address: "ec", size: 1, name: "Error code", access: "read"}
   start_scanning:
     notes: "Ask for touches, then turn scanning on. Each write is answered by 05 and the register."
     writes: ["0124010404", "0125010101"]
   stop_scanning: "0125010000"
+  lights:
+    verification: "reported"
+    header: "01 80 00 04, total size[4], sum of those four size bytes. Answered by 07 80."
+    chunk: "size[2], up to 512 bytes of data, sum of the data. Each chunk is answered by 07."
+    data: >
+      One brightness per light, 1 or 2 bytes each as register 81 says, from 0 to the
+      value in register 82. Register 84 gives the number of lights. Every write sends
+      all of them.
+    header_example_24_bytes: "01 80 00 04 18 00 00 00 18"
+    notes: >
+      The maker's library and the open project agree on these bytes, and the open project
+      drives the lights this way on a real unit.
   frame:
     header: "contents[1], counter[1], time[4], then each section that `contents` names"
     contents: {1: "pressure", 2: "labels", 4: "touches", 8: "tilt sensor"}
     section_order: "Touches, tilt sensor, then compressed pressure and labels."
-    touches: "count[1], then per touch: ID[1], state[1], x[2], y[2], force[2], area[2]. Extra groups follow if register 4b asks for them."
+    touches: >
+      extra-fields mask[1] (same bits as register 4b), count[1], then per touch: ID[1],
+      state[1], x[2], y[2], force[2], area[2], and the extra groups this mask names, lowest
+      bit first. The section starts with two bytes, not one: reading the mask as the count shifts
+      every later field.
     touch_state: {0: "invalid", 1: "started", 2: "moved", 3: "ended"}
     extra_fields: {1: "ellipse, 6 bytes", 2: "change since last frame, 8 bytes", 4: "bounding box, 8 bytes", 8: "peak, 6 bytes"}
     scaling: >
       Divide positions by 2 to the power of register a0 (256 on the measured unit)
-      for millimetres from the top left, and force by 2 to the power of a1. Area
-      counts sensor cells. Touch IDs are reused, so they do not name a finger.
+      for millimetres from the top left, and force by 2 to the power of a1 (8 on that
+      unit). Area counts sensor cells, divided by 2 to the power of a2 (1 on that unit).
+      The ellipse group starts with its orientation, a signed 16-bit value: divide by 2 to
+      the power of a3 (16 on that unit) for degrees. Touch IDs are reused, so they do not
+      name a finger.
       The unit of the time field is not known.
-    pressure: >
-      Compressed with a run-length scheme. The open Sensel-Morph-Liberation
-      project documents and implements it.
+    peak_position: >
+      Sources disagree on peak x and y. The maker's library scales them like other
+      positions; the open Sensel-Morph-Liberation project measured whole millimetres that need no scaling. Peak
+      force scales like force in both.
+    tilt_sensor: >
+      x[2], y[2], z[2], each signed. About 15,600 counts per g, estimated by the open
+      project from one unit at rest.
+    source_grid:
+      verification: "reported"
+      register_1c: "6 bytes. Bytes 2 to 5, counting from 0, are columns, rows, x scale and y scale."
+      medium: {reply: "00 00 2f 1b 04 04", columns: 47, rows: 27, x_scale: 4, y_scale: 4}
+      high: {reply: "00 00 5d 35 02 02", columns: 93, rows: 53, x_scale: 2, y_scale: 2}
+      expansion: >
+        Pressure and labels arrive on this smaller grid. Each side grows to
+        (n - 1) * scale + 1, which is 185 by 105 for both. Pressure is smoothed with
+        four-tap interpolation along each axis; the exact weights are not established.
+      notes: >
+        Measured on one unit; low detail was not. That unit once sent a medium grid while
+        reporting high, so check that the data fills the grid exactly.
+    number_format: >
+      Pressure and labels use numbers of one or two bytes. If bit 7 of the first byte is
+      clear, that byte is the value. Otherwise the value is (first & 0x7f) | (second << 7).
+    pressure:
+      verification: "reported"
+      steps:
+        - "Read one number: the base."
+        - "Start in zero mode: read n, output n zero cells, then switch to value mode."
+        - "In value mode, read v. If v is not 0, output one cell of base + v and stay. If v is 0, output nothing and return to zero mode."
+        - "Stop when exactly columns * rows cells are out. Without labels, that must also be the end of the data."
+        - "Divide each cell by 2 to the power of register a1 for force."
+      example: "03 f5 09 is base 3, then 1269 zeros: an untouched medium grid of 47 * 27 cells."
+    labels:
+      verification: "reported"
+      notes: >
+        Which touch each cell belongs to. Starts at the byte after the pressure data.
+        Enlarge by repeating the nearest cell, never by blending.
+      steps:
+        - "The first run is background: read a length and output that many cells of 255. No label byte follows."
+        - "Any other run is a length, then a label byte. Output (byte & 0x7f) that many times."
+        - "If the label byte is below 0x80 the next run is background. Otherwise it is another label run."
+        - "Stop when exactly columns * rows cells are out."
+      example: "02 02 01 01 on a 5-cell grid gives 255, 255, 1, 1, 255."
 
 local_access:
   status: native
   summary: "Touches and pressure over USB, with no account or cloud. The maker's own library is open source."
   covers:
     - "Identity, size, battery and frames of touches"
+    - "Decoding pressure and labels"
+    - "Setting the lights, which an open project does on a real unit"
   not_covered:
     - "Loading new overlay layouts, which has no public description"
     - "Raw data over Bluetooth, which nobody has shown to exist"
-    - "Setting the lights: the registers are listed, the write is not tested"
 
 remaining_unknowns:
   - "How the maker's app sends overlay layouts to the unit."

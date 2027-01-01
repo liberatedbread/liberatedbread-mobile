@@ -28,13 +28,19 @@ are excluded: their characteristics and payloads can differ materially.
 Select the treadmill manually; no automatic identity matcher is asserted.
 Connect, verify the endpoints and subscribe to FFF1. FFF0 is widely reused and
 is not an identification signal, so a selected candidate must also produce the
-documented delimited/checksummed frames. If a poll is needed, send only
-`02 51 51 03` on FFF2; do not send any initialization, authorization or belt
-command.
+documented delimited/checksummed frames. Send `02 51 51 03` on FFF2 periodically:
+in the public F15 capture each poll gets exactly one status frame and nothing
+arrives unprompted. The vendor app polls about twice a second. Do not send any
+initialization, authorization or belt command.
 
-**Factory reset**: unknown. Removing the safety key is not a factory reset. No
-genuine F15/F31 manual was acquired, so no generic Sportstech procedure is
-substituted.
+The captured F15 is named `FS-XXXXXX` (last three address bytes) and reports
+`FitSHOW` / `FS-BT-DUAL` in its Device Information Service. Both identify the
+FitShow Bluetooth module, not the treadmill model, and the name is not proven to
+be the advertised one, so they are hints for the owner only.
+
+**Factory reset**: unknown. Removing the safety key is not a factory reset. The
+F15 owner manual documents no factory reset and no F31 manual was acquired, so no
+generic Sportstech procedure is substituted.
 
 **Rebinding**: disconnect the previous central and revalidate the frame dialect.
 There is no treadmill Wi-Fi membership, client credential or vendor
@@ -46,7 +52,7 @@ authorization exchange in this read-only path.
 |------|------|
 | Service | `0000fff0-0000-1000-8000-00805f9b34fb` |
 | Notifications | `0000fff1-0000-1000-8000-00805f9b34fb` |
-| Status-poll write | `0000fff2-0000-1000-8000-00805f9b34fb` |
+| Status-poll write (without response) | `0000fff2-0000-1000-8000-00805f9b34fb` |
 
 Frames start `0x02`, end `0x03` and carry XOR in the penultimate byte. XOR covers
 bytes 1 through `len-3` inclusive, excluding start, checksum and end. Reject bad
@@ -62,7 +68,7 @@ terminator before expected length and checksum checks pass.
 | 1 | `0x51` | Status marker |
 | 2 | `uint8` | Mode: 0 stopped, 2 starting, 3 running, 4 stopping |
 | 3 | `uint8 × 0.1 km/h` | Speed |
-| 4 | raw byte | Incline unresolved; no unit/entity published |
+| 4 | raw byte | Incline unresolved; no unit/entity published. 0 in every public F15 frame; its incline is a manual pin |
 | 5–6 | `uint16` little-endian | Elapsed seconds |
 | 7–8 | `uint16 × 0.001 km` little-endian | Distance |
 | 9–10 | raw bytes | Energy unresolved; do not label cal/kcal or scale |
@@ -74,8 +80,10 @@ terminator before expected length and checksum checks pass.
 Accept only the exact pairs `(stopped, 5)`, `(starting, 6)`, `(running, 17)` and
 `(stopping, 17)`; reject cross-combinations and truncation even with valid XOR.
 The five-byte stopped frame carries delimiter, marker, mode, XOR and end only.
-The six-byte starting frame additionally has unresolved raw byte `0x05` at
-offset 3; return it as `offset_3_raw` rather than decoding it as speed. Publish mode and the
+The six-byte starting frame additionally has the start countdown, in seconds
+remaining, at offset 3; return it as `countdown_s` rather than decoding it as
+speed. The capture counts 5 down to 1 after an app start, while the F15 manual
+describes 3-2-1 for a console start. Publish mode and the
 public decoder's compatibility zeroes for speed/heart rate on valid short
 frames; leave full-frame-only elapsed/distance unavailable and never read beyond
 the payload.
@@ -85,11 +93,22 @@ Public running vector
 decodes to running, 1.3 km/h, 32 seconds, 0.009 km and 83 bpm. The stopping
 vector checks 1.0 km/h, 33 seconds and 84 bpm.
 
+### Non-status frames
+
+Two other markers use the same framing. They answer other writes, so a client
+that only polls status need not expect them, but must not decode them as status.
+
+| Marker | Example | Meaning |
+|--------|---------|---------|
+| `0x50`, sub-code 2 | `02 50 02 78 08 00 22 03` | Speed range: maximum 12.0, minimum 0.8 km/h (bytes 3 and 4 × 0.1) |
+| `0x50`, sub-code 3 | `02 50 03 53 03` | No motorised incline |
+| `0x53` | `02 53 01 05 57 03` | Acknowledgement of a control write; ignore |
+
 ## Validation and omissions
 
 `tests/test_sportstech_f15_f31_spec.py` checks all four public fixtures,
-short stopped/starting frames, fragmentation/coalescing, bad delimiters,
-unknown types, bad XOR and truncated fields. The only command encoding is the
+the start countdown, short stopped/starting frames, non-status frames,
+fragmentation/coalescing, bad delimiters, unknown types, bad XOR and truncated fields. The only command encoding is the
 inert status poll; nothing starts, stops or changes a belt.
 
 Incline and energy units are deliberately omitted pending console-labelled

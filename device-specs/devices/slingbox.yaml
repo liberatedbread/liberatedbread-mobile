@@ -14,6 +14,8 @@
 #   - Nomkid/Blingsox (MIT, 2022): node/src/sling/binary.ts, austin.ts, box.ts.
 #   - Slinger discussion #567 (post-reset admin password, reset hold time)
 #     and support.com's "How to Reset a Slingbox" (reset indications).
+#   - Sling Media's 2005 "Slingbox User Guide" for the original Slingbox
+#     (SB100-100 only): factory reset, the two passwords, port 5001, LEDs.
 # Every frame below and in tests/test_slingbox_spec.py was built from the
 # rule in protocol_details with the invented admin password "example-pw",
 # the invented session id 0x5A3C, an invented client random and an invented
@@ -258,7 +260,9 @@ device:
         From support.com's "How to Reset a Slingbox" and Slinger discussion
         #567. The reset button is on the back and may be recessed; use a
         pin or straightened paper clip. Hold times differ widely between
-        reports.
+        reports. The procedure for the original Slingbox (SB100-100) is from
+        Sling Media's own 2005 Slingbox User Guide, which covers only that
+        model and also gives a forgotten password as a reason to reset.
       procedures:
         - name: "350 / 500 / M1 / M2: hold reset until the network light double-flashes"
           verified: false
@@ -290,6 +294,22 @@ device:
             - action: "Release when the Sling logo light blinks."
               actor: "user"
               expect: "The box restarts with factory settings."
+        - name: "Original Slingbox (SB100-100): hold reset for five seconds"
+          verified: false
+          basis: "Sling Media, Slingbox User Guide (2005), p. 83, 'Restoring the Slingbox to factory settings'."
+          power_state: "on"
+          hold_seconds: 5
+          indicator: "The front lights flash quickly from left to right, then flash slowly; once reset, the Power light stays solid."
+          description: >
+            Hold the Reset button on the back for five seconds with the box
+            powered on. The reset takes 30 seconds and clears every setting.
+          steps:
+            - action: "With the box powered on, press and hold the Reset button on the back for five seconds."
+              actor: "user"
+              expect: "The front lights flash quickly from left to right, then flash slowly."
+            - action: "Wait 30 seconds for the reset to finish."
+              actor: "user"
+              expect: "The Power light stays solid. If the box is connected to a router, the Network light also comes on once it has an IP address."
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -298,7 +318,10 @@ device:
         by itself; find it again with the UDP 5004 broadcast. A 500 that was
         joined to Wi-Fi in Sling's setup needs that setup again (or an
         Ethernet cable) after a Wi-Fi change; no local way to change its
-        Wi-Fi settings is documented.
+        Wi-Fi settings is documented. Sling's 2005 guide for the original
+        Slingbox (SB100-100) advises a factory reset after replacing the
+        router or moving the box; whether that model really needs one is
+        not established.
     credentials:
       wifi_passphrase_protection: "not_applicable"
       stored_on_device:
@@ -324,8 +347,11 @@ device:
         in Sling's setup; on the 500 and M1 the setup generated a random
         15-character one, which owners who lost their Sling account cannot
         recover now. A guest login (user "guest", the guest password)
-        exists in SlingboxLib and slingboxstream-py; what it may do is not
-        documented.
+        exists in SlingboxLib and slingboxstream-py. Sling's 2005 guide for
+        the original Slingbox (SB100-100) describes two passwords: one to
+        view, and an Administrator password to change the box's settings.
+        That the "guest" login is the viewing one is likely but not
+        established.
     exclusivity:
       single_connection: true
       single_bond: false
@@ -1057,7 +1083,12 @@ evidence:
     TEA key and the login, input, IR and settings payloads (differences
     noted inline). Slinger and slingboxstream-py implement the same
     session-key derivation; a script checked that a transcription of each
-    gives the same key for several invented inputs.
+    gives the same key for several invented inputs. Sling Media's 2005
+    Slingbox User Guide was also read; it covers only the original Slingbox
+    (SB100-100). It supplied that model's factory reset, the viewing and
+    Administrator password roles, port 5001 as the setup wizard's default,
+    the three front LEDs (Status, Network, Power) and the fact that the box
+    has Ethernet only and needs a bridge to join a wireless network.
   open_questions: >
     The meaning of 0xA6, 0x6A and the 16-byte settings nonce; what the
     newer boxes' HTTP API can do; how IR code sets were loaded; the 240's
@@ -1070,10 +1101,10 @@ remaining_unknowns:
   - "The 16-byte value in the stream settings (Slinger reuses its 0xC6 random; SlingboxLib sends a fixed constant) and the words that differ between the clients (w9, w15, w16)."
   - "How an IR code set is chosen and loaded into the box without Sling's setup software, and the byte layout of the IR message beyond button and remote code (the three clients differ at bytes 2-3 and 472-479)."
   - "Whether stream settings and the selected input persist across sessions."
-  - "The guest login's permissions and how either password is changed."
+  - "Whether the \"guest\" login is the viewing password of the original model's 2005 guide, and what the box lets it do; whether later models keep the viewing / Administrator split; how either password is changed without SlingPlayer (the guide documents only SlingPlayer's View > Slingbox Directory > Edit Properties > Slingbox Configuration tab)."
   - "The newer boxes' HTTP/XML API (Blingsox, unfinished): its full resource set, and whether it can start a stream or send IR."
   - "Discovery reply bytes 32-37 and 122-123, and the control port and product id of the 240."
-  - "Factory-reset hold times: sources range from 10 s to over 40 s, and one M1 owner reports no reset at all; what the guest password resets to."
+  - "Factory-reset hold times: sources range from 5 s (original Slingbox, SB100-100) to over 40 s (an M1), and one M1 owner reports no reset at all; what the guest password resets to."
   - "Firmware: image format, signing, and whether any local update path exists."
   - "Wi-Fi on the 500 (and possibly the M1 / M2): how it is provisioned and changed without Sling's setup software."
   - "The schema's variants carry no discovery product-id matcher, so the model is told apart only by DiscoveryReply.product_id read in code; variant notes are prose."

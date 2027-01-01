@@ -30,6 +30,21 @@ implementation contract.
 | UploadPhoto | `POST /api/soap/eyefilm/v1/upload`, `SOAPAction: "urn:UploadPhoto"` | Require multipart parts in order: `SOAPENVELOPE`, `FILENAME`, `INTEGRITYDIGEST`; `FILENAME` is a TAR archive and the digest is 32 lowercase hex characters |
 | MarkLastPhotoInRoll | Base path, matching SOAP action | Close/expire the roll using a capture-selected compatibility response |
 
+For one file, all three calls arrive on one keep-alive connection. Every SOAP
+reply is HTTP 200, including faults:
+
+| Fault | Meaning |
+|---|---|
+| 1001 | No upload key for this card MAC |
+| 1002 | Authentication failure |
+| 1003 | No storage space |
+| 1004 | No MAC in StartSession |
+| 1005 | No client nonce in StartSession |
+
+`transfermode` is a bit field sent as decimal text: `0x2` base, `0x20` video,
+`0x200` RAW. Desktop receivers send 34, or 546 with RAW. Whether a card obeys a
+locally set value is unverified. The YAML lists the full and optional fields.
+
 Match XML elements by local name, not namespace prefix. Bound metadata and
 request sizes; reject DTDs, external entities, duplicate fields, wrong-path
 actions, malformed multipart bodies and replay after roll completion.
@@ -113,12 +128,12 @@ network configuration. X2 and Mobi Pro infrastructure profiles need the owner
 upload key. Read the exact firmware first and use only the qualified direct or
 dump route below; on 5.0020 or an unlisted build, stop rather than attempting a
 generic key write. A historical `O 0x06` mounted-card record may allow listener
-provisioning, but it is not first-party or hardware-verified; the spec does not
-automate it.
+provisioning, but it is not first-party or hardware-verified; the spec records
+its layout and does not automate it.
 
-Mobi direct mode uses SSID `Eye-Fi Card ` (trailing space included) plus the
-last six card-MAC hex digits, WPA2 with the card activation code and DHCP from
-the card. Join that existing network and run the restricted receiver. Listener
+Mobi and X2 direct mode both use SSID `Eye-Fi Card ` (trailing space included)
+plus the last six card-MAC hex digits, WPA2 with the card activation code and
+DHCP from the card. The AP's BSSID starts with `00:18:56`. Join that existing network and run the restricted receiver. Listener
 hints followed by bounded subnet candidates are reported, but the selected
 receiver IP after DHCP is not established; do not scan indefinitely.
 
@@ -184,8 +199,10 @@ at 300 ms intervals and accept only a fresh matching nonzero response. The
 reference Linux utility treats sequence values as native u32/little-endian;
 do not generalize that representation without checking.
 
-Read tokens include MAC `01`, firmware `02`, upload API `04`, transfer mode
-`11`, direct-mode SSID/passphrase `22`/`23`, and timers `24`/`25`. Read the
+Read tokens include MAC `01`, firmware `02`, registration key `03`, upload API
+`04`, product features `0f`, transfer mode `11`, direct-mode SSID/passphrase
+`22`/`23`, timers `24`/`25` and selective marking `27`. The YAML also lists the
+tokens 5.0020 accepts for writing and the known command letters. Read the
 firmware before attempting `0xfd`; existing-key recovery is not generic:
 
 | Firmware / card | Lowercase `o 0xfd` | Recovery boundary |
@@ -193,7 +210,7 @@ firmware before attempting `0xfd`; existing-key recovery is not generic:
 | X2 5.0018 / 5.0019 | Empty | Ordinary reboot saves board data; recover the existing key from the dump |
 | X2 5.2010 / 5.2011 | Returns existing key | Direct read is the preferred route |
 | Mobi Pro 5.3008 | Returns existing key | Direct read works; no dump was obtainable in the reported tests |
-| 4.5166 | Not established | Existing-dump extraction and `?` trigger are static-analysis-derived only; no live 4.x test |
+| X2 4.5166 | Not established | On one card, keys were recovered from existing dumps and one worked for real local uploads ([`eyefi-uploadkey`](https://github.com/attikov/eyefi-uploadkey)); the `?` trigger for a new dump is static analysis only |
 | 5.0020 | No key/read | Uppercase `O 0xfd` is rejected; no generic key write, dump or owner-selected activation route for a truly keyless board |
 
 These are upstream **reported** results, not this project’s hardware
@@ -218,7 +235,7 @@ Use an isolated direct-mode network or trusted segmented LAN. Never expose TCP
 unbounded retention. Set `upsyncallowed=false` for a local-only receiver.
 
 A receiver can reportedly offer `fwversion`, after which the card requests
-`GET /api/firmware/<MAC>`. Signed-image enforcement is reported but untested;
+`GET /api/firmware/<MAC>`, with separators in the MAC. Signed-image enforcement is reported but untested;
 no image, compatibility or recovery claim is made. This is an advanced card-pull
 mechanism, not a generic update command.
 

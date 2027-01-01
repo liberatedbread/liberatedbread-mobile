@@ -1,5 +1,8 @@
 # Sony Smart Tennis Sensor (SSE-TN1) — Structured Note
 # APK source: apkeep (apk-pure); com.sony.smarttennissensor 1.10.0 (final)
+# SUPERSEDED by device-specs/devices/sony-smart-tennis-sensor.yaml (authoritative).
+# The BLE/GATT description below is wrong: the sensor uses Bluetooth Classic
+# RFCOMM, and the UUID is its RFCOMM service. Kept as the dated trail.
 
 device:
   id: sony-smart-tennis-sensor

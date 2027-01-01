@@ -3,14 +3,14 @@
 > **Status**: Spec Available (untested). Assembled from a 2017 community command list and two independent open-source clients; not replayed against hardware here.
 > **Protocol**: WiFi (HTTP GET on TCP 55001, XML-in-query; push stream on the same port; SSDP + UPnP MediaRenderer)
 > **Manufacturer**: Samsung
-> **Manufacturer Status**: Unsupported. The line was discontinued around 2017 and the Multiroom app is no longer developed
+> **Manufacturer Status**: Unsupported. The line was discontinued around 2017 but the Multiroom app is still listed (Android listing updated 2026-01-05, iOS version 4167 released 2026-01-07). Support for every model is not guaranteed
 
 ## Overview
 
 Samsung's pre-SmartThings multiroom audio line: the Shape M3/M5/M7 speakers,
 the Wireless Audio 360 / Radiant360 R1, R1 Lite, R3, R5, R6 and R7, the WAM270
 "Link Mate", and the soundbars that the same *Wireless Audio - Multiroom* app
-drove. The hardware outlived its app because every unit serves an
+drove. The hardware does not depend on that app for control, because every unit serves an
 unauthenticated control API on the LAN. Home Assistant users still run it in
 2026 through the community `samsungwam` integration.
 
@@ -19,9 +19,9 @@ unauthenticated control API on the LAN. Home Assistant users still run it in
 | Property | Value |
 |----------|-------|
 | Models (UPnP `modelName`) | `SPK-WAM1400/1500/3500/5500/6500/7500` (+`…01`): R1 Lite, R1, R3, R5, R6, R7. `SPK-WAM350/550/750` (+`…1`): Shape M3, M5, M7. `SPK-WAM270`: Link Mate. `HW-…`: soundbars |
-| Radio | Wi-Fi, Bluetooth audio input; Ethernet on some units |
+| Radio | Wi-Fi, Bluetooth audio input; Ethernet on the M7 and some other units, not on the R5, R3 or R1 |
 | Category | `speaker` |
-| Companion apps | Wireless Audio - Multiroom (Android `com.samsung.roomspeaker3`, iOS), no longer developed; Home Assistant `samsungwam` (community) |
+| Companion apps | Wireless Audio - Multiroom (Android `com.samsung.roomspeaker3`, iOS `com.samsung.MultiRoom25`), both updated January 2026; an earlier Android app, `com.samsung.roomspeaker`, is off Google Play; Home Assistant `samsungwam` (community) |
 
 The research note that preceded this spec matched the R-series to three-digit
 WAM numbers. pywam's model table, and the 2017 list's "R1 (WAM1500)", show the
@@ -101,23 +101,37 @@ until it is unplugged), EQ and TuneIn presets. Their fragments are in
 | Property | Value |
 |----------|-------|
 | Setup required | Yes (network join) |
-| Method | `wired` (units with Ethernet), `device_ui` (setup button + vendor app), `wps` (historical, to a WAM250 hub only) |
+| Method | `wired` (units with Ethernet), `device_ui` (setup button + vendor app), `wps` (M7, to the home router), `hub_pairing` (historical, SPK ADD to a WAM250 hub) |
 | Passphrase protection | unknown |
 | Confidence | low |
 
-Wi-Fi onboarding has only ever been done by the vendor app, and how it hands
-over the credentials is not documented. On the R-series, holding the SPK ADD /
+Samsung documents Wi-Fi onboarding only through the vendor app, and how the app
+hands over the credentials is not documented. On the R-series, holding the SPK ADD /
 Wi-Fi SETUP button underneath for more than five seconds puts the speaker into
-setup mode. Units keep their network across power cycles.
+setup mode. In that mode the M7 hosts its own access point, `[Samsung] M7`, with
+default PIN `1234567890`. Units keep their network across power cycles.
 
-**Factory reset** (R-series, unverified): unplug, plug back in, then
-immediately hold volume up and volume down on the speaker itself for about six
-seconds. That is Samsung's July 2023 guidance as reported by SamMobile. The
-reset erases the network settings and saved service logins and favourites. The
-Shape and soundbar procedures are not established.
+**WPS** (M7, unverified): choose WPS in the app, press WPS on the router, then
+press the speaker's WPS/Wi-Fi SETUP button for one second. The speaker waits two
+minutes. The manual's app screen implies the M5 works the same way. Whether the
+button works without the app is untested.
+
+**Factory reset** (from Samsung's manuals, unverified):
+
+- R5, R3, R1: hold volume - and volume + on the speaker together for 5 seconds.
+  A July 2023 report of Samsung's guidance unplugs and replugs the speaker
+  first, then holds both for about 6 seconds.
+- M7: hold Internet Radio Preset and Mute for more than 5 seconds until the
+  touch button blinks twice, then hold Internet Radio Preset for more than
+  5 seconds to reboot.
+- WAM250 hub: press a pen tip into the reset hole for 5 seconds until all LEDs
+  flash, replug the hub, then replug the speakers.
+
+The reset erases the network settings and saved service logins and favourites.
+The M3, M5, R1 Lite, R6, R7, WAM270 and soundbar procedures are not established.
 
 **Rebinding to a new network**: no API call is known. Re-run setup mode and the
-vendor app. This is the spec's biggest gap.
+vendor app. This is the spec's biggest gap. WPS on the M7 may avoid the app.
 
 ## Pairing
 

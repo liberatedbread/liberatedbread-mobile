@@ -24,6 +24,11 @@ HTTP REST on port 80 with a short-lived token (`/xled/v1/login` + `/verify`, `X-
   `evenmoresecret!!`, RC4-encrypts the raw challenge, and compares the SHA1
   hex digest. This authenticates the device using public identity; it is not
   client access control.
+- That login is the legacy flow. The vendor's app also has an encrypted mode with
+  its own handshake under `/xled/v2/security/`, which is not documented here. In
+  the `/xled/v1/gestalt` reply, `compatibility_mode` set to `enabled`, or missing,
+  means the legacy flow; `disabled` means the app uses the encrypted one. Whether
+  `/xled/v1/login` still works then is not established.
 - Provisioning requires `/login` + `/verify` and `X-Auth-Token` on
   `POST /xled/v1/network/status`. The legacy complete body is
   `{"mode":1,"station":{"ssid":"<ssid>","encpassword":"<ciphertext>","dhcp":1}}`;

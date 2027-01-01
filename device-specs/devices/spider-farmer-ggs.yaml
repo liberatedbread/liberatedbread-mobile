@@ -29,14 +29,15 @@ device:
     the app's Dart snapshot string table contains the full UUIDs
     000000ff-…/0000ff01-…/0000ff02-… and no "0000ff00" string anywhere —
     vindicating the 0x00FF choice over the cr0ssn0tice README's 0xFF00.
-    The JSON method names getDevSta, setLight, setBlower, getSysSta,
-    getConfigFile, setMode, setOnOff, setDevTimezone, setDevActive and
-    setDevDeactive all appear as app strings. Discovery is app-confirmed
+    The JSON method names getDevSta, setLight, setFan, setBlower,
+    getSysSta, getConfigFile, setMode, setOnOff, setDevTimezone,
+    setDevActive and setDevDeactive all appear as app strings. Discovery is app-confirmed
     as a prefix match: the only name string present is "SF-GGS-" — no
-    "SF-GGS-CB" exact string exists in the app. One discrepancy: the app
-    carries "setFanj", not "setFan" — setFan below stays sourced from the
-    community codebases (hardware-verified there), setFanj is listed with
-    the undocumented methods.
+    "SF-GGS-CB" exact string exists in the app. Correction: an
+    earlier version of this spec said the app carries "setFanj" rather than
+    "setFan". There is no setFanj — that reading ran on into the length
+    byte of the next string in the table. The app's string is setFan,
+    matching the community codebase.
 
     ALSO APP-CONFIRMED (method names present as snapshot strings;
     payload formats NOT recovered — string-table presence only, no Dart
@@ -49,7 +50,7 @@ device:
     - WiFi provisioning over BLE exists: setWifi with a wifiPWD field —
       see setup notes.
     - Undocumented, app-string-only: setConfigFile, getOtaInfo,
-      setConfigField, getAlarmLog, getDeviceInfo, setFanj, and a wider
+      setConfigField, getAlarmLog, getDeviceInfo, and a wider
       family set covering the PS5/PS10 power strips and sensor-hub
       features: setOutlet, setPS5, setPS10, setTemp, setHumi, setCo2,
       setSensorHeating, setTempUnit, setBuzz, setHldMod, setLhtCtl,
@@ -68,7 +69,7 @@ device:
     this spec is largely invalid there — the community advises staying on
     FW <= 3.2 if local BLE matters.
 
-    TELEMETRY (notify on 0xFF01): JSON wrapped in a method envelope —
+    TELEMETRY (notify on 0xFF01, SF-GGS-CB controller only): JSON wrapped in a method envelope —
     {"method":"getDevSta","code":200,"data":{...}} where data is:
     ```
     {"sensor":{"temp":25.4,"humi":55.2,"vpd":1.2},
@@ -78,10 +79,19 @@ device:
     ```
     - temp: temperature in °C
     - humi: relative humidity in %
-    - vpd: vapor pressure deficit
+    - vpd: vapor pressure deficit in kPa
     - fan.level: fan speed level
     - light.level: dimming level (0-100)
     - light.on: light power state (0/1)
+    - fan.natural, light.mode: extra fields parsed by
+      smurfy/esphome-spiderfarmer_ble; the meaning of their values is not
+      recorded
+
+    POWER STRIP TELEMETRY: the SF-GGS-PS5 / SF-GGS-PS10 strips report a
+    different shape, {"psmode":1,"O1":{"on":0,"mode":1},...}, with one "O"
+    key per outlet (community-sourced from smurfy/esphome-spiderfarmer_ble;
+    the meanings of psmode and mode are undocumented). Do not parse a strip
+    with the controller layout above.
 
     COMMANDS (write JSON to 0xFF02):
     - Get status: `{"method":"getDevSta"}`
@@ -99,6 +109,12 @@ device:
     strips and the SF-GGS-LC light controller. Whether a service UUID is
     present in the advertisement is unverified.
     No pairing or bonding required.
+
+    WIRED PERIPHERAL BUS: the fans, sensors and light drivers hang off a
+    separate Modbus RS-485 bus at 115200 baud, implemented by third-party
+    projects (1am/spiderfarmer-ha, 1am/spiderwire). A client there takes the
+    controller's place and drives the peripherals directly; it is not
+    another route to the controller. Reported, not tested by this project.
 
     FRAME HEADER CAVEAT: notifications are reported to carry a structured
     20-byte vendor frame header (per smurfy/esphome-spiderfarmer_ble
@@ -124,7 +140,9 @@ device:
     FW <= 3.2 only (LOW for current encrypted firmware — the FW 3.14
     AES-CBC keys remain unattributable: no key material was found in app
     strings, and recovering them would need Dart disassembly).
-    MEDIUM: write format for fan/brightness/on/off fully confirmed.
+    MEDIUM: setFan and setBlower write formats — they come from one community
+    codebase (cr0ssn0tice's ggs_console.py), with only the method names
+    corroborated by the vendor app.
     Scheduling/timer commands: EXISTENCE app-confirmed (setCustAD,
     setRunDays, setPlant, …) but payload formats undocumented — treat
     individual scheduling payloads as LOW.
@@ -175,7 +193,7 @@ device:
             request:
               protocol: "ble_gatt"
           - action: >
-              Scan for name prefix "SF-GGS-" or 0x00FF service and connect.
+              Scan for name prefix "SF-GGS-" and connect.
             actor: "client"
           - action: >
               Subscribe to notifications on 0xFF01 and buffer/parse JSON.
@@ -183,13 +201,54 @@ device:
     factory_reset:
       confidence: "medium"
       effect: >
-        A BLE factory-reset method exists: setDevReset (app-string-confirmed
-        in the vendor APK; payload format and exact effect unverified —
-        presumed a JSON write {"method":"setDevReset"} to 0xFF02 following
-        the family's verified envelope pattern, not hardware-tested).
+        The controller's "Factory Data Reset" settings entry restores its
+        original factory settings, per the vendor manual. The power strips'
+        CTRL-button hold is documented only as a Bluetooth reset.
         Power-cycling only resets the connection, not the device config.
+      description: >
+        The vendor app also contains a BLE factory-reset method, setDevReset
+        (name present in the app's strings; payload format and exact effect
+        unverified). Try the settings-menu reset first. None of these
+        procedures has been run on hardware by this project.
       procedures:
+        - name: "Factory Data Reset (controller settings menu)"
+          verified: false
+          basis: >
+            Vendor GGS controller operating manual, section 9 "Factory Data
+            Reset". The manual does not give the exact menu path or any
+            confirmation prompt.
+          applies_to: ["SF-GGS-CB"]
+          power_state: "on"
+          steps:
+            - action: >
+                Open the controller's settings and choose "Factory Data
+                Reset".
+              actor: "user"
+              expect: "The controller returns to its original factory settings."
+        - name: "Power strip Bluetooth reset (hold CTRL)"
+          verified: false
+          basis: >
+            Vendor GGS system user manual, CTRL button entry for the AC5 and
+            AC10 power strips. The controller has no CTRL button.
+          description: >
+            Resets Bluetooth on the strip. The manual does not say it clears
+            Wi-Fi details, schedules or other settings, so do not rely on it
+            as a full factory reset.
+          applies_to: ["SF-GGS-PS5", "SF-GGS-PS10"]
+          hold_seconds: 3
+          power_state: "on"
+          indicator: >
+            The socket indicators flash 8 times (sockets 1-5 on the 5-outlet
+            strip, 1-10 on the 10-outlet strip).
+          steps:
+            - action: "Press and hold the strip's CTRL button for 3 seconds."
+              actor: "user"
+              expect: "The socket indicators flash 8 times."
         - name: "BLE reset (app-derived, unverified)"
+          verified: false
+          basis: >
+            Method name found in the vendor app's strings; the payload is
+            presumed from the family's JSON envelope pattern.
           steps:
             - action: >
                 Write {"method":"setDevReset"} to characteristic 0xFF02.
@@ -255,6 +314,9 @@ services:
             setRunDays, setPlant, setConfigFile, getOtaInfo and the wider
             family set listed in device.notes.
           Use write_with_response (GATT write request) for reliability.
+          One community script (cr0ssn0tice's ggs_console.py) writes without
+          response instead; whether the characteristic declares that property
+          is unconfirmed without a GATT dump.
 
 entities:
   - platform: "light"
@@ -283,6 +345,14 @@ entities:
     name: "Fan"
     features: ["speed"]
     state_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+  - platform: "fan"
+    name: "Blower"
+    features: ["speed"]
+    state_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    notes: >
+      `data.blower.level` (0-100) of the getDevSta JSON; same caveat as
+      Temperature. No command_characteristic on purpose: 0xFF02 accepts only
+      the JSON envelope (setBlower), never a bare speed value.
 
 helpful_urls:
   - title: "Spider Farmer GGS controller operating manual (PDF, vendor-hosted)"
@@ -313,7 +383,16 @@ remaining_unknowns:
     entities keep their names so the surface is settled; a consumer on
     FW <= 3.2 reassembles the JSON itself.
   - >
-    The units of the three JSON fields are not pinned down here: community
-    clients show temp as the controller's display unit (C or F, following a
-    device setting) and humi as percent, and vpd in kPa, none of which has
-    been confirmed against a unit by this project.
+    Whether `temp` changes when the device is set to Fahrenheit. A sample
+    published by the cr0ssn0tice project (temp 23.3, humi 37.7, vpd 1.78) is
+    self-consistent only as °C, % and kPa, and the vendor app displays those
+    units, but the app also has a temperature-unit setting and nobody has
+    recorded the JSON with it on °F. Not checked on hardware by this project.
+  - >
+    The vendor app also shows CO2 (ppm), soil temperature (°C), soil water
+    content (%), soil EC (mS/cm) and PPFD. Which telemetry keys carry them
+    is not established.
+  - >
+    The vendor app's auto-mode blower speed slider spans 25-100 %, while the
+    community client sends setBlower levels of 0-100. What the blower does
+    with a level between 1 and 24 is unknown.

@@ -23,14 +23,25 @@ device:
     also reskinned as duoCo Strip, EasyLinkLED and others). They speak the
     same BLE protocol to the same controllers; the per-app differences are
     the advertised-name filter and a few variant commands, called out below.
-    These are ADDRESSABLE-PIXEL strips (dream-color / "symphony" segments,
-    241 built-in effects, per-segment pixel count) — do not confuse them
-    with the sibling PWM (single-color) ELK-BLEDOM protocol in
-    elk-bledom-led-strip.yaml, which shares characteristic 0xFFF3 and the
-    7E…EF envelope but uses byte[1] as a sequence number and notifies
-    state on 0xFFF4. The pixel platform documented here has NO notify
-    characteristic: 0xFFF3 is write + read only, and state is pulled by
-    reading 0xFFF3.
+
+    PIXEL FEATURES ARE MELK- ONLY. The addressable-pixel controls (pixel
+    count 0x21, scenes 0x31, the 241-entry effect table) exist in the
+    duoCo StripX and Magic Lantern builds, i.e. for MELK- names. The Lotus
+    Lantern build has none of them: it offers 29 whole-strip effects
+    (static, jump, cross-fade, gradual, strobe) through its own effect
+    frame, so its ELK- / ELK~ / XSL- / "LED LIGHT STRIP" devices are not
+    shown to be addressable. An earlier version of this spec attributed the
+    pixel opcodes to all three apps; that was wrong.
+
+    NAME OVERLAP WITH SIBLING SPECS: ELK and MELK names are also claimed by
+    elk-bledom-led-strip.yaml and lotuslamp-x.yaml, so a name match alone
+    does not pick a spec. The ELK- command set here is close to the PWM
+    set in elk-bledom-led-strip.yaml, which shares characteristic 0xFFF3
+    and the 7E…EF envelope but treats byte[1] as a sequence number and
+    receives state on 0xFFF4. The vendor apps covered here never enable
+    notifications and pull state by reading 0xFFF3; whether 0xFFF4 exists
+    on these devices is unverified, so its presence or absence is not a
+    proven way to tell the families apart.
 
     FRAMING: every command is a fixed 9-byte frame written to 0xFFF3:
       [0] 0x7E header
@@ -77,11 +88,13 @@ device:
       ELK-*    encrypted-variant devices (see ENCRYPTED VARIANT below).
       Name containing "INTRO" flips the power-on payload byte from 0x01
                to 0xFF.
+    The Magic Lantern build also defines a MELK_ broadcast/mesh name,
+    unused in that build; the MELK prefix matches it.
     A CLK- filter constant exists in the apps but is unused (likely a
     sibling clock product on the same firmware).
 
     TIMER READBACK: to query a timer, write a query frame
-    7E 08 82 FF FF FF mode weeks EF and then READ 0xFFF3. Valid replies:
+    7E 08 82 FF FF FF mode 00 EF and then READ 0xFFF3. Valid replies:
     7E 08 82 H M S mode weeks EF (weeks bit7 = timer enabled, low 7 bits
     = weekday mask; mode 0 = on-alarm, 1 = off-alarm) and
     7E 07 83 … FF EF for the system-time readback. Replies arrive via
@@ -100,6 +113,16 @@ device:
     on an 80 ms scheduler, heartbeat every 12 ticks, command adverts
     repeated 10x.
 
+    RELAY TIMER REPORT: ELK_* relay devices report their timers in their
+    own adverts, not through 0xFFF3 (GATT devices answer with the 0x82
+    frame above). The embedded 9-byte frame carries opcode 0x85 in byte
+    [2], and there is NO 0xEF trailer in it — bytes [3..8] are all data:
+    [3] on-alarm hour, [4] on-alarm minute, [5] on-alarm weekdays,
+    [6] off-alarm hour, [7] off-alarm minute, [8] off-alarm weekdays.
+    Each field is one uint8; bit7 of a weekdays byte = that alarm enabled,
+    low 7 bits = weekday mask. No seconds are sent (the app assumes 0).
+    From static analysis of the Lotus Lantern build.
+
     ENCRYPTED VARIANT (ELK-* names): for devices whose advertised name
     contains "ELK-*", the apps wrap the 9-byte frame in a 21-byte
     AA…55-framed obfuscation layer (applied only for opcodes 0x01, 0x03,
@@ -113,8 +136,8 @@ device:
     Whether responses from these devices also require the wrapper needs
     dynamic verification.
 
-    EFFECT MODE TABLE (opcode 0x03 mode command, 241 entries incl. "Auto
-    Play" = 0; groups 0-7 use the mode command, group 8 uses the scene
+    EFFECT MODE TABLE (MELK- builds only; opcode 0x03 mode command, 241
+    entries incl. "Auto Play" = 0; groups 0-7 use the mode command, group 8 uses the scene
     opcode 0x31 and is hidden unless the name is MELK-OC/-OT):
       group0 "Basic" (47): 0 Auto Play, 1 Magic Forward, 2 Magic Back,
         193 7C Jump, 194 R-G-B Jump, 195 Y-C-P Jump, 196 7C Strobe,
@@ -149,11 +172,15 @@ device:
     derived from a 2001-01-01 epoch), laser-lamp commands (mode
     7E 05 03 m 08 FF FF FF EF, speed 7E 04 02 s 04 FF FF FF EF, on/off
     7E 05 05 01 v FF FF 10 EF), the RGBW channel-mask command, the INTRO
-    power special-case, and the ELK-* encrypted-device layer. Its
-    dynamic-mode frame ORs the mode index with 0x80
-    (7E 05 03 (mode+0x80) 03 FF FF 00 EF) where duoCo StripX sends the
-    bare index with byte[4]=0x06 — both opcode 0x03; treat the duoCo form
-    as primary and the 0x80 variant as MEDIUM confidence needing capture.
+    power special-case, and the ELK-* encrypted-device layer. The
+    effect frame depends on the build, both opcode 0x03: MELK- names
+    (duoCo StripX / Magic Lantern) take the bare table code with
+    byte[4]=0x06 (set_effect_mode); the Lotus Lantern names (ELK-, ELK~,
+    XSL-, "LED LIGHT STRIP") take 0x80 + an index into a separate
+    29-effect list with byte[4]=0x03 (set_effect_mode_elk), the same mode
+    codes as set_mode in elk-bledom-led-strip.yaml. The mic EQ frame
+    differs too: byte[1] is 0x07 with eq 0-7 in the MELK- builds, 0x05
+    with eq 0-3 in Lotus Lantern (7E 05 03 (eq+0x80) 04 FF FF 00 EF).
     Lotus Lantern's CCT payload range reads 0-255 in code vs duoCo's
     0-100 UI scale; firmware clamping unknown.
 
@@ -166,13 +193,15 @@ device:
     replacement client needs none of it.
 
     CONFIDENCE: HIGH for service/characteristic UUIDs, the 9-byte frame
-    layout, no-checksum/no-crypto on GATT writes, the write+read/no-notify
-    model, the connect probe + time-push sequence, the name filters and
+    layout, no-checksum/no-crypto on GATT writes, the apps' write+read
+    polling model, the connect probe + time-push sequence, the name filters and
     model-variant gating, the core opcode set (power 04, brightness 01,
-    speed 02, mode 03, color 05, scene 0x31, pin order 0x81, pixel count
-    0x21, timer 0x82/0x83 with readback), the relay-advert format and the
-    existence/structure of the ELK-* encryption layer — all read directly
-    from the decompiled command builders in all three apps. MEDIUM for
+    speed 02, mode 03, color 05, pin order 0x81, timer 0x82/0x83 with
+    readback), the relay-advert format and the existence/structure of the
+    ELK-* encryption layer — read directly from the apps' decompiled
+    command builders. Scene 0x31 and pixel count 0x21 were read from two
+    of the three (duoCo StripX and Magic Lantern); Lotus Lantern has
+    neither. MEDIUM for
     exact payload ranges the firmware accepts (brightness/speed 0-100 are
     UI-side clamps), byte[7] semantics, the 0x80-ORed Lotus mode frame,
     CCT range, countdown timestamp math, and whether ELK-* devices wrap
@@ -182,7 +211,11 @@ device:
     local_name_prefixes: ["MELK", "ELK", "XSL", "LED LIGHT STRIP"]
     notes: >
       Match a documented name prefix, then confirm the characteristic
-      layout. The shared FFF0 service is not an identity signal.
+      layout. The shared FFF0 service is not an identity signal. ELK and
+      MELK names are also claimed by elk-bledom-led-strip.yaml and
+      lotuslamp-x.yaml, and the presence or absence of 0xFFF4 is not a
+      proven discriminator, so let the user choose when more than one
+      spec matches.
   discovery:
     methods:
       - type: "ble_scan"
@@ -239,8 +272,12 @@ device:
         No credential state to clear — nothing on the device binds it to
         a phone or network. Power-cycling drops the current connection,
         which is also the remedy for the common failure mode of the
-        single link being held by another central. Timers and the system
-        clock persist on-device until overwritten.
+        single link being held by another central. Timers are stored on
+        the device, but the vendor FAQ (Magic Lantern, MELK- devices)
+        says they are invalid after a power-off/on and must be set again.
+        The clock is presumably lost too (inferred, not stated), so push
+        the time after connecting and re-send timers after a power loss.
+        Vendor-documented, not hardware-tested.
       procedures:
         - name: "Power cycle"
           steps:
@@ -252,7 +289,9 @@ device:
       requires_factory_reset: false
       notes: >
         Nothing binds the device to an owner, so switching controllers is
-        just connecting from the new one. If the old phone keeps
+        just connecting from the new one. The vendor FAQ (Magic Lantern)
+        says a device can be controlled by only one phone at a time:
+        disconnect the first phone before using another. If the old phone keeps
         reconnecting and holding the link, remove the device from its OS
         Bluetooth list as well.
     credentials:
@@ -278,17 +317,19 @@ device:
         Addressable-pixel models. Name suffix gates features: OC/OT =
         scene tab, *CT* = CCT, *W* = white channel, DYDS = extra scene
         156, OE/OB/TX = no external mic, TX = remote/transmitter.
-    - model: "ELK- pixel strip (Lotus Lantern)"
+    - model: "ELK- LED strip (Lotus Lantern)"
       identification:
         local_name_prefix: "ELK-"
       notes: >
-        Lotus Lantern's primary filter. Same protocol; adds countdown
+        Lotus Lantern's primary filter. Same framing, but no pixel count,
+        scene or 241-entry effect controls in that app: effects use
+        set_effect_mode_elk (29 whole-strip effects). Adds countdown
         (0x76) and laser-lamp commands on some models. Names containing
         "INTRO" flip the power-on payload byte to 0xFF.
-    - model: "ELK~ pixel strip (wavy-name revision)"
+    - model: "ELK~ LED strip (wavy-name revision)"
       identification:
         local_name_prefix: "ELK~"
-    - model: "XSL- pixel strip ('new strength')"
+    - model: "XSL- LED strip ('new strength')"
       identification:
         local_name_prefix: "XSL-"
     - model: "LED LIGHT STRIP"
@@ -316,9 +357,9 @@ services:
     name: "wl.smartled Pixel Strip Service"
     notes: >
       Single service, single characteristic 0xFFF3 used for both writes
-      (all commands) and reads (connection probe + timer readback). NO
-      notify/indicate characteristic exists on this platform — state is
-      polled. All frames are 9 bytes: [0x7E][per-command size 0x04-0x08]
+      (all commands) and reads (connection probe + timer readback). The
+      vendor apps never enable notifications and poll state instead;
+      whether 0xFFF4 exists on these devices is unverified. All frames are 9 bytes: [0x7E][per-command size 0x04-0x08]
       [opcode][4 payload bytes, 0xFF pad][flag][0xEF]. No checksum.
     characteristics:
       - uuid: "0000fff3-0000-1000-8000-00805f9b34fb"
@@ -330,14 +371,14 @@ services:
           characteristic is READ for the post-connect probe and for
           timer/system-time readback after a query_timer frame; replies
           match 7E 08 82 H M S mode weeks EF (timer) or 7E 07 83 … FF EF
-          (system time). Notifications are not supported/used. Keep
+          (system time). The vendor apps never enable notifications. Keep
           byte[1] and byte[7] exactly as shown per command — they are
           fixed routing constants, not computed fields.
         commands:
           power_on:
             description: >
               Turn the light on (opcode 0x04). On devices whose name
-              contains "INTRO" the two 0x01 payload bytes become 0xFF.
+              contains "INTRO" byte [3] becomes 0xFF; byte [5] stays 0x01.
             value: [0x7E, 0x04, 0x04, 0x01, 0x00, 0x01, 0xFF, 0x00, 0xEF]
           power_off:
             description: "Turn the light off (all-zero payload)."
@@ -365,17 +406,46 @@ services:
             description: >
               Select a built-in dynamic effect (opcode 0x03) by mode code
               from the 241-entry table in device.notes (0 = Auto Play,
-              groups 0-7). Note: the Lotus Lantern build ORs the mode
-              index with 0x80 and uses byte[4]=0x03 instead of 0x06 —
-              MEDIUM confidence, prefer this bare-index form.
+              groups 0-7). For MELK- names (duoCo StripX / Magic Lantern
+              builds); ELK-, ELK~, XSL- and "LED LIGHT STRIP" names use
+              set_effect_mode_elk instead.
             template: [0x7E, 0x05, 0x03, "{mode}", 0x06, 0xFF, 0xFF, 0x00, 0xEF]
             parameters:
               mode: { type: "uint8", min: 0, max: 212 }
+          set_effect_mode_elk:
+            description: >
+              Select one of 29 whole-strip effects (opcode 0x03, byte[4]
+              = 0x03) on ELK-, ELK~, XSL- and "LED LIGHT STRIP" names —
+              the only effect frame the Lotus Lantern build sends. mode =
+              0x80 + index into the effect list, 0x80-0x9C; these are not
+              codes from the 241-entry MELK- table. Same mode codes as
+              set_mode in elk-bledom-led-strip.yaml. From static
+              analysis, not hardware-tested.
+            verification: "reported"
+            template: [0x7E, 0x05, 0x03, "{mode}", 0x03, 0xFF, 0xFF, 0x00, 0xEF]
+            parameters:
+              mode:
+                type: "uint8"
+                min: 128
+                max: 156
+                labels: ["static red", "static blue", "static green",
+                         "static cyan", "static yellow", "static purple",
+                         "static white", "3-color jump", "7-color jump",
+                         "3-color cross-fade", "7-color cross-fade",
+                         "red gradual", "green gradual", "blue gradual",
+                         "yellow gradual", "cyan gradual",
+                         "purple gradual", "white gradual",
+                         "red/green cross-fade", "red/blue cross-fade",
+                         "green/blue cross-fade", "7-color strobe",
+                         "red strobe", "green strobe", "blue strobe",
+                         "yellow strobe", "cyan strobe", "purple strobe",
+                         "white strobe"]
           set_scene:
             description: >
               Select a built-in scene (opcode 0x31), codes 1-28 from the
               group-8 table in device.notes; 156 = "Big Bang" on MELK-DYDS
-              models. Scene tab is only exposed on MELK-OC / MELK-OT
+              models. MELK- (duoCo StripX / Magic Lantern) builds only,
+              and the scene tab is only exposed on MELK-OC / MELK-OT
               devices.
             template: [0x7E, 0x05, 0x31, "{scene}", 0x07, 0xFF, 0xFF, 0x01, 0xEF]
             parameters:
@@ -445,7 +515,12 @@ services:
             description: >
               External-mic EQ mode (opcode 0x03 with the 0x80 bit set):
               eq_code = eq + 0x80 where eq 0-7 covers the ENERGIC /
-              RHYTHM / SPECTRUM / ROLLING families (x2).
+              RHYTHM / SPECTRUM / ROLLING families (x2). This is the
+              MELK- (duoCo StripX / Magic Lantern) form. The Lotus Lantern
+              build (ELK-, ELK~, XSL-, "LED LIGHT STRIP") sends byte[1] =
+              0x05 instead of 0x07 and only eq 0-3 (classic, soft,
+              dynamic, disco), i.e. 7E 05 03 (eq+0x80) 04 FF FF 00 EF with
+              eq_code 0x80-0x83.
             template: [0x7E, 0x07, 0x03, "{eq_code}", 0x04, 0xFF, 0xFF, 0x00, 0xEF]
             parameters:
               eq_code: { type: "uint8", min: 128, max: 135 }
@@ -463,7 +538,8 @@ services:
             description: >
               Set the total pixel/segment count ("symphony point count",
               opcode 0x21) as a 16-bit LITTLE-ENDIAN value (lo byte
-              first). Range limits unknown — MEDIUM, verify on hardware.
+              first). MELK- (duoCo StripX / Magic Lantern) builds only.
+              Range limits unknown — MEDIUM, verify on hardware.
             template: [0x7E, 0x07, 0x21, "{count_lo}", "{count_hi}", 0x00, 0xFF, 0x00, 0xEF]
             parameters:
               count_lo: { type: "uint8", min: 0, max: 255 }
@@ -493,11 +569,12 @@ services:
               weekdays: { type: "uint8" }
           query_timer:
             description: >
-              Query a timer: write this frame with payload 0xFF, then
+              Query a timer: write this frame with H, M and S = 0xFF and
+              the weekdays byte 0x00 (as the vendor apps send it), then
               READ characteristic 0xFFF3. The reply validates as
               7E 08 82 H M S mode weekdays EF (bit7 of weekdays = timer
               enabled). mode selects which alarm to query (0/1).
-            template: [0x7E, 0x08, 0x82, 0xFF, 0xFF, 0xFF, "{mode}", 0xFF, 0xEF]
+            template: [0x7E, 0x08, 0x82, 0xFF, 0xFF, 0xFF, "{mode}", 0x00, 0xEF]
             parameters:
               mode: { type: "uint8", min: 0, max: 1, labels: ["on-alarm", "off-alarm"] }
           set_countdown:
@@ -535,7 +612,7 @@ helpful_urls:
     description: "The wl.smartled channel build; adds the ELK-/XSL-/LED LIGHT STRIP name filters, countdown and laser commands, and the ELK-* encrypted-device layer."
   - title: "Magic Lantern on Google Play"
     url: "https://play.google.com/store/apps/details?id=wl.smartled.rgb"
-    description: "Third channel build of the same codebase; MELK- filter only. A spec written for Lotus Lantern's BLE protocol applies with the advertised-name prefix changed."
+    description: "Third channel build of the same codebase; MELK- filter only, with the same pixel count, scene and effect-table commands as duoCo StripX."
   - title: "dave-code-ruiz/elkbledom (HACS)"
     url: "https://github.com/dave-code-ruiz/elkbledom"
     description: "Actively maintained Home Assistant component for the SIBLING PWM (ELK-BLEDOM) protocol — same 0xFFF0/0xFFF3 service and 7E…EF envelope but sequence-number framing and 0xFFF4 notify. Useful family context; its command set is NOT the pixel protocol documented here."

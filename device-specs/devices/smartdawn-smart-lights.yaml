@@ -56,23 +56,43 @@ device:
     http://file.daniaokeji.com/download/SmartDawn.apk).
 
     DISCOVERY: advertised local name is 6-8 chars starting with "DN"
-    (app-side filter, case-insensitive). The custom service UUID
-    00000074-1972-1925-3022-077119514e44 is what the official app's scan
-    filter names, but the JY25CUT curtain controller tested live
-    (2026-08-08, unit "DN0B88") does NOT include it in its advertisement —
-    the ADV carries only the local name and a manufacturer-data record
-    (company id 0x61ea + 12 payload bytes, observed
-    03 e8 00 64 14 14 00 00 72 74 00 00: fw_ver, factory id, product
-    type, width, height, group, vendor, run-mode/leader flags). Scan
-    matching must therefore key on the name prefix (and optionally the
-    manufacturer data); the service UUID is confirmed from the GATT table
-    after connecting.
+    (app-side filter, case-insensitive; the sibling apps are looser — the
+    legacy SmartPixel app also accepts "XL", SuperPix any name of 6 or more
+    characters). The official app does not filter on the service UUID: it
+    scans unfiltered and accepts a device by its name plus vendor id 0x7274
+    in the manufacturer record (app-derived). The JY25CUT curtain controller
+    tested live (2026-08-08, unit "DN0B88") does NOT advertise the custom
+    service UUID 00000074-1972-1925-3022-077119514e44 — the ADV carries
+    only the local name and a manufacturer-data record: two bytes in the
+    company-id position, then 12 payload bytes, observed
+    03 e8 00 64 14 14 00 00 72 74 00 00. Those are, by payload offset and
+    all big-endian: 0-1 factory id u16 (1000), 2-3 product type u16 (100),
+    4 width u8 (20), 5 height u8 (20), 6-7 group u16 (0), 8-9 vendor u16
+    (0x7274), 10 run-mode (low nibble) / leader flag (high nibble == 1) u8,
+    11 pad u8. The bytes are as captured on DN0B88; the field names come
+    from the app.
 
-    WIFI VARIANTS: Daniao's platform also supports Wi-Fi control — same DDP
-    framing over UDP port 4048, device presence announcements to app UDP
-    port 14040, and AP-mode provisioning (controller AP "DN??????",
-    password "00000000"; or phone hotspot named i5g*/I5G* with password
-    "00000000"). Whether shipping SmartDawn-branded SKUs enable Wi-Fi is
+    The two company-id bytes are EA 61 on air, which a BLE stack reports as
+    company id 0x61EA. Read big-endian, as the app reads them, they are
+    60001 — exactly the firmware version string this unit reports in its
+    DeviceInfo push. So this is probably the firmware version and not a
+    company id, and it may change with a firmware update: do NOT match on
+    0x61EA. (Seen on one unit at one firmware version.) Scan matching should
+    key on the "DN" name prefix, with payload bytes 8-9 == 72 74 as the
+    stronger check beside it; the service UUID is confirmed from the GATT
+    table after connecting.
+
+    WIFI VARIANTS (app-derived, low confidence for any SmartDawn SKU):
+    Daniao's platform also has a LEGACY Wi-Fi path — same DDP framing over
+    UDP port 4048, device presence announcements to app UDP port 14040, and
+    AP-mode provisioning (controller AP "DN??????", password "00000000"; or
+    phone hotspot named i5g*/I5G* with password "00000000"). The UDP code
+    still ships in the current SmartDawn and SuperPix apps but is never
+    started. In AP mode the legacy app sent the credentials as
+    HTTP GET /wifiset?pin=<password>&ssid=<ssid> to port 8080 on the
+    controller's own AP address. The SmartDawn app can instead send them
+    over BLE, mt=2202 with SimpleMessage {s1: ssid, s2: password}, but only
+    from a developer settings page. Whether shipping SmartDawn-branded SKUs enable Wi-Fi is
     unverified; the curtain lights are BLE-per-listing.
 
     CONFIDENCE: HIGH for discovery, GATT layout, fragment framing,
@@ -137,9 +157,11 @@ device:
       payload MTU = negotiated - 3, fallback 20), then optionally send a
       time sync (M_TIME_SYNC, mt=2504) — the official app always does, but
       live testing (2026-08-08) confirmed power commands work without it.
-      No pairing, bonding, or authentication on the command path — auth
-      message types exist but serve cloud/sharing flows; the whole flow was
-      exercised on JY25CUT curtain hardware over BlueZ. Wi-Fi SKUs (if any
+      No pairing or bonding, and no authentication on a unit in its default
+      open state; the whole flow was exercised on such a unit (JY25CUT
+      curtain hardware over BlueZ). An owner can set a device password in
+      the app, after which it logs in first — see the pairing notes
+      (app-derived). Wi-Fi SKUs (if any
       ship under SmartDawn) would use the AP-mode flow in the notes above
       (low confidence for this brand).
     methods:
@@ -198,11 +220,20 @@ device:
     security_mode: "none"
     bonding: "none"
     notes: >
-      No pairing, bonding or authentication exists on the command path. The
-      protocol does define auth message types, but they serve the vendor's
-      cloud and sharing flows rather than local control — a client that goes
-      looking for a local handshake to implement will find one that is never
-      required of it. There is no bonding state on the device to clear.
+      No BLE pairing or bonding exists, and there is no bonding state on the
+      device to clear. Units are open by default: an open unit takes commands
+      with no login (verified live).
+
+      DEVICE PASSWORD (app-derived, not exercised on hardware): an owner can
+      set a 4-16 character password, which is a lock on the device itself and
+      not a cloud or sharing feature. DeviceInfo (mt=2103) then has security
+      (field 13) nonzero and login (field 14) zero, and the app sends mt=2101
+      SimpleMessage {s1: password}. mt=2102 SimpleMessage {s1: old, s2: new}
+      sets or changes it: s1 is empty when first setting one, the app allows
+      an empty s2 when changing one, and a reply with i1 == 1 means the old
+      password was wrong. How a locked unit treats commands sent before the
+      login is untested. Both fields were absent (zero) in the pushes
+      captured from the open DN0B88 unit.
     enter_pairing_mode:
       required: false
   variants:
@@ -250,7 +281,10 @@ features:
     # default the canvas to it before connecting instead of guessing (a 16×16
     # default on a 20×20 curtain leaves the outer strands unwritten -> they hold
     # stale colour). Offsets index the manufacturer-data VALUE (bytes after the
-    # 2-byte company id, as BlueZ reports it). DN0B88 advertises company 0x61EA
+    # 2-byte company id, as BlueZ reports it). CAUTION: 0x61EA is probably not a
+    # company id but firmware version 60001 byte-swapped, so it may differ on
+    # other firmware — do not identify a device by it (see the DISCOVERY note).
+    # DN0B88 advertises company 0x61EA
     # with `03 e8 00 64 14 14 00 00 72 74 00 00` -> width=byte[4]=0x14,
     # height=byte[5]=0x14 = 20×20 (from the app's manufacturer-data parser;
     # see research-notes).
@@ -382,26 +416,30 @@ features:
           from that url. Whether the controller verifies a signature is not
           established.
       enter:
-        how: "unknown"
+        how: "in_place"
         notes: >
-          The update runs on the Uploader characteristic (27923001-…) with
-          three message types: start update (mt=2912), firmware packet
-          (mt=2913) and end update (mt=2914). Which header carries them on
-          that characteristic, their payloads, and whether the controller
-          reboots into a loader or receives the image in place are not
-          established, so no entry command is declared.
+          The running controller takes the image over the Uploader
+          characteristic (27923001-…) exactly like a stored upload: same
+          START and DATA packets, 500-byte frames, CRC8, and
+          mt=2931/2933/2934 replies on DDP Notify (see that characteristic's
+          notes). Only the UploadRequest differs: type = 5, with no path and
+          no cid. About 1 s after M_UPLOAD_COMPLETE reports success the app
+          sends M_REBOOT (mt=2599). The dedicated firmware message types
+          (start mt=2912, packet mt=2913, end mt=2914) are defined but the
+          current app never uses them.
       dfu_mode:
         notes: "How the controller advertises during or after an update is not established."
       recovery:
         interrupted: "unknown"
       verification: "reported"
       notes: >
-        App-derived (message-type numbers and the OTA endpoint from the app),
-        not hardware-verified. The Uploader characteristic also carries
+        App-derived (the upload flow and the OTA endpoint are read from the
+        app), not hardware-verified. The Uploader characteristic also carries
         stored effect/animation uploads (see the stored_upload feature), so
         it is not update-only and dfu.services is omitted: the Daniao DDP
         service is the device's whole control surface. A generic client must
-        never write mt 2912-2914 to it.
+        never start an upload with UploadRequest.type 5 (nor send
+        mt 2912-2914).
 
 keep_alive:
   - characteristic: "02020074-1972-1925-3022-077119514e44"
@@ -415,8 +453,10 @@ services:
     notes: >
       Single custom GATT service carrying the whole protocol. Two logical
       channels: DDP (commands, DNX extended packets) and BIN (bulk/file
-      data such as effect, animation, layout and firmware uploads), plus an
-      uploader characteristic used in the firmware-update flow.
+      data such as effect, animation and layout uploads), plus an uploader
+      characteristic used for stored designs and firmware updates. The table
+      was read from the app and matches the service discovery in two
+      captures of DN0B88.
 
       BLE FRAGMENT FRAMING (both channels): each logical packet is split
       into writes of at most the negotiated payload MTU (app requests ATT
@@ -428,8 +468,10 @@ services:
       channel it identifies the buffer type — 1=TUTU_DOODLE (live doodle/
       photo pixels), 2=TUTU_ERASE, 4=TUTU_RESTORE (full-canvas redraw),
       16=MUSIC_BIN — read from the H5 bundle's buffer-type enum and the
-      native BLE helper's bin-data sender. Writes use WRITE_TYPE_NO_RESPONSE
-      (the native BLE helper sets write type 2 on the DDP writer).
+      native BLE helper's bin-data sender. DDP commands use
+      write-with-response: the app sets Android write type 2, and the
+      captures show only ATT Write Requests on DDP Write and on the
+      Uploader. The BIN keep-alive goes out as write-without-response.
 
       EXTENDED (DNX) PACKET — the command format, 20-byte header:
       [0]=0xF0 (flag nibble 0xF, version 0), [1]=0x04 (from-role; app
@@ -738,8 +780,9 @@ services:
               ts: { type: "uint8", default: 0 }
           time_sync:
             description: >
-              Sync device clock right after connect. M_TIME_SYNC (mt=2504)
-              with TimeSync protobuf {offset, time, dst}.
+              Sync device clock. M_TIME_SYNC (mt=2504) with TimeSync protobuf
+              {offset, time, dst}. The app sends it about 5 s after connect;
+              other commands are sent and accepted before it.
             template: [0xF0, 0x04, "{sn}", "{len}", 0x09, 0xC8, "{cid}", "{osn}", 0x00, "{ts}", 0x00, 0x00, 0x00, 0x00, "{payload}"]
             parameters:
               sn: { type: "uint16", endianness: "big", auto: "sequence", description: "message sequence; encoder-filled (a constant 0 was accepted on hardware)" }
@@ -897,11 +940,20 @@ services:
         notes: >
           Command responses and state pushes, reassembled with the same
           4-byte fragment header. Notable inbound messages:
-          M_DEVICE_INFO_NOTIFY (mt=2103, DeviceInfo protobuf with hardware,
-          ports, capacity, colorOrder, chipType, fwVer, effects,
-          productType, width, height), M_POWER_STATUS_NOTIFY (mt=2105),
-          M_PLAY_INFO_NOTIFY (mt=2610), M_PLAY_PROGRESS_NOTIFY (mt=2630),
-          M_NOTIFY_TWINKLE (mt=2597).
+          M_DEVICE_INFO_NOTIFY (mt=2103, DeviceInfo protobuf, below),
+          M_POWER_STATUS_NOTIFY (mt=2105), M_PLAY_INFO_NOTIFY (mt=2610),
+          M_PLAY_PROGRESS_NOTIFY (mt=2630), M_NOTIFY_TWINKLE (mt=2597).
+
+          DeviceInfo protobuf field numbers: localIP=1 (string), type=2,
+          mf=3 (factory id), fv=4 (firmware version, a string such as
+          "60001"), ftag=5 (string), freemem=6, powerstate=7, width=8,
+          height=9, name=12 (string), security=13, login=14, mode=16,
+          duration=20, chipType=21, brightness=26, effnum=28, devid=29
+          (string), mac=30 (bytes), powerlimit=32; the rest are varint
+          integers. Fields 12, 13, 14, 16 and 21 were not present in the
+          pushes captured from DN0B88, so they rest on the app's bundled
+          schema alone; the others were decoded from those captures. An
+          absent field means zero or empty (proto3).
 
       - uuid: "02020074-1972-1925-3022-077119514e44"
         name: "BIN Write"
@@ -990,7 +1042,8 @@ services:
             1. START packet (write here) = 8-byte header
                [id u8][packetnum u16 BE][0x11][0xFF][packetnum u16 BE]
                [crc8 over the WHOLE packet] followed by an UploadRequest
-               protobuf {id=1, type=2 (0=effect .eff, 3=animation), size=3,
+               protobuf {id=1, type=2 (0=effect .eff, 3=microapp i.e. stored
+               picture/text/animation, 5=firmware, 6=LED layout), size=3,
                offset=4 (0), packetnum=5=ceil(size/500), framesize=6 (500),
                crc8=7 (0), path=8 (omitted for animations), cid=9}.
             2. Device -> DDP Notify M_UPLOAD_START_RESPONSE (mt=2931),
@@ -1012,10 +1065,12 @@ services:
           scopes (whole-packet for START, payload-only for DATA), both verified
           on the wire.
 
-          FIRMWARE OTA uses the same channel, with three message types:
-          start update (mt=2912), firmware packet (mt=2913) and end update
-          (mt=2914). Their framing and payloads are not established; see the
-          firmware_update feature. Firmware binaries are fetched from
+          FIRMWARE OTA (app-derived, not hardware-verified) is the same
+          upload flow with UploadRequest type=5 and no path or cid, followed
+          about 1 s after M_UPLOAD_COMPLETE by M_REBOOT (2599); see the
+          firmware_update feature. The dedicated message types mt 2912-2914
+          are defined but unused by the current app. Firmware binaries are
+          fetched from
           https://daniaokeji.com/led/ota?<product,fw,...> which returns
           {code, fw:{version, desc, date, url}}.
 

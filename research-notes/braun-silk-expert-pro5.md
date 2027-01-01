@@ -1,8 +1,12 @@
-# Braun Silk-expert Pro 5 (IPL) — Research Notes
+# Braun Skin i-expert (PL7xxx) (IPL) — Research Notes
+
+> File stem historical. The connected product is the Braun Skin i-expert
+> (PL7xxx, Type 6036); the app lists the Silk-expert Pro 5 (PL5xxx) as a
+> non-connected product, so this protocol is not the Pro 5's.
 
 ## What This Is
 
-The Braun Silk-expert Pro 5 (PL5xxx) is a mains-powered IPL hair-removal
+The Braun Skin i-expert (PL7xxx) is a mains-powered IPL hair-removal
 device with BLE (and, on some SKUs, Wi-Fi). Companion app: **Braun IPL**
 (`com.pg.grooming.braun.ipl`), analyzed at version **3.3.3 (versionCode
 7067)**, sha256 of base APK
@@ -23,8 +27,9 @@ link) is expected.
 - Discovery: no scan filter; the app parses the **manufacturer-data AD
   structure** (`0xFF`) from scan records: bytes 2–3 = company ID
   little-endian (P&G = `0x00DC`), byte 4 = BLE protocol version (`0x65` seen),
-  byte 5 = device type; accepted type **`0x61`** (the Silk-expert Pro 5
-  generation).
+  byte 5 = device type; accepted type **`0x61`** (the only type the app
+  accepts; taken to be the Skin i-expert, its only connected product; not
+  seen on air).
 - Connect with autoConnect=false, negotiate **MTU 515**, then subscribe to
   Status/Push/Raw notifications and Read indications. App explicitly bonds
   (`BOND_BONDED` tracked; device has a `BONDING` operation state).
@@ -124,5 +129,5 @@ device**, 0x1005–0x1007 = OTA lifecycle, 0x1001/0x1002 = standby/sleep.
 
 - Whether GATT characteristics actually require an encrypted (bonded) link —
   inferred from explicit bonding + BONDING state; confirm with HCI snoop.
-- Which PL5xxx SKUs have Wi-Fi vs BLE-only.
+- Which PL7xxx SKUs, if any, have Wi-Fi vs BLE-only.
 - Raw FlatBuffers schema details (schema not extracted; parse code exists).

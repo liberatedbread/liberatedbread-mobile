@@ -29,8 +29,17 @@ device:
     interval, bits5-7 = BTHome version (0b010 = v2). Example 0x40 = v2,
     unencrypted, regular interval. The payload is a sequence of object records,
     each = 1-byte object id + its little-endian value; a packet may carry several.
+    There is no length byte: the object id fixes the value's width. The exceptions
+    are the variable-length ids 0x53, 0x54 and 0x3B, which carry one (see below).
+    Senders put object ids in numerical order, low to high, and a receiver stops
+    parsing at the first id it does not support, because it cannot know that id's
+    width. An id may repeat: each repeat is another measurement or event of the same
+    type (a second temperature, a second button), told apart only by position, so a
+    sender must keep the same order in every advertisement.
 
-    OBJECT IDS (subset; the bthome.io/format table is authoritative):
+    OBJECT IDS (as published when read in 2026-08; the standard still gains ids, and
+    the bthome.io/format table is authoritative). Multiply the raw integer by the
+    factor shown; u = unsigned, s = signed, all little-endian:
       0x01 battery u8 1 % ; 0x02 temperature s16 x0.01 C ; 0x03 humidity u16
       x0.01 % ; 0x04 pressure u24 x0.01 hPa ; 0x05 illuminance u24 x0.01 lux ;
       0x06 mass u16 x0.01 kg ; 0x0A energy u24 x0.001 kWh ; 0x0B power u24 x0.01 W
@@ -39,16 +48,60 @@ device:
       0x2E humidity u8 1 % ; 0x2F moisture u8 1 % ; 0x3F rotation s16 x0.1 deg ;
       0x40 distance u16 mm ; 0x41 distance u16 x0.1 m ;
       0x43 current u16 x0.001 A ; 0x45 temperature s16 x0.1 C ; 0x50 timestamp
-      u32 epoch ; 0x51 acceleration u16 x0.001 m/s2 ; 0x56 conductivity u16 uS/cm.
+      u32 epoch ; 0x51 acceleration u16 x0.001 m/s2 ; 0x56 conductivity u16 uS/cm ;
+      0x07 mass u16 x0.01 lb ; 0x08 dewpoint s16 x0.01 C ; 0x09 count u8 ;
+      0x3D count u16 ; 0x3E count u32 ; 0x59 count s8 ; 0x5A count s16 ;
+      0x5B count s32 ; 0x42 duration u24 x0.001 s ; 0x44 speed u16 x0.01 m/s ;
+      0x46 UV index u8 x0.1 ; 0x47 volume u16 x0.1 L ; 0x48 volume u16 1 mL ;
+      0x49 volume flow rate u16 x0.001 m3/h ; 0x4A voltage u16 x0.1 V ;
+      0x4B gas u24 x0.001 m3 ; 0x4C gas u32 x0.001 m3 ; 0x4D energy u32 x0.001 kWh ;
+      0x4E volume u32 x0.001 L ; 0x4F water u32 x0.001 L ;
+      0x52 gyroscope u16 x0.001 deg/s ; 0x55 volume storage u32 x0.001 L ;
+      0x57 temperature s8 1 C ; 0x58 temperature s8 x0.35 C ;
+      0x5C power s32 x0.01 W ; 0x5D current s16 x0.001 A ;
+      0x5E direction u16 x0.01 deg ; 0x5F precipitation u16 x0.1 mm ;
+      0x60 channel u8 ; 0x61 rotational speed u16 1 rpm ;
+      0x62 speed s32 x0.000001 m/s ; 0x63 acceleration s32 x0.000001 m/s2 ;
+      0x64 light level u8 (0 dark, 1 twilight, 2 bright) ; 0x65 settings revision u8.
+      Variable length: 0x53 text and 0x54 raw, each = id + 1-byte length + that many
+      bytes. Text is UTF-8.
       Binary sensors are single u8 (0/1) ids: 0x0F generic, 0x11 opening, 0x15
       battery-low, 0x16 charging, 0x1A door, 0x21 motion, 0x23 occupancy, 0x2D
-      window. Events: 0x3A button, 0x3C dimmer. Device meta: 0xF0 device-type id
-      (u16), 0xF1 firmware version (u32).
+      window, 0x10 power, 0x17 carbon monoxide, 0x18 cold, 0x19 connectivity,
+      0x1B garage door, 0x1C gas, 0x1D heat, 0x1E light, 0x1F lock, 0x20 moisture,
+      0x22 moving, 0x24 plug, 0x25 presence, 0x26 problem, 0x27 running, 0x28 safety,
+      0x29 smoke, 0x2A sound, 0x2B tamper, 0x2C vibration. 1 = the named state is
+      present or on. The ones easy to read backwards: 0x11, 0x1A, 0x1B and 0x2D are
+      1 = open, 0x1F lock is 1 = UNLOCKED, and 0x28 safety is 1 = safe.
+      Events: 0x3A button = 1 byte (0x00 none, 0x01 press, 0x02 double press,
+      0x03 triple press, 0x04 long press, 0x05 long double press, 0x06 long triple
+      press, 0x80 hold press, 0x81 hold release). 0x3C dimmer = always 2 bytes, direction (0x00 none, 0x01
+      rotate left, 0x02 rotate right) then number of steps. Event 0x00 is a
+      placeholder for a control that did nothing: 3A 00 3A 01 is a press on the
+      second button.
+      0x3B command = id + length byte + opcode + arguments. The low 5 bits of the
+      length byte count the argument bytes (0-31), NOT the opcode; the high 3 bits
+      are reserved, 0. Opcodes: 0x00 off, 0x01 on, 0x02 toggle, 0x03 step up, 0x04
+      step down; the last two take a number of steps (3B 01 03 05 = step up 5).
+      What arguments mean is opcode- and manufacturer-specific. The standard
+      strongly advises sending commands only in encrypted advertisements.
+      Packet id: 0x00 u8, optional, increased on every change in data; a receiver
+      ignores an advertisement whose packet id equals the previous one.
+      Device meta: 0xF0 device-type id (u16), 0xF1 firmware version (u32, w.x.y.z),
+      0xF2 firmware version (u24, x.y.z). In both the major number is the LAST byte
+      on air: F1 00 01 02 04 = 4.2.1.0, F2 00 01 06 = 6.1.0.
 
     ENCRYPTION: AES-CCM, 16-byte key. Nonce (13 bytes) = MAC(6) + UUID-reversed(2)
     + device-info byte(1) + counter(4, LE). A 4-byte LE counter increments every
     advertisement; a 4-byte MIC authenticates. Encrypted service-data layout =
-    UUID(2) + device-info(1) + ciphertext + counter(4) + MIC(4).
+    UUID(2) + device-info(1) + ciphertext + counter(4) + MIC(4). The MAC goes into
+    the nonce in printed order, not byte-reversed, and the UUID as on air (D2 FC).
+    v2 uses no associated data (v1 authenticated a single 0x11 byte; carrying that
+    over makes every MIC fail). A receiver must reject a counter that has not
+    increased since the last accepted packet, or a recorded advertisement can be
+    replayed. One that also accepts unencrypted packets from the same MAC has no
+    protection against spoofing. A worked example is in
+    protocol_details.test_vectors.
 
   openness:
     status: "open_by_design"
@@ -88,6 +141,30 @@ device:
       stable_keys: ["address"]
       display: "local_name"
     static_ip_required: false
+
+protocol_details:
+  test_vectors:
+    origin: >
+      The published standard's own example values, not a real device's. The
+      encryption result was recomputed from its inputs and matches.
+    encryption:
+      key: "231d39c1d7cc1ab1aee224cd096db932"
+      mac: "54:48:E6:8F:80:A5"
+      device_info: "41"
+      counter: 1122867
+      counter_bytes_le: "33221100"
+      nonce: "5448e68f80a5d2fc4133221100"
+      associated_data: ""
+      plaintext: "02ca0903bf13"
+      ciphertext: "e445f3c9962b"
+      mic: "6c7c4519"
+      service_data: "d2fc41e445f3c9962b332211006c7c4519"
+    objects:
+      temperature_and_humidity: "02 ca 09 03 bf 13: 25.06 C, 50.55 %"
+      text: "53 0c 48 65 6c 6c 6f 20 57 6f 72 6c 64 21: \"Hello World!\""
+      command_on: "3b 00 01: on, no arguments"
+      command_step_up: "3b 01 03 05: step up, 5 steps"
+      dimmer: "3c 01 03: rotate left, 3 steps"
 
 helpful_urls:
   - title: "BTHome v2 — format"

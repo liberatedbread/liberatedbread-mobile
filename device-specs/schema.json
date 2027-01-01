@@ -154,6 +154,21 @@
       "description": "Home Assistant device-class vocabulary for a reading or control -- 'battery', 'temperature', 'humidity', 'voltage', 'current', 'power', 'speed', 'distance', 'weight', 'illuminance', 'atmospheric_pressure', ... One definition shared by `entities[].device_class` and a BLE characteristic's `format[].device_class`, so the class a field states is spelled exactly as the entity that renders it. A free string rather than an enum, on the `key` precedent: Home Assistant's list grows, and an enum would hard-fail strict parsers on every addition.",
       "$comment": "Hoisted so the two places a spec can state a device class draw from one definition. The catalogue's actual usage is checked by pytest (a format field's class must match the entity bound to it)."
     },
+    "reply_path": {
+      "type": "string",
+      "pattern": "^(?!derived:|.*\\s)(?:\\.|(?:[^.,;|(){}<>\\[\\]]+|\\[(?:[0-9]+|\\{[A-Za-z0-9_]+\\})?\\])(?:\\.[^.,;|(){}<>\\[\\]]+|\\[(?:[0-9]+|\\{[A-Za-z0-9_]+\\})?\\])*)$",
+      "description": "Where a value is in a reply, from the top of the reply: names joined by dots ('data.auth_token'), with a list's index in brackets ('[0].success.username'). `[]` is every entry of a list ('data[].station_sn'), and `[{name}]` the key or index that an input or an earlier capture gives ('deployments[{current_deployment}].httpBase'). '.' is the whole reply. A program follows it, so it is one path and nothing else. What a person should know goes in `notes`."
+    },
+    "device_reply_path": {
+      "type": "string",
+      "pattern": "^(?!derived:|.*\\s)(?:\\.|(?:(?:[^.,;|(){}<>\\[\\]]+|<[A-Za-z0-9_]+>)|\\[(?:[0-9]+|\\{[A-Za-z0-9_]+\\})?\\])(?:\\.(?:[^.,;|(){}<>\\[\\]]+|<[A-Za-z0-9_]+>)|\\[(?:[0-9]+|\\{[A-Za-z0-9_]+\\})?\\])*)$",
+      "description": "A `reply_path` to one device's value, in a reply that may be about several. `[]` is the device's entry in a list: the first that has its id in `id_field`. `<name>` is what a map has under its id ('robots.<blid>.password'), and the path of the map itself ('robots', the same as `result.key_path`) means that id. `[{name}]` can also be another credential of this device, one that `result.per_device` lists before this one and before all of its `bundle`. Compare ids as text: the same id can be a number in one reply and a key, which is always text, in another."
+    },
+    "reply_field": {
+      "type": "string",
+      "pattern": "^(?!.*\\s)[^.,;|(){}<>\\[\\]]+$",
+      "description": "The name of one field in a reply. Not a path."
+    },
     "hex_bytes": {
       "type": "string",
       "pattern": "^[0-9A-Fa-f?]{2}( [0-9A-Fa-f?]{2})*$",
@@ -1373,7 +1388,35 @@
               },
               "reply_path": {
                 "type": "string",
-                "description": "Dotted path with bracketed indices into that reply: '[0].success.username'."
+                "if": {
+                  "pattern": "^derived:."
+                },
+                "else": {
+                  "$ref": "#/$defs/device_reply_path"
+                },
+                "description": "Where the value is in that reply, as in `$defs/device_reply_path`: '[0].success.username', 'robots.<blid>.password'. A value that no reply has, because the client works it out, starts with 'derived:' and says how."
+              },
+              "id_field": {
+                "$ref": "#/$defs/reply_field",
+                "description": "How to find this device's entry for the `[]` in `reply_path`: the field that holds its id, or a list or an object of ids with this one among them. iRobot issues one token for up to five robots and names them in the token's `devices`. Defaults to `token_flow.result.id_field`."
+              },
+              "reply_path_fallback": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "$ref": "#/$defs/device_reply_path"
+                },
+                "description": "More places in the same reply to look, in this order, when `reply_path` leads nowhere: no such field, no entry for this device, no value for a `[{name}]`, null, or a token that `id_claim` rules out. For a vendor whose reply comes in more than one shape: iRobot's has the tokens in a list or at the top, depending on what the login asked for. Like a command's `path_fallback`, it holds only what the spec's sources document."
+              },
+              "bundle": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "description": "A name shared by credentials that only work together, such as a token, its signature and the client id it was issued for. They have the same `request` and the same number of `reply_path_fallback` entries. Take them all by `reply_path`, or all by the first fallback, and so on: the first place that has every one of them for this device. Never mix two places. If none has them all, the device has none of them."
+              },
+              "id_claim": {
+                "$ref": "#/$defs/reply_field",
+                "description": "For a token that is base64 of a JSON object and says in it which devices it is for: the field with their ids, in any of the forms `id_field` allows. Accept both base64 alphabets (`+/` and `-_`), with or without the `=` at the end. A token that names others and not this device counts as not found, even if it is the only one in the reply. One that can't be read, or has no such field or null in it, doesn't say, so take it."
               },
               "reply_cookie": {
                 "type": "string",
@@ -1408,7 +1451,21 @@
                   "user_entered"
                 ]
               }
-            ]
+            ],
+            "dependentRequired": {
+              "id_field": [
+                "reply_path"
+              ],
+              "reply_path_fallback": [
+                "reply_path"
+              ],
+              "bundle": [
+                "reply_path"
+              ],
+              "id_claim": [
+                "reply_path"
+              ]
+            }
           }
         },
         "token_flow": {
@@ -1740,8 +1797,8 @@
                           "description": "Where in the response it lives."
                         },
                         "reply_path": {
-                          "type": "string",
-                          "description": "Dotted path with bracketed indices into the reply body, as `issues_credentials.reply_path` -- 'data.auth_token', 'sessionInfo.sessionToken'."
+                          "$ref": "#/$defs/reply_path",
+                          "description": "Where the value is in the reply body: 'data.auth_token', 'sessionInfo.sessionToken'. `[]` takes it from every entry of a list ('data[].station_sn'), and `{name}` in brackets is an earlier capture ('deployments[{current_deployment}].httpBase')."
                         },
                         "header": {
                           "type": "string",
@@ -1759,8 +1816,8 @@
                     "description": "How a client knows the request succeeded at the application layer, where a 200 can still carry a business error (eufyMake answers 200 with `code != 0`). State one of `equals`/`in` against `reply_path`, or rely on `http_status`.",
                     "properties": {
                       "reply_path": {
-                        "type": "string",
-                        "description": "Dotted path to the status field, e.g. 'code' or 'errorCode'."
+                        "$ref": "#/$defs/reply_path",
+                        "description": "Path to the status field, e.g. 'code' or 'errorCode'."
                       },
                       "equals": {
                         "description": "The value of `reply_path` that means success (often 0)."
@@ -1786,8 +1843,8 @@
                       ],
                       "properties": {
                         "reply_path": {
-                          "type": "string",
-                          "description": "Status field this condition reads, when the signal is in the body."
+                          "$ref": "#/$defs/reply_path",
+                          "description": "Path to the status field this condition reads, when the signal is in the body."
                         },
                         "equals": {
                           "description": "Body-status value that triggers this outcome."
@@ -1867,16 +1924,16 @@
                   "description": "`id` of the request whose reply this reads."
                 },
                 "key_path": {
-                  "type": "string",
+                  "$ref": "#/$defs/reply_path",
                   "description": "For `container: map`, the reply path to the object of devices whose KEYS are the device ids ('robots'). For `list`, the path to the array ('data'), with `id_field` naming each element's id."
                 },
                 "id_field": {
-                  "type": "string",
-                  "description": "For `container: list`, the field in each element that is the stable device id ('device_sn'/'station_sn')."
+                  "$ref": "#/$defs/reply_field",
+                  "description": "For `container: list`, the field in each element that is the stable device id ('device_sn'/'station_sn'). An element where it is missing, null or empty is no device. Also how to find a device's element for the `[]` in a credential's `reply_path`, unless that credential names an `id_field` of its own."
                 },
                 "per_device": {
                   "type": "array",
-                  "description": "The `issues_credentials` names stored per device from this reply. Names only; the paths live on the credential entries, read relative to each device's object.",
+                  "description": "The `issues_credentials` names stored per device. Names only: each credential's own entry says where its value is, in this reply or the one its `request` names. One whose path uses another credential (`[{deployment}]`) comes after it.",
                   "items": {
                     "type": "string"
                   }
@@ -4198,7 +4255,7 @@
                   "ble",
                   "br_edr"
                 ],
-                "description": "Which radio link the verdict is about, on a dual-mode device where the two differ: the OBDLink MX+ is fully reachable from CoreBluetooth over BLE and not at all over BR/EDR. Absent means the link `device.protocol` names. One verdict per (stack, link, variant)."
+                "description": "Which radio link the verdict is about, on a dual-mode device where the two differ: a dual-mode OBD-II dongle can be fully reachable from CoreBluetooth over BLE and not at all over BR/EDR. Absent means the link `device.protocol` names. One verdict per (stack, link, variant)."
               }
             },
             "allOf": [
@@ -4396,6 +4453,82 @@
     },
     "initialization": {
       "$ref": "#/$defs/initialization"
+    },
+    "client_hosted_services": {
+      "type": "array",
+      "minItems": 1,
+      "description": "GATT services the CLIENT (phone, hub, bridge) serves and the DEVICE reads, writes or subscribes to: the reverse of `services`, which lists only what the device itself serves. Use it for a device that looks up the time on the phone, for instance. `properties` are those of the client's characteristic, so `read` means the device reads it from the client. GATT direction is separate from who opened the link: a device the client connected to can still use the client's services over that same link. A consumer must never look for these on the device or send commands to them.",
+      "$comment": "Kept apart from `services` instead of marked inside it because a consumer that does not know this key must ignore it. Every existing reader treats each entry of `services` as something to discover on the device and write to.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["uuid", "name", "requirement", "characteristics"],
+        "properties": {
+          "uuid": {
+            "$ref": "#/$defs/uuid",
+            "description": "Service UUID the client registers on its own GATT server."
+          },
+          "name": {
+            "type": "string",
+            "description": "Human-readable service name."
+          },
+          "requirement": {
+            "type": "string",
+            "enum": ["required", "optional", "unknown"],
+            "description": "Whether the device needs the client to serve this. 'required': a documented function fails without it. 'optional': the device uses it when present and works without it. 'unknown': the vendor client serves it, but nobody has shown that this device uses it; build the ordinary client first."
+          },
+          "link": {
+            "type": "string",
+            "enum": ["client_connects", "device_connects", "either", "unknown"],
+            "default": "unknown",
+            "description": "Which side opens the connection the device uses this service over. 'client_connects': the client scans and connects as usual, and the device uses the service over that link. 'device_connects': the client advertises and the device connects to it. 'either': both have been seen."
+          },
+          "advertised": {
+            "type": "boolean",
+            "description": "Whether the vendor client advertises this service UUID connectably."
+          },
+          "characteristics": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["uuid", "name", "properties"],
+              "properties": {
+                "uuid": {
+                  "$ref": "#/$defs/uuid",
+                  "description": "Characteristic UUID on the client's GATT server."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Human-readable characteristic name."
+                },
+                "properties": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "enum": ["read", "write", "write_without_response", "notify", "indicate"]
+                  },
+                  "description": "What the client's characteristic allows the device to do."
+                },
+                "notes": {
+                  "type": "string",
+                  "description": "The value the client serves, or what the device sends, byte by byte."
+                }
+              }
+            }
+          },
+          "verification": {
+            "$ref": "#/$defs/verification",
+            "description": "How sure we are that the client serves this as written. Whether the device uses it is `requirement`."
+          },
+          "notes": {
+            "type": "string",
+            "description": "What the device does with the service, and the evidence for that."
+          }
+        }
+      }
     },
     "keep_alive": {
       "type": "array",
@@ -4696,7 +4829,7 @@
           },
           "print_geometry": {
             "type": "object",
-            "description": "How a raster printer's head maps a row of bytes to paper, in the units a job builder needs. Counts are integers in dots, bytes or dpi; a consumer that renders a label reads all of them from here rather than from constants. Declared on the `image_upload` entry (the `raster_print` entry is a marker). Brother QL-1110NWB: 300 dpi, 162 bytes per row, 1296 head dots, 200 invalidate bytes, 301-35434 dots of length, 44 unprintable dots on the right.",
+            "description": "How a raster printer's head maps a row of bytes to paper, in the units a job builder needs. Counts are integers in dots, bytes or dpi; a consumer that renders a label reads all of them from here rather than from constants. Declared on the `image_upload` entry (the `raster_print` entry is a marker). Brother QL-1110NWB: 300 dpi, 162 bytes per row, 1296 head dots, 350 invalidate bytes, 301-35434 dots of length, 44 unprintable dots on the right.",
             "properties": {
               "dpi": {
                 "type": "integer",
@@ -4726,7 +4859,7 @@
               "invalidate_bytes": {
                 "type": "integer",
                 "minimum": 0,
-                "description": "Count of 0x00 bytes a job opens with to flush a half-eaten command from the printer's buffer (Brother's 'invalidate' run: 200 on the QL-1110NWB, 400 on the QL-8x0). 0 or absent where the language has no such run."
+                "description": "Count of 0x00 bytes a job opens with to flush a half-eaten command from the printer's buffer (Brother's 'invalidate' run: 350 on the QL-1110NWB, 400 on the QL-8x0). 0 or absent where the language has no such run."
               },
               "min_length_dots": {
                 "type": "integer",
@@ -7205,6 +7338,62 @@
             }
           }
         },
+        "software": {
+          "type": "array",
+          "description": "Known third-party software that provides or restores local control -- a library, daemon, or integration a consumer could use or re-implement, as distinct from `hardware`. Recorded so downstream can decide whether to depend on it; listing it is documentation of what exists, not an endorsement, and NOT a claim that this project speaks the protocol itself (that is `device.integration`). Transcribing such a project's control surface into this spec's own `commands`/`entities` is what would earn `integration: supported`; `transcribed` tracks whether that has happened.",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "role"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "vendor": {
+                "type": "string",
+                "description": "The project's author or maintaining organisation, where there is one distinct from the name."
+              },
+              "url": {
+                "type": "string",
+                "description": "Project page or source repository. Community projects move and go dead; treat as a pointer, not a citation."
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "controller",
+                  "bridge_daemon",
+                  "credential_tool",
+                  "reference_implementation"
+                ],
+                "description": "'controller': a library or app that speaks the device's local protocol directly (read and/or write). 'bridge_daemon': a running service that re-exposes the local protocol under another interface (an MQTT or Home Assistant bridge). 'credential_tool': obtains or manages the credential/certificate the local session needs, without itself controlling the device. 'reference_implementation': documents or demonstrates the protocol without being a maintained client."
+              },
+              "language": {
+                "type": "string",
+                "description": "Primary implementation language, so a consumer can weigh re-use or a port (e.g. 'Python')."
+              },
+              "license": {
+                "type": "string",
+                "description": "SPDX identifier where known (e.g. 'MIT'). Relevant to whether this project's definitions may be transcribed into this spec clean-room."
+              },
+              "covers": {
+                "type": "string",
+                "description": "Which local functions this software actually gives you, and on which variants or firmware."
+              },
+              "transcribed": {
+                "type": "boolean",
+                "description": "Whether this spec's own `commands`/`entities` already reproduce this software's control surface, so a consumer need not depend on it. Omit or false when the software is only pointed at, not yet converted."
+              },
+              "notes": {
+                "type": "string"
+              },
+              "verification": {
+                "$ref": "#/$defs/verification"
+              }
+            }
+          }
+        },
         "notes": {
           "type": "string"
         }
@@ -8772,7 +8961,7 @@
             "primary_control",
             "unknown"
           ],
-          "description": "What the BLE half of a dual-mode device is FOR. 'discovery_only': it advertises so a phone can find it without an inquiry, and exposes no usable GATT surface (the Quin pill box). 'secondary_control': a GATT pipe carries some or all of the same protocol, and a BLE-only client can drive part of the device (the OBDLink MX+). 'primary_control': the control surface is BLE and the Classic side is audio or legacy (a smartwatch with A2DP) -- such a spec is `protocol: ble`. 'none' for a Classic-only device. CONSUMER RULE: a client that matched this spec from a BLE advertisement must not open a GATT connection when `ble_role` is 'none' or 'discovery_only'. With `address_shared_with_ble: true` it opens the control profile's RFCOMM socket to the scanned address; otherwise it runs the spec's `bt_classic_inquiry` to find the BR/EDR address first."
+          "description": "What the BLE half of a dual-mode device is FOR. 'discovery_only': it advertises so a phone can find it without an inquiry, and exposes no usable GATT surface (the Quin pill box). 'secondary_control': a GATT pipe carries some or all of the same protocol, and a BLE-only client can drive part of the device (a dual-mode ELM327 dongle). 'primary_control': the control surface is BLE and the Classic side is audio or legacy (a smartwatch with A2DP) -- such a spec is `protocol: ble`. 'none' for a Classic-only device. CONSUMER RULE: a client that matched this spec from a BLE advertisement must not open a GATT connection when `ble_role` is 'none' or 'discovery_only'. With `address_shared_with_ble: true` it opens the control profile's RFCOMM socket to the scanned address; otherwise it runs the spec's `bt_classic_inquiry` to find the BR/EDR address first."
         },
         "address_shared_with_ble": {
           "anyOf": [

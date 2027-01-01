@@ -56,7 +56,7 @@ SmartThings implementation reports H/I firmware 3.3.7 with API version 8.
 
 | Property | Value |
 |----------|-------|
-| Model Number | i6: MK-i61-* (051806, 061806, 071806, 051800, 061800, 051906, 061906, 071906 …). es6: MK-ES62-052306/062306/072306. Haiku: MK-HK4-*. Haiku i: K3127-*, K3150-*. Haiku L: FR112C-U1H, FR127C-U1H/J, FR150C-U1H/J. Model strings on the wire: `i6`, `es6`, `Haiku H/I Series`, `Haiku L Series`, `Haiku Light`, `Haiku Switch`. The app also knows `Turbo6`, `Mammoth`, `Bison`, `Speakeasy` |
+| Model Number | i6: MK-i61-* (051806, 061806, 071806, 051800, 061800, 051906, 061906, 071906 …). es6: MK-ES62-052306/062306/072306. Haiku: MK-HK4-*. Haiku i: K3127-*, K3150-*. Haiku L: FR112C-U1H, FR127C-U1H/J, FR150C-U1H/J. Model strings on the wire: `i6`, `es6`, `Haiku H/I Series`, `Haiku L Series`, `Haiku Light`, `Haiku Switch` (the wall control, per the app). The app also knows `Turbo6`, `Mammoth`, `Bison`, `Speakeasy` |
 | Chipset | Not identified. One published example MAC carries OUI `20:F8:5E` (Delta Electronics), which suggests a Delta Wi-Fi module (low confidence) |
 | Radio | Wi-Fi (control) and BLE (setup, plus a fallback channel for the same messages). The smart board is a replaceable part: "SenseME board" on Haiku, "smart board" on i6/es6. Haiku L needs its optional Wi-Fi module for any app control |
 | FCC ID | Not found. None is printed in the manuals held, and fccid.co lists no Big Ass Fans or Delta T grantee |
@@ -64,8 +64,10 @@ SmartThings implementation reports H/I firmware 3.3.7 with API version 8.
 !!! note "Where the temperature comes from"
     On some models the temperature and humidity readings, and so Auto Comfort,
     come from the Bluetooth remote or wall control, not the fan. Home
-    Assistant's documentation says so, and oogje says it for the i6. If the fan
-    loses its remote, those values stop updating while the fan stays reachable.
+    Assistant's documentation says so, and oogje says it for the i6. For
+    temperature, the vendor app also tells users to keep the remote connected
+    so the fan gets updates, without naming models. If the fan loses its
+    remote, those values stop updating while the fan stays reachable.
 
 ## Initial Setup
 
@@ -156,7 +158,9 @@ cycle the fan and pair the remote again (i6 manual).
 | BLE (setup only) | service `e0fc1000-1fb1-4168-96df-b3f057a86e01` |
 
 aiobafi6 ignores fans whose `api version` is below 4. Occupancy readings need
-API version 5, which is firmware 3.1. Home Assistant's zeroconf matcher only
+API version 5, which is firmware 3.1, and capability flag 3 (occupancy
+sensor). The vendor app checks both; aiobafi6 also asks for flag 1, by its own
+inference. Home Assistant's zeroconf matcher only
 accepts `haiku*` and `i6*`, so it misses es6. The vendor app also browses
 `_http._tcp`, for a reason not established; do not use that as a fan signal.
 
@@ -203,7 +207,8 @@ are ours:
 ### Client rules
 
 1. Connect, then send query group 0 at once. Merge every property set in the
-   replies into one running copy.
+   replies into one running copy. aiobafi6 treats the fan as ready only once
+   fields 1, 2, 7, 8, 10, 17 and 120 have all arrived.
 2. Keep the socket open. The fan pushes every change, and that push is the
    only confirmation a commit gets.
 3. Re-query now and then for values the fan does not push, such as RPM and the
@@ -230,6 +235,7 @@ only oogje names, which are marked hypothesis.
 | 7 | firmware_version | r | string |
 | 10 | service_uuid | r | equals TXT `uuid` |
 | 13 | api_version | r | decimal string |
+| 15 | device_type_id | r | 4 Haiku Switch, 5 Haiku L, 6 Haiku Light, 7 Haiku H/I, 24 i6, es6 and the other fans (the app's table; not seen from a fan) |
 | 17 | capabilities | r | sub-message of flags (below) |
 | 43 | fan_mode | rw | 0 off, 1 on, 2 auto |
 | 44 | reverse | rw | 0 forward, 1 reverse. The app offers it but advises against it |
@@ -244,7 +250,7 @@ only oogje names, which are marked hypothesis.
 | 60 / 61 / 62 | heat_assist / speed / reverse | rw | bool / 1–7 / bool |
 | 63 / 64 | target_rpm / current_rpm | r | rpm. Current RPM is not pushed |
 | 65 | eco | rw | bool (Haiku) |
-| 66 | fan_occupancy | r | bool. API 5+; clears about 4.5–5 min after the last motion |
+| 66 | fan_occupancy | r | bool. API 5+ and flag 3; clears about 4.5–5 min after the last motion (unchecked) |
 | 68 | light_mode | rw | 0 off, 1 on, 2 auto |
 | 69 | light_brightness | rw | 0–100 % (0 = off) |
 | 70 | light_brightness_level | rw | 0–16. Home Assistant uses this one |
@@ -253,7 +259,7 @@ only oogje names, which are marked hypothesis.
 | 77 | light_dim_to_warm | rw | bool |
 | 78 / 79 | warmest / coolest colour temperature | r | kelvin: the light's range |
 | 82 | light_target | rw | 0 both, 1 downlight, 2 uplight (oogje, hypothesis) |
-| 85 | light_occupancy | r | bool. API 5+; clears about 9.5 min after the last motion |
+| 85 | light_occupancy | r | bool. API 5+ and flag 3; clears about 9.5 min after the last motion (unchecked) |
 | 86 | temperature | r | int32, 0.01 °C |
 | 87 | humidity | r | % (aiobafi6: whole percent; oogje divides by 100, unresolved) |
 | 120 | ip_address | r | string |
@@ -266,7 +272,7 @@ oogje disagree on one of them:
 | Flag | oogje | aiobafi6 |
 |------|-------|----------|
 | 1 | temperature sensor | comfort flag 1 |
-| 3 | occupancy sensor | comfort flag 3 |
+| 3 | occupancy sensor (the vendor app agrees) | comfort flag 3 |
 | 4 | downlight | has light |
 | 6 | colour-temperature control | **has uplight** (conflict) |
 | 11 | uplight | — |

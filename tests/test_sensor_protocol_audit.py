@@ -227,7 +227,7 @@ def test_zigbee_two_byte_dp_length_and_new_soil3_fingerprints():
 def test_mopeka_ten_byte_layout_formulas_and_vector():
     frame = bytes.fromhex("03 50 28 e8 c3 00 00 00 00 00")
     assert len(frame) == 10
-    assert frame[0] in (0x03, 0x06, 0x08, 0x0C)
+    assert frame[0] & 0x7F in (0x03, 0x06, 0x07, 0x08, 0x09, 0x0C)
     voltage = (frame[1] & 0x7F) / 32
     percent = int(max(0, min(100, (voltage - 2.2) / 0.65 * 100)))
     raw_t = frame[2] & 0x7F
@@ -244,8 +244,23 @@ def test_mopeka_ten_byte_layout_formulas_and_vector():
     assert quality == 3
     assert distance == 451
     assert frame[5:] == bytes(5)
+    # Byte 0 bit 7 selects the extended level range; it is not part of the type.
+    extended = bytes([frame[0] | 0x80]) + frame[1:]
+    assert extended[0] & 0x7F == 0x03
+    assert 16384 + (raw_level << 2) == 20384
     text = spec("mopeka-pro-check-ble")
-    assert "Bytes 5-9 are not decoded" in text
+    assert "Bytes 5-9 are not decoded" not in text
+    fields = yaml.safe_load(text)["payload_formats"]["advertisement"]["fields"]
+    assert [(f["index"], f["length"], f["name"]) for f in fields] == [
+        (0, 1, "sensor_type"),
+        (1, 1, "battery_raw"),
+        (2, 1, "temperature_raw"),
+        (3, 2, "level_and_quality"),
+        (5, 3, "address_tail"),
+        (8, 1, "accelerometer_x"),
+        (9, 1, "accelerometer_y"),
+    ]
+    assert "raw14 1000 and extended raw level 20384" in text
     assert "Reading Quality" in text
     assert "company_id: 89" not in text
     discovery = text.split("  discovery:\n", 1)[1].split("  setup:", 1)[0]

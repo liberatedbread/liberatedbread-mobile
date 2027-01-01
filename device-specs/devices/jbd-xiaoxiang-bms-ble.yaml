@@ -5,25 +5,36 @@
 # Sources (all public; clean-room — derived facts only):
 #   - bms-tools JBD register map (Eric Poulsen) — the register documentation.
 #   - syssi/esphome-jbd-bms (Apache-2.0), kolins-cz/Smart-BMS-Bluetooth-ESP32.
+#   - The btsnoop captures in syssi/esphome-jbd-bms (JBD-SP04S034 boards), decoded here.
+#   - JBD's protocol documents V4 (English) and V11 (2023-03-21, Chinese), copies
+#     held in FurTrader/OverkillSolarBMS under Comm_Protocol_Documentation.
+#   - Static analysis of the vendor app; fl4p/batmon-ha.
 
 device:
   name: "JBD / Xiaoxiang Smart BMS"
   manufacturer: "Shenzhen Jiabaida (JBD) — many LiFePO4 pack rebrands (Overkill Solar, LIONTRON, ECO-WORTHY, ...)"
   manufacturer_status: "active"
+  companion_apps:
+    - {name: "嘉佰达BMS (JBD BMS)", package: "com.jiabaida.xiaoxiangcloud", role: "primary", platform: "android", notes: "Version 1.11.4 (versionCode 222) was read for this spec."}
   testing:
     status: untested
     notes: >
       Not driven against hardware by this project. The GATT service/char UUIDs,
       the 0xDD/0x77 framing, command bytes and register map are from the bms-tools
-      register map and syssi/esphome-jbd-bms / kolins-cz.
+      register map and syssi/esphome-jbd-bms / kolins-cz. Facts marked "seen in a
+      third-party capture" come from the btsnoop logs syssi/esphome-jbd-bms
+      publishes of real JBD-SP04S034 boards, not from our own hardware. The rest
+      of the register detail is from the vendor's V4 and V11 protocol documents
+      and static analysis of the vendor app.
   protocol: "ble"
   category: "energy"
   notes: >
     JBD (a.k.a. Xiaoxiang) smart battery-management systems ship inside a huge
     number of LiFePO4/Li-ion packs under many brands. The same frames run over a
-    plug-in BLE module or a UART (9600 8N1). No cloud; read telemetry and, in
-    factory (EEPROM) mode, write protection settings and toggle the charge/
-    discharge FETs and balancer.
+    plug-in BLE module, a UART (9600 8N1), RS-485 or RS-232; the vendor documents
+    give 9600 baud or a customer-specific rate for all three wired ports. No
+    cloud. Read telemetry, toggle the charge/discharge FETs, and in factory
+    (EEPROM) mode write protection settings.
 
     GATT: service 0000ff00-0000-1000-8000-00805f9b34fb; notify (RX)
     0000ff01-...; write (TX) 0000ff02-....
@@ -34,7 +45,9 @@ device:
     itself and 77. Response checksum = 0x10000 - sum(status + length + data):
     the response register is NOT included, nor are DD, the checksum and 77.
     The vendor's own sample replies pass only this way
-    (protocol_details.response_samples). The request vectors
+    (protocol_details.response_samples). Both are kept to 16 bits, so an empty
+    success reply (status 00, length 00) carries checksum 00 00, not 0x10000:
+    DD 06 00 00 00 00 77. The request vectors
     DD A5 03 00 FF FD 77, DD A5 04 00 FF FC 77 and DD A5 05 00 FF FB 77
     prove that A5 is outside the request sum.
 
@@ -59,10 +72,22 @@ device:
       0x05 device name string
     EEPROM config needs factory mode: write 0x56 0x78 to register 0x00; exit via
     register 0x01. Control registers: 0xE1 MOSFET control (bit0 disable charge
-    FET, bit1 disable discharge FET), 0xE2 balancer control.
+    FET, bit1 disable discharge FET), 0xE2 balancer control. Newer firmware takes
+    FET control on 0xFB instead of 0xE1, with different data bytes
+    (protocol_details.fet_control). FET control does not need factory mode: in a
+    third-party capture 0xE1 writes succeed with no factory-mode entry before
+    them. SAFETY: switching a FET on a live pack cuts or restores power to
+    whatever it feeds; treat it as advanced.
 
-    Newer firmware may add an authentication exchange (frames starting FF AA ...
-    77) and a 6-byte password (since firmware 0x16).
+    PASSWORD: two separate schemes exist and must not be mixed. One is ordinary
+    0xDD-framed writes to registers 0x06 (pair) and 0x07 (change), whose digits
+    are raw values 0-9 (protocol_details.password). The other is an
+    authentication exchange in its own FF AA frame, whose digits are ASCII: FF AA,
+    command, length, data, then one checksum byte = low 8 bits of (command +
+    length + data). It has no 0x77 terminator; an earlier version of this spec
+    said it did. See protocol_details.ffaa_authentication. Which firmware first
+    asks for a password is not settled; 0x16 has been claimed without a source we
+    could check.
 
   openness:
     status: "undocumented"
@@ -74,9 +99,16 @@ device:
         title: "bms-tools — JBD register map"
         covers: "The full register map, 0xDD/0x77 framing, checksum, and EEPROM config registers."
     notes: >
-      Not officially published; the register map was reverse-engineered by the
-      community and multiple implementations agree. The newer-firmware auth
-      handshake internals are the least-settled part.
+      We found no protocol page published by JBD itself, but two vendor protocol
+      documents circulate through a reseller's public repository
+      (FurTrader/OverkillSolarBMS, Comm_Protocol_Documentation): "Smart bms
+      protocol V4" in English, and V11 dated 2023-03-21 in Chinese with a machine
+      translation. They cover the frame, registers 0x03, 0x04, 0x05 and FET
+      control; V11 adds 0xAA, 0xFA, 0xFB, 0xFC, 0x0A and the 0x06/0x07 password
+      writes. The rest of the register map was reverse-engineered by the
+      community and multiple implementations agree. The password writes are
+      documented; the meaning of the later steps of the FF AA authentication
+      exchange is the least-settled part.
 
   discovery:
     none: >
@@ -111,7 +143,7 @@ device:
         steps:
           - action: "Manually select the BMS candidate; do not auto-identify from service 0xFF00. Connect and subscribe to the notify characteristic (0xFF01)."
             actor: "client"
-          - action: "Write the exact 0x03 read DD A5 03 00 FF FD 77 to 0xFF02; reassemble to 4 + length + 3 bytes, then validate terminator 0x77 and the response checksum before parsing basic info or offering writes."
+          - action: "Write the exact 0x03 read DD A5 03 00 FF FD 77 to 0xFF02; reassemble to 4 + length + 3 bytes, then validate terminator 0x77 and the response checksum before parsing basic info or offering writes. A sleeping board ignores the first frame; send it again if there is no reply."
             actor: "client"
             expect: "A valid 0xDD-framed 0x03 response with status 0x00 and checksum over status + length + data confirms the JBD protocol rather than a shared-endpoint lookalike."
     factory_reset:
@@ -161,12 +193,18 @@ device:
       wifi_passphrase_protection: not_applicable
       stored_on_device:
         - "Protection/config parameters (EEPROM)"
-        - "Optional 6-byte password (firmware 0x16+)"
+        - "Optional six-digit password (newer firmware)"
       issued_to_client: []
       notes: >
-        No pairing on older firmware; newer firmware may require an
-        authentication exchange and/or a password before writes. Reads are
-        unauthenticated. SAFETY: writing FET-control or protection registers on a
+        No BLE pairing, and reads are unauthenticated on older firmware. Newer
+        firmware may want a password first: fl4p/batmon-ha reports the protocol
+        gated behind a passkey, and in the third-party captures of boards using
+        the FF AA exchange the client authenticates before its first read. No
+        capture shows a read being refused. The password is six digits, sent
+        either as a write to register 0x06 (raw values 0-9, error status 0x83) or
+        in the FF AA exchange (ASCII digits); register 0x07 changes it. See
+        protocol_details.password and protocol_details.ffaa_authentication.
+        SAFETY: writing FET-control or protection registers on a
         live pack is dangerous — treat writes as advanced.
 
   pairing:
@@ -187,18 +225,20 @@ services:
     characteristics:
       - uuid: "0000ff01-0000-1000-8000-00805f9b34fb"
         name: "Notify (RX)"
-        properties: ["notify"]
+        properties: ["read", "notify"]
         notes: "Responses arrive fragmented here. Reassemble to 4 + length + 3 bytes, then validate the 0x77 terminator and checksum over status + length + data before parsing."
       - uuid: "0000ff02-0000-1000-8000-00805f9b34fb"
         name: "Write (TX)"
-        properties: ["write"]
-        notes: "Read/write commands written here."
+        properties: ["write", "write_without_response"]
+        notes: "Read/write commands written here. The vendor app writes without response, as seen in the third-party captures."
         commands:
           read_basic_info:
             description: "Read register 0x03 (pack voltage, current, SOC, FET status, temps, flags). Frame: DD A5 03 00 FF FD 77."
             encoding: "bytes"
             verification: "reported"
             value: [0xDD, 0xA5, 0x03, 0x00, 0xFF, 0xFD, 0x77]
+            retry: {attempts: 3, interval_ms: 500}
+            notes: "A sleeping board does not answer the first frame, so send it again. The vendor app sends an unanswered command up to three times in all, about 0.5 s apart."
           read_cell_voltages:
             description: "Read register 0x04 (per-cell voltages, u16 @ 1 mV). Frame: DD A5 04 00 FF FC 77."
             encoding: "bytes"
@@ -209,8 +249,27 @@ services:
             encoding: "bytes"
             verification: "reported"
             value: [0xDD, 0xA5, 0x05, 0x00, 0xFF, 0xFB, 0x77]
+          read_protection_counters:
+            description: "Read register 0xAA (how often each protection has tripped, u16 BE counters). Frame: DD A5 AA 00 FF 56 77."
+            encoding: "bytes"
+            verification: "reported"
+            value: [0xDD, 0xA5, 0xAA, 0x00, 0xFF, 0x56, 0x77]
+            notes: "Counter order is in protocol_details.protection_counters_response. Seen in a third-party capture of a real JBD-SP04S034 board."
 
 protocol_details:
+  response_status:
+    verification: "reported"
+    notes: >
+      Third byte of a reply. V4 lists only 0x00 and 0x80; the other codes are from
+      the V11 document, so older firmware may not send them. 0x81 was seen in a
+      third-party capture: DD 24 81 00 FF 7F 77, answering a read of config
+      register 0x24 after factory mode had been left.
+    values:
+      "0x00": "Success."
+      "0x80": "Command does not exist (V4: any error)."
+      "0x81": "Invalid operation: not in factory mode, or the password does not match."
+      "0x82": "Checksum error. Normally not returned; the board stays silent."
+      "0x83": "Password error, from the password commands."
   response_samples:
     notes: >
       Replies printed in the vendor's protocol document, for registers 0x03, 0x04
@@ -227,13 +286,184 @@ protocol_details:
       pack_current: {payload_offset: 2, frame_offset: 6, length: 2, type: "int16", endianness: "big", unit: "A", signedness: "signed; negative = discharge; unit scale selected by operation_status bit 7"}
       remaining_capacity: {payload_offset: 4, frame_offset: 8, length: 2, type: "uint16", endianness: "big", unit: "Ah", signedness: "unsigned; unit scale selected by operation_status bit 7"}
       design_capacity: {payload_offset: 6, frame_offset: 10, length: 2, type: "uint16", endianness: "big", unit: "Ah", signedness: "unsigned; unit scale selected by operation_status bit 7"}
-      operation_status: {payload_offset: 20, frame_offset: 24, length: 1, type: "uint8", bit: 7}
+      cycle_count: {payload_offset: 8, frame_offset: 12, length: 2, type: "uint16", endianness: "big"}
+      production_date: {payload_offset: 10, frame_offset: 14, length: 2, type: "uint16", endianness: "big", notes: "Packed: day = raw & 0x1F, month = (raw >> 5) & 0x0F, year = 2000 + (raw >> 9). 0x2078 is 2016-03-24."}
+      balance_status_low: {payload_offset: 12, frame_offset: 16, length: 2, type: "uint16", endianness: "big", notes: "One bit per cell, bit 0 = cell 1 to bit 15 = cell 16; 1 = balancing."}
+      balance_status_high: {payload_offset: 14, frame_offset: 18, length: 2, type: "uint16", endianness: "big", notes: "Cells 17-32, same layout."}
+      protection_flags:
+        payload_offset: 16
+        frame_offset: 20
+        length: 2
+        type: "uint16"
+        endianness: "big"
+        notes: "1 = protection active. Bit 12 was seen set in a third-party capture while a FET was held off by command. Bits 13 and 14 are V11 only; V4 reserves them."
+        bits:
+          "0": "cell overvoltage"
+          "1": "cell undervoltage"
+          "2": "pack overvoltage"
+          "3": "pack undervoltage"
+          "4": "charge high temperature"
+          "5": "charge low temperature"
+          "6": "discharge high temperature"
+          "7": "discharge low temperature"
+          "8": "charge overcurrent"
+          "9": "discharge overcurrent"
+          "10": "short circuit"
+          "11": "front-end IC error"
+          "12": "FET locked off by software"
+          "13": "charge FET breakdown"
+          "14": "discharge FET breakdown"
+      software_version: {payload_offset: 18, frame_offset: 22, length: 1, type: "uint8", notes: "High nibble major, low nibble minor: 0x10 = 1.0."}
+      state_of_charge: {payload_offset: 19, frame_offset: 23, length: 1, type: "uint8", unit: "%"}
+      operation_status: {payload_offset: 20, frame_offset: 24, length: 1, type: "uint8", bit: 7, notes: "Bit 7 is the units flag (unit_selection). Bit 0 = charge FET on, bit 1 = discharge FET on, both seen changing in a third-party capture. Bit 2 = current limiter on (V11 only). Heating is bit 3 in the V11 document but the vendor app tests bit 4; unresolved, so do not rely on either."}
+      cell_count: {payload_offset: 21, frame_offset: 25, length: 1, type: "uint8"}
+      ntc_count: {payload_offset: 22, frame_offset: 26, length: 1, type: "uint8", notes: "Number of temperature probes, N below."}
+      temperatures: {payload_offset: 23, frame_offset: 27, length: "2 * N", type: "uint16", endianness: "big", unit: "C", notes: "One value per probe. Celsius = (raw - 2731) / 10. The 0x03 reply in response_samples decodes to 20.3 and 21.5."}
+    optional_tail:
+      notes: >
+        Newer firmware may append these after the temperatures. Offsets are from
+        payload offset 23 + 2 * N. Read a field only if the payload length reaches
+        it: the boards in the third-party captures stop after the temperatures.
+      fields:
+        humidity: {tail_offset: 0, length: 1, type: "uint8", unit: "%"}
+        alarm_status: {tail_offset: 1, length: 2, type: "uint16", endianness: "big", notes: "Bit flags; the vendor document says it is not normally used."}
+        full_charge_capacity: {tail_offset: 3, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "Ah"}
+        remaining_capacity: {tail_offset: 5, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "Ah"}
+        balance_current: {tail_offset: 7, length: 2, type: "uint16", endianness: "big", unit: "mA"}
     unit_selection: "operation_status bit 7 clear: current 10 mA and capacities 10 mAh. Set on firmware implementing the flag: current 100 mA and capacities 100 mAh. Do not apply one scale to all firmware."
     fixture_prefix_hex: "13 88 ff 06 13 88 17 70"
     fixture_padding: "12 zero bytes at payload offsets 8-19, then operation_status at payload offset 20 (whole-frame byte 24)."
     fixtures:
       - {operation_status: "00", current_a: -2.5, remaining_capacity_ah: 50, design_capacity_ah: 60}
       - {operation_status: "80", current_a: -25.0, remaining_capacity_ah: 500, design_capacity_ah: 600}
+  protection_counters_response:
+    register: 0xAA
+    verification: "reported"
+    notes: >
+      Each counter is a u16 BE, in this order from payload offset 0. Length 24
+      carries all twelve; length 22 is an older board that leaves out
+      system_restarts. A 24-byte reply was seen in a third-party capture.
+    counters:
+      - "short_circuit"
+      - "charge_overcurrent"
+      - "discharge_overcurrent"
+      - "cell_overvoltage"
+      - "cell_undervoltage"
+      - "charge_high_temperature"
+      - "charge_low_temperature"
+      - "discharge_high_temperature"
+      - "discharge_low_temperature"
+      - "pack_overvoltage"
+      - "pack_undervoltage"
+      - "system_restarts"
+  fet_control:
+    verification: "reported"
+    advanced: true
+    advanced_reason: >
+      Turning a FET off cuts charging or the load at once; turning it on
+      re-energises whatever is wired to the pack. Undo it by writing the release
+      value for the same register.
+    generation: >
+      The vendor replaced 0xE1 with 0xFB. Try 0xFB first and fall back to 0xE1 if
+      there is no reply or the status is not 0x00; the vendor app does the same.
+      Neither is documented as needing factory mode. After a write, read 0x03 and
+      check operation_status bits 0 and 1.
+    register_0xfb:
+      data: "Two bytes: selector, then action."
+      selector: {"0x00": "discharge FET", "0x01": "charge FET", "0x03": "pre-discharge FET", "0x0A": "charge and discharge FETs"}
+      action: {"0x00": "release the software off", "0x01": "turn off by software"}
+      example: {request: "DD 5A FB 02 01 01 FF 01 77", reply: "DD FB 00 00 00 00 77", meaning: "Charge FET off."}
+      notes: "From the V11 document and the vendor app; not in any capture we have. The V11 text above its table describes bit 0 and bit 1 as in 0xE1. That does not fit the table or its example; use the selector and action."
+    register_0xe1:
+      data: "Two bytes: 0x00, then the off mask (bit 0 = charge FET off, bit 1 = discharge FET off)."
+      examples:
+        - {request: "DD 5A E1 02 00 01 FF 1C 77", meaning: "Charge FET off, discharge FET on."}
+        - {request: "DD 5A E1 02 00 02 FF 1B 77", meaning: "Discharge FET off, charge FET on."}
+        - {request: "DD 5A E1 02 00 00 FF 1D 77", meaning: "Release both."}
+      reply: "DD E1 00 00 00 00 77"
+      notes: "All three were seen in a third-party capture of a real JBD-SP04S034 board: operation_status went to 0x02, 0x01 and 0x03, and protection_flags read 0x1000 while a FET was off."
+  password:
+    verification: "reported"
+    notes: >
+      Six digits, each sent as a raw byte 0x00-0x09, not ASCII. The first data
+      byte is the number of digit bytes that follow. Success is an empty reply
+      with status 0x00; a wrong password returns status 0x83.
+    pair:
+      register: 0x06
+      data: "0x06, then the six digits."
+      examples:
+        - {password: "765828", request: "DD 5A 06 07 06 07 06 05 08 02 08 FF C9 77"}
+        - {password: "000000", request: "DD 5A 06 07 06 00 00 00 00 00 00 FF ED 77", reply: "DD 06 00 00 00 00 77", notes: "Seen in a third-party capture of a real JBD-SP04S034 board."}
+    change:
+      register: 0x07
+      data: "0x0C, then the six old digits, then the six new digits."
+      advanced: true
+      advanced_reason: >
+        Replaces the password every other client uses. Losing the new one locks
+        you out over Bluetooth; the known way back is clearing it over a USB
+        communication module (device.setup.factory_reset).
+      examples:
+        - {old_password: "765828", new_password: "123456", request: "DD 5A 07 0D 0C 07 06 05 08 02 08 01 02 03 04 05 06 FF A7 77"}
+      notes: "From the V11 document only; not in any capture we have."
+  ffaa_authentication:
+    verification: "reported"
+    frame: "FF AA, command, length, data, checksum. One checksum byte = low 8 bits of (command + length + data). No 0x77 terminator."
+    notes: >
+      Seen in third-party captures of real JBD-SP04S034 boards on the same
+      FF01/FF02 characteristics. Digits here are ASCII, unlike register 0x06.
+      Command 0x17 returns one byte that differs each time. The client then sends
+      further commands with data that varies (0x18 with 6 bytes, 0x1D with 15);
+      how that data is derived is not described here.
+    examples:
+      - {request: "FF AA 15 06 30 30 30 30 30 30 3B", reply: "FF AA 15 01 00 16", meaning: "Password 000000."}
+      - {request: "FF AA 17 00 17", reply: "FF AA 17 01 24 3C", meaning: "Ask for the changing byte; here 0x24."}
+  other_registers:
+    verification: "reported"
+    notes: "From the V11 document unless noted. Older firmware may answer status 0x80 or not at all."
+    chip_type:
+      register: 0x00
+      request: "DD A5 00 00 00 00 77"
+      notes: >
+        READ (0xA5) only; the factory-mode entry is a WRITE (0x5A) to the same
+        number with data 56 78. Reply data is 0x00 then the front-end type:
+        0 TI, 1 O2Micro, 2 Panasonic, 3 SinoWealth 309, 4 SinoWealth 303, 5 DC10xx,
+        6 OZ3714. No reply means TI.
+    parameters:
+      register: 0xFA
+      advanced: true
+      advanced_reason: >
+        Writes change protection thresholds, cell count and current-sense settings.
+        A wrong value can leave a lithium pack unprotected. Read and save the
+        current values first so they can be written back.
+      read: "Data is parameter number (u16 BE) then register count (u8, at most 95)."
+      read_example: {request: "DD A5 FA 03 00 01 02 FF 00 77", reply: "DD FA 00 07 00 01 02 0F A0 10 36 FF 01 77", meaning: "Two registers from parameter 1: 0x0FA0 and 0x1036."}
+      write: "Command 0x5A, data is parameter number (u16 BE), register count (u8), then the values, each u16 BE. Enter factory mode first and leave it afterwards."
+    control:
+      register: 0x0A
+      advanced: true
+      advanced_reason: >
+        Some of these stop the pack: power-down needs a charger connected to wake
+        it, and clearing records or protection state cannot be undone.
+      data: "Two bytes: function code, then 0x00."
+      functions:
+        "0x01": "Reset capacity (re-estimate it from voltage)."
+        "0x02": "Clear the protection counters."
+        "0x03": "Restart the controller."
+        "0x04": "Clear protection and alarm state."
+        "0x05": "Sleep."
+        "0x06": "Power down; needs a charger to wake."
+        "0x07": "Automatic balancing."
+        "0x08": "Storage and transport mode."
+        "0x09": "Set the option that cuts discharge below 20% SOC (certain versions only)."
+        "0x0A": "Force the output on while that 20% option has cut it."
+        "0x0B": "Force start (starter-battery mode)."
+        "0x0C": "Force heating; stops by itself at 15 °C."
+      example: {request: "DD 5A 0A 02 01 00 FF F3 77", meaning: "Reset capacity."}
+    heating:
+      register: 0xFC
+      advanced: true
+      advanced_reason: "Runs the pack heater, now or after a delay, with nothing on the pack to show it. Send action 0x02 to stop it."
+      data: "Five bytes: action (0x01 start, 0x02 stop), delay hours, delay minutes, start temperature, stop temperature. Temperatures are signed 8-bit °C. A delay of zero starts at once."
 
 entities:
   - platform: "sensor"

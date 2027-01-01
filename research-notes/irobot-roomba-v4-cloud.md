@@ -43,14 +43,26 @@ Sources:
   short-lived IoT fields and temporary Cognito credentials.
 - Held app 7.18.0 exposes top-level IoT fields. Newer implementations request
   `multiple_authorizer_token_support: true` and iterate `connection_tokens`.
-- Select the entry whose `devices` includes the BLID and whose deployment
-  matches. The token's `clientid` claim must equal the MQTT client ID.
+- Select the entry whose `devices` includes the BLID. The token's `clientid`
+  claim must equal the MQTT client ID. roombapy-prime takes the first entry
+  when none lists the robot, and reads `devices` as optional: it has confirmed
+  the field only in replies for robots from before V4. The spec does the same,
+  unless the token itself leaves the robot out. irobot-explore documents that a
+  token is good only for the robots in its own `devices`, an object keyed by
+  BLID.
+- Clients that don't request the list read the same fields at the top level,
+  where the client ID is `iot_clientid`.
+- An entry names no deployment. The robot's own is `robots.<blid>.svcDeplId`.
+  irobot-explore takes the broker, topic prefix, region and REST address from
+  it, and roombapy-prime only the prefix. roombapy-prime reports a Combo 105
+  that had moved to `v011` while `v007` was still the current deployment: it
+  acknowledged commands under `v007`'s prefix and ignored them.
 - Reported token lifetime is about 300 seconds, with refresh every 240 seconds.
   These are implementation timings, not a guaranteed server policy.
 
 ## WebSocket transport
 
-Use the deployment's `mqttAts` on TLS port 443, ALPN `x-amzn-mqtt-ca`, path
+Use the `mqttAts` of the robot's deployment on TLS port 443, ALPN `x-amzn-mqtt-ca`, path
 `/mqtt` and keepalive 20 seconds. Send exactly:
 
 ```text

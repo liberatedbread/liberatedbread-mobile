@@ -176,7 +176,7 @@ command?" before connecting rather than failing halfway through a write:
 | `custom_headers` | Arbitrary request/filter IDs (`ATSH`/`ATCRA`) |
 | `raw_frames` | Auto-formatting off (`ATCAF0`); client does its own ISO-TP |
 | `monitor_all` | Passive bus sniffing (`ATMA`) |
-| `alt_can_bus` | Manufacturer buses on non-standard pins — Ford MS-CAN, GM SW-CAN. Only the OBDLink MX / MX+ / EX provide it, and FORScan needs it for body and chassis modules |
+| `alt_can_bus` | Manufacturer buses on non-standard pins — Ford MS-CAN, GM SW-CAN. Among OBDLink adapters the MX / MX+ provide both and the USB EX provides MS-CAN only; FORScan needs it for body and chassis modules |
 | `non_standard_bitrate` | Buses outside the legislated OBD-II rates |
 
 ### 3. Basic or advanced? (`command_class` per request)
@@ -279,9 +279,9 @@ ecus:
         provides: ["jobs", "results", "ecu_address", "scaling"]
         source: "EDIABAS/INPA/ISTA installation (ECU directory)"
 requests:
-  - name: "read_odometer"
-    request: "22 E1 19"
-    results: ["STAT_SERVICE_KMSTAND_DATA"]
+  - name: "read_service_distance"
+    request: "22 E1 2D"
+    results: ["STAT_RESTWEG_WERT"]
 ```
 
 **Name them, do not redistribute them.** These files are vendor copyright. `source` says

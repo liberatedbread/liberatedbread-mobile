@@ -100,6 +100,23 @@ device:
       overwrite status 01 because that would replace the owner's key. No
       link-layer pairing, PIN, account or cloud session is required by the
       documented GATT exchange.
+
+      GETTING THE EXISTING KEY (reported by the pinned community source; not
+      replayed here). The key is the 16-byte value the vendor app writes to
+      26f33a01-52a8-414b-99a2-1db75c99c032 when it links the scale, and an
+      Android Bluetooth log of that moment holds it in plain text. (1) In
+      Android Developer options enable the full, not filtered, Bluetooth HCI
+      snoop log, then turn Bluetooth off and on. (2) Remove the scale in the
+      vendor app, do both holds of the two-stage reset under factory_reset,
+      and set the scale up again in the app. (3) Take an Android bug report
+      (adb bugreport) and extract
+      FS/data/misc/bluetooth/logs/btsnoop_hci.log from it. (4) Find the
+      16-byte ATT write to that characteristic; those bytes are the key. A log
+      of an earlier setup works only if the scale has not been re-linked
+      since, because each re-link replaces the key and stops every reader
+      using the old one. The log and the key are both secrets. This route
+      needs the vendor app and account; the status-00 provisioning method
+      below needs neither.
     methods:
       - type: "ble_direct"
         name: "Use the existing provisioned scale key"
@@ -112,7 +129,7 @@ device:
           service_uuid: "0000181d-0000-1000-8000-00805f9b34fb"
           read_characteristic: "67b0ab2c-8323-427a-b1c9-70324bb5e228"
         steps:
-          - action: "Provide the scale's existing 16-byte key through private storage and close the vendor app or any other central."
+          - action: "Provide the scale's existing 16-byte key (setup notes: how to get it from an Android Bluetooth log) through private storage and close the vendor app or any other central."
             actor: "user"
             expect: "The key is not logged and no other client holds the scale."
           - action: "Step on the scale, connect without bonding, and require model FB203, hardware H01, firmware/software A16 and the exact vendor indication characteristic."
@@ -203,7 +220,7 @@ initialization:
 services:
   - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
     name: "Device Information"
-    notes: "Post-connect identity gate for the capture-backed profile. Do not log the unit serial or address."
+    notes: "Post-connect identity gate for the capture-backed profile. Do not log the unit serial or address: the Serial Number String is reported as F-31-<address>, so it reveals the Bluetooth address. A stray Glucose Feature characteristic (00002a51-0000-1000-8000-00805f9b34fb) is also reported in this service; ignore it, the scale measures no glucose."
     characteristics:
       - uuid: "00002a29-0000-1000-8000-00805f9b34fb"
         name: "Manufacturer Name"
@@ -303,7 +320,7 @@ protocol_details:
   weigh_in:
     wire_length: 19
     wire_fields:
-      - {offset: 0, length: 8, name: "nonce", type: "bytes"}
+      - {offset: 0, length: 8, name: "nonce", type: "bytes", notes: "Reported structure, informational only: byte 3 is a running seconds counter, and bytes 1-2 repeat in reverse order at bytes 4-5. Use all eight bytes as received and do not validate packets by this pattern."}
       - {offset: 8, length: 8, name: "authentication_tag", type: "bytes"}
       - {offset: 16, length: 3, name: "ciphertext", type: "bytes"}
     cryptography:

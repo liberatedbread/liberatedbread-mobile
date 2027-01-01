@@ -198,13 +198,74 @@ device:
             expect: "A 32-hex-character key and a 2-hex-character key ID stored by the client."
     factory_reset:
       confidence: "medium"
-      effect: "Clears pairing info, timer settings, and encryption keys. Hold button for ~5 seconds on most devices."
+      effect: "Varies by model: the owner's settings, plus the Bot's timers, action mode and password, or a sensor's on-device history or logs."
+      description: >
+        The button and the press differ by model, and on the Bot a long hold
+        does something else entirely (firmware recovery mode), so there is no
+        family-wide "hold the button" reset. An earlier version of this spec
+        gave one, at about 5 seconds; no vendor document supports it. Whether
+        a reset also changes an encrypted model's BLE key is not established
+        (remaining_unknowns). Models not listed below have no procedure
+        established here. None was run by this project.
       procedures:
-        - name: "Hold button for 5+ seconds"
+        - name: "Bot: one short press of the corner button"
+          applies_to: ["Bot (WoHand)"]
+          verified: false
+          basis: "Vendor support article \"How can I reset my SwitchBot Bot?\" (updated 2023-01-18)."
+          press_count: 1
+          description: >
+            Clears all settings, including timers, action mode and password.
+            Tap, do not hold. Holding the button enters firmware recovery mode
+            instead, which lasts two minutes and is cancelled by removing or
+            inserting the battery; a second press of the button resets the Bot.
           steps:
-            - action: "Press and hold the device button until LED flashes."
+            - action: "Open the Bot's cover from the front."
               actor: "user"
-              expect: "LED blinks, device restarts advertising in default mode."
+            - action: "Short-press the button in the corner once. Do not hold it down."
+              actor: "user"
+            - action: "Close the cover."
+              actor: "user"
+        - name: "Meter / Meter Plus: hold the back button for 15 seconds"
+          applies_to: ["Meter / MeterTH (WoSensorTH)", "Meter Plus"]
+          verified: false
+          basis: "Vendor support article \"How to Reset SwitchBot Meter/Meter Plus?\" (updated 2024-02-19)."
+          hold_seconds: 15
+          indicator: "The screen flickers or flashes, goes blank a few seconds after release, then comes back on."
+          description: >
+            Clears the history stored on the device, the calibration and the
+            alert settings. Data already in the app or the cloud stays. The
+            display returns to Celsius.
+          steps:
+            - action: "Press and hold the button on the back for 15 seconds, until the screen flickers or flashes."
+              actor: "user"
+              expect: "The Bluetooth icon starts flashing early on. Ignore it and keep holding."
+            - action: "Release the button and wait."
+              actor: "user"
+              expect: "The screen stops flashing, goes blank, then comes back on."
+        - name: "Motion / Contact Sensor: hold the reset button for 15 seconds"
+          applies_to: ["Motion Sensor", "Contact Sensor"]
+          verified: false
+          basis: "Vendor user manuals for the Motion Sensor (W1101500) and Contact Sensor (W1201500), Factory Reset section."
+          hold_seconds: 15
+          indicator: "The LED indicator lights."
+          description: "Returns all settings to their defaults and erases the activity logs."
+          steps:
+            - action: "Press and hold the reset button for 15 seconds, or until the LED indicator lights."
+              actor: "user"
+              expect: "The LED indicator lights."
+        - name: "Curtain: hold the reset button for 15 seconds"
+          applies_to: ["Curtain (WoCurtain)"]
+          verified: false
+          basis: "Vendor user manuals for the Curtain (rod version, and U-rail 2 version), Factory Reset section."
+          hold_seconds: 15
+          indicator: "The LED lights."
+          description: "Calibrate the Curtain again in the app afterwards. On a double-sided curtain that means both units."
+          steps:
+            - action: "Press and hold the reset button for 15 seconds, until the LED lights, then release it."
+              actor: "user"
+              expect: "The LED lights."
+            - action: "Calibrate the Curtain again (both units of a double-sided curtain)."
+              actor: "user"
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -338,6 +399,10 @@ services:
             description: "Bot: press for 'off' in switch mode."
             value: [0x57, 0x01, 0x02]
             verification: "reported"
+          bot_back:
+            description: "Bot: move the arm back up (action 0x04, back), for example after a push-stop."
+            value: [0x57, 0x01, 0x04]
+            verification: "reported"
           find_device:
             description: >
               Find/locate action (action byte 0x03). App-confirmed
@@ -412,6 +477,186 @@ services:
           meter_read_hardware_version:
             description: "Read Meter hardware version via 0x57 0x0F 0x14."
             value: [0x57, 0x0F, 0x14]
+            verification: "reported"
+          plug_mini_turn_on:
+            description: "Plug Mini: on. Reply 01 80."
+            value: [0x57, 0x0F, 0x50, 0x01, 0x01, 0x80]
+            verification: "reported"
+          plug_mini_turn_off:
+            description: "Plug Mini: off. Reply 01 00."
+            value: [0x57, 0x0F, 0x50, 0x01, 0x01, 0x00]
+            verification: "reported"
+          plug_mini_toggle:
+            description: "Plug Mini: toggle. The reply carries the new state."
+            value: [0x57, 0x0F, 0x50, 0x01, 0x02, 0x80]
+            verification: "reported"
+          plug_mini_read_state:
+            description: "Plug Mini: read on/off. Reply 01 80 (on) or 01 00 (off)."
+            value: [0x57, 0x0F, 0x51, 0x01]
+            verification: "reported"
+          curtain_set_position:
+            description: >
+              Curtain: move the whole device chain to a position, in percent
+              CLOSED. The vendor document measures it from the origin;
+              pySwitchbot sends 0 to open and 100 to close.
+            template: [0x57, 0x0F, 0x45, 0x01, 0x05, 0xFF, "{position}"]
+            parameters:
+              position:
+                type: "uint8"
+                min: 0
+                max: 100
+                unit: "%"
+                description: "Target position, percent CLOSED: 0 fully open, 100 fully closed."
+            verification: "reported"
+            notes: >
+              Unencrypted form. Some Curtain 2 units on updated firmware may
+              require the encrypted framing (see remaining_unknowns).
+          curtain3_set_position:
+            description: >
+              Curtain 3: move the whole device chain to a position, in percent
+              CLOSED, at a chosen speed.
+            template: [0x57, 0x0F, 0x45, 0x01, 0x05, "{speed}", "{position}"]
+            parameters:
+              speed:
+                type: "uint8"
+                min: 0
+                max: 1
+                default: 0
+                labels: ["high", "low"]
+                notes: "pySwitchbot sends 0xFF for normal speed here, as on the older Curtain; the vendor document lists only 0 and 1."
+              position:
+                type: "uint8"
+                min: 0
+                max: 100
+                unit: "%"
+                description: "Target position, percent CLOSED: 0 fully open, 100 fully closed."
+            verification: "reported"
+            notes: >
+              Unencrypted form. Sources disagree on whether the Curtain 3
+              requires the encrypted framing (see remaining_unknowns).
+          curtain_stop:
+            description: >
+              Curtain and Curtain 3: stop moving. From pySwitchbot only; the
+              vendor documents have no stop command. The library sends this
+              frame and then 57 0F 45 01 00 FF.
+            value: [0x57, 0x0F, 0x45, 0x01, 0x00, 0x01]
+            verification: "reported"
+            notes: "Unencrypted form; see remaining_unknowns on curtain encryption."
+          curtain_read_summary:
+            description: >
+              Curtain and Curtain 3: read each unit's direction, touch-and-go
+              and light-sensor flags. Reply layout:
+              protocol_details.response_layouts.curtain_summary.
+            value: [0x57, 0x0F, 0x46, 0x04, 0x01]
+            verification: "reported"
+            notes: "Unencrypted form; see remaining_unknowns on curtain encryption."
+          curtain_read_battery_firmware:
+            description: >
+              Curtain and Curtain 3: read each unit's battery, firmware version
+              and charging state. Reply layout:
+              protocol_details.response_layouts.curtain_battery_firmware.
+            value: [0x57, 0x0F, 0x46, 0x04, 0x02]
+            verification: "reported"
+            notes: "Unencrypted form; see remaining_unknowns on curtain encryption."
+          bulb_turn_on:
+            description: "Color Bulb: on."
+            value: [0x57, 0x0F, 0x47, 0x01, 0x01]
+            verification: "reported"
+          bulb_turn_off:
+            description: "Color Bulb: off."
+            value: [0x57, 0x0F, 0x47, 0x01, 0x02]
+            verification: "reported"
+          bulb_toggle:
+            description: "Color Bulb: toggle."
+            value: [0x57, 0x0F, 0x47, 0x01, 0x03]
+            verification: "reported"
+          bulb_set_brightness:
+            description: "Color Bulb: set brightness."
+            template: [0x57, 0x0F, 0x47, 0x01, 0x14, "{brightness}"]
+            parameters:
+              brightness: { type: "uint8", min: 0, max: 100, unit: "%" }
+            verification: "reported"
+          bulb_set_brightness_rgb:
+            description: "Color Bulb: set brightness and color. Vendor example: 57 0F 47 01 12 32 00 00 FF is blue at 50 %."
+            template: [0x57, 0x0F, 0x47, 0x01, 0x12, "{brightness}", "{red}", "{green}", "{blue}"]
+            parameters:
+              brightness: { type: "uint8", min: 0, max: 100, default: 100, unit: "%" }
+              red: { type: "uint8", min: 0, max: 255 }
+              green: { type: "uint8", min: 0, max: 255 }
+              blue: { type: "uint8", min: 0, max: 255 }
+            verification: "reported"
+            notes: >
+              The Bulb also has a color-only command, 0x16, which is not
+              declared here. The vendor's table prints a level byte ahead of
+              R, G, B for it, unlike the LED Strip's 0x16, and gives no
+              example.
+          bulb_set_brightness_color_temperature:
+            description: "Color Bulb: set brightness and white color temperature."
+            template: [0x57, 0x0F, 0x47, 0x01, 0x13, "{brightness}", "{kelvin}"]
+            parameters:
+              brightness: { type: "uint8", min: 0, max: 100, unit: "%" }
+              kelvin:
+                type: "uint16"
+                endianness: "big"
+                min: 2700
+                max: 6500
+                unit: "K"
+                description: "White color temperature. The vendor document gives the range but no byte order; big-endian is pySwitchbot's encoding."
+            verification: "reported"
+          bulb_set_color_temperature:
+            description: "Color Bulb: set white color temperature, leaving brightness alone."
+            template: [0x57, 0x0F, 0x47, 0x01, 0x17, "{kelvin}"]
+            parameters:
+              kelvin:
+                type: "uint16"
+                endianness: "big"
+                min: 2700
+                max: 6500
+                unit: "K"
+                description: "White color temperature. The vendor document gives the range but no byte order; big-endian is pySwitchbot's encoding."
+            verification: "reported"
+          bulb_read_state:
+            description: "Color Bulb: read power, brightness and color. Reply layout: protocol_details.response_layouts.bulb_state."
+            value: [0x57, 0x0F, 0x48, 0x01]
+            verification: "reported"
+          strip_turn_on:
+            description: "LED Strip Light: on."
+            value: [0x57, 0x0F, 0x49, 0x01, 0x01]
+            verification: "reported"
+          strip_turn_off:
+            description: "LED Strip Light: off."
+            value: [0x57, 0x0F, 0x49, 0x01, 0x02]
+            verification: "reported"
+          strip_toggle:
+            description: "LED Strip Light: toggle."
+            value: [0x57, 0x0F, 0x49, 0x01, 0x03]
+            verification: "reported"
+          strip_set_brightness:
+            description: "LED Strip Light: set brightness."
+            template: [0x57, 0x0F, 0x49, 0x01, 0x14, "{brightness}"]
+            parameters:
+              brightness: { type: "uint8", min: 0, max: 100, unit: "%" }
+            verification: "reported"
+          strip_set_brightness_rgb:
+            description: "LED Strip Light: set brightness and color. Vendor example: 57 0F 49 01 12 32 00 00 FF is blue at 50 %."
+            template: [0x57, 0x0F, 0x49, 0x01, 0x12, "{brightness}", "{red}", "{green}", "{blue}"]
+            parameters:
+              brightness: { type: "uint8", min: 0, max: 100, unit: "%" }
+              red: { type: "uint8", min: 0, max: 255 }
+              green: { type: "uint8", min: 0, max: 255 }
+              blue: { type: "uint8", min: 0, max: 255 }
+            verification: "reported"
+          strip_set_rgb:
+            description: "LED Strip Light: set color, leaving brightness alone. The Strip has no color-temperature command."
+            template: [0x57, 0x0F, 0x49, 0x01, 0x16, "{red}", "{green}", "{blue}"]
+            parameters:
+              red: { type: "uint8", min: 0, max: 255 }
+              green: { type: "uint8", min: 0, max: 255 }
+              blue: { type: "uint8", min: 0, max: 255 }
+            verification: "reported"
+          strip_read_state:
+            description: "LED Strip Light: read power, brightness and color. Reply layout: protocol_details.response_layouts.strip_state."
+            value: [0x57, 0x0F, 0x4A, 0x01]
             verification: "reported"
 
       - uuid: "cba20003-224d-11e6-9fb8-0002a5d5c51b"
@@ -549,8 +794,11 @@ features:
   # Every BLE stack is entered the same way: the app sends enter_ota
   # (0x57 0x04) on the command channel, then scans for the bootloader at
   # the unit's address + 1. It increments the last byte only, so FF wraps to
-  # 00 with no carry. The app finds the bootloader by address, so its
-  # advertised name is not established.
+  # 00 with no carry. A normal update finds the bootloader by that address.
+  # The app's separate firmware-recovery screen finds one by exact advertised
+  # name instead; those names are the dfu_mode local_names below. WoHand_D and
+  # WoLock_D also match the normal WoHand / WoLock name prefixes, so check
+  # dfu_mode before treating a unit as ready for commands.
   - type: "firmware_update"
     variants: ["Bot (WoHand)", "Meter / MeterTH (WoSensorTH)"]
     dfu:
@@ -563,7 +811,7 @@ features:
       image:
         signing: "unknown"
         source: "public_url"
-        format: "Per chipset. Nordic: legacy DFU zip (manifest dfu_version 0.5, .bin, 14-byte .dat). Realtek: RTL8762C OTA image (\"GM\" header). Freqchip: raw .bin."
+        format: "Per chipset. Nordic: legacy DFU zip (manifest dfu_version 0.5, .bin, 14-byte .dat). Realtek: RTL8762C OTA image (\"GM\" header). Freqchip: raw .bin, marker 33 33 33 33 at offset 8."
         notes: >
           The Nordic images are unsigned. Their init packet is a 14-byte
           legacy packet with a CRC16 and all-FF device type, revision and
@@ -588,9 +836,17 @@ features:
       enter:
         how: "command"
         command: "enter_ota"
+        notes: >
+          Bot only: there is also a button route. Holding the corner button
+          (a short press is the factory reset) enters what the vendor calls
+          firmware recovery mode for two minutes. Removing or inserting the
+          battery cancels it, and a second press resets the Bot. Whether that
+          is the same bootloader state enter_ota reaches is not established.
+          From a vendor support article, not run on hardware.
       dfu_mode:
+        local_names: ["WoHand_D", "WoSeTH_D"]
         address_offset: 1
-        notes: "Bootloader at the unit's address + 1 (last byte only). The name is not established."
+        notes: "Bootloader at the unit's address + 1 (last byte only). WoHand_D is the Bot, WoSeTH_D the Meter. Names from the app's recovery screen, and present as strings in the vendor's images."
       recovery:
         interrupted: "unknown"
       verification: "reported"
@@ -613,14 +869,15 @@ features:
       image:
         signing: "unknown"
         source: "public_url"
-        format: "Per chipset. Realtek: RTL8762C OTA image (\"GM\" header). Freqchip: raw .bin."
+        format: "Per chipset. Realtek: RTL8762C OTA image (\"GM\" header). Freqchip: raw .bin, marker 33 33 33 33 at offset 8."
         notes: "Public: the vendor's world-readable, listable firmware bucket, under https://s3.amazonaws.com/www.wohand.com/version/wocaotech/firmware/WoMeterPlus/. See the Bot / Meter entry for naming."
       enter:
         how: "command"
         command: "enter_ota"
       dfu_mode:
+        local_names: ["WoTHP_D"]
         address_offset: 1
-        notes: "Bootloader at the unit's address + 1 (last byte only). The name is not established."
+        notes: "Bootloader at the unit's address + 1 (last byte only). Name from the app's recovery screen, and present as a string in the vendor's images."
       recovery:
         interrupted: "unknown"
       verification: "reported"
@@ -638,14 +895,15 @@ features:
       image:
         signing: "unknown"
         source: "public_url"
-        format: "Raw Freqchip .bin."
+        format: "Raw Freqchip .bin, marker 33 33 33 33 at offset 8 in the vendor's other Freqchip images (no Meter Pro image was examined)."
         notes: "Public: the vendor's world-readable, listable firmware bucket, under https://s3.amazonaws.com/www.wohand.com/version/wocaotech/firmware/<SKU-coded directory>/ (MeterPro_freq_app_V<n>.bin for the Meter Pro). See the Bot / Meter entry for naming."
       enter:
         how: "command"
         command: "enter_ota"
       dfu_mode:
+        local_names: ["WoTHPr_D", "WoTHPc_D"]
         address_offset: 1
-        notes: "Bootloader at the unit's address + 1 (last byte only). The name is not established."
+        notes: "Bootloader at the unit's address + 1 (last byte only). WoTHPr_D is the Meter Pro, WoTHPc_D the Meter Pro CO2. Names from the app's recovery screen."
       recovery:
         interrupted: "unknown"
       verification: "reported"
@@ -666,7 +924,7 @@ features:
       image:
         signing: "unknown"
         source: "public_url"
-        format: "Per chipset. Nordic: Secure DFU zip (.bin + 140-byte protobuf .dat). Freqchip: raw .bin."
+        format: "Per chipset. Nordic: Secure DFU zip (.bin + 140-byte protobuf .dat). Freqchip: raw .bin, marker 33 33 33 33 at offset 8."
         notes: >
           The Nordic init packets are signed commands with an ECDSA P-256
           signature (signature type 0, 64 bytes), so a Secure DFU bootloader
@@ -676,8 +934,9 @@ features:
         how: "command"
         command: "enter_ota"
       dfu_mode:
+        local_names: ["WoSenS_D", "WoSenD_D"]
         address_offset: 1
-        notes: "Bootloader at the unit's address + 1 (last byte only), which is also what a Secure DFU bootloader without bond sharing does. The name is not established."
+        notes: "Bootloader at the unit's address + 1 (last byte only), which is also what a Secure DFU bootloader without bond sharing does. WoSenS_D is the Motion Sensor, WoSenD_D the Contact Sensor. Names from the app's recovery screen, and present as strings in the vendor's images."
       recovery:
         interrupted: "unknown"
       verification: "reported"
@@ -708,8 +967,9 @@ features:
         command: "enter_ota"
         notes: "The Smart Lock is one of the app's encrypted-protocol types, so it takes enter_ota in the encrypted framing."
       dfu_mode:
+        local_names: ["WoCtn_D", "WoLock_D"]
         address_offset: 1
-        notes: "Bootloader at the unit's address + 1 (last byte only). The name is not established."
+        notes: "Bootloader at the unit's address + 1 (last byte only). WoCtn_D is the Curtain, WoLock_D the Smart Lock. Names from the app's recovery screen, and present as strings in the vendor's images."
       recovery:
         interrupted: "unknown"
       verification: "reported"
@@ -734,8 +994,9 @@ features:
         how: "command"
         command: "enter_ota"
       dfu_mode:
+        local_names: ["WoCtn3_D"]
         address_offset: 1
-        notes: "Bootloader at the unit's address + 1 (last byte only). The name is not established."
+        notes: "Bootloader at the unit's address + 1 (last byte only). Name from the app's recovery screen, and present as a string in the vendor's images."
       recovery:
         interrupted: "unknown"
       verification: "reported"
@@ -752,7 +1013,7 @@ features:
       image:
         signing: "unknown"
         source: "device_pulls"
-        format: "ESP32-family image (the Color Bulb's is an ESP-IDF ESP32-C3 image)."
+        format: "ESP-IDF application image (first byte 0xE9; chip ID is the u16 LE at offset 12). Color Bulb, LED Strip Light and Plug Mini: ESP32-C3 (chip ID 5). Humidifier: plain ESP32 (chip ID 0)."
       enter:
         how: "unknown"
         notes: >
@@ -775,9 +1036,18 @@ features:
         Bulb and Strip. The app's selector would fall back to Nordic for
         them if a BLE image were ever listed.
 
+        Community firmware exists for the Plug Mini, all of it ESP32-C3:
+        SwitchbOTA (v1.0 and v1.1, a route from stock firmware to Tasmota;
+        v1.0 can leave the plug on a 2 MB Tasmota build that cannot update
+        further, so upstream says to use v1.1) and an ESPHome build whose
+        files name model W2001401 only. This project has not tested either,
+        and whether current vendor firmware blocks the change or a return to
+        older firmware is not known.
+
 entities:
   - platform: "switch"
     name: "Bot Press"
+    variants: ["Bot (WoHand)"]
     state_characteristic: "cba20003-224d-11e6-9fb8-0002a5d5c51b"
     commands:
       turn_on: "bot_turn_on"
@@ -788,8 +1058,69 @@ entities:
       both perform a plain press.
   - platform: "button"
     name: "Press"
+    variants: ["Bot (WoHand)"]
     commands:
       press: "bot_press"
+  - platform: "switch"
+    name: "Plug Mini"
+    variants: ["Plug Mini"]
+    device_class: "outlet"
+    commands:
+      turn_on: "plug_mini_turn_on"
+      turn_off: "plug_mini_turn_off"
+      toggle: "plug_mini_toggle"
+  - platform: "cover"
+    name: "Curtain"
+    variants: ["Curtain (WoCurtain)"]
+    device_class: "curtain"
+    commands:
+      open_cover: { command: "curtain_set_position", values: { position: 0 } }
+      close_cover: { command: "curtain_set_position", values: { position: 100 } }
+      stop_cover: "curtain_stop"
+      set_cover_position: "curtain_set_position"
+    notes: >
+      Position on the wire is percent CLOSED; a client that shows percent open
+      sends 100 minus its target. These are the unencrypted frames. A unit
+      whose Device Info page in the app shows an Encryption Key may ignore
+      them (see remaining_unknowns).
+  - platform: "cover"
+    name: "Curtain 3"
+    variants: ["Curtain 3"]
+    device_class: "curtain"
+    commands:
+      open_cover: { command: "curtain3_set_position", values: { position: 0 } }
+      close_cover: { command: "curtain3_set_position", values: { position: 100 } }
+      stop_cover: "curtain_stop"
+      set_cover_position: "curtain3_set_position"
+    notes: >
+      Position on the wire is percent CLOSED; a client that shows percent open
+      sends 100 minus its target. These are the unencrypted frames. A unit
+      whose Device Info page in the app shows an Encryption Key may ignore
+      them (see remaining_unknowns).
+  - platform: "light"
+    name: "Color Bulb"
+    variants: ["Color Bulb"]
+    features: ["brightness", "color", "color_temperature"]
+    commands:
+      turn_on: "bulb_turn_on"
+      turn_off: "bulb_turn_off"
+      toggle: "bulb_toggle"
+      set_brightness: "bulb_set_brightness"
+      set_color: "bulb_set_brightness_rgb"
+      set_color_temperature: "bulb_set_color_temperature"
+    notes: >
+      The Bulb's color command carries a brightness too. Send the current
+      brightness with it; the default of 100 % applies only when none is given.
+  - platform: "light"
+    name: "LED Strip"
+    variants: ["LED Strip Light"]
+    features: ["brightness", "color"]
+    commands:
+      turn_on: "strip_turn_on"
+      turn_off: "strip_turn_off"
+      toggle: "strip_toggle"
+      set_brightness: "strip_set_brightness"
+      set_color: "strip_set_rgb"
 
 protocol_details:
   discovery_limitations:
@@ -846,6 +1177,64 @@ protocol_details:
         Byte 2 bit 7 is the positive/negative flag and byte 3 bit 7 selects
         Celsius/Fahrenheit. The masks above expose values, not unit conversion;
         apply the sign and display-unit bits when consuming the reading.
+    plug_mini_state:
+      command_hex: "57 0F 51 01"
+      response_hex: "01 80"
+      origin: "Official SwitchBot Plug Mini BLE API example: on"
+      fields:
+        - {offset: 0, length: 1, name: "status", type: "uint8"}
+        - {offset: 1, length: 1, name: "power", type: "uint8", values: {0x00: "off", 0x80: "on"}}
+      notes: "The plug_mini on, off and toggle commands answer with the same layout."
+    bulb_state:
+      command_hex: "57 0F 48 01"
+      response_hex: "01 80 20 00 00 FF 00 00 FF FF 02"
+      origin: "Official SwitchBot Color Bulb BLE API example: on, 32 %, blue"
+      fields:
+        - {offset: 0, length: 1, name: "status", type: "uint8"}
+        - {offset: 1, length: 1, name: "power", type: "uint8", mask: 0x80, values: {0: "off", 1: "on"}, notes: "Bit 7, shifted down to 0 or 1."}
+        - {offset: 2, length: 1, name: "brightness", type: "uint8", mask: 0x7F, unit: "%"}
+        - {offset: 3, length: 1, name: "red", type: "uint8"}
+        - {offset: 4, length: 1, name: "green", type: "uint8"}
+        - {offset: 5, length: 1, name: "blue", type: "uint8"}
+        - {offset: 6, length: 2, name: "color_temperature", type: "uint16", endianness: "big", unit: "K"}
+        - {offset: 10, length: 1, name: "color_mode", type: "uint8", mask: 0x0F, values: {1: "white", 2: "color", 3: "dynamic"}}
+      notes: "The bulb_* set commands answer with the same layout."
+    strip_state:
+      command_hex: "57 0F 4A 01"
+      response_hex: "01 80 20 00 00 FF 00 00 FF FF 02"
+      origin: "Official SwitchBot LED Strip Light BLE API example: on, 32 %, blue"
+      fields:
+        - {offset: 0, length: 1, name: "status", type: "uint8"}
+        - {offset: 1, length: 1, name: "power", type: "uint8", mask: 0x80, values: {0: "off", 1: "on"}, notes: "Bit 7, shifted down to 0 or 1."}
+        - {offset: 2, length: 1, name: "brightness", type: "uint8", mask: 0x7F, unit: "%"}
+        - {offset: 3, length: 1, name: "red", type: "uint8"}
+        - {offset: 4, length: 1, name: "green", type: "uint8"}
+        - {offset: 5, length: 1, name: "blue", type: "uint8"}
+        - {offset: 10, length: 1, name: "color_mode", type: "uint8", mask: 0x0F, values: {2: "color", 3: "scene", 4: "music"}}
+      notes: "The strip_* set commands answer with the same layout."
+    curtain_summary:
+      command_hex: "57 0F 46 04 01"
+      origin: "Official SwitchBot Curtain and Curtain 3 BLE API tables; no literal response published"
+      fields:
+        - {offset: 0, length: 1, name: "status", type: "uint8"}
+        - {offset: 1, length: 1, name: "unit0_flags", type: "uint8"}
+        - {offset: 2, length: 1, name: "unit1_flags", type: "uint8"}
+      notes: >
+        Flags, per unit: bit 7 direction (0 default, opens to the left; 1
+        reversed), bit 6 touch-and-go enabled, bit 5 light sensor enabled.
+        pySwitchbot treats an all-zero second byte as no second unit.
+    curtain_battery_firmware:
+      command_hex: "57 0F 46 04 02"
+      origin: "Official SwitchBot Curtain and Curtain 3 BLE API tables; no literal response published. The 0.1 firmware scale is pySwitchbot's."
+      fields:
+        - {offset: 0, length: 1, name: "status", type: "uint8"}
+        - {offset: 1, length: 1, name: "unit0_battery_percent", type: "uint8", unit: "%"}
+        - {offset: 2, length: 1, name: "unit0_firmware_version_raw", type: "uint8", scale: 0.1}
+        - {offset: 3, length: 1, name: "unit0_charging_state", type: "uint8", values: {0: "not_charging", 1: "adapter_charging", 2: "solar_charging", 3: "adapter_full", 4: "solar_full", 5: "solar_connected_not_charging", 6: "hardware_error"}}
+        - {offset: 4, length: 1, name: "unit1_battery_percent", type: "uint8", unit: "%"}
+        - {offset: 5, length: 1, name: "unit1_firmware_version_raw", type: "uint8", scale: 0.1}
+        - {offset: 6, length: 1, name: "unit1_charging_state", type: "uint8", values: {0: "not_charging", 1: "adapter_charging", 2: "solar_charging", 3: "adapter_full", 4: "solar_full", 5: "solar_connected_not_charging", 6: "hardware_error"}}
+      notes: "pySwitchbot treats a zero unit 1 battery byte as no second unit."
 
   advertisement_service_data:
     uuid: "0000fd3d-0000-1000-8000-00805f9b34fb"
@@ -854,6 +1243,53 @@ protocol_details:
       - {offset: 0, length: 1, name: "device_type", type: "uint8", mask: 0x7F}
       - {offset: 1, length: 1, name: "status", type: "uint8"}
       - {offset: 2, length: 1, name: "battery_percent", type: "uint8", mask: 0x7F, unit: "%"}
+    model_layouts:
+      notes: >
+        Everything past the three common fields is per model, and so is byte 1.
+        A masked value is shifted right so the mask's lowest bit is bit 0.
+        These are the 0xFD3D service-data layouts from the official API.
+        Units that also send company 0x0969 manufacturer data may carry the
+        readings there instead, at other offsets: pySwitchbot prefers it when
+        long enough, reading the Meter and Curtain bytes given here as 3
+        onward from byte 8 after the company ID, and the Contact Sensor's bits
+        in a different arrangement. The Plug Mini, Color Bulb and LED Strip
+        Light broadcast their state in manufacturer data, not service data.
+      Bot:
+        - {offset: 1, length: 1, name: "switch_mode", type: "uint8", mask: 0x80, values: {0: "one_state", 1: "on_off"}}
+        - {offset: 1, length: 1, name: "state", type: "uint8", mask: 0x40, values: {0: "on", 1: "off"}}
+      Meter:
+        - {offset: 3, length: 1, name: "temperature_alert", type: "uint8", mask: 0xC0, values: {0: "none", 1: "low", 2: "high", 3: "in_range"}}
+        - {offset: 3, length: 1, name: "humidity_alert", type: "uint8", mask: 0x30, values: {0: "none", 1: "low", 2: "high", 3: "in_range"}}
+        - {offset: 3, length: 1, name: "temperature_fraction", type: "uint8", mask: 0x0F, scale: 0.1, unit: "C"}
+        - {offset: 4, length: 1, name: "temperature_sign", type: "uint8", mask: 0x80, values: {0: "below_zero", 1: "above_zero"}}
+        - {offset: 4, length: 1, name: "temperature_integer", type: "uint8", mask: 0x7F, unit: "C"}
+        - {offset: 5, length: 1, name: "display_unit", type: "uint8", mask: 0x80, values: {0: "C", 1: "F"}, notes: "Display only; the reading is always in C."}
+        - {offset: 5, length: 1, name: "humidity_percent", type: "uint8", mask: 0x7F, unit: "%"}
+      Curtain:
+        - {offset: 1, length: 1, name: "connectable", type: "uint8", mask: 0x80}
+        - {offset: 1, length: 1, name: "calibrated", type: "uint8", mask: 0x40}
+        - {offset: 3, length: 1, name: "moving", type: "uint8", mask: 0x80}
+        - {offset: 3, length: 1, name: "position", type: "uint8", mask: 0x7F, unit: "%", notes: "Percent closed, as in curtain_set_position."}
+        - {offset: 4, length: 1, name: "light_level", type: "uint8", mask: 0xF0, notes: "1-10."}
+        - {offset: 4, length: 1, name: "chain_length", type: "uint8", mask: 0x0F}
+      "Contact Sensor":
+        - {offset: 1, length: 1, name: "scope_tested", type: "uint8", mask: 0x80}
+        - {offset: 1, length: 1, name: "motion_detected", type: "uint8", mask: 0x40}
+        - {offset: 3, length: 1, name: "door_state", type: "uint8", mask: 0x06, values: {0: "closed", 1: "open", 2: "open_timeout"}}
+        - {offset: 3, length: 1, name: "light", type: "uint8", mask: 0x01, values: {0: "dark", 1: "light"}}
+        - {offset: 4, length: 2, name: "seconds_since_motion", type: "uint16", endianness: "big", unit: "s", notes: "Byte 3 bit 7 adds 65536."}
+        - {offset: 6, length: 2, name: "seconds_since_door_change", type: "uint16", endianness: "big", unit: "s", notes: "Byte 3 bit 6 adds 65536."}
+        - {offset: 8, length: 1, name: "entry_count", type: "uint8", mask: 0xC0, notes: "Cycles 1-3."}
+        - {offset: 8, length: 1, name: "exit_count", type: "uint8", mask: 0x30, notes: "Cycles 1-3."}
+        - {offset: 8, length: 1, name: "button_count", type: "uint8", mask: 0x0F, notes: "Cycles 1-15."}
+      "Motion Sensor":
+        - {offset: 1, length: 1, name: "scope_tested", type: "uint8", mask: 0x80}
+        - {offset: 1, length: 1, name: "motion_detected", type: "uint8", mask: 0x40}
+        - {offset: 3, length: 2, name: "seconds_since_motion", type: "uint16", endianness: "big", unit: "s", notes: "Byte 5 bit 7 adds 65536."}
+        - {offset: 5, length: 1, name: "led_enabled", type: "uint8", mask: 0x20}
+        - {offset: 5, length: 1, name: "iot_enabled", type: "uint8", mask: 0x10}
+        - {offset: 5, length: 1, name: "sensing_distance", type: "uint8", mask: 0x0C, values: {0: "long", 1: "middle", 2: "short"}}
+        - {offset: 5, length: 1, name: "light", type: "uint8", mask: 0x03, values: {1: "dark", 2: "bright"}}
     entity_binding:
       supported: false
       reason: >
@@ -866,10 +1302,15 @@ protocol_details:
       - model: "Bot"
         service_data_hex: "48 90 D9"
         expected_battery_percent: 89
+        expected_switch_mode: "on_off"
+        expected_state: "on"
         origin: "Published pySwitchbot test_bot advertisement fixture"
       - model: "Meter"
         service_data_hex: "54 00 E4 06 98 35"
         expected_battery_percent: 100
+        expected_temperature_c: 24.6
+        expected_humidity_percent: 53
+        expected_display_unit: "C"
         origin: "Published pySwitchbot test_adv_parser Meter fixture; bytes 3-5 also carry readings"
 
 helpful_urls:
@@ -911,6 +1352,15 @@ evidence:
         newer lights, fans, humidifiers, the relay switch and others, but not
         Curtain or Curtain 3. Its 1,551 offline tests passed; the key script
         was not run and no owner key was read.
+    - type: "vendor_documentation"
+      artifact: "OpenWonderLabs/SwitchBotAPI-BLE, commit 2bd727ecf7c0898b25ac2df58a4886b5930c9138 (2024-10-21): devicetypes/ bot, meter, curtain, curtain3, plugmini, colorbulb, ledstriplight, contactsensor and motionsensor"
+      obtained_via: "public GitHub clone"
+      description: >
+        Source of the per-model commands, reply layouts and service-data
+        layouts. Compared with pySwitchbot 2.3.0, which supplies the curtain
+        stop frame, the open/closed direction of the curtain position and the
+        byte order of the Bulb's color temperature. Not run against hardware
+        here.
     - type: "firmware_image"
       artifact: "200 vendor firmware images (the newest one or two per file pattern for 26 BLE device directories), 2026-08-15"
       url: "https://s3.amazonaws.com/www.wohand.com/?list-type=2&prefix=version/wocaotech/firmware/"
@@ -928,3 +1378,5 @@ remaining_unknowns:
   - "The full list of encrypted models. Neither source enumerates it; the app's Device Info page is the per-unit authority."
   - "The encrypted command framing itself (how the key ID and the AES-CTR key wrap a 0x57 frame) is not transcribed here; pySwitchbot's encrypted-device class is the reference."
   - "Whether a factory reset regenerates the encryption key, so that a key copied before the reset stops working."
+  - "Whether the Bot's button-entered firmware recovery mode is the same bootloader state as enter_ota, and whether every Bot hardware revision has it."
+  - "The payload of the Color Bulb's color-only command (57 0F 47 01 16): the vendor table shows a level byte before R, G, B, while the LED Strip's 0x16 takes R, G, B alone."

@@ -2,8 +2,11 @@
 # Copyright 2026 Pigs Can Fly Labs LLC
 # SPDX-License-Identifier: Apache-2.0
 #
-# Sources (all public; clean-room — derived facts only):
+# Sources (clean-room — derived facts only):
 #   - ESPHome mopeka_pro_check component documentation.
+#   - Mopeka's quick-install guide, Tank Check user manual and FCC user-manual
+#     exhibit for 2AHXJ-M1017.
+#   - Static analysis of the vendor's Tank Check Android app 2.5.74.
 
 device:
   name: "Mopeka Pro Check Tank Sensor"
@@ -14,7 +17,17 @@ device:
     notes: >
       Not driven against hardware by this project. The passive-broadcast model,
       the reported values and the tank-shape calibration are from the ESPHome
-      mopeka_pro_check component documentation.
+      mopeka_pro_check component documentation. The type table, extended level
+      range, address tail, accelerometer, SYNC flag and connectable services
+      are from static analysis of the vendor app; treat them as reported.
+  companion_apps:
+    - name: "Tank Check"
+      package: "com.mopeka.tankcheck"
+      role: "primary"
+      platform: "android"
+      notes: >
+        Version 2.5.74 was read for this spec. It refuses to add the cellular
+        Pro Plus models (types 09 and 0B) and points to Mopeka's Copilot app.
   protocol: "ble"
   category: "sensor"
   category_hierarchy: ["measurement", "other"]
@@ -37,7 +50,11 @@ device:
     kg) or custom full/empty distance points.
 
     Supported: Mopeka Pro Check LP, Pro Plus, Pro Check Universal, and the
-    Lippert Propane Tank Sensor.
+    Lippert Propane Tank Sensor. Top-down and water models share the broadcast
+    but need different level maths; see the type table in payload_formats.
+
+    FCC ID 2AHXJ-M1017 (granted 2021-01-10) covers model M1017, the propane
+    Pro sensor. It is not evidence for the Pro Plus or Universal.
 
   openness:
     status: "undocumented"
@@ -61,6 +78,16 @@ device:
       surface the MAC in scanner logs, then configure that address explicitly
       as in ESPHome. The 10-byte payload in payload_formats is telemetry, not
       a discovery matcher.
+
+      Pro-family sensors also advertise the 16-bit service 0xFEE5
+      (0000fee5-0000-1000-8000-00805f9b34fb). It has not been shown to be
+      unique to Mopeka, so it must not select this spec either. The vendor app
+      never relies on it alone: it accepts a frame only when FEE5, company
+      0x0059, the 10-byte payload, an address tail matching the advertiser
+      (payload bytes 5-7) and a known sensor type all agree. Once the MAC is
+      configured, use the same checks to reject foreign frames. While the user
+      looks for the MAC, bit 7 of payload byte 2 marks the sensor whose SYNC
+      button was pressed.
     identity:
       stable_keys: ["address"]
       display: "local_name"
@@ -72,7 +99,9 @@ device:
     notes: >
       Press the sync button to make the sensor discoverable, add it by MAC, and
       set the tank type (predefined LP tank) or custom full/empty distances. No
-      cloud, no pairing.
+      cloud, no pairing. A SYNC press sets bit 7 of payload byte 2; the vendor
+      app requires that flag before it adds a new sensor. How long the flag
+      stays set after a press is not known.
     methods:
       - type: "ble_direct"
         verified: false
@@ -92,8 +121,9 @@ device:
       confidence: low
       effect: >
         No documented factory reset, and little for one to clear: the sensor
-        stores no network or cloud state and only broadcasts. What the vendor
-        does document is waking it and re-associating it with a display
+        stores no Wi-Fi or cloud account state that we know of. It broadcasts
+        its reading and also accepts connections, but no reset function was
+        identified there. What the vendor does document is waking it and re-associating it with a display
         monitor, which is what a user reaching for a reset usually wants.
       description: >
         A detail from the vendor manual that looks like a reset problem and is
@@ -124,7 +154,9 @@ device:
         Nothing bonds — a passive scanner needs none of this. What the SYNC
         button does is wake a sensor that is still in its manufacturing sleep,
         which is a one-time event rather than a pairing window: once woken it
-        stays awake and keeps broadcasting. The second procedure runs on the
+        stays awake and keeps broadcasting. The older Tank Check generation
+        differs: its 2016 manual says to press SYNC five times quickly to
+        wake it, then once while the app scans. The second procedure runs on the
         DISPLAY MONITOR, not on the sensor, and is how that monitor is pointed
         at a different sensor; re-syncing implicitly forgets the old one,
         which is the closest thing in this product to clearing state.
@@ -154,8 +186,9 @@ device:
             - action: "Press the SYNC button on the new sensor."
               actor: "user"
               expect: "The new sensor is synced and the old one is forgotten."
-# Broadcast-only sensor; the reading is in the advertisement. Generic Access
-# records a connectable surface.
+# The reading is broadcast in the advertisement, so no connection is needed for
+# it. The sensor also accepts connections and has vendor services, listed below
+# without characteristics because their full UUIDs are not known.
 services:
   - uuid: "00001800-0000-1000-8000-00805f9b34fb"
     name: "Generic Access (standard)"
@@ -168,40 +201,104 @@ services:
         name: "Device Name"
         properties: ["read"]
         notes: "Standard device-name characteristic."
+  - uuid: "6ff6fee6-1392-4a00-93d7-551c884c2ec7"
+    name: "Vendor service FEE6 (Pro family)"
+    notes: >
+      Reported from static analysis of the vendor app, which connects to Pro
+      sensors and reads and writes settings here or in the FEE7 service. It
+      finds characteristics only by hex digits 5-8 of their UUID, searching all
+      of the services together, so the full characteristic UUIDs, which service
+      holds each one and their properties are unknown. Not needed for readings.
+  - uuid: "6ff6fee7-1392-4a00-93d7-551c884c2ec7"
+    name: "Vendor service FEE7 (Pro family)"
+    notes: "As for the FEE6 service: reported, contents unknown."
+  - uuid: "6ff6fee8-1392-4a00-93d7-551c884c2ec7"
+    name: "Vendor service FEE8 (Pro Plus)"
+    notes: "The vendor app looks for it only on Pro Plus models. Reported, contents unknown."
+  - uuid: "6ff6feea-1392-4a00-93d7-551c884c2ec7"
+    name: "Vendor service FEEA (Pro Plus)"
+    notes: "The vendor app looks for it only on Pro Plus models. Reported, contents unknown."
 
 payload_formats:
   advertisement:
     description: >
       Ten bytes after the shared Nordic 0x0059 header (on-air 59 00), which is
-      not Mopeka identity. Accepted sensor type bytes are 0x03, 0x06, 0x08 and
-      0x0C. Bytes 5-9 are not decoded. MAC selection remains required; company
-      ID alone is not identity and must not activate an automatic scan.
+      not Mopeka identity. The sensor type is byte0 & 0x7F; bit 7 of byte 0 is
+      the extended-range flag for the level, so never compare the whole byte.
+      This propane decode accepts types 0x03, 0x06, 0x07, 0x08, 0x09 and 0x0C
+      (0x0C only when the liquid is propane). MAC selection remains required;
+      company ID alone is not identity and must not activate an automatic scan.
+      The type table, extended range and bytes 5-9 are reported from static
+      analysis of the vendor app, not seen on hardware.
     fields:
       - index: 0
         length: 1
         name: "sensor_type"
-        description: "One of 03 / 06 / 08 / 0C."
+        description: >
+          Type = byte0 & 0x7F. Bit 7 (0x80) is not part of the type: when set,
+          the level uses the extended range (see level_and_quality).
+        values:
+          "0x01": "Vertrax standard; level model not established, do not decode as propane"
+          "0x02": "Vertrax bulk; level model not established, do not decode as propane"
+          "0x03": "Pro Check, propane, bottom-mounted"
+          "0x04": "Top-down; do not use the propane distance formula"
+          "0x05": "Pro H2O, water, bottom-mounted; do not use the propane distance formula"
+          "0x06": "Lippert, propane, bottom-mounted"
+          "0x07": "Dometic, propane, bottom-mounted"
+          "0x08": "Pro Plus Bluetooth, propane, bottom-mounted"
+          "0x09": "Pro Plus cellular, propane, bottom-mounted"
+          "0x0A": "Pro Plus Bluetooth top-down (TD40); do not use the propane distance formula"
+          "0x0B": "Pro Plus cellular top-down (TD40); do not use the propane distance formula"
+          "0x0C": "Pro Check Universal; the user chooses the liquid, and the propane formula is right only for propane"
       - index: 1
         length: 1
         name: "battery_raw"
-        description: "7-bit raw battery: voltage_V = (byte1 & 0x7F)/32; percent = clamp((voltage_V - 2.2)/0.65*100, 0, 100), truncated to integer."
+        description: >
+          7-bit raw battery: voltage_V = (byte1 & 0x7F)/32. For the CR2032
+          models, percent = clamp((voltage_V - 2.2)/0.65*100, 0, 100),
+          truncated to integer. For Pro Plus (types 08, 09, 0A and 0B), which
+          use lithium AA/AAA cells, the vendor app uses
+          clamp((voltage_V - 2.5)/0.6*100, 0, 100), rounded to nearest: 2.8 V is
+          50 % there, not the 92 % the CR2032 curve gives.
       - index: 2
         length: 1
         name: "temperature_raw"
-        description: "7-bit raw compensation value raw_t = byte2 & 0x7F; sensor temperature_C = raw_t - 40."
+        description: >
+          7-bit raw compensation value raw_t = byte2 & 0x7F; sensor
+          temperature_C = raw_t - 40. Bit 7 (0x80) is the SYNC-pressed flag;
+          mask it off before using the temperature.
       - index: 3
         length: 2
         name: "level_and_quality"
-        description: "raw_level = byte3 | ((byte4 & 0x3F) << 8), an unsigned 14-bit little-endian level. quality = byte4 >> 6: 3 HIGH, 2 MEDIUM, 1 LOW, 0 ZERO."
+        description: >
+          raw14 = byte3 | ((byte4 & 0x3F) << 8), an unsigned 14-bit
+          little-endian level. If byte 0 bit 7 is clear, raw_level = raw14; if
+          set, raw_level = 16384 + (raw14 << 2), which spans 16384-81916 in
+          steps of 4. raw_level is the echo time in microseconds in both
+          ranges. quality = byte4 >> 6: 3 HIGH, 2 MEDIUM, 1 LOW, 0 ZERO.
       - index: 5
-        length: 5
-        name: "undecoded"
-        description: "Bytes 5-9 are preserved but not interpreted."
+        length: 3
+        name: "address_tail"
+        description: >
+          The last three octets of the sensor's Bluetooth address, in printed
+          order: aa:bb:cc:dd:ee:ff sends dd ee ff. Reject the frame if they
+          differ from the advertiser address. Where the OS hides the address
+          (iOS), these bytes are the only part of it a client can see.
+      - index: 8
+        length: 1
+        name: "accelerometer_x"
+        description: "Signed int8 divided by 16. The unit and axis orientation are not established."
+      - index: 9
+        length: 1
+        name: "accelerometer_y"
+        description: "Signed int8 divided by 16. The unit and axis orientation are not established."
     example: "03 50 28 e8 c3 00 00 00 00 00"
     parse_rules:
-      - "Require exactly 10 payload bytes and an accepted type before decoding; reject other lengths rather than reading past the advertisement."
-      - "Temperature-compensated distance_mm = uint32(raw_level * (0.573045 - 0.002822*raw_t - 0.00000535*raw_t^2))."
-      - "The synthetic example decodes to 2.5 V, 46 % battery, 0 C, raw level 1000, HIGH quality and 451 mm."
+      - "Require exactly 10 payload bytes and an accepted type (byte0 & 0x7F) before decoding; reject other lengths rather than reading past the advertisement."
+      - "Compare bytes 5-7 with the last three octets of the advertiser address and reject a mismatch."
+      - "Temperature-compensated distance_mm = uint32(raw_level * (0.573045 - 0.002822*raw_t - 0.00000535*raw_t^2)). This is for propane. Using it on extended-range levels (byte 0 bit 7 set) is unverified."
+      - "The synthetic example decodes to 2.5 V, 46 % battery, 0 C, raw level 1000, HIGH quality and 451 mm. Its all-zero address tail matches only a sensor address ending 00:00:00."
+      - "The same synthetic frame with byte 0 = 83 is still type 03, with raw14 1000 and extended raw level 20384."
 
 entities:
   - platform: "sensor"
@@ -211,12 +308,12 @@ entities:
   - platform: "sensor"
     name: "Distance"
     unit: "mm"
-    notes: "uint32(raw_level * (0.573045 - 0.002822*raw_t - 0.00000535*raw_t^2)); raw_t = byte2 & 0x7F."
+    notes: "uint32(raw_level * (0.573045 - 0.002822*raw_t - 0.00000535*raw_t^2)); raw_t = byte2 & 0x7F. Propane only; raw_level depends on the extended-range flag (byte 0 bit 7)."
   - platform: "sensor"
     name: "Battery"
     device_class: "battery"
     unit: "%"
-    notes: "V=(byte1&0x7F)/32; clamp((V-2.2)/0.65*100,0,100), truncated to integer."
+    notes: "V=(byte1&0x7F)/32; CR2032 models: clamp((V-2.2)/0.65*100,0,100), truncated to integer. Pro Plus (types 08-0B): clamp((V-2.5)/0.6*100,0,100), as the vendor app does."
   - platform: "sensor"
     name: "Sensor Temperature"
     device_class: "temperature"
@@ -225,6 +322,31 @@ entities:
   - platform: "sensor"
     name: "Reading Quality"
     notes: "byte4 >> 6: 3 HIGH, 2 MEDIUM, 1 LOW, 0 ZERO; use to discard unreliable readings."
+
+remaining_unknowns:
+  - "Full UUIDs, service placement and properties of the vendor GATT characteristics."
+  - "Whether the propane distance formula holds for extended-range levels."
+  - "How long the SYNC-pressed flag stays set after a press."
+  - "Unit and axis orientation of the accelerometer bytes."
+  - "The sensor type bytes have not been seen on hardware by this project."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Tank Check for Android, package com.mopeka.tankcheck, version 2.5.74 (versionCode 200574)"
+      sha256: "4ac063a63f2f924afaa9d5f3549054e0a333da6c48abc2d9924f18f4d9856c38"
+      obtained_via: "third-party APK mirror (XAPK bundle), 2026-09"
+      description: >
+        Sensor type table, extended level range, address tail, accelerometer,
+        SYNC flag, Pro Plus battery curve and the vendor service UUIDs.
+    - type: "fcc_filing"
+      artifact: "FCC ID 2AHXJ-M1017 user-manual exhibit, granted 2021-01-10"
+      description: >
+        Model M1017 only. Says to hold SYNC until the sensor appears in the
+        app, up to 10 seconds. No protocol detail.
+    - type: "vendor_documentation"
+      artifact: "Mopeka Pro Check quick-install guide; Mopeka Tank Check user manual (2016)"
+      description: "The SYNC-button wake and display-monitor procedures."
 
 helpful_urls:
   - title: "ESPHome — mopeka_pro_check"

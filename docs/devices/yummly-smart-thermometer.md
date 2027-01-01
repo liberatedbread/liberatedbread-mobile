@@ -18,7 +18,9 @@ change: after a one-byte challenge reply any BLE client receives the
 temperature stream. The protocol was recovered from the vendor Android app
 and run against one T1 + P1 by
 [DavisGoglin/yummly-thermometer](https://github.com/DavisGoglin/yummly-thermometer)
-(MIT), which is the source of every byte in this spec.
+(MIT), the first source of the byte-level facts here; a first-hand static
+analysis of app 8.14 and the firmware bundled in it agrees with it and fills in
+the reset, update and model details.
 
 Two generations differ in almost everything on the wire:
 
@@ -32,6 +34,11 @@ exactly as the spec says, and confirm doneness with an instant-read
 thermometer against published safe minimum internal temperatures. The second
 channel is the probe *body*, not the oven air. The spec carries a
 `safety_advisory` saying so.
+
+Model numbers: XW2 is dock YTE000W5KD01 with probe YTE000W5KP01/KP02; XW3
+(retail YTE010W5M) is dock YTE000W5KD31/YTE010W5MD31 with probe
+YTE000W5KP31/YTE010W5MP31. Mastrad's 74500R dock and 74500P probe run firmware
+byte-identical to the XW3 parts, so the 74500 series is XW3, not XW2.
 
 ## Initial Setup
 
@@ -47,12 +54,17 @@ Fit two AAA cells in the dock and charge the probe in it for at least 30
 minutes (manual). The dock only advertises while awake: lift the probe out, or
 wait for the blue LED to blink.
 
-**Factory reset**: unknown. The manual's parts list names a pairing button on
-the dock and never says what it does; nothing in the protocol needs a reset.
-Removing the AAA cells is the only established way to restart the dock.
+**Factory reset**: the dock can remember a phone and drop a different one. The
+vendor's fix, not yet run by this project:
 
-**Rebinding**: BLE only, no account binding on the device. Any central that
-answers the challenge reads the probe.
+- **T1**: lift the probe out, forget "Yummly T1" in the phone's Bluetooth
+  settings, then hold the button on top of the dock for 5 seconds until both
+  lights go off and come back on.
+- **T3**: take the probe out of the dock and put it back in. No button hold is
+  documented.
+
+**Rebinding**: BLE only, no account binding on the device. An unbonded client
+that answered the challenge read the one unit tested without any reset.
 
 ## Pairing
 
@@ -60,12 +72,13 @@ answers the challenge reads the probe.
 |----------|-------|
 | Pairing required | No |
 | Security mode | `app_layer` (one-byte challenge reply on XW2; none reported on XW3) |
-| Bonding | `none` — the vendor app never bonded |
+| Bonding | `optional` — an unbonded client was served; the app never requests a bond but removes one when a thermometer is deleted |
 | One central at a time | Assumed yes (untested) |
 | Confidence | medium |
 
 **Recovery**: disconnect any other client, wake the dock by lifting the probe
-out, or remove and refit the AAA cells.
+out, or remove and refit the AAA cells. If the dock still drops the link,
+forget it in the phone's Bluetooth settings and run the reset above.
 
 ## Protocol Summary
 
@@ -76,7 +89,7 @@ out, or remove and refit the AAA cells.
 | `6e40abcd-b5a3-f393-e0a9-e50e4159414d` | Service | Nordic-UART pattern with changed short parts |
 | `6e40aa02-b5a3-f393-e0a9-e50e4159414d` | Request | Write with response |
 | `6e40aa03-b5a3-f393-e0a9-e50e4159414d` | Replies / telemetry | Notify: challenge ping, replies, probe stream |
-| `0000fe59-0000-1000-8000-00805f9b34fb` | Nordic Secure DFU | Present, unused by the app; firmware path only |
+| `0000fe59-0000-1000-8000-00805f9b34fb` | Nordic Secure DFU | Present, unused in normal operation; firmware-update path only |
 
 **Frame**: `size | type | value`, where **size is the index of the last value
 byte** (value length + 1); a request with no value is `01 <type>`. Probe frames
@@ -96,7 +109,7 @@ ignored:
 | Dock firmware | `01 09` | `04` | ASCII (`05 04 '1.53'`) |
 | Dock battery | `01 16` | `15` | one packed byte (`02 15 2d` = 3 bars) |
 | Probe address | `01 21` | `20` | 6 bytes reversed |
-| Probe status | `01 32` | wrapped `1e` | `04` = connected |
+| Probe status | `01 32` | wrapped `1e` | `04` = connected, `00` = not cooking, `01` = connection timeout |
 | Probe firmware / name / battery | `07 07 <addr> 01 11` / `23` / `0c` | wrapped `12` / `22` / `03` | ASCII / ASCII / packed byte |
 | Core temperature | — (streamed ~2 s) | wrapped `01` | 3 bytes packed, tenths of °F |
 | Body temperature | — (streamed ~2 s) | wrapped `02` | 2 bytes packed, whole °F |
@@ -104,9 +117,9 @@ ignored:
 **Rotation packing**: a packed value is a 4-bit selector `s` over a `W`-bit
 field (`W` = 20 core, 12 body, 4 battery) holding the reading rotated right by
 `s`. Decode by rotating the field left by `s` within `W` bits:
-`((field << s) | (field >> (W - s))) & ((1 << W) - 1)`. Then clamp the core
-value to 320–2120 and divide by 10 (°F); clamp the body value to 32–572 (whole
-°F); map battery 0–9 to bars (1–3 → 1, 4–5 → 2, 6–8 → 3, 9 → 4).
+`((field << s) | (field >> (W - s))) & ((1 << W) - 1)`. Then divide the core
+value by 10 (°F); the body value is whole °F. The vendor app clamps to 320–2120
+and 32–572 for display; keep the raw value and flag one outside that range. Map battery 0–9 to bars (1–3 → 1, 4–5 → 2, 6–8 → 3, 9 → 4).
 
 Worked: `4b 01 20` → `0x20014b` → s = 2, field `0x0014b` → 1324 → 132.4 °F.
 `2d` → s = 2, nibble `1101` → `0111` = 7 → 3 bars. `33` → 9 → 4 bars.
@@ -130,8 +143,10 @@ it; they are laid out in `payload_formats`.
 Both generations run Nordic Secure DFU on nRF52832. The XW3 commands that
 enter the bootloader (`01` for the dock, `a0 <addr> 01` for the probe) and the
 XW2 `01 ac` probe request are declared `advanced`; update mode advertises as
-`DFU T3` / `DFU P3` on XW3 and is unobserved on XW2. No vendor image is
-obtainable any more.
+`DFU T3` / `DFU P3` on XW3 and is unobserved on XW2. The update service is
+gone, but app 8.14 bundles the last images (XW2 up to 1.53; XW3 dock 0.7.5,
+probe 0.8.7). All are signed with ECDSA P-256, so custom firmware is not
+expected to install; bootloader enforcement is untested.
 
 `tests/test_yummly_smart_thermometer_spec.py` re-implements the rotation
 decode and the challenge code with the standard library and holds the spec's

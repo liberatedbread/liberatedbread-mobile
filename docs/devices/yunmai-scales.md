@@ -36,8 +36,10 @@ reconnect, never attachment to whichever local user is active.
 can read weight/impedance. Address echo validates identity; it is not encryption.
 Body-composition estimates are not medical measurements.
 
-**Factory reset:** unknown; no official model-specific manual was found and
-battery removal is not asserted to clear profiles/history.
+**Factory reset:** unknown; the FCC-filed YUNMAI Smart Scale manual
+(2ADEB-M1301) gives no reset procedure, and battery removal is not asserted to
+clear profiles/history. The aligning key beside the battery cover is a factory
+setting the manual says not to touch; it is not a reset button.
 
 **Rebinding:** a new connected client provisions its own user ID/profile. A
 broadcast client just scans. No account unbind or reset is required.
@@ -88,7 +90,7 @@ The 16-byte manufacturer AD structure is:
 |-------|---------|
 | 0–5 | Device address reversed (first two become Android's manufacturer ID) |
 | 6–8 | Model signature above |
-| 9 | Unknown per-weigh-in byte; ignored for decoding/rearming |
+| 9 | Unknown per-weigh-in byte (`04`, `0f`, `10`, `7f` seen, not exhaustive); ignored for decoding/rearming |
 | 10 | State: 01 live, 02 stable, 03 final |
 | 11–12 | Weight `uint16 BE`, 0.01 kg |
 | 13–14 | Impedance `uint16 BE`, ohms; zero until final |
@@ -116,4 +118,5 @@ invented.
 - [Connected Mini / SE handler](https://github.com/oliexdev/openScale/blob/35a67c7eea706d0c0cbd6a48b98f7b352960d0a1/android_app/app/src/main/java/com/health/openscale/core/bluetooth/scales/YunmaiHandler.kt)
 - [Broadcast X / Mini 2S handler](https://github.com/oliexdev/openScale/blob/35a67c7eea706d0c0cbd6a48b98f7b352960d0a1/android_app/app/src/main/java/com/health/openscale/core/bluetooth/scales/YunmaiXHandler.kt)
 
-No official model-specific manual was established, so no manual link is offered.
+An FCC-filed manual exists for the YUNMAI Smart Scale (2ADEB-M1301), but nothing
+maps that FCC model to the Mini, SE, X or Mini 2S covered here.

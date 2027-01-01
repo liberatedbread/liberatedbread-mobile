@@ -69,6 +69,19 @@ device:
     Integration is identify_only until a real handler implements these passive
     decoders; the protocol formats alone are not a supported mobile measurement
     surface.
+
+    A silent sensor may simply be in airplane mode; check that first. The vendor's
+    2017 temperature/humidity logger guide says a unit in airplane mode keeps
+    logging but stops transmitting 60 seconds after the mode is set. One button
+    press makes it advertise for another 60 seconds, even when the button has been
+    disabled in the settings. Leaving the mode takes a connected command, sent
+    during that window. Reported from vendor documents, not tested here.
+
+    Hardware, from the vendor's specification sheets: the IP67 temperature logger
+    uses a Nordic nRF52832, a Silicon Labs Si7020-A20 sensor and a CR2032 listed as
+    non-changeable; the Key Ring weather station uses an nRF52832, a Bosch BME280
+    and a changeable CR2032. Neither sheet says which advertisement version its
+    product sends.
   identification:
     manufacturer_data:
       company_id: 307
@@ -91,13 +104,22 @@ device:
     identity:
       stable_keys: ["address"]
       display: "local_name"
-      notes: "The advertisement version selects the decoder, never a guessed retail SKU."
+      notes: >
+        The advertisement version selects the decoder, never a guessed retail SKU.
+        The vendor's 2017 logger guide says the default name is the first eight
+        characters of the MAC address and that the owner can change it (at most 8
+        characters), so key on the address and use the name for display only. The
+        guide also describes an alarm-breach flag in the advertisement packets, a
+        breach count (stops at 255) and a class ID (0-254; 255 for about 10 seconds
+        after a button press, and temporarily on power-up) shown in the app's scan
+        list. Their byte positions are not established, so no payload field is
+        declared for them.
     static_ip_required: false
   setup:
     required: false
     confidence: "medium"
     notes: >
-      Fit the battery and listen. There is no provisioning or pairing for the
+      Switch the unit on and listen. There is no provisioning or pairing for the
       measurement stream. Confidence is high for the public-capture-backed v13/v23
       subset and medium for the family as a whole because the remaining versions
       have only synthetic app comparisons.
@@ -108,23 +130,60 @@ device:
         ble:
           pairing_required: false
         steps:
-          - action: "Install or replace the battery according to the label on the unit."
+          - action: "Press the soft-touch button on top of the unit gently to switch it on."
             actor: "user"
+            expect: >
+              The LED blinks three times at switch-on, or once if the unit was already
+              on. No blink can mean a flat battery. On vented units with a screwed back
+              cover, the battery is a CR2032 behind two Phillips 00 screws, fitted with
+              the + side facing outwards; three blinks on every press means it is making
+              poor contact and needs reseating. The IP67 temperature logger's CR2032 is
+              listed as non-changeable, so do not open that model. Reported from the
+              vendor's 2017 temperature/humidity logger guide and IP67 specification sheet.
+          - action: "If the unit is on but does not appear in a scan, press its button once."
+            actor: "user"
+            expect: "A unit in airplane mode advertises for about 60 seconds, then goes silent again while it keeps logging."
           - action: "Scan for manufacturer company ID 0x0133 and read the version byte."
             actor: "client"
           - action: "Require the complete version-specific measurement layout, then decode it and ignore any trailing statistics."
             actor: "client"
             expect: "Live measurements without a GATT connection; unsupported and truncated packets produce no update."
     factory_reset:
-      applicable: "unknown"
+      applicable: true
       confidence: "low"
       effect: >
-        No reset procedure or state cleared by one is established. Passive
-        monitoring stores no bond, network membership or client credential on the
-        sensor; connected history/configuration reset behavior is out of scope.
+        Returns settings to factory defaults, zeroes the calibration offsets and
+        clears a PIN lock. Whether stored logs are erased is not stated.
       description: >
-        No manual or capture establishing a reset was reviewed. Do not probe
-        configuration characteristics in search of one.
+        Reported from the vendor's 2017 temperature/humidity logger guide and its
+        2018 app guide, not tested here; no document covers the Disc Maxi. The
+        logger guide says the app's reset command is the same as a long push of the
+        unit's button, but never says how long that push is. The only duration it gives is
+        5 seconds, with rapid blinking, and it describes that as switching the unit
+        off; do not present it as the reset time. Export any logs first, since the
+        guides do not say whether they survive. Passive monitoring never needs a
+        reset. Do not probe configuration characteristics in search of one.
+      procedures:
+        - name: "Reset command in the vendor app"
+          verified: false
+          basis: "Vendor's 2017 temperature/humidity logger guide and 2018 app guide; the bytes sent are not mapped."
+          description: >
+            The app guide says the unit reboots. A PIN-locked unit refuses commands
+            until the PIN is entered, so this route may not help with a forgotten PIN.
+          steps:
+            - action: "In the vendor app's settings for the unit, choose Reset Device."
+              actor: "user"
+              expect: "The unit reboots with factory default settings."
+        - name: "Long push of the button"
+          verified: false
+          basis: "Vendor's 2017 temperature/humidity logger guide, which equates the app reset with a long button push but gives no duration."
+          description: >
+            The same guide says a 5-second hold switches the unit off, and does not
+            explain how the two actions differ. This route is blocked if the button
+            has been disabled in the settings.
+          steps:
+            - action: "With the unit on, press and hold the button on top. The required hold time is not documented."
+              actor: "user"
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
@@ -137,7 +196,13 @@ device:
       wifi_passphrase_protection: "not_applicable"
       stored_on_device: []
       issued_to_client: []
-      notes: "Live values are unencrypted broadcasts. Any logger or cloud credentials are separate and not covered."
+      notes: >
+        Live values are unencrypted broadcasts. Any logger or cloud credentials are
+        separate and not covered. The vendor documents an optional 4-digit PIN lock:
+        a locked unit refuses connected commands and log downloads until the PIN is
+        entered again. The 2017 logger guide says a forgotten PIN needs a full reset;
+        the 2018 app guide warns that a lost one may not be recoverable and can leave
+        the unit useless.
   pairing:
     required: false
     confidence: "medium"
@@ -145,7 +210,11 @@ device:
     bonding: "none"
     enter_pairing_mode:
       required: false
-    notes: "Passive monitoring needs no BLE pairing, bonding or application credential."
+    notes: >
+      Passive monitoring needs no BLE pairing, bonding or application credential.
+      The optional 4-digit PIN lock is described by the vendor only as blocking
+      connected commands and downloads. That broadcast readings continue on a locked
+      unit is inferred from that wording, not stated or tested.
 
 # The telemetry surface is the advertisement, not logger GATT. This standard
 # placeholder does not claim that logger/configuration characteristics are known.
@@ -246,6 +315,15 @@ protocol_details:
     - { version: 10, reason: "Gateway status, not environmental telemetry" }
     - { version: 100, reason: "Gateway status, not environmental telemetry" }
     - { version: 101, reason: "Gateway status, not environmental telemetry" }
+    - version: 0
+      reason: "Older Tempo T30, not decoded here"
+      notes: >
+        A 2015 vendor protocol document for the Tempo T30/THP line uses the same
+        company ID, with a product code (0 = T30, 1 = THP) where this family has its
+        version byte. Its layout differs: low, instantaneous and high temperature in
+        tenths of a degree C, then humidity and pressure on the THP. That is a
+        different product line from the Tempo Disc.
+    - { version: 1, reason: "Older Tempo THP, not decoded here; see version 0" }
   maxi_dew_point:
     applies_to: [42, 43]
     formula: >
@@ -263,8 +341,33 @@ protocol_details:
     - { name: "v41_synthetic_negative", version: 41, payload_hex: "29570000000000000000000000000032fb", expected: { battery_percent: 87, temperature_c: -12.3 }, evidence: "Synthetic app comparison", verification: "reported" }
     - { name: "v42_synthetic_calculated_dew", version: 42, payload_hex: "2a570000000000000000000000000074097413", expected: { battery_percent: 87, temperature_c: 24.2, humidity_percent: 49.8, dew_point_c: 13.07 }, evidence: "Synthetic app comparison", verification: "reported" }
     - { name: "v43_synthetic_calculated_dew_pressure", version: 43, payload_hex: "2b570000000000000000000000000074097413cd8b0100", expected: { battery_percent: 87, temperature_c: 24.2, humidity_percent: 49.8, pressure_mbar: 1013.25, dew_point_c: 13.07 }, evidence: "Synthetic app comparison", verification: "reported" }
+  connected_console:
+    verification: "reported"
+    description: >
+      Vendor-documented text console reached over a connection. Outlined from the
+      2017 temperature/humidity logger guide and the 2018 guide to the older app; not
+      implementable from this spec. Commands begin with an asterisk, and the unit
+      disconnects after processing each one, so a client must reconnect to send
+      another.
+    documented_queries:
+      - { command: "*info", returns: "Key settings and device information, such as firmware revision, running time, memory capacity, button state and calibration" }
+      - { command: "*tell", returns: "Logging interval, sensor interval, number of logs and key statistics" }
+      - { command: "*alrmi", returns: "Alarm status" }
+    documented_settings:
+      - { name: "device_name", max_length: 8, notes: "Characters beyond the eighth are dropped" }
+      - { name: "logging_interval", unit: "s", min: 60, max: 86400, notes: "Changing it deletes the stored logs" }
+      - { name: "sensor_interval", unit: "s", default: 20 }
+      - { name: "reference_date", format: "YYMMDDHHMM", example: "1709072342", notes: "Ten digits; the example is 23:42 on 7 September 2017. Changing it deletes the stored logs" }
+      - { name: "transmit_power", unit: "dB", values: [4, 0, -4], default: 4, notes: "Unit as printed in the guide" }
+      - { name: "class_id", min: 0, max: 254, notes: "255 is reserved" }
+    notes: >
+      The 13.8.7 app bundle contains the Nordic UART service UUID and several
+      asterisk-prefixed commands, but not the three queries above, so the older and
+      current command sets only partly overlap. Characteristic direction, framing,
+      terminator and responses are unmapped, which is why no service is declared.
   excluded_surfaces:
-    - "Connected logger download, calibration, settings, reset and configuration writes"
+    - "Connected logger download, calibration, settings, reset and configuration writes; protocol_details.connected_console records only what the vendor documents"
+    - "The optional 4-digit PIN lock, which blocks connected commands and downloads until the PIN is entered; how it is sent is not mapped"
     - "Cloud export and any embedded request credentials"
     - "Firmware behavior and update operations"
     - "BlueMaestro Pacif-i, which is a separate health product"
@@ -294,7 +397,11 @@ entities:
     name: "Battery"
     device_class: "battery"
     unit: "%"
-    notes: "Direct byte at payload offset 1 in every supported version."
+    notes: >
+      Direct byte at payload offset 1 in every supported version. The vendor's 2017
+      logger guide describes the figure as percent of voltage, not remaining
+      capacity: 100% is about 3 V, and the battery should be replaced below 2 V,
+      or about 67%.
 
 evidence:
   documentation_review: >
@@ -302,6 +409,11 @@ evidence:
     5a7f010ee1c330b4103c86d4c2e2c30ebc62d444 and its fixture provenance on
     2026-11-10. The reviewed parser suite passed 80 tests, including all public
     and synthetic vectors, truncation, signed values and zero-humidity cases.
+    On 2026-11-25, archived copies of five vendor documents were collected and
+    reviewed: the temperature/humidity logger user guide, the app guide, two
+    specification sheets and the 2015 protocol for the older Tempo T30/THP line.
+    They support the reset, airplane-mode, PIN, LED and settings notes only; none
+    documents the advertisement versions decoded here, and none covers the Disc Maxi.
   artifacts:
     - type: "public_implementation"
       artifact: "Bluetooth-Devices/bluemaestro-ble @ 5a7f010ee1c330b4103c86d4c2e2c30ebc62d444"
@@ -312,14 +424,36 @@ evidence:
     - type: "synthetic_fixture"
       artifact: "bluemaestro-ble bmlogger-13.8.4.json"
       description: "App-generated synthetic comparisons; not a capture and not generated by the separately reviewed 13.8.7 binary."
+    - type: "vendor_documentation"
+      artifact: "Temperature, Humidity & Dew Point Bluetooth Sensor and Logger User Guide 1.01 (September 2017)"
+      description: "Button, LED, battery, airplane mode, reset, PIN lock and setting ranges."
+    - type: "vendor_documentation"
+      artifact: "Tempo Utility App Instruction Guide 1.2 (2018)"
+      description: "Reset command, airplane mode, passcode, command console and troubleshooting in the older app."
+    - type: "vendor_documentation"
+      artifact: "Tempo Disc IP67 Waterproof Temperature Logger Specifications 1.10"
+      description: "Hardware and battery."
+    - type: "vendor_documentation"
+      artifact: "Tempo Disc Key Ring Bluetooth Weather Station Specifications"
+      description: "Hardware and battery."
+    - type: "vendor_documentation"
+      artifact: "Blue Maestro Tempo v3.xx Access protocol, document v1.1 (2015-04-19)"
+      description: "Older Tempo T30/THP line; establishes product codes 0 and 1 as a different layout."
+    - type: "static_analysis"
+      artifact: "com.bluemaestro.bmLogger 13.8.7"
+      description: "String search of the app bundle for the connected service UUID and console commands; no protocol trace."
   open_questions: >
     Exact v8 retail identity and Disc Mini/Maxi SKU mapping, physical confirmation
-    of v8/v22/v27/v41/v42/v43, and every connected logger/configuration behavior.
+    of v8/v22/v27/v41/v42/v43, the byte positions of the alarm flag, breach count
+    and class ID, and the reset button hold time. The connected surface is a
+    vendor-documented text console, but its characteristic direction, framing,
+    responses and current command set are unmapped.
 
 remaining_unknowns:
   - "Exact retail model names for v8 and the Mini/Maxi variants must come from labels or primary documents, not version-byte guesses."
   - "Physical advertisement captures are still needed for v8, v22, v27, v41, v42 and v43."
-  - "Logger history, calibration, configuration, firmware update and reset semantics are deliberately not claimed."
+  - "The connected text console is documented by the vendor only in outline (protocol_details.connected_console). Its framing, characteristic direction, responses, log download format and firmware update are unmapped."
+  - "How long the button must be held for a factory reset, how that differs from the 5-second power-off hold, and whether stored logs survive a reset."
   - "App comparison should be repeated on 13.8.7 before treating it as byte-identical to the 13.8.4 reference."
 
 helpful_urls:
@@ -332,4 +466,9 @@ helpful_urls:
     description: "Local-discovery implementation; its official model list is narrower than the parser's version table."
   - title: "Blue Maestro"
     url: "https://bluemaestro.com"
-    description: "Vendor product overview; no model-specific manual was verified for this spec."
+    description: >
+      Vendor product overview. The manuals behind this spec were read as archived
+      copies because their original addresses on this site now return 404:
+      temperature/humidity logger user guide 1.01, app guide 1.2, IP67 temperature
+      logger specifications 1.10 and Key Ring weather station specifications. No Disc
+      Maxi document was found.

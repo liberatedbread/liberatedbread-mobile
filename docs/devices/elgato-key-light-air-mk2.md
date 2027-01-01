@@ -33,6 +33,7 @@ remains unverified.
 | Product | Elgato Key Light Air MK.2 |
 | Model / retail SKU | 20LAM9901 / 10LAM9901 |
 | Hardware board | **214 only** |
+| FCC ID | 2AAFM-20LAM9901 |
 | Reviewed firmware | 1.1.8.148, bundled with Control Center 1.9.0 |
 | Radios | 2.4/5 GHz Wi-Fi, BLE for onboarding |
 | Category / hierarchy | `light` + `["light", "led"]` |
@@ -49,6 +50,7 @@ tls=<present>
 The normal marker is `tls=CERT_1_VER_EN`. An advanced persistent setting can
 change it to `CERT_1_VER_DIS`. The presence of `tls`, not its value, separates
 this transport from classic HTTP. Do not rely on a user-renamed instance name.
+The default hostname looks like `elgato-key-light-air-mk-2-<4 hex digits>.local`.
 TXT `id` is only a discovery hint; after authentication, use
 `get.elgato.accessory-info` and its `serialNumber` as the durable identity.
 
@@ -79,8 +81,9 @@ request MTU 512, write `0x04` to the state characteristic, reassemble the scan
 results, copy `security_type` from the selected entry, then write one credential
 frame containing little-endian lengths, UTF-8 SSID/password and a
 CRC-16/KERMIT. Wait for credential receipt (state 6), connection (state 7), and
-the four-byte IPv4 address. Do not guess a network's numeric security type or
-any unrecovered fields.
+the four-byte IPv4 address. The spec's table of security-type codes is for
+labelling and filtering the list only; the vendor app hides open networks. Do
+not guess a network's numeric security type or any unrecovered fields.
 
 Joining Wi-Fi is followed by the advanced owner-PKI stage below. These are
 stages of one alternative route, not independent checkboxes.
@@ -95,6 +98,7 @@ stages of one alternative route, not independent checkboxes.
 | Wi-Fi credential | `0d27fb95-f0d4-469d-afd3-605a6ebbdb13` |
 | Wi-Fi connect option | `0d27fb9d-f0d4-469d-afd3-605a6ebbdb13` |
 | IPv4 address | `0d27fb9e-f0d4-469d-afd3-605a6ebbdb13` |
+| Identify (write `0x01` to blink) | `0d27fb9f-f0d4-469d-afd3-605a6ebbdb13` |
 | Certificate segments | `0d27fb9b-f0d4-469d-afd3-605a6ebbdb13` |
 | Certificate command/status | `0d27fb9c-f0d4-469d-afd3-605a6ebbdb13` |
 
@@ -192,7 +196,12 @@ The vector is deliberately not a certificate or key.
 ## WSS control
 
 Connect to `wss://<device-ip>:9123/` with TLS 1.2 and the appropriate client
-chain. Requests are JSON-RPC 2.0 text frames:
+chain. A public session report found the light offering only the ECDHE-ECDSA
+CBC-SHA cipher family (`ECDHE-ECDSA-AES256-SHA` was negotiated), so an OpenSSL 3
+client must lower its security level for this connection (`@SECLEVEL=0`) or the
+handshake fails. Plain HTTP connects and is then closed without a reply.
+
+Requests are JSON-RPC 2.0 text frames:
 
 ```json
 {"id":"00000000-0000-4000-8000-000000000001","jsonrpc":"2.0","method":"get.elgato.lights","params":{}}
@@ -201,7 +210,11 @@ chain. Requests are JSON-RPC 2.0 text frames:
 `id` is a **string**, not a numeric JSON value. The example UUID is invented
 and is not a credential. Serialize requests, match `result` or `error` to that
 string, and tolerate `notification.elgato.*` messages between requests and
-replies.
+replies. Error `-32600` means invalid request and `-32601` method not found.
+
+`put.elgato.accessory-info` renames the light, and
+`get.elgato.lights.settings` / `put.elgato.lights.settings` read and write
+power-on defaults, fade times, presets and indicator LEDs.
 
 The documented CCT methods are `get.elgato.accessory-info`, `get.elgato.lights`,
 `put.elgato.lights`, and `post.elgato.identify`. On/off, brightness, and white

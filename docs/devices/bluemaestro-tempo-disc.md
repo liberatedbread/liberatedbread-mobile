@@ -22,13 +22,29 @@ checks an independent decoder against those public and synthetic vectors.
 
 | Property | Value |
 |----------|-------|
-| Setup required | No — install the battery and scan |
+| Setup required | No — press the top button to switch it on, then scan |
 | Method | `ble_direct`, passive only |
 | Passphrase protection | `not_applicable` |
 | Confidence | Medium overall; public-capture evidence only for v13/v23 |
 
-**Factory reset**: Unknown. No reset procedure was established, and there is no
-passive host binding to clear. Do not probe configuration writes looking for one.
+**Switching on**: The LED blinks three times at switch-on, or once if the unit was
+already on. Three blinks on every press means the battery is making poor contact.
+Vented units take a CR2032 (+ side facing outwards) behind two Phillips 00 screws;
+the IP67 temperature logger's battery is listed as non-changeable.
+
+**Sensor not showing up?** It may be in airplane mode, where it keeps logging but
+stops advertising after 60 seconds. Press the button once and it advertises for
+about another 60 seconds.
+
+**Factory reset**: Documented by the vendor, not tested here. The older vendor app
+has a Reset Device command, which the 2017 logger guide says is the same as a long
+push of the button. It restores default settings, zeroes the calibration offsets
+and clears a PIN lock. The guide does not say how long to hold the button (its
+5-second hold is described as switching the unit off) or whether stored logs
+survive. Passive monitoring never needs a reset.
+
+These notes come from the vendor's 2017 temperature/humidity logger guide, 2018 app
+guide and IP67 specification sheet. No document was found for the Disc Maxi.
 
 **Rebinding**: A new controller only needs to scan. No old phone, factory reset
 or credentials are required.
@@ -37,6 +53,10 @@ or credentials are required.
 
 No pairing or bonding is needed for live advertisements. Connected logger history,
 calibration, configuration and firmware behavior are outside this spec.
+
+The vendor documents an optional 4-digit PIN that blocks connected commands and
+downloads. It is not described as affecting the broadcast readings. The logger guide
+says a forgotten PIN needs a full reset; the app guide warns it may not be recoverable.
 
 ## Advertisement Formats
 
@@ -55,7 +75,11 @@ Truncated measurement layouts are discarded whole; trailing statistics are allow
 Version 23's transmitted dew point can differ from the app-calculated result and
 must be preserved. Versions 42/43 instead calculate dew point using the formula
 in the YAML; zero humidity produces unknown. Versions 10, 100 and 101 are gateway
-status, not sensor readings.
+status, not sensor readings. First bytes 0 and 1 belong to the older Tempo T30/THP
+line, which shares the company ID but uses a different layout; they are not decoded.
+
+The battery figure is percent of voltage: 100% is about 3 V, and the vendor advises
+replacing the battery below 2 V, or about 67%.
 
 The complete offsets, minimum lengths, Maxi dew-point equation and test vectors
 are in `device-specs/devices/bluemaestro-tempo-disc.yaml`.
@@ -64,7 +88,9 @@ are in `device-specs/devices/bluemaestro-tempo-disc.yaml`.
 
 Connected logger download, history, calibration, settings, reset commands,
 cloud export, firmware updates and the [Pacif-i pacifier](pacifi-smart-pacifier.md),
-which shares the company ID. No manual was verified, so no manual link is claimed.
+which shares the company ID. The vendor documents a text command console for the
+connected features; the YAML records its outline, but the wire framing is unmapped.
+The manuals were read as archived copies because the vendor's own links now return 404.
 
 ## References
 

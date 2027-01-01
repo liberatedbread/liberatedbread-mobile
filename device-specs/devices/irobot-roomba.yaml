@@ -2,9 +2,9 @@
 # Copyright 2026 Pigs Can Fly Labs LLC
 # SPDX-License-Identifier: Apache-2.0
 #
-# Protocol sources — all public prior art. Nothing here came from a vendor
-# APK: com.irobot.home was never fetched, because the local protocol is
-# already documented better than a teardown would document it.
+# Protocol sources — all public prior art. The vendor app (com.irobot.home)
+# was obtained later and analysed statically, but the facts in this file come
+# from the public clients below, which document the local protocol better.
 #
 #   - koalazak/dorita980 (Node.js, MIT): THE source for everything on this
 #     page. The UDP-5678 "irobotmcs" discovery probe, the password-disclosure
@@ -658,6 +658,10 @@ device:
     - {model: "Roomba j8", identification: {model_prefix: "j8"}}
     - {model: "Roomba j9", identification: {model_prefix: "j9"}}
     - {model: "Roomba s9", identification: {model_prefix: "s9"}}
+    # Identity only: the owner's guides filed under FCC ID UFE-RCAY1 are for the
+    # Combo j7 and j7+ and give the regulatory model RCA-Y1, with radio module
+    # AXG-Y1 (UFE-AXGY1). The RCAY1 grant is for a 13.56 MHz transmitter and says
+    # nothing about the Wi-Fi protocol.
     - {model: "Roomba Combo j7", identification: {model_prefix: "c7"}}
     - {model: "Roomba Combo j9", identification: {model_prefix: "c9"}}
     - {model: "Roomba Combo 10 Max", identification: {model_prefix: "x0"}}
@@ -674,7 +678,7 @@ device:
       name: "2025 line, not covered by this spec"
       characteristics:
         - "DUD for local control: a 104 and a 105 refused connections on 8883 outright, and nobody has a dependable way in on the others."
-        - "The account route still returns a password for them. So far it has only worked for local control on a 705 Vac, in a client with a changed TLS library."
+        - "The account route still returns a password for them. So far it has only worked for local control on a 705 Vac, in one public client with special TLS settings."
         - "For the separate cloud custom-authorizer protocol and the 705, see irobot-roomba-v4.yaml and docs/devices/irobot-roomba-v4.md."
 
 # Names the consumer-side handler that drives this device. The local protocol
@@ -1228,7 +1232,7 @@ local_access:
     - "Maps and per-room cleaning on i/j/s series — the pmap identifiers come from the vendor app, and are out of scope for this spec."
     - "Schedules stored in the cloud rather than on the robot."
     - "Firmware updates: blocking them is the recommendation here, but there is no local way to apply one."
-    - "The 2025 V4 models have no local broker; their separate cloud custom-authorizer path is covered by irobot-roomba-v4.yaml."
+    - "The 2025 V4 models. No local broker has been found on 104, 105, 205 or Combo 405; the 705 Vac (W155040) has one with limits. See irobot-roomba-v4.yaml for it and for their cloud protocol."
 
 helpful_urls:
   - title: "koalazak/dorita980 — the reference implementation, and the origin of everything in this spec"

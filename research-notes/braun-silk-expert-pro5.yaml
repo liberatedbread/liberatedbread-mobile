@@ -1,10 +1,12 @@
-# Braun Silk-expert Pro 5 — Device Spec (static-analysis derived, hardware-unverified)
+# Braun Skin i-expert (PL7xxx) — Device Spec (static-analysis derived, hardware-unverified)
+# File stem/id historical: the connected product is the Skin i-expert (PL7xxx,
+# Type 6036); the app lists the Silk-expert Pro 5 (PL5xxx) as non-connected.
 # Source: Braun IPL app 3.3.3 (7067), sha256
 # 0ad7cfaa1249b64420de941d5467bd260111f365f4fdc86bd2cb4c80bd842b0c
 
 device:
   id: braun-silk-expert-pro5
-  name: Braun Silk-expert Pro 5 IPL hair removal (PL5xxx)
+  name: Braun Skin i-expert IPL hair removal (PL7xxx)
   manufacturer: Braun / Procter & Gamble
   category: ipl_hair_removal
   safety_class: IPL_CLASS_UNRATED
@@ -17,7 +19,7 @@ bluetooth_le:
   discovery:
     ad_structure: manufacturer_data   # 0xFF
     company_id: "0x00DC"              # Procter & Gamble
-    device_type: "0x61"               # Silk-expert Pro 5 generation
+    device_type: "0x61"               # only type the app accepts; taken to be the Skin i-expert
     protocol_version_byte: "0x65"
     notes: no name filter; parsed from raw scan record
   pairing:

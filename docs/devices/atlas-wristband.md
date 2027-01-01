@@ -11,7 +11,9 @@ A strength-training wristband that recognises exercises and counts repetitions b
 The company, its servers and its apps are gone. The spec covers finding the wristband,
 making it vibrate, its battery and firmware version, its clock, and restarting it.
 
-Reading workouts back is not covered yet. The outline of that exchange is in the spec.
+Reading workouts back is not offered as a command. The spec outlines that exchange, the
+separate one that pushes exercise files to the wristband, and the firmware update. No
+firmware image is available: the app fetched it from the vendor's server.
 
 ## Initial Setup
 
@@ -42,6 +44,7 @@ first packet then gives the message length in two bytes, low byte first.
 | Firmware version | `00 05 00 02 01 00 00 00` |
 | Settings | `00 05 00 8e 02 00 00 00` |
 | Restart | `00 02 00 05 01` |
+| Ping (the wristband sends the last four bytes back) | `00 07 00 01 04 00 78 56 34 12` |
 
 See `device-specs/devices/atlas-wristband.yaml` for the full spec.
 

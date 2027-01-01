@@ -78,7 +78,10 @@ device:
     CHIPSETS AND UPDATES. Three update families, split by chipset: Qualcomm
     GAIA on Major IV and Monitor III A.N.C., Airoha OTA on the Motif II A.N.C.
     (Airoha AB1565), and Tymphany ("Joplin") OTA on speakers such as Willen,
-    Stanmore and Woburn. They are named in `features` and nothing more.
+    Stanmore and Woburn. They are named in `features` and nothing more. That
+    split is upstream's, and the successor app's per-model configuration
+    contradicts part of it (see protocol_details.ota_family_conflict), so do
+    not pick an update path from this list alone.
 
     FAMILY CAUTION -- THE TYMPHANY-BUILT SPEAKERS. Two open-source clients for
     the Stanmore II and Acton II (rabbit-aaron/marshall-stanmore-2 and
@@ -104,7 +107,7 @@ device:
 
   identification:
     local_name_advisory: true  # the owner can rename it
-    local_name_prefixes: ["MOTIF II A.N.C.", "MONITOR III A.N.C."]
+    local_name_prefixes: ["MOTIF II A.N.C.", "MONITOR III A.N.C.", "MAJOR V", "WILLEN II"]
     manufacturer_data:
       company_id: 1626
       company_id_hex: "0x065A"
@@ -122,9 +125,11 @@ device:
       fa302d24-d775-4343-b9ed-8cc68ace3284 with 1337-suffixed characteristics.
       Whether that service UUID is also in the advertisement is not recorded,
       so it is deliberately not listed as an advertised UUID here. The name
-      prefixes are the two defaults the sources show ("MOTIF II A.N.C. [LE]"
-      from the upstream author's unit, "MONITOR III A.N.C. [LE]" from the
-      vendor manual); the device-name characteristic lets an owner rename a
+      prefixes are the four defaults the sources show ("MOTIF II A.N.C. [LE]"
+      from the upstream author's unit; "MONITOR III A.N.C. [LE]", "MAJOR V
+      [LE]" and "WILLEN II [LE]" from the vendor manuals, the last two worded
+      "if present"). The name says which product it is, not which GATT
+      surface it speaks. The device-name characteristic lets an owner rename a
       unit, after which only the company id remains (the discovery regex
       needs a known model name before the " [LE]" suffix). Do NOT match on
       service 0000fe8f: that is the Tymphany speaker protocol (see
@@ -137,14 +142,17 @@ device:
         ble:
           local_name:
             match: "regex"
-            value: '^(MOTIF|MONITOR|MAJOR) .*\[LE\]$'
+            value: '^(MOTIF|MONITOR|MAJOR|WILLEN II) .*\[LE\]$'
         notes: >
           The " [LE]" suffix alone is not Marshall's: any dual-mode product
-          can name its LE side that way. The regex is anchored on the model
-          families this surface is recorded for (Motif, Monitor, Major), as
-          the sources show the names, upper-case. A unit the owner renamed,
-          and the speakers (whose LE names are not recorded), are left to the
-          company-id method below.
+          can name its LE side that way. The regex is anchored on the headphone
+          and earbud families (Motif, Monitor, Major) and on Willen II, the one
+          speaker here whose manual names an " [LE]" entry, all upper-case as
+          the sources show them. A Willen II match identifies the product; it
+          does not prove the speaker exposes this control surface, so check
+          the GATT table. A unit the owner renamed, and the other speakers
+          (whose LE names are not recorded), are left to the company-id method
+          below.
       - type: "ble_scan"
         ble:
           manufacturer_data:
@@ -259,18 +267,18 @@ device:
       confidence: "medium"
       effect: >
         Deletes all user settings and every remembered pairing; the product
-        must be set up again. Firmware updates survive (the Willen manual
-        says so explicitly). Afterwards, remove both the plain entry and the
+        must be set up again. Firmware updates survive (the Willen, Willen II,
+        Emberton II, Middleton and Stanmore III manuals say so explicitly). Afterwards, remove both the plain entry and the
         " [LE]" entry from each host's Bluetooth list before pairing again.
       description: >
         Procedures below are transcribed from the vendor manuals and have not
         been performed here. The manuals also describe non-destructive
         restarts, which are worth trying first: Motif II A.N.C., put the
         earbuds in the case and close the lid, or hold the touch surface on
-        both earbuds for 10 s; Monitor III A.N.C., hold the control knob for
-        10 s. No factory-reset procedure was found in the Major IV quick-start
-        guide, and the Stanmore and Woburn generations this family covers are
-        not pinned down, so neither is listed.
+        both earbuds for 10 s; Monitor III A.N.C. and Major V, hold the
+        control knob for 10 s. No factory-reset procedure was found in the
+        Major IV quick-start guide. Stanmore III is listed; no procedure is
+        recorded for the other Stanmore generations or for any Woburn.
       procedures:
         - name: "Case button 10 s, earbuds in the open case"
           verified: false
@@ -300,10 +308,25 @@ device:
             - action: "With the headphones on, push and hold the M-button and the ANC button together for 5 seconds; release when the LED turns purple."
               actor: "user"
               expect: "LED purple; settings and pairings deleted."
+        - name: "Control knob and M-button together, 10 s"
+          verified: false
+          basis: "Marshall Major V Full Online Manual R1.0 (English), 'Resetting the headphones'."
+          applies_to: ["Major V"]
+          hold_seconds: 10
+          indicator: "LED indicator turns purple."
+          description: >
+            Holding the control knob alone for 10 seconds only restarts the
+            headphones; the factory reset needs the M-button held with it.
+          steps:
+            - action: "Remove MAJOR V, and MAJOR V [LE] if present, from the host's Bluetooth list and from the Marshall Bluetooth app."
+              actor: "user"
+            - action: "Push and hold the control knob and the M-button together for 10 seconds; release when the LED turns purple."
+              actor: "user"
+              expect: "LED purple; the headphones return to factory settings."
         - name: "Bluetooth button 7 s"
           verified: false
-          basis: "Marshall Willen Full Online Manual (English section), 'Performing a factory reset'."
-          applies_to: ["Willen"]
+          basis: "Marshall Willen, Emberton II and Middleton Full Online Manuals (English sections), 'Performing a factory reset'."
+          applies_to: ["Willen", "Emberton II", "Middleton"]
           hold_seconds: 7
           power_state: "on"
           indicator: "All indicators turn off and the speaker restarts."
@@ -311,22 +334,50 @@ device:
             - action: "With the speaker on, push and hold the Bluetooth button for 7 seconds."
               actor: "user"
               expect: "All indicators turn off and the speaker restarts."
-            - action: "Remove WILLEN from each host's Bluetooth list before pairing again."
+            - action: "Remove the speaker (WILLEN, EMBERTON II or MIDDLETON) from each host's Bluetooth list before pairing again."
+              actor: "user"
+        - name: "Bluetooth button 7 s (Willen II, red indicator)"
+          verified: false
+          basis: "Marshall Willen II Full Online Manual R1.2 (English), 'Resetting the speaker'."
+          applies_to: ["Willen II"]
+          hold_seconds: 7
+          power_state: "on"
+          indicator: "Bluetooth indicator quickly turns red and the speaker restarts."
+          steps:
+            - action: "Remove WILLEN II, and WILLEN II [LE] if present, from the host's Bluetooth list."
+              actor: "user"
+            - action: "With the speaker on, push and hold the Bluetooth button for 7 seconds."
+              actor: "user"
+              expect: "The Bluetooth indicator quickly turns red and the speaker restarts."
+        - name: "Media control held for more than 10 s"
+          verified: false
+          basis: "Marshall Stanmore III Full Online Manual (English section), 'Performing a factory reset'."
+          applies_to: ["Stanmore III"]
+          hold_seconds: 10
+          description: >
+            The manual says more than 10 seconds and names no indicator, so
+            keep holding past 10 until the speaker resets.
+          steps:
+            - action: "Push and hold the media control for more than 10 seconds."
+              actor: "user"
+              expect: "The speaker resets. The manual describes no light or sound to look for."
+            - action: "Remove STANMORE III from each host's Bluetooth list before pairing again."
               actor: "user"
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
       notes: >
         No network binds the product. A new client bonds the same way the
-        first one did. The Motif II A.N.C. and Monitor III A.N.C. manuals say
-        the product remembers up to 8 Classic hosts (Monitor III A.N.C.
-        connects to two at once); how many LE bonds it keeps, and whether a
-        new one evicts an old one, is not recorded.
+        first one did. The manuals say the Motif II A.N.C., Monitor III A.N.C.
+        and Willen II remember up to 8 Classic hosts and the Major V up to 10.
+        Monitor III A.N.C., Major V, Willen II and Stanmore III connect to two
+        at once. How many LE bonds a product keeps, and whether a new one
+        evicts an old one, is not recorded.
     credentials:
       wifi_passphrase_protection: "not_applicable"
       stored_on_device:
         - "LE bond keys (LTK, and the client's IRK if distributed) for each bonded client"
-        - "Classic link keys for up to 8 remembered hosts (per the Motif II A.N.C. and Monitor III A.N.C. manuals)"
+        - "Classic link keys for remembered hosts: up to 8 on Motif II A.N.C., Monitor III A.N.C. and Willen II, up to 10 on Major V (per their manuals); not recorded for the other models"
       issued_to_client:
         - "The LE bond (LTK and the product's IRK), held by the host Bluetooth stack; there is no application-layer token"
       notes: >
@@ -347,9 +398,9 @@ device:
         Whether the product accepts a second LE central at the same time is
         not recorded.
       notes: >
-        The Classic side is multipoint on some models (Monitor III A.N.C.:
-        two hosts at once, eight remembered). Nothing says whether the LE
-        side is.
+        The Classic side is multipoint on some models (Monitor III A.N.C.,
+        Major V, Willen II and Stanmore III: two hosts at once). Nothing says
+        whether the LE side is.
     enter_pairing_mode:
       required: "unknown"
       notes: >
@@ -415,19 +466,55 @@ device:
         (granted 2020-09-21). Which characteristics it exposes is not
         recorded; it has no ANC hardware. Its LE advertised name is not
         recorded (the quick-start guide shows "Major IV" in the Classic list).
+    - model: "Major V"
+      identification:
+        local_name_prefix: "MAJOR V"
+      notes: >
+        On-ear headphones; the manual ties them to the Marshall Bluetooth app
+        and names a "MAJOR V [LE]" entry ("if present"). Which GATT surface
+        and characteristics it exposes is not recorded. The successor app's
+        configuration lists it under Airoha OTA, unlike the Major IV.
     - model: "Monitor III A.N.C."
       identification:
         local_name_prefix: "MONITOR III A.N.C."
       notes: >
-        Over-ear ANC headphones, Qualcomm (GAIA update path). Its manual names
-        the "MONITOR III A.N.C. [LE]" entry. Which characteristics it exposes
-        is not recorded.
+        Over-ear ANC headphones, Qualcomm (GAIA update path) per upstream; the
+        successor app's configuration says Airoha OTA instead (see
+        protocol_details.ota_family_conflict). Its manual names the "MONITOR
+        III A.N.C. [LE]" entry. Which characteristics it exposes is not
+        recorded.
     - model: "Willen"
       notes: >
         Small portable speaker, Tymphany/Joplin update path per upstream
-        (which spells it "Willem"). FCC ID 2AAGF-WILLEN (granted 2022-02-23).
+        (which spells it "Willem"); the successor app's configuration says
+        GAIA instead (see protocol_details.ota_family_conflict). FCC ID 2AAGF-WILLEN (granted 2022-02-23).
         Whether it speaks the 1337 surface or the Tymphany speaker GATT set
         is not established (see device.notes).
+    - model: "Willen II"
+      identification:
+        local_name_prefix: "WILLEN II"
+      notes: >
+        Second-generation Willen portable speaker, with its own power button
+        and a blue (not red) pairing pulse. Its manual names a "WILLEN II [LE]"
+        entry ("if present") and the Marshall Bluetooth app. Which GATT
+        surface and characteristics it exposes is not recorded.
+    - model: "Emberton II"
+      notes: >
+        Portable speaker used with the Marshall Bluetooth app. Its manual
+        names no " [LE]" entry. Which GATT surface and characteristics it
+        exposes is not recorded.
+    - model: "Middleton"
+      notes: >
+        Portable speaker used with the Marshall Bluetooth app. Its manual
+        names no " [LE]" entry. Which GATT surface and characteristics it
+        exposes is not recorded.
+    - model: "Stanmore III"
+      notes: >
+        Mains-powered home speaker used with the Marshall Bluetooth app;
+        listed apart from "Stanmore" below, whose Tymphany update path does
+        not fit it (the successor app's configuration says Airoha OTA). Its
+        manual names no " [LE]" entry. Which GATT surface and characteristics
+        it exposes is not recorded.
     - model: "Stanmore"
       notes: >
         Home Bluetooth speaker, Tymphany/Joplin update path per upstream;
@@ -468,7 +555,7 @@ bluetooth_classic:
     bonding: "required"
     enter_pairing_mode:
       required: true
-      indicator: "Headphones and earbuds: LED pulses or blinks blue. Willen: slow red pulse."
+      indicator: "Headphones and earbuds: LED pulses or blinks blue. Willen, Emberton II, Middleton: slow red pulse. Willen II: slow blue pulse. Stanmore III: Bluetooth LED pulses red."
       procedures:
         - name: "Case button 2 s, earbuds in the open case"
           verified: false
@@ -500,16 +587,48 @@ bluetooth_classic:
             With the headphones on, double-press the control knob; with them
             off, push and hold it for 2 seconds. Then pick MONITOR III A.N.C.
             from the host's list.
+        - name: "Control knob: double press when on, 2 s hold when off (Major V)"
+          verified: false
+          basis: "Marshall Major V Full Online Manual R1.0 (English), control-knob list and 'Pairing a new device'."
+          applies_to: ["Major V"]
+          power_state: "any"
+          indicator: "LED turns to a slow blue pulse."
+          description: >
+            With the headphones on, double-press the control knob; with them
+            off, push and hold it for 2 seconds. Then pick MAJOR V from the
+            host's list.
         - name: "Bluetooth button held until slow red pulse"
           verified: false
-          basis: "Marshall Willen Full Online Manual (English section), 'Bluetooth pairing'."
-          applies_to: ["Willen"]
+          basis: "Marshall Willen and Emberton II Full Online Manuals (English sections), 'Bluetooth pairing'; Marshall Middleton Full Online Manual (English), device layout and 'Getting started'."
+          applies_to: ["Willen", "Emberton II", "Middleton"]
           power_state: "on"
           indicator: "LED turns to a slow red pulse."
           description: >
             Turn the speaker on (hold the control knob), then push and hold
             the Bluetooth button until the LED pulses red slowly, and pick
-            WILLEN from the host's list.
+            WILLEN, EMBERTON II or MIDDLETON from the host's list.
+        - name: "Bluetooth button held until slow blue pulse"
+          verified: false
+          basis: "Marshall Willen II Full Online Manual R1.2 (English), 'Getting started' and 'Pairing a new device'."
+          applies_to: ["Willen II"]
+          power_state: "on"
+          indicator: "LED turns to a slow blue pulse."
+          description: >
+            Turn the speaker on (hold the power button, which is separate from
+            the control knob), then push and hold the Bluetooth button until
+            the LED pulses blue slowly, and pick WILLEN II from the host's
+            list.
+        - name: "Source button held with Bluetooth selected"
+          verified: false
+          basis: "Marshall Stanmore III Full Online Manual (English section), 'Bluetooth pairing'."
+          applies_to: ["Stanmore III"]
+          power_state: "on"
+          indicator: "Bluetooth LED pulses red."
+          description: >
+            Push the source button until Bluetooth is selected, then push and
+            hold the same button until the Bluetooth LED pulses red (the
+            manual gives no hold time), and pick STANMORE III from the host's
+            list.
       notes: >
         The pairing window's length is not stated in any manual read. Motif
         II A.N.C. will not switch source while playing; pause first.
@@ -517,9 +636,11 @@ bluetooth_classic:
       supported: "unknown"
       requires_factory_reset: false
       notes: >
-        A host can forget the product at any time; the product itself keeps
-        its eight most recent hosts and drops the oldest (manual wording:
-        "remembers the last 8"). A factory reset clears them all.
+        A host can forget the product at any time; the product itself keeps a
+        limited list of hosts: eight on Motif II A.N.C. (manual wording:
+        "remembers the last 8"), Monitor III A.N.C. and Willen II, ten on
+        Major V, not recorded for the other models. A factory reset clears
+        them all.
     notes: >
       The Classic side's story, from the manuals: the owner pairs from the
       host's Bluetooth settings with no PIN shown, which points at Secure
@@ -718,7 +839,7 @@ services:
       - uuid: "0000002f-1337-1dea-feed-c0ffee70c0de"
         name: "Battery preservation"
         properties: ["read", "write"]
-        notes: "Charge-limit level the manuals describe as 'battery preservation'. Payload unknown and deliberately not guessed. No legacy alias."
+        notes: "Charge-limit level the manuals describe as 'battery preservation' for Motif II A.N.C., Monitor III A.N.C., Major V and Willen II; which of them expose this characteristic is not recorded. Payload unknown and deliberately not guessed. No legacy alias."
       - uuid: "00000030-1337-1dea-feed-c0ffee70c0de"
         name: "Dynamic audio"
         properties: ["read", "write"]
@@ -856,7 +977,9 @@ features:
         different protocol). Named only: no transfer or entry bytes are
         documented, because a wrong or interrupted image can leave
         headphones unusable. Whether the app also runs GAIA over Classic
-        RFCOMM is not recorded.
+        RFCOMM is not recorded. The model list is upstream's; the successor
+        app's configuration puts Monitor III A.N.C. under Airoha OTA (see
+        protocol_details.ota_family_conflict).
   - type: "firmware_update"
     variants: ["Motif II A.N.C."]
     dfu:
@@ -892,6 +1015,10 @@ features:
         fa302d24-d775-4343-b9ed-8cc68ace3284 is the update CHARACTERISTIC
         (under a 16-bit service), so on these speakers the UUID may mark the
         update path rather than the control surface. No bytes are documented.
+        The model list is upstream's; the successor app's configuration puts
+        only the Stanmore II and Woburn II here, with Willen under GAIA and
+        Stanmore III and Woburn III under Airoha (see
+        protocol_details.ota_family_conflict).
 
 entities:
   - platform: "select"
@@ -1197,6 +1324,20 @@ protocol_details:
     - {family: "Airoha OTA", chipset: "Airoha AB1565", models: ["Motif II A.N.C."]}
     - {family: "Tymphany / Joplin OTA", chipset: "Tymphany platform", models: ["Willen", "Stanmore", "Woburn"]}
 
+  ota_family_conflict:
+    verification: "reported"
+    source: "The successor Marshall app's per-model configuration (1.3.2), against ota_families, which is upstream's reading of the older app."
+    successor_app_assignments:
+      - {family: "Qualcomm GAIA", models: ["Willen", "Emberton II", "Middleton"]}
+      - {family: "Airoha OTA", models: ["Motif II A.N.C.", "Monitor III A.N.C.", "Major V", "Willen II", "Stanmore III", "Woburn III"]}
+      - {family: "Tymphany / Joplin OTA", models: ["Stanmore II", "Woburn II"]}
+    notes: >
+      The two sources agree on Motif II A.N.C. and disagree on Monitor III
+      A.N.C. (upstream GAIA) and Willen (upstream Tymphany); upstream gives no
+      generation for Stanmore and Woburn. The successor app does not list the
+      Major IV. Nobody has settled this on hardware, so establish the family
+      from the unit's own GATT table before going near its updater.
+
   tymphany_speaker_gatt:
     status: "out of scope; recorded as a negative finding for this spec"
     description: >
@@ -1239,13 +1380,16 @@ evidence:
     EQ writes exactly as [0x01, step, preset] and [0x00, step], and scans for
     manufacturer data under company id 1626. It also uses fa302d24-... as a
     firmware-update characteristic in its Tymphany speaker path, and carries
-    the Tymphany speaker GATT table. The Tymphany battery UUIDs are not in
+    the Tymphany speaker GATT table. Its per-model configuration assigns some
+    models a different update family than upstream does
+    (protocol_details.ota_family_conflict). The Tymphany battery UUIDs are not in
     it.
   documentation_review: >
     Vendor manuals for the Motif II A.N.C., Major IV (quick start), Monitor
-    III A.N.C. and Willen: pairing and factory-reset button procedures, the
-    eight-host memory, and the Monitor III A.N.C. manual's mention of the
-    " [LE]" Bluetooth-list entry. FCC grant pages for 2AAGF-MOTIFII,
+    III A.N.C., Major V, Willen, Willen II, Emberton II, Middleton and
+    Stanmore III: pairing and factory-reset button procedures, the eight- or
+    ten-host memory, and the " [LE]" Bluetooth-list entry named by the Monitor
+    III A.N.C., Major V and Willen II manuals. FCC grant pages for 2AAGF-MOTIFII,
     2AAGF-MAJORIV and 2AAGF-WILLEN (Zound Industries International AB).
   open_questions: >
     Every payload beyond noise control and the EQ writes. The exact LE name
@@ -1271,19 +1415,20 @@ evidence:
       url: "https://github.com/elrobertocarlos/marshall_bluetooth_speaker"
       description: "Same negative finding for the Acton II and Stanmore II; discovers them by service 0000fe8f."
     - type: "vendor_documentation"
-      artifact: "Marshall user manuals: Motif II A.N.C. R0.13, Major IV quick start, Monitor III A.N.C., Willen"
-      description: "Button procedures for pairing and factory reset; the [LE] entry named in the Monitor III A.N.C. manual."
+      artifact: "Marshall user manuals: Motif II A.N.C. R0.13, Major IV quick start, Monitor III A.N.C., Major V R1.0, Willen, Willen II R1.2, Emberton II, Middleton, Stanmore III"
+      description: "Button procedures for pairing and factory reset; remembered-host counts; the [LE] entry named in the Monitor III A.N.C., Major V and Willen II manuals."
     - type: "fcc_filing"
       artifact: "FCC IDs 2AAGF-MOTIFII, 2AAGF-MAJORIV, 2AAGF-WILLEN"
       description: "Grantee Zound Industries International AB; 2.4 GHz grants. Not otherwise used."
 
 remaining_unknowns:
   - "Payload layouts of every characteristic except noise control (0x0013) and the EQ writes (0x0017): volume, volume limit, rename, auto power-off, tone control, touch lock, audio source, the ANC levels, wear sensor, battery preservation and the rest. The successor app's per-characteristic encoders are the obvious next place to read them."
-  - "The exact LE advertised name of each model, and whether a renamed unit keeps the \" [LE]\" suffix."
+  - "The exact LE advertised name of each model beyond the four recorded (Motif II A.N.C., Monitor III A.N.C., Major V, Willen II), and whether a renamed unit keeps the \" [LE]\" suffix."
   - "Which characteristics each model exposes. Upstream's per-model feature map is an app enum, not a GATT dump; no model's GATT table has been dumped."
   - "Which firmware versions expose the modern 1337 UUIDs, the legacy aaXX aliases, or both."
   - "Whether fa302d24-d775-4343-b9ed-8cc68ace3284 is advertised, and whether it is the control service on the Tymphany speakers (the successor app uses it there as an update characteristic)."
-  - "Whether the Willen, Stanmore and Woburn generations the Marshall Bluetooth app supports speak this surface or the separate Tymphany speaker GATT set that the Stanmore II and Acton II use."
+  - "Which update family Monitor III A.N.C. and Willen really use: upstream and the successor app disagree (protocol_details.ota_family_conflict)."
+  - "Whether the Willen, Emberton, Middleton, Stanmore and Woburn generations the Marshall Bluetooth app supports speak this surface or the separate Tymphany speaker GATT set that the Stanmore II and Acton II use."
   - "The EQ read forms: which products send the three-byte short form and which the 0xFF long form, and whether slot 1 accepts an assigned preset on the short-form products."
   - "Payload formats of the Tymphany earbud and case battery characteristics, and their parent service."
   - "Whether the LE side must be in pairing mode to accept a new bond, how many LE bonds it keeps, and whether it accepts more than one LE central."

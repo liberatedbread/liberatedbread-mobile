@@ -67,7 +67,7 @@ Expected (from the same BLE utility class):
 | UUID | Name | Properties to confirm |
 |---|---|---|
 | `00000074-1972-1925-3022-077119514e44` | Daniao DDP Service | sole custom service |
-| `01020074-…` | DDP Write | write (app uses WRITE_TYPE_NO_RESPONSE) |
+| `01020074-…` | DDP Write | write (with response; the captures show only ATT Write Requests) |
 | `01010074-…` | DDP Notify | notify |
 | `02020074-…` | BIN Write | write |
 | `02010074-…` | BIN Notify | notify |
@@ -145,7 +145,8 @@ Answers:
   the actual parameters (need the product tuple from DeviceInfo) and the
   returned firmware URL; archive the firmware image.
 - Confirm the OTA writes go to the Uploader characteristic
-  (`27923001-2072-…`) and the mt sequence 2912/2913/2914.
+  (`27923001-2072-…`) as an ordinary upload with `UploadRequest.type` 5.
+  The app defines mt 2912/2913/2914 but does not use them.
 - **Do not let the update complete if the owner wants to keep the current
   firmware for re-testing** — coordinate before tapping.
 

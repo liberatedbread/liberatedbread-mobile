@@ -36,7 +36,10 @@ are authoritative.
    address at the router and open `http://<rabbit-address>/`.
 
 The setup page is plain HTTP, so any Wi-Fi passphrase or settings entered there
-have no TLS protection. No mDNS or SSDP discovery mechanism is documented for a
+have no TLS protection. `XX` is the last two characters of the serial number
+printed under the rabbit. Violet's documentation offers only open, WEP or WPA
+networks; WPA2 needs the community 0.0.0.13 native firmware, which is separate
+from ServerlessNabaztag. No mDNS or SSDP discovery mechanism is documented for a
 provisioned rabbit.
 
 **Rebinding to another network:** repeat the head-button setup sequence and
@@ -47,12 +50,21 @@ sources do not prove that it erases Wi-Fi settings, scripts, or client state.
 
 ## Pairing and access control
 
-OpenAPI declares no security scheme, but the README also mentions optional
-simple password protection for web and Telnet without defining its HTTP
-exchange. Therefore this spec does **not** claim either that every installation
-is open or that a particular header, cookie, or pairing token works. Check the
-owner's configuration and do not invent credentials. Telnet on port 22 and its
-login settings are outside the HTTP OpenAPI surface.
+The API is open by default. An owner can set a password, and then every route
+needs HTTP Basic authentication: realm `Nabaztag`, user name `nabaztag` unless
+changed, and a 401 on failure. This was read from the firmware source and has
+not been tried on a rabbit; OpenAPI declares no security scheme.
+
+The login is not stored on the rabbit. It is loaded at each boot from
+`vl/config.forth` on the platform host, over plain HTTP, as an unsalted MD5.
+Anyone who can fetch that file can read the hash, and the API is open until the
+file has loaded. To revoke access, change or remove the hash and reboot.
+
+Every reply allows any web origin. Without a password, any web page open in a
+browser on the same LAN can drive the rabbit and read `/status`.
+
+Telnet gives a Forth prompt on port 23 (the README says 22, but the firmware
+listens on 23). It asks for the same login when a password is set.
 
 ## Rabbit-local API versus `/vl`
 
@@ -63,9 +75,10 @@ This distinction is load-bearing:
 - The rabbit fetches resources from that platform host. It is not the same
   server, and `/vl` is not a prefix for `/status`, `/left`, or other local API
   routes.
-- The README also exposes `/openapi.json` on the rabbit and a hosted Swagger UI.
-  Those are documentation routes, not additional operations in the OpenAPI
-  `paths` object.
+- The rabbit also serves `/openapi.yaml`, fetched from the platform host, and
+  the project hosts a Swagger UI. Those are documentation routes, not additional
+  operations in the OpenAPI `paths` object. The README names `/openapi.json`,
+  which the firmware does not serve.
 
 Paths and single-letter parameters are case-sensitive. Percent-encode query and
 form values once. A color such as `#ff0000` is `%23ff0000` inside an
@@ -87,7 +100,10 @@ form values once. A color such as `#ff0000` is `%23ff0000` inside an
 | GET | `/abort` | Play Abort sound; 204 |
 | GET | `/ministop` | Play Ministop sound; 204 |
 | GET | `/play` | Required `u`, a plain-HTTP MP3 URL; 204 |
-| GET | `/say` | Required `t` text; 204 |
+| GET | `/say` | Required `t` text, sent to Google Translate over plain HTTP; 204 |
+
+While the rabbit is asleep, the ear, Tai Chi, `/play`, `/say` and four named
+sound routes do nothing but still answer 204.
 
 `/stop` stops current movement and sound. `/abort` names a sound effect. Do not
 treat either as a universal emergency stop for external tools or AI-invoked
@@ -117,7 +133,8 @@ n=-1&l=%23ff0000&c=%2300ff00&r=-1&b=-1
 
 OpenAPI does not assign human labels to the numeric service codes. Preserve the
 numbers rather than inventing names. Ear positions are device positions, not
-angles, and no ear-position read-back field is published.
+angles. OpenAPI publishes no read-back field, but the firmware returns the last
+known position in `/status`.
 
 ## Status and settings
 
@@ -125,7 +142,7 @@ angles, and no ear-position read-back field is published.
 |---|---|---|
 | GET | `/status` | 200 JSON object with current status |
 | GET | `/animations` | 200 JSON object of animations grouped by service |
-| GET | `/tasks` | 200 JSON object with task state |
+| GET | `/tasks` | 200 JSON array of tasks (OpenAPI says object) |
 | GET | `/setup` | Optional location/language/timezone/sleep settings |
 | GET | `/update-time` | Refresh time from configured NTP; 204 |
 | GET | `/update-weather` | Refresh weather from configured provider; 204 |
@@ -134,9 +151,16 @@ angles, and no ear-position read-back field is published.
 `fr`, `es`, `de`), `c` timezone city code, `d` DST (0/1), `w` wake hour (0-23),
 `b` sleep hour (0-23), and `t` Tai Chi frequency (0, 40, 80, or 255).
 
-The three JSON GET responses and `/forth` declare only `type: object`; their
-property names are not published. Do not invent status entities from guessed
-fields. The README says no AI API credential is exposed through `/status`.
+OpenAPI declares only `type: object` for the three JSON GET responses and
+`/forth`. The firmware source shows more: `/status` returns sleep state
+(`sleep_state`), ear positions (`ears.left.last_position` and
+`ears.right.last_position`), the nose value (`info.messages`), and time, LED,
+network, Wi-Fi and AI settings. The full field list is in the spec under
+`protocol_details.firmware_source`. No password or API key is included, but
+location, SSID, MAC address and the AI prompt are, so do not share a raw reply.
+
+The firmware also answers `/arp`, `/timezones`, `/dns?d=`, `/mp3?v=`, `/` and
+`*.html`, none of which are in OpenAPI. An unknown path returns 404.
 
 ## Advanced operations
 
@@ -172,7 +196,8 @@ an API-key parameter to either AI route.
 |---|---|---|
 | Resource fetch | `/play` | Rabbit fetches a caller-supplied plain-HTTP MP3 URL; use a LAN source for local playback |
 | Weather/air quality | `/update-weather`, `/setup` | Rabbit uses open-meteo per README; direct `/weather` and `/pollution` LED writes remain separate |
-| NTP | `/update-time`, time-related behavior | Configured time server; its default host is not specified in the reviewed sources |
+| Text to speech | `/say` | Rabbit sends the text to translate.google.com over plain HTTP; self-hosters can replace the Forth `say` word |
+| NTP | `/update-time`, time-related behavior | `pool.ntp.org` by default, UDP 123, every 24 hours; change it with the Forth `ntp-server` variable |
 | AI | `/ask`, `/setup-ai` | LAN relay plus external AI service |
 | Firmware/resources | Installation and resource refresh | Rabbit fetches from configured `/vl` platform host, which can be self-hosted |
 
@@ -187,9 +212,8 @@ response. It also checks percent encoding, range/pattern examples, advanced
 markers, setup/rejoin, dependency separation, and the absence of relay-key
 fields. No hardware calls are made.
 
-Remaining unknowns include the optional web/Telnet auth exchange, JSON response
-properties, numeric code labels, factory-reset scope, NTP defaults, `/say`'s
-speech backend, and live compatibility of every operation.
+Remaining unknowns include the `/animations` response properties, numeric code
+labels, factory-reset scope, and live compatibility of every operation.
 
 ## References
 

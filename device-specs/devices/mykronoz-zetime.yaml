@@ -5,6 +5,8 @@
 # Sources: Gadgetbridge's public ZeTime protocol/model notes and the MIT
 # ZeTimeConnect client at 22f34c8948e48200904a36bd19d414fdf6bbbd76.
 # The archived vendor app 1.8.2 was used only for corroborating static facts.
+# The vendor's ZeTime user manual (as filed under FCC ID 2AA7D-ZET1) supplies the
+# reset, setup, on-watch settings and Regular/Petite hardware facts.
 # No new hardware, captures, health history, account or cloud traffic was used.
 
 device:
@@ -105,6 +107,9 @@ device:
             expect: "A 12-byte ASCII serial response on 8002."
           - action: "For an unknown unit, stop after read-only checks until its firmware behavior is established."
             actor: "client"
+          - action: "On the watch, open Settings > General > Watch Information and compare the serial number shown there with the one just read."
+            actor: "user"
+            expect: "The same serial, plus the firmware version, which helps decide whether any write is appropriate. From the vendor manual; not checked here."
         timing:
           inter_chunk_delay_ms: 20
           response_timeout_ms: 5000
@@ -118,6 +123,7 @@ device:
           - symptom: "The watch is absent from scans."
             causes:
               - "Another phone is connected; ZeTime normally stops advertising while occupied."
+              - "Bluetooth is switched off on the watch itself; the vendor manual lists an enable/disable setting under Settings > General > Bluetooth."
               - "The watch is asleep, or its name is in a scan response rather than the primary advertisement."
               - "It is in an initial install/calibration mode rather than normal operation; see the model-guide cautions below."
           - symptom: "A response never arrives or a spontaneous music request is consumed as a reply."
@@ -130,20 +136,49 @@ device:
           - symptom: "Digital time changed but the analog hands did not."
             causes:
               - "Time sync does not calibrate the hands. The analog calibration exchange is not publicly mapped and is outside this spec."
+              - "Per the vendor manual, align the hands on the watch under Settings > Calibration. The vendor app also offers calibration in its settings."
     factory_reset:
-      applicable: "unknown"
-      confidence: "low"
-      effect: "No full factory-reset procedure or exact data-clearing scope is established."
+      applicable: true
+      confidence: "medium"
+      effect: "Erases all data stored on the watch and restores default settings; whether a pairing is also cleared is not stated."
       description: >
-        Gadgetbridge describes initial modes and analog calibration, not a reliable
-        full reset. The long upper+lower button sequence enters calibration mode; it
-        is NOT asserted to erase settings, bonds or history and is not listed as a
-        factory reset. No reset bytes are provided.
+        Both routes come from the vendor manual and were not run by this project.
+        The two sources disagree about the upper+lower buttons: the vendor
+        documents a 10-second hold as a reset that loses all stored data, while
+        Gadgetbridge describes a long press of the same two buttons as the start of
+        its calibration sequence. Treat any long upper+lower hold as able to wipe
+        the watch, and save any wanted history first. To align the hands, use
+        Settings > Calibration on the watch instead. No reset bytes are provided.
+      procedures:
+        - name: "Hold the upper and lower buttons"
+          verified: false
+          basis: "Vendor user manual for the ZeTime (FCC ID 2AA7D-ZET1), button overview; not run by this project."
+          hold_seconds: 10
+          description: >
+            Press and hold the upper and lower side buttons together for 10 seconds.
+            All data stored on the watch is lost. The manual describes no completion
+            signal. The lower button held on its own is the power on/off control.
+          steps:
+            - action: "Save any history you want to keep; this erases all data stored on the watch."
+              actor: "user"
+            - action: "Press and hold the upper and lower side buttons together for 10 seconds."
+              actor: "user"
+        - name: "Reset from the watch's settings menu"
+          verified: false
+          basis: "Vendor user manual for the ZeTime (FCC ID 2AA7D-ZET1), settings overview; not run by this project."
+          description: >
+            On the watch, open Settings > Reset. The manual says this returns the
+            watch to its default settings and does not list what is erased.
+          steps:
+            - action: "Save any history you want to keep; the manual does not say what this route erases."
+              actor: "user"
+            - action: "On the watch, open Settings and choose Reset."
+              actor: "user"
     rejoin:
       in_place_supported: true
       requires_factory_reset: false
       notes: >
-        Nothing binds a new client. Disconnect the previous phone, optionally forget
+        Nothing binds a new client for the covered open-client operations. Disconnect the previous phone, optionally forget
         its OS/app entry, and scan again. If the watch is stuck in its initial install
         animation, Gadgetbridge reports that a long middle-button press can reach
         calibration; this was not reproduced consistently and is not a reset.
@@ -172,23 +207,34 @@ device:
       recovery: >
         Close the vendor app, Gadgetbridge or ZeTimeConnect and disable the old
         phone's Bluetooth if needed. For an initial install animation, Gadgetbridge
-        reports a long middle-button press may reach calibration. Calibration itself
-        can be entered by long-pressing upper+lower buttons until power-off, then the
-        same combination through the logo until the screen turns black and releasing;
-        this is unverified and not a reset.
+        reports a long middle-button press may reach calibration. Gadgetbridge also
+        enters calibration by long-pressing upper+lower buttons until power-off, then
+        the same combination through the logo until the screen turns black and
+        releasing. This is unverified and risks erasing the watch: the vendor manual
+        documents holding those same two buttons for 10 seconds as a reset that loses
+        all stored data. Prefer Settings > Calibration on the watch.
       notes: >
         Gadgetbridge marks ZeTime pair-free. single_bond is false because no bond is
         created, not because multiple encrypted bonds are supported.
     enter_pairing_mode:
       required: false
-      notes: "Connectable whenever awake and not already held by another central; no pairing window or PIN."
+      notes: "Connectable when awake, with Bluetooth enabled in the watch's own Settings > General, and not already held by another central; no pairing window or PIN."
     unpair:
       supported: false
       requires_factory_reset: false
-      notes: "There is no BLE bond to revoke; forget any convenience entry in the old app/OS and disconnect."
+      notes: >
+        There is no BLE bond to revoke; forget any convenience entry in the old
+        app/OS and disconnect. For its own app, the vendor manual says to use
+        Settings > Unpair ZeTime before moving the watch to another phone or account.
     notes: >
       Medium confidence is based on Gadgetbridge's pair-free listing and the working
       unpaired open client. No project hardware run is claimed.
+      The vendor manual's own setup does show a pairing request on the phone and then
+      one on the watch, which must be tapped to accept. That is not evidence of a
+      required BLE bond: static analysis of the archived app shows it connecting
+      without requesting one and using an application-level bind exchange, which is
+      not mapped here. Whether that exchange is what raises the watch prompt, or
+      whether the watch itself ever asks for security, is not established.
   host_compatibility:
     - stack: "windows"
       status: "compatible"
@@ -202,7 +248,23 @@ device:
       notes: >
         The only firmware generation hardware-checked by the open client. Gadgetbridge
         also documents newer weather-mapping behavior; all other generations require
-        service discovery and read-only confirmation before writes.
+        service discovery and read-only confirmation before writes. The case size of
+        the unit checked upstream is not recorded.
+    - model: "ZeTime Regular"
+      identification:
+        local_name_prefix: "ZeTime#"
+      notes: >
+        Vendor manual: 44 mm case, 22 mm band, 200 mAh battery, 1.22 inch 240x240
+        display, Bluetooth LE 4.2. The name prefix is shared with the Petite and does
+        not tell the sizes apart. Protocol parity between sizes is not hardware-tested.
+    - model: "ZeTime Petite"
+      identification:
+        local_name_prefix: "ZeTime#"
+      notes: >
+        Vendor manual: 39 mm case, 18 mm band, 180 mAh battery, 1.05 inch 240x240
+        display, Bluetooth LE 4.2. Static analysis shows the vendor app scanning for
+        both sizes with the one ZeTime# name filter, so do not expect a separate
+        Petite name. Protocol parity between sizes is not hardware-tested.
 
 services:
   - uuid: "00006006-0000-1000-8000-00805f9b34fb"
@@ -272,7 +334,10 @@ features:
         interrupted: "unknown"
         notes: "Gadgetbridge does not support ZeTime firmware update; no recovery behavior is known."
       verification: "reported"
-      notes: "Recorded to keep update access read-only and prevent unsupported OTA claims."
+      notes: >
+        Recorded to keep update access read-only and prevent unsupported OTA claims.
+        The vendor manual says updates are delivered only over the air through its
+        app, with both phone and watch above 30% battery.
 
 protocol_details:
   command_catalog:
@@ -397,6 +462,8 @@ protocol_details:
       Layouts are from Gadgetbridge's public protocol note. No activity, sleep or
       heart-rate history was downloaded by this research, and ZeTimeConnect leaves
       these raw. Do not claim complete history sync, deletion, or duplicate handling.
+      The vendor manual says the watch stores up to 10 days of activity data and
+      must be synced before then to avoid losing it.
   notification:
     subject: 118
     verification: "reported"
@@ -443,8 +510,10 @@ protocol_details:
     notes: >
       Gadgetbridge describes barcode/serial, install-animation, calibration and normal
       modes. Only normal mode exposes the complete support surface. A long middle-button
-      press may skip the install animation; upper+lower-button calibration sequences
-      are not factory resets and were not consistently reproduced upstream.
+      press may skip the install animation. Its upper+lower-button calibration
+      sequence was not consistently reproduced upstream and may erase all data: the
+      vendor manual documents a 10-second hold of those buttons as a reset. Prefer
+      Settings > Calibration on the watch.
   out_of_scope:
     - "Battery read, analog-hand calibration, user profile/goals and full watch-request response formats."
     - "Firmware update commands and DFU UUID probing."
@@ -465,13 +534,21 @@ evidence:
     The archived vendor app 1.8.2 corroborates the model/app generation and presence
     of shared update constants. No vendor internal names or assets are reproduced and
     no DFU behavior is inferred from those constants.
+  vendor_documentation: >
+    The vendor's ZeTime user manual, printed with FCC ID 2AA7D-ZET1 and
+    IC 12131A-ZET1, supplies the two reset routes, the phone-then-watch pairing
+    prompts, the on-watch Bluetooth, calibration and Watch Information settings, the
+    update conditions and the Regular/Petite hardware table. It covers both sizes and
+    does not say which one the ZET1 identifiers belong to. It has no protocol detail.
   negative_findings: >
-    No vendor manual/FCC filing was established. Notification/weather writes and raw
+    Notification/weather writes and raw
     history were not hardware-validated upstream. Battery, analog calibration and
     complete watch-request replies remain unimplemented because evidence is insufficient.
   open_questions: >
     Second-firmware behavior, actual weather-day meaning, notification rendering,
-    history pagination/timestamps/calorie units, response formats on 8003, and reset.
+    history pagination/timestamps/calorie units, response formats on 8003, whether
+    a reset also clears a pairing, and how the vendor's 10-second upper+lower reset
+    relates to the calibration sequence on the same buttons.
   artifacts:
     - type: "public_implementation"
       artifact: "BretzelCoder/ZeTimeConnect at 22f34c8948e48200904a36bd19d414fdf6bbbd76"
@@ -481,13 +558,17 @@ evidence:
       artifact: "Gadgetbridge ZeTime protocol analysis and model page"
       url: "https://gadgetbridge.org/internals/specifics/zetime-protocol/"
       description: "Public envelope and subject layouts, pair-free support and initial-mode/OTA boundaries."
+    - type: "vendor_documentation"
+      artifact: "MyKronoz ZeTime user manual, FCC ID 2AA7D-ZET1, IC 12131A-ZET1"
+      obtained_via: "FCC filing exhibit, 2026-11"
+      description: "Reset routes and data-loss warning, setup prompts, on-watch settings, update conditions and Regular/Petite specifications."
 
 remaining_unknowns:
   - "Behavior on firmware other than the one 2017 unit hardware-checked upstream."
   - "Notification rendering and exact multi-day weather semantics; neither write was validated by the open client."
   - "History pagination, duplicate handling, calorie units, epoch timezone and complete availability semantics."
   - "Analog-hand calibration, battery read, user profiles/goals and all 8003 response formats."
-  - "A factory-reset procedure and exactly what it clears."
+  - "Whether a factory reset also clears a pairing, and how the vendor's 10-second upper+lower reset relates to Gadgetbridge's calibration sequence on the same buttons."
   - "Model-safe firmware image/update/recovery behavior."
 
 helpful_urls:

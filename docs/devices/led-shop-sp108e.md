@@ -2,7 +2,7 @@
 
 > **Status**: Spec Available (unverified against hardware)
 > **Protocol**: WiFi (raw TCP 8189; UDP 8188 during provisioning — no BLE)
-> **Manufacturer**: SPLED-family (sold as SP108E by many resellers)
+> **Manufacturer**: Shenzhen Sperll Optoelectronic Technology Co., Ltd. (sold as SP108E by many resellers)
 > **Manufacturer Status**: Unsupported
 
 ## Overview
@@ -83,7 +83,9 @@ Every command is 6 bytes:
 Handshake commands (`CHECK_DEVICE` 0xD5, `GET_DEVICE_NAME` 0x77) derive a key from
 the nonce bytes — `key = ((b2 >> 5) & 7) | (b0 & 0x53) | ((b1 << 2) & 0xFD)` —
 which the device echoes in its reply (discovery reply byte 0; AP check reply
-byte 5). Most set-commands answer with a single `0x31` ('1') ACK.
+byte 5). A single `0x31` ('1') acknowledges the busy check, the first step of
+set-name/set-password, slot delete and streamed rows. The vendor app reads no reply to
+the other set commands, so do not wait for one.
 
 ### Discovery
 
@@ -102,19 +104,24 @@ All frames shown with nonce bytes `00 00 00` — any non-flag values work.
 | Get device name | `38 00 00 00 77 83` | Discovery; reply = key + name |
 | Toggle power | `38 00 00 00 AA 83` | **Toggle only** — read sync byte [1] first |
 | Sync state | `38 00 00 00 10 83` | Returns 17-byte state block (below) |
-| Set mode/effect | `38 MM 00 00 2C 83` | Effect index |
+| Set mode/effect | `38 MM 00 00 2C 83` | 0–179 = built-in patterns; 205–212 = single-colour effects |
 | Auto cycle | `38 00 00 00 06 83` | Auto mode cycling |
 | Set speed | `38 VV 00 00 03 83` | |
 | Set brightness | `38 VV 00 00 2A 83` | |
 | Set white brightness | `38 VV 00 00 08 83` | RGBW strips |
 | Set color | `38 RR GG BB 22 83` | Static RGB |
-| Set RGB order | `38 VV 00 00 3C 83` | |
-| Set IC model | `38 VV 00 00 1C 83` | LED chipset index |
-| Set pixel count | `38 HI LO 00 2D 83` | Big-endian (hypothesis) |
-| Set segment count | `38 HI LO 00 2E 83` | Big-endian (hypothesis) |
+| Set RGB order | `38 VV 00 00 3C 83` | 0 RGB, 1 RBG, 2 GRB, 3 GBR, 4 BRG, 5 BGR |
+| Set IC model | `38 VV 00 00 1C 83` | LED chipset index, 0–26 (table in the YAML spec) |
+| Set pixels per segment | `38 LO HI 00 2D 83` | Little-endian; strip total = pixels per segment × segments |
+| Set segment count | `38 LO HI 00 2E 83` | Little-endian |
+| Play custom slot | `38 SS 00 00 02 83` | Recorded slot, 1–12 |
 | Set device name | `38 00 00 00 14 83` | Two-step: ACK `0x31`, then raw UTF-8 name |
 | Set AP mode | `38 00 00 00 88 83` | Return to SoftAP/provisioning |
 | Busy check | `38 00 00 00 2F 83` | reply[0] must be `0x31` |
+
+The two count writes are little-endian, although the sync reply below carries the
+same counts big-endian. The vendor app sends the segment count first, then pixels
+per segment, and allows 1–300 pixels per segment and at most 2048 in total.
 
 The full 28-opcode map (custom-effect preview/recode streaming, page change,
 record count, password) is in the YAML spec. Custom-effect row streaming
@@ -131,8 +138,8 @@ area **not fully traced** — treat as medium confidence.
 | 3 | current speed |
 | 4 | brightness |
 | 5 | RGB order |
-| 6–7 | segment count (big-endian, clamped ≥ 1) |
-| 8–9 | second count (big-endian) — LEDs-per-segment vs secondary field **unresolved** |
+| 6–7 | pixels per segment (big-endian, read 0 as 1) |
+| 8–9 | segment count (big-endian, read 0 as 1) |
 | 10–12 | adapter RGB |
 | 13 | IC model |
 | 14 | record/custom count |
@@ -164,7 +171,6 @@ on a network you trust.
 ## Open Questions
 
 - Does the device still accept **UDP 8189** (matching the blacklizard client)?
-- Sync bytes [8:9]: LEDs-per-segment or a secondary segment field?
 - Custom-effect row format for preview/recode streaming.
 - Where (if anywhere) the two-step device password is later required.
 

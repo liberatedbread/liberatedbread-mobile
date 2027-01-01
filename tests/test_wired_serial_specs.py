@@ -16,18 +16,28 @@ def messages(stem):
 
 
 def test_peloton_requests_and_replies():
-    expected = {"cadence": 75, "power": 1234, "raw_resistance": 456}
+    expected = {"cadence": 75, "power": 1234, "raw_resistance": 456, "startup_exchange": 15}
     found = messages("peloton-bike-pl01")
-    assert set(found) == set(expected)
+    assert set(found) == set(expected) | {"bike_id"}
+    assert all(message["writes"] is False for message in found.values())
     for name, value in expected.items():
         for field in ("request", "response"):
             frame = bytes.fromhex(found[name][field])
             assert frame[-1] == 0xF6
             assert frame[-2] == sum(frame[:-2]) & 0xFF, (name, field)
         reply = bytes.fromhex(found[name]["response"])
-        assert reply[1] == bytes.fromhex(found[name]["request"])[1]
+        request = bytes.fromhex(found[name]["request"])
+        # The start-up reply repeats the request's start byte (fe), not its code (00).
+        assert reply[1] == request[0 if name == "startup_exchange" else 1]
         assert len(reply) == reply[2] + 5
         assert int(reply[3 : 3 + reply[2]][::-1]) == value
+
+
+def test_peloton_bike_id_is_masked_and_binary():
+    message = messages("peloton-bike-pl01")["bike_id"]
+    assert bytes.fromhex(message["request"]) == bytes([0xF5, 0xFB, 0xF5 + 0xFB & 0xFF, 0xF6])
+    # Seven payload bytes and the checksum are wildcards: they identify one bike.
+    assert message["response"].split() == ["f1", "fb", "07"] + ["??"] * 8 + ["f6"]
 
 
 def test_waterrower_packets_are_short_text_lines():
