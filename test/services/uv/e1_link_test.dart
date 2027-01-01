@@ -380,6 +380,32 @@ void main() {
       await link.close();
     });
 
+    test('two sent at once share the new session', () async {
+      if (skipUnlessRust()) return;
+      final sessions = <_Session>[];
+      var now = DateTime(2026);
+      final link = await E1LocalLink.open(
+        (_) {},
+        printer: local,
+        open: (_, {lastAddress}) async {
+          await Future<void>.delayed(Duration.zero);
+          sessions.add(_Session('192.168.1.7'));
+          return sessions.last;
+        },
+        now: () => now,
+      );
+      now = now.add(const Duration(seconds: 9));
+      // The status query on its timer, and a command.
+      await Future.wait([
+        link.send(const {'commandType': 1027, 'value': 0}),
+        link.send(const {'commandType': 1188, 'value': 1}),
+      ]);
+      expect(sessions, hasLength(2));
+      expect(sessions.last.sent, hasLength(2));
+      await link.close();
+      expect(sessions.where((s) => s.isOpen), isEmpty);
+    });
+
     test('a printer that has left the network closes the link', () async {
       if (skipUnlessRust()) return;
       var there = true;
