@@ -377,13 +377,18 @@ services:
       V2 handler has commands for these — no treadmill OTA-push commands
       exist in this app version).
 
-      Speed/slope encoding: the set-speed-and-slope builder converts the
-      display speed via the app's km/h conversion (slope via the symmetric
-      inverse), which divide by a per-unit factor read from a runtime
-      unit-config map (keys 'kmh' / 'slope', default 1.0 when unset). The
-      absolute speed step (0.1 km/h or otherwise) is therefore not a fixed
-      constant in the binary — read it from the 0x50 speed-config response
-      on hardware.
+      Speed/slope encoding: one byte each, in tenths. The factor is a
+      constant in the app, 0.1 for both, on URTM018 and on every other UR
+      model. The speed is in the unit the pad is set to, km/h or mph: the app
+      sends the displayed number without converting it, and its fallback
+      range is 1.0 to 6.0 for a km/h pad and 0.6 to 4.0 for a mph one. So
+      byte 0x1E is 3.0 km/h on one pad and 3.0 mph (4.8 km/h) on another.
+      Do not label it km/h without knowing which.
+
+      Starting: the app starts a pad that reports standby with
+      ur_training_prepared and sends nothing else to set the belt going. It
+      shows a countdown, asks for the speed range, and waits. Resuming a
+      paused pad is the separate ur_training_continue.
     characteristics:
       - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
         name: "Status / response notifications"
@@ -398,7 +403,7 @@ services:
             51   (no sub) -> status report
             53 01 -> prepared/ready ack   53 02 -> set-speed-and-slope ack
             53 03 -> stop ack             53 04 -> BLE-link state report
-            53 09 -> start ack            53 0A -> pause ack
+            53 09 -> resume ack           53 0A -> pause ack
             50 00 -> version info         50 02 -> speed configuration
             50 03 -> slope configuration
             50 04 -> mileage / odometer
@@ -414,9 +419,19 @@ services:
           and the dot-matrix pair have no matching command builder in the
           UR path — either unsolicited / model-specific, or their builders
           are inlined elsewhere; treat as response-only until a sender is
-          confirmed. Per-field offsets inside these responses are not yet
-          recovered — parsing lives in the per-handler parse routine; needs
-          an HCI snoop or further disassembly.
+          confirmed.
+
+          Two layouts are recovered from the app's parsers, not from a
+          capture. Offsets count from the first byte after the key.
+            50 02  0: fastest speed, 1: slowest speed (tenths)
+            51     0: state, 1: speed (tenths), 2: slope (tenths),
+                   3-4: time, 5-6: distance, 7-8: energy in 0.1 kcal,
+                   9-10: steps (each uint16 little-endian)
+          Distance counts 0.01 km, or 0.001 km on URTM018. The state byte
+          is 0 standby, 1 stopped, 2 starting, 3 running, 4 slowing to a
+          stop, 5 error, 6 locked out, 9 prepared, 10 paused. A report this
+          long has at least 13 bytes after the key; shorter ones carry the
+          state and little else. The other layouts are not recovered.
 
           Command class 0x40 is the treadmill's light and switch
           configuration; an earlier version of this spec wrongly gave it to
@@ -446,61 +461,67 @@ services:
           # ---- UR treadmill class (cmd class 0x53) ----
           ur_training_prepared:
             description: >
-              UR class: enter prepared/ready state, with the workout targets.
-              Four uint16 little-endian values: target energy, target time,
-              target distance, mode. The mode values and the distance unit
-              are not recovered, so this command is not bound to a button.
-              The app never sends the payload-less 02 53 01 0E 03 that this
-              spec used to list.
+              UR class: start the belt from standby. This is the whole of the
+              app's start: no other command follows it. Four uint16
+              little-endian targets end the workout when reached: energy,
+              time, distance, steps. A target of 0 is unset, and the app's
+              plain start leaves all four at 0, which is
+              02 53 01 00 00 00 00 00 00 00 00 0E 03. Each target defaults to
+              0 here, so the command needs no input. The app never sends the
+              payload-less 02 53 01 0E 03 that this spec used to list.
             verification: "reported"
-            template: [0x02, 0x53, 0x01, "{target_kcal}", "{target_time}", "{target_distance}", "{mode}", "{checksum}", 0x03]
+            template: [0x02, 0x53, 0x01, "{target_kcal}", "{target_time}", "{target_distance}", "{target_steps}", "{checksum}", 0x03]
             parameters:
               target_kcal:
                 type: "uint16"
                 endianness: "little"
-                unit: "kcal"
                 min: 0
                 max: 65535
-                description: "Target energy in kcal. URTM018 gets the raw value; for other models the app first scales it by a runtime unit factor (default 1.0)."
+                default: 0
+                description: "Target energy in 0.1 kcal; 0 is no target. For URTM018 the app sends its value unscaled."
               target_time:
                 type: "uint16"
                 endianness: "little"
                 min: 0
                 max: 65535
-                description: "Target time. For URTM018 the app divides its value by 60 first; for other models it sends the value as is. That suggests minutes on URTM018 and seconds elsewhere, which is an inference, not a recovered unit."
+                default: 0
+                description: "Target time; 0 is no target. For URTM018 the app divides its value by 60 first; for other models it sends the value as is. That suggests minutes on URTM018 and seconds elsewhere, which is an inference, not a recovered unit."
               target_distance:
                 type: "uint16"
                 endianness: "little"
                 min: 0
                 max: 65535
-                description: "Target distance, unit not recovered. URTM018 gets the raw value; for other models the app first scales it by a runtime unit factor (default 1.0)."
-              mode:
+                default: 0
+                description: "Target distance in 0.01 km; 0 is no target. For URTM018 the app sends its value unscaled."
+              target_steps:
                 type: "uint16"
                 endianness: "little"
                 min: 0
                 max: 65535
-                description: "Workout mode. The valid values are not recovered; do not guess one on a motorised belt."
+                default: 0
+                description: "Target step count; 0 is no target. Earlier versions of this spec called this field a workout mode, which it is not."
               checksum:
                 type: "uint8"
                 auto: "checksum"
                 checksum_xor: 0x5A
           ur_set_speed_and_slope:
-            description: "UR class: set target belt speed and slope. Speed and slope are integer counts of the device-reported step (see service notes); slope 0 on flat models."
+            description: "UR class: set target belt speed and slope. Both are in tenths; the speed is in the unit the pad is set to, km/h or mph (see service notes). Slope is 0 on flat models."
             verification: "reported"
             template: [0x02, 0x53, 0x02, "{speed}", "{slope}", "{checksum}", 0x03]
             parameters:
               speed:
                 type: "uint8"
+                scale: 0.1
                 min: 0
                 max: 255
-                description: "Target speed in device speed-step counts (display speed / step). Absolute step TBD from the speed-config response."
+                description: "Target speed in tenths of the unit the pad is set to. No unit is declared because a km/h pad and a mph pad read the same byte differently."
               slope:
                 type: "uint8"
                 min: 0
                 max: 255
                 default: 0
                 description: >
-                  Target incline in device slope-step counts; 0 on flat walking
+                  Target incline in tenths of a percent; 0 on flat walking
                   pads. Defaults to 0 so a speed-only client can drive
                   set-speed without owning an incline it does not have.
               checksum:
@@ -521,7 +542,7 @@ services:
             value: [0x02, 0x53, 0x0A, 0x07, 0x03]
           # ---- UR treadmill queries ----
           ur_get_speed_config:
-            description: "UR class: query speed configuration (range/step) — cmd 0x50 sub 0x02. The answer is the speed-configuration report."
+            description: "UR class: query the speed range — cmd 0x50 sub 0x02. The answer is the speed-configuration report."
             verification: "reported"
             value: [0x02, 0x50, 0x02, 0x08, 0x03]
           ur_get_slope_config:
@@ -533,7 +554,7 @@ services:
             verification: "reported"
             value: [0x02, 0x51, 0x0B, 0x03]
           ur_get_switch_config:
-            description: "UR class: query the switch configuration (auto-pause, half-screen, light, sound, unit) — cmd 0x40 sub 0x02, no payload. The layout of the answer (key 40 02) is not recovered."
+            description: "UR class: query the switch configuration (auto-pause, half-screen, light, sound, unit) — cmd 0x40 sub 0x02, no payload. The answer (key 40 02) is one byte of flags. Bit 3 is probably the unit, going by the bit the app uses to change it; the app does not use that bit of the answer, and which value means mph is not known."
             verification: "reported"
             value: [0x02, 0x40, 0x02, 0x18, 0x03]
 
@@ -629,11 +650,14 @@ entities:
       min/max/step.
   # UR class. The ur_* verbs were bound to nothing, so a consumer that
   # renders from entities had to carry their names as a fallback list.
-  # Speed is deliberately not bound: ur_set_speed_and_slope takes device
-  # step counts whose absolute step is still TBD (see the command), so a
-  # km/h number entity would send the wrong bytes. ur_training_prepared is
-  # not bound either: it needs a workout mode whose values are unknown, and
-  # a button must not send a guess to a motorised belt.
+  # Start sends the four workout targets at their default of 0, as the app's
+  # own plain start does.
+  - platform: "button"
+    name: "Start"
+    key: "start"
+    variants: ["UR"]
+    commands:
+      press: "ur_training_prepared"
   - platform: "button"
     name: "Stop"
     key: "stop"
@@ -651,6 +675,20 @@ entities:
     variants: ["UR"]
     commands:
       press: "ur_training_continue"
+  - platform: "number"
+    name: "Target Speed"
+    key: "speed"
+    variants: ["UR"]
+    min: 1.0
+    max: 4.0
+    step: 0.1
+    commands:
+      set_value: "ur_set_speed_and_slope"
+    notes: >
+      No unit, on purpose: the number is what the pad's own display shows, in
+      km/h or mph as the pad is set. 1.0 to 4.0 is inside the app's fallback
+      range for either, so the belt cannot be sent past 4.0 mph (6.4 km/h) by
+      a wrong guess. The pad's own range is in the speed-range answer.
 
 helpful_urls:
   - url: "https://www.urevosports.com/"

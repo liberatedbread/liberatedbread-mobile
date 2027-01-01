@@ -515,3 +515,34 @@ def test_m365_register_writes_say_they_act_mid_ride():
         frame = bytes(command["value"])
         checksum = (sum(frame[2:-2]) ^ 0xFFFF) & 0xFFFF
         assert frame[-2:] == checksum.to_bytes(2, "little"), name
+
+
+def test_urevo_start_needs_no_input_and_speed_names_no_unit():
+    urevo = yaml.safe_load(spec("urevo-walking-pad"))
+    commands = {
+        name: command
+        for service in urevo["services"]
+        for char in service["characteristics"]
+        for name, command in (char.get("commands") or {}).items()
+    }
+    start = commands["ur_training_prepared"]
+    frame = bytearray()
+    for part in start["template"]:
+        if isinstance(part, int):
+            frame.append(part)
+        elif part == "{checksum}":
+            frame.append((sum(frame[1:]) & 0xFF) ^ 0x5A)
+        else:
+            frame += start["parameters"][part.strip("{}")]["default"].to_bytes(2, "little")
+    assert frame == bytes.fromhex("02 53 01 00 00 00 00 00 00 00 00 0e 03")
+
+    entities = {
+        e["key"]: e for e in urevo["entities"] if e.get("variants") == ["UR"] and "key" in e
+    }
+    assert entities["start"]["commands"]["press"] == "ur_training_prepared"
+    # The same byte is km/h on one pad and mph on another, so neither the
+    # control nor its parameter may claim one, and 4.0 is safe as either.
+    speed = commands["ur_set_speed_and_slope"]["parameters"]["speed"]
+    assert speed["scale"] == 0.1
+    assert "unit" not in speed and "unit" not in entities["speed"]
+    assert (entities["speed"]["min"], entities["speed"]["max"]) == (1.0, 4.0)

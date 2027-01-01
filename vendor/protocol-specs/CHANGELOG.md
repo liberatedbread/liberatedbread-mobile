@@ -703,6 +703,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **UREVO walking pads can be started.** The field called a workout mode is a target step count, and
+  the app's plain start leaves all four targets at 0, so the command needs no input. It now has a Start
+  button. Speed is in tenths of the unit the pad is set to, km/h or mph, so the speed control names no
+  unit and stays within 1.0 to 4.0. Also added: the status report and speed-range layouts. Read from
+  the app, not tried on hardware.
+
 - **Beurer BM92 readings were described with the wrong byte order**
   (`beurer-series800-blood-pressure`). The record is little-endian, and the status byte is at 17, not
   18. A client built from the old version reads the pressures wrongly. The clock-write command is

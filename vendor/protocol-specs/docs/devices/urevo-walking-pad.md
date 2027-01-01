@@ -126,10 +126,10 @@ hardware yet.**
 
 | Command | Bytes | Verification |
 |---------|-------|--------------|
-| UR: training prepared | `02 53 01 <kcal> <time> <distance> <mode> <chk> 03` (four u16-LE values) | reported (static) |
+| UR: start | `02 53 01 00 00 00 00 00 00 00 00 0E 03`, or with targets `02 53 01 <kcal> <time> <distance> <steps> <chk> 03` (four u16-LE values) | reported (static) |
 | UR: set speed + slope | `02 53 02 <speed> <slope> <chk> 03` | reported (static) |
 | UR: training stop | `02 53 03 0C 03` | reported (static) |
-| UR: training continue | `02 53 09 06 03` | reported (static) |
+| UR: resume after pause | `02 53 09 06 03` | reported (static) |
 | UR: training pause | `02 53 0A 07 03` | reported (static) |
 | UR: get speed config | `02 50 02 08 03` | reported (static) |
 | UR: get slope config | `02 50 03 09 03` | reported (static) |
@@ -137,16 +137,22 @@ hardware yet.**
 | UR: get switch config | `02 40 02 18 03` | reported (static) |
 | UR except URTM018: get controller version (write to `0xFEE2`) | `5A A5 01 03 00 10 01 00 00 8C 6F` (Frame B) | reported (static) |
 
-The prepare frame's mode values and distance unit are not recovered. The app
-divides the time by 60 for URTM018 and not for other models, which suggests
-minutes on URTM018 and seconds elsewhere. An earlier version of this page
-listed a prepare frame with no payload; the app never sends that.
+The start frame is the app's whole start: nothing else is sent to set the belt
+going. Its four values are workout targets, and 0 means no target, which is
+what the app's plain start sends. The fourth is a step count; earlier versions
+of this page called it a workout mode and said the command could not be used.
+Energy counts 0.1 kcal and distance 0.01 km, except that URTM018 gets the app's
+values unscaled. The app divides the time by 60 for URTM018 and not for other
+models, which suggests minutes on URTM018 and seconds elsewhere. An earlier
+version of this page listed a start frame with no payload; the app never sends
+that.
 
-Speed and slope are integer counts derived by the app's display-conversion
-routines, which divide by a per-unit factor from its runtime unit-config map
-(keys `kmh`/`slope`, default `1.0`). The absolute step (likely 0.1 km/h) is
-therefore not a binary constant — read the speed-config response first to
-learn it.
+Speed and slope are one byte each, in tenths. **The speed is in whichever unit
+the pad is set to.** The app sends the number it displays without converting
+it, so `1E` is 3.0 km/h on one pad and 3.0 mph (4.8 km/h) on another. The app's
+fallback range is 1.0 to 6.0 for a km/h pad and 0.6 to 4.0 for a mph one. The
+spec's speed control carries no unit and stays within 1.0 to 4.0, which is
+inside both.
 
 ### Responses
 
@@ -156,15 +162,15 @@ treadmill answers carry the same command class as the request. Recovered map:
 
 | Key | Meaning |
 |-----|---------|
-| `51` (no sub) | Status report |
-| `53 01` | Prepared acknowledgement |
+| `51` (no sub) | Status report: state, speed, slope, time, distance, energy, steps |
+| `53 01` | Start (prepare) acknowledgement |
 | `53 02` | Speed/slope acknowledgement |
 | `53 03` | Stop acknowledgement |
 | `53 04` | BLE-link state |
-| `53 09` | Start acknowledgement |
+| `53 09` | Resume acknowledgement |
 | `53 0A` | Pause acknowledgement |
 | `50 00` | Version information |
-| `50 02` | Speed configuration |
+| `50 02` | Speed range: fastest, then slowest, in tenths |
 | `50 03` | Slope configuration |
 | `50 04` | Mileage / odometer |
 | `53 10` / `53 11` | Dot-matrix screen contents / write acknowledgement (not URTM018) |
@@ -178,7 +184,9 @@ treat them as response-only until a sender is confirmed on hardware. Command
 class `0x40` is the treadmill's light and switch configuration (auto-pause,
 half-screen, light, sound, unit), not a separate lighting product as this page
 used to say. The payloads for setting them are not recovered.
-Per-field offsets still need an HCI snoop or further parser analysis.
+The status and speed-range layouts come from the app's parsers and are in the
+spec's service notes; the other answers still need an HCI snoop or further
+parser analysis.
 
 ## Safety
 
@@ -218,7 +226,7 @@ Dart 3.4.3 cluster snapshot parse + ARM disassembly of the protocol functions
 
 - [x] APK/XAPK string analysis + jadx (Java layer, manifest)
 - [x] Dart AOT snapshot parse + targeted ARM disassembly (frame grammar, checksum, command bytes, UUID accessors, response dispatch table, Frame-B layout + CRC)
-- [ ] HCI snoop on hardware (needed for: confirming the UR endpoints, FTMS opcode set actually emitted, response field offsets, speed-step value)
+- [ ] HCI snoop on hardware (needed for: confirming the UR endpoints, FTMS opcode set actually emitted, the remaining response field offsets, which value of the unit flag means mph)
 
 ## References
 
