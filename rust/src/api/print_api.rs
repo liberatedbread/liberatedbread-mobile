@@ -513,6 +513,18 @@ pub fn render_brother_ql_job(
             anyhow::bail!("the label is {height} dots long but this printer prints at most {max}");
         }
     }
+    // A spec's `max_height` is untrusted too, and `min_length_dots` can push
+    // the canvas up even for a small label. Bound the head buffer so neither
+    // can make the allocation abort the process.
+    const MAX_HEAD_CANVAS_PIXELS: u64 = 64_000_000;
+    let head_pixels = u64::from(p.head_dots as u32) * u64::from(height);
+    if head_pixels > MAX_HEAD_CANVAS_PIXELS {
+        anyhow::bail!(
+            "the label is {height} dots long on a {} dot head ({head_pixels} pixels), \
+             past the {MAX_HEAD_CANVAS_PIXELS}-pixel canvas limit",
+            p.head_dots
+        );
+    }
     let mut head = vec![255u8; canvas_len(p.head_dots, height as usize, 3)?];
     for y in 0..h {
         let src = &rgb[y * w * 3..(y + 1) * w * 3];
@@ -1072,6 +1084,18 @@ features:
         let canvas = brother_ql_label_canvas(yaml, params(45, 80, true)).unwrap();
         assert!(canvas.width_dots > 0);
         assert_eq!(canvas.length_dots, Some(u32::MAX));
+    }
+
+    #[test]
+    fn an_absurd_minimum_length_in_a_spec_pack_is_refused_before_allocating() {
+        let yaml = brother_with(|feature| {
+            feature["max_height"] = u32::MAX.into();
+            let geometry = feature["print_geometry"].as_mapping_mut().unwrap();
+            geometry.insert("min_length_dots".into(), u32::MAX.into());
+        });
+        let err = render_brother_ql_job(yaml, params(62, 0, false), vec![255; 3], 1, 1, 1)
+            .expect_err("a gigapixel head canvas must be refused");
+        assert!(err.to_string().contains("canvas limit"), "{err}");
     }
 
     #[test]

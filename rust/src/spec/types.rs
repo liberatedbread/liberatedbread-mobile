@@ -31,7 +31,7 @@ pub struct DeviceSpec {
     /// reverse of [`Self::services`]. Never looked for on the device or
     /// written to as device characteristics; kept apart so no consumer can
     /// mistake them for the device's own.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "tolerant_client_hosted_services")]
     pub client_hosted_services: Vec<ClientHostedService>,
     /// Sensor/control entities the spec declares, each binding a human-facing
     /// name and unit to the characteristic that carries its value.
@@ -2783,6 +2783,25 @@ pub struct ClientHostedService {
     pub notes: Option<String>,
     #[serde(flatten)]
     pub extensions: HashMap<String, serde_yaml::Value>,
+}
+
+/// `client_hosted_services:` read one entry at a time: the block is
+/// informational, so a malformed entry is dropped rather than costing the
+/// device its parse.
+fn tolerant_client_hosted_services<'de, D>(
+    deserializer: D,
+) -> Result<Vec<ClientHostedService>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = serde_yaml::Value::deserialize(deserializer)?;
+    Ok(match raw {
+        serde_yaml::Value::Sequence(entries) => entries
+            .into_iter()
+            .filter_map(|v| serde_yaml::from_value(v).ok())
+            .collect(),
+        _ => Vec::new(),
+    })
 }
 
 /// One characteristic on a client-hosted GATT service.

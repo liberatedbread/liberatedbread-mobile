@@ -1868,9 +1868,9 @@ fn entity_dto(spec: &DeviceSpec, entity: &Entity) -> Option<EntityDto> {
             Some((a.min(b), a.max(b)))
         });
     let setpoint = (
-        entity.setpoint_min().or(action_bounds.map(|(lo, _)| lo)),
-        entity.setpoint_max().or(action_bounds.map(|(_, hi)| hi)),
-        entity.setpoint_step(),
+        finite(entity.setpoint_min()).or_else(|| finite(action_bounds.map(|(lo, _)| lo))),
+        finite(entity.setpoint_max()).or_else(|| finite(action_bounds.map(|(_, hi)| hi))),
+        finite(entity.setpoint_step()),
     );
 
     let action_dto = |action: &bindings::ResolvedAction<'_>| EntityActionDto {
@@ -1927,7 +1927,7 @@ fn entity_dto(spec: &DeviceSpec, entity: &Entity) -> Option<EntityDto> {
         platform: entity.platform.clone(),
         device_class: entity.device_class.clone(),
         icon: entity.icon.clone(),
-        precision: entity.precision,
+        precision: finite(entity.precision),
         unit: entity.unit.clone(),
         state_characteristic: state
             .is_some()
@@ -1957,7 +1957,7 @@ fn entity_dto(spec: &DeviceSpec, entity: &Entity) -> Option<EntityDto> {
                 .is_some_and(|f| !f.is_empty())
         }),
         value_field: entity.value_field().map(str::to_owned),
-        value_scale: entity.value_scale(),
+        value_scale: finite(entity.value_scale()),
         on_value: entity.on_value(),
         on_when_nonzero: entity.on_when_nonzero(),
         is_on_field: entity.is_on_field().map(str::to_owned),
@@ -2109,10 +2109,10 @@ impl From<(&str, &Parameter)> for ParameterDto {
             allowed,
             labels,
             description: p.description.clone(),
-            scale: p.scale,
-            value_offset: p.value_offset,
+            scale: finite(p.scale),
+            value_offset: finite(p.value_offset),
             unit: p.unit.clone(),
-            default: p.default,
+            default: finite(p.default),
             // Rendered through Display, which spells the role exactly as the
             // spec's snake_case wire string — Dart pattern-matches on it.
             auto: p.auto.map(|role| role.to_string()),
@@ -2805,8 +2805,8 @@ impl NetworkActionDto {
             read_back,
             credentials,
             instance_params,
-            min: action.min,
-            max: action.max,
+            min: finite(action.min),
+            max: finite(action.max),
             unit: action.unit.clone(),
             fixed_params: action
                 .fixed_values
@@ -2846,8 +2846,8 @@ impl NetworkActionDto {
             // to fill, no hub child to address.
             credentials: Vec::new(),
             instance_params: Vec::new(),
-            min: control.min,
-            max: control.max,
+            min: finite(control.min),
+            max: finite(control.max),
             unit: (control.role == "set_color_temperature").then(|| "K".to_string()),
             fixed_params: Vec::new(),
             confirm: None,
@@ -3202,19 +3202,23 @@ fn network_surface_for(
                         ..NetworkActionDto::from(action)
                     })
                     .collect(),
-                setpoint_min: entity.setpoint_min().or_else(|| {
-                    actions
-                        .iter()
-                        .find(|a| a.role == "set_value")
-                        .and_then(|a| a.min)
+                setpoint_min: finite(entity.setpoint_min()).or_else(|| {
+                    finite(
+                        actions
+                            .iter()
+                            .find(|a| a.role == "set_value")
+                            .and_then(|a| a.min),
+                    )
                 }),
-                setpoint_max: entity.setpoint_max().or_else(|| {
-                    actions
-                        .iter()
-                        .find(|a| a.role == "set_value")
-                        .and_then(|a| a.max)
+                setpoint_max: finite(entity.setpoint_max()).or_else(|| {
+                    finite(
+                        actions
+                            .iter()
+                            .find(|a| a.role == "set_value")
+                            .and_then(|a| a.max),
+                    )
                 }),
-                setpoint_step: entity.setpoint_step(),
+                setpoint_step: finite(entity.setpoint_step()),
             }
         })
         // A stateless entity that resolved no sendable action is nothing at
@@ -9370,6 +9374,28 @@ client_hosted_services:
         assert_eq!(dto.services[0].uuid, "0000fff0-0000-1000-8000-00805f9b34fb");
     }
 
+    #[test]
+    fn a_malformed_client_hosted_service_entry_does_not_lose_the_spec() {
+        let yaml = r#"
+device:
+  name: "Hosted Partial"
+  manufacturer: "Test"
+  manufacturer_status: "active"
+  protocol: "ble"
+services: []
+client_hosted_services:
+  - {name: "missing a uuid"}
+  - uuid: "00001805-0000-1000-8000-00805f9b34fb"
+    name: "Current Time Service"
+    requirement: "required"
+    characteristics:
+      - {uuid: "00002a2b-0000-1000-8000-00805f9b34fb", name: "Current Time", properties: ["read"]}
+"#;
+        let dto = load_device_spec(yaml.into()).expect("the spec still loads");
+        assert_eq!(dto.client_hosted_services.len(), 1);
+        assert_eq!(dto.client_hosted_services[0].name, "Current Time Service");
+    }
+
     /// The new parameter/command semantics must cross the DTO boundary
     /// verbatim: the UI renders a speed slider in km/h and hides the
     /// checksum byte from the user entirely based on these fields.
@@ -13529,5 +13555,85 @@ entities:
         // A reply that fills both mappings is still not a licence to guess.
         let both = reply(&[("pm", "7"), ("D3", "9")]);
         assert!(read_network_entity(FAMILY.into(), "PM".into(), both).is_err());
+    }
+
+    /// A spec pack can spell a bound `.nan` or `.inf`; YAML accepts both.
+    /// They must not cross as numbers the UI clamps or feeds to a Slider.
+    #[test]
+    fn non_finite_spec_bounds_do_not_cross_the_dto() {
+        let ble = load_device_spec(
+            r#"
+device: {name: Hostile, manufacturer: T, manufacturer_status: active, protocol: ble}
+services:
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: Control
+    characteristics:
+      - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
+        name: State
+        properties: [read, write]
+        format:
+          - {offset: 0, length: 2, name: temp, type: int16, scale: .nan, value_offset: .inf}
+entities:
+  - name: Thermostat
+    platform: number
+    state_characteristic: "0000fff1-0000-1000-8000-00805f9b34fb"
+    command_characteristic: "0000fff1-0000-1000-8000-00805f9b34fb"
+    min: .nan
+    max: .inf
+    step: .inf
+    precision: .nan
+    state_mapping: {value: temp, scale: .nan}
+"#
+            .into(),
+        )
+        .expect("the spec loads");
+        let entity = &ble.entities[0];
+        assert_eq!(entity.setpoint_min, None);
+        assert_eq!(entity.setpoint_max, None);
+        assert_eq!(entity.setpoint_step, None);
+        assert_eq!(entity.precision, None);
+        assert_eq!(entity.value_scale, None);
+        for action in &entity.actions {
+            assert!(action.min.is_none_or(f64::is_finite));
+            assert!(action.max.is_none_or(f64::is_finite));
+        }
+
+        let network = network_entities_for_device(
+            r#"
+device: {name: Net, manufacturer: T, manufacturer_status: active, protocol: wifi, transport: http}
+commands:
+  get: {description: d, transport: http, method: GET, path: /state}
+  set_level:
+    description: d
+    transport: http
+    method: POST
+    path: /level
+    parameters:
+      level: {type: number, min: .nan, max: .inf}
+entities:
+  - name: Level
+    platform: number
+    state_command: get
+    state_mapping: {value: level, scale: .nan}
+    commands: {set_value: set_level}
+    min: .nan
+    max: .inf
+    step: .nan
+"#
+            .into(),
+            vec![],
+        )
+        .expect("resolves");
+        let level = &network.entities[0];
+        assert_eq!(level.setpoint_min, None);
+        assert_eq!(level.setpoint_max, None);
+        assert_eq!(level.setpoint_step, None);
+        let set = level
+            .actions
+            .iter()
+            .find(|a| a.role == "set_value")
+            .expect("set_value resolves");
+        assert_eq!(set.min, None);
+        assert_eq!(set.max, None);
     }
 }
