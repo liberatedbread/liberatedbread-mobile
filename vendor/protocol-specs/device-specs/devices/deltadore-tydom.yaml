@@ -1,0 +1,182 @@
+# Delta Dore Tydom gateway — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - tydom2mqtt, app/tydom/TydomClient.py
+#   - hass-deltadore-tydom-component
+#   - Delta Dore Tydom Android app (static analysis)
+
+device:
+  name: "Delta Dore Tydom gateway"
+  manufacturer: "Delta Dore"
+  manufacturer_status: "active"
+  aliases: ["Tydom 1.0", "Tydom 2.0", "Tydom Home", "Tydom Pro"]
+  testing:
+    status: "untested"
+    notes: "Not tried by this project. The protocol comes from two open projects that run against real\
+      \ gateways."
+  companion_apps:
+    - name: "Tydom"
+      package: "com.deltadore.tydom"
+      role: "primary"
+      platform: "android"
+  protocol: "wifi"
+  transport: "websocket"
+  category: "hub"
+  notes: "A home gateway for shutters, heating, lights and the Tyxal alarm. It has a local WebSocket that\
+    \ carries ordinary web requests as text."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No vendor protocol document was found."
+  identification:
+    default_port: 443
+    default_scheme: "https"
+    notes: "The gateway signs its own certificate and uses old TLS settings. It asks for an address with a\
+      \ DHCP name that starts with tydom-."
+    mac_prefixes: ["00:1A:25"]
+  discovery:
+    none: "No announcement is on record. Look in the router for a name that starts with tydom- and an address\
+      \ that starts 00:1A:25. One open project finds it that way."
+    identity:
+      stable_keys: ["mac"]
+      display: "name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "You need the gateway's MAC address and its password."
+    methods:
+      - type: "button_pairing"
+        name: "Read the password with the gateway's button"
+        role: "primary"
+        verified: false
+        basis: "hass-deltadore-tydom-component, tydom/tydom_client.py and README.md"
+        description: "A short press on the gateway opens a brief window in which it gives its password to anyone on the local network. No account is needed."
+        steps:
+          - action: "Press the button on the gateway briefly."
+            actor: "user"
+          - action: "At once, open wss://<gateway>:443/mediation/client?mac=<MAC>&appli=1 with no sign-in."
+            actor: "client"
+          - action: "Send GET /configs/gateway/password."
+            actor: "client"
+            expect: "JSON with the password in current."
+          - action: "Close, and connect again with the digest answer."
+            actor: "client"
+      - type: "cloud_account"
+        name: "Password from the account"
+        role: "alternative"
+        verified: false
+        basis: "tydom2mqtt, app/tydom/TydomClient.py"
+        description: "Find the MAC address on the label and the gateway password in the Tydom app."
+        cloud:
+          local_alternative: "The gateway's button. See the other method."
+        steps:
+          - action: "Find the MAC address on the label and the gateway password in the Tydom app."
+            actor: "user"
+          - action: "GET /mediation/client?mac=<MAC>&appli=1 over HTTPS with a WebSocket upgrade."
+            actor: "client"
+            expect: "401 with a digest challenge"
+          - action: "Open the WebSocket at the same address with the digest answer. The user is the MAC\
+              \ address."
+            actor: "client"
+          - action: "Send GET /configs/file, then GET /devices/data."
+            actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Back to factory settings."
+      procedures:
+        - name: "Reset button"
+          verified: false
+          basis: "Delta Dore's installation notice for the Tydom Home."
+          steps:
+            - action: "Hold the reset button for at least 30 seconds, until the light stops blinking."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably. Nothing in the sources says a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "A client needs the MAC address and the gateway password. The password stays valid without\
+      \ the cloud, as far as is known."
+
+helpful_urls:
+  - title: "Tydom install notice (French)"
+    url: "https://www.deltadore.fr/data/product_files/6700103/documents/notices/Install/fr/2703890_FR.pdf"
+
+websocket:
+  connect:
+    port: 443
+    scheme: "wss"
+    path: "/mediation/client?mac={mac}&appli=1"
+    tls:
+      self_signed: true
+      verification: "trust_on_first_use"
+  channels:
+    - name: "command"
+      default: true
+      encoding: "text"
+      frame_template: "{method} {path} HTTP/1.1\r\nContent-Length: {length}\r\nContent-Type: application/json;\
+        \ charset=UTF-8\r\nTransac-Id: 0\r\n\r\n{body}\r\n\r\n"
+      description: "A web request as text."
+  notes: "The opening request needs HTTP digest sign-in."
+
+cloud:
+  required: false
+  notes: "Control is local. The password comes from the account or, with the button, from the gateway."
+
+protocol_details:
+  websocket:
+    url: "wss://{host}:443/mediation/client?mac={mac}&appli=1"
+    auth: "HTTP digest. User is the MAC address in capitals without separators (probably). Realm is \"\
+      protected area\" locally."
+    verification: "reported"
+  message:
+    layout: "HTTP/1.1 request text with CRLF line ends"
+    local_prefix: "none"
+    remote_prefix: "02"
+    body_end: "two CRLF"
+  reads:
+    - "/ping"
+    - "/info"
+    - "/configs/file"
+    - "/devices/meta"
+    - "/devices/data"
+    - "/devices/cmeta"
+    - "/areas/data"
+    - "/groups/file"
+    - "/scenarios/file"
+    - "/moments/file"
+  refresh: "POST /refresh/all asks every device for new values."
+  writes:
+    verification: "reported"
+    device: "PUT /devices/{id}/endpoints/{endpoint}/data with [{\"name\": \"position\", \"value\": \"50\"}]. /devices/meta lists the names and ranges each device takes."
+    area: "PUT /areas/{id}/data with the same kind of list."
+    scenario: "PUT /scenarios/{id}"
+    shutter: "positionCmd takes UP, DOWN or STOP. position is 0 to 100."
+    shutter_position: "Probably 0 is closed and 100 is open, as the newer project uses it. An awning is the other way round: 100 is retracted. An old comment in the same code calls it percent closed."
+  alarm:
+    path: "/devices/{id}/endpoints/{id}/cdata?name=alarmCmd"
+    caution: "Needs the alarm code. It arms and disarms the alarm, so keep it behind a clear confirmation."
+
+remaining_unknowns:
+  - "Direction of the shutter percentage on each model."
+  - "Whether the gateway announces itself on the network."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "tydom2mqtt and hass-deltadore-tydom-component"
+      description: "Copies kept with the research."

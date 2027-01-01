@@ -1,0 +1,118 @@
+# Cricut cutters and heat presses (Bluetooth) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - Cricut Design Space Android app (static analysis)
+
+device:
+  name: "Cricut cutters and heat presses (Bluetooth)"
+  manufacturer: "Cricut"
+  manufacturer_status: "active"
+  aliases: ["Cricut Maker", "Cricut Maker 3", "Cricut Explore 3", "Cricut Joy", "Cricut EasyPress 3"]
+  testing:
+    status: "untested"
+    notes: "Not tried by this project. Everything was read from the Android app."
+  companion_apps:
+    - name: "Design Space"
+      package: "com.cricut.designspace"
+      role: "primary"
+      platform: "android"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "printer"
+  integration: "identify_only"
+  notes: "Cricut cutting machines and heat presses with Bluetooth. This covers how to recognise them.\
+    \ What they say is encrypted and not decoded."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No vendor protocol document was found."
+  identification:
+    service_uuids: ["cb0f0001-04ee-4e5e-9337-f0da2f0e837e", "00001000-a448-44c0-9c00-34be53a92be6"]
+    manufacturer_data:
+      company_id: 1938
+      description: "Cricut. The app also accepts 37383, which is the same number with its bytes swapped."
+    notes: "Either service is a sure sign."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["cb0f0001-04ee-4e5e-9337-f0da2f0e837e"]
+        verification: "reported"
+        notes: "Cutting machine."
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["00001000-a448-44c0-9c00-34be53a92be6"]
+        verification: "reported"
+        notes: "Heat press."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Use the vendor app. The session is encrypted."
+    methods:
+      - type: "cloud_account"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        basis: "Cricut Design Space Android app (static analysis)"
+        description: "Turn the machine on."
+        cloud:
+          local_alternative: "None known."
+        steps:
+          - action: "Turn the machine on."
+            actor: "user"
+          - action: "Pair it in Design Space."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably. Nothing in the sources says a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The sources do not say whether a bond is needed."
+
+helpful_urls:
+  - title: "Cricut Maker 4 user guide"
+    url: "https://d2e2oszluhwxlw.cloudfront.net/help/manuals/cricut-maker4-user-guide-namr.pdf"
+
+services:
+  - uuid: "49535343-fe7d-4ae5-8fa9-9fafd205e455"
+    name: "Serial link"
+    notes: "Microchip's standard serial service. Many products have it."
+    characteristics:
+      - uuid: "49535343-1e4d-4bd9-ba61-23c647249616"
+        name: "Machine to app"
+        properties: ["notify"]
+      - uuid: "49535343-8841-43f4-a8d4-ecbe34729bb3"
+        name: "App to machine"
+        properties: ["write", "write_without_response"]
+
+cloud:
+  required: true
+  vendor_service: "Cricut Design Space"
+
+remaining_unknowns: ["Which model uses which link.", "The handshake.", "The port used over the network."]
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "com.cricut.designspace"
+      description: "Read from the Android app. No device was contacted."

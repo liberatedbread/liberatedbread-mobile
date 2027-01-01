@@ -1,0 +1,134 @@
+# eufy T9201 blood pressure monitor — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only):
+#   - Static read of the vendor's old EufyLife app 1.0.2. No app code or names
+#     are reproduced.
+
+device:
+  name: "eufy Blood Pressure Monitor T9201"
+  manufacturer: "eufy (Anker Innovations)"
+  manufacturer_status: "active"
+  model: "T9201"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "health"
+  category_hierarchy: ["measurement", "health", "blood_pressure"]
+  type: "blood-pressure-monitor"
+  testing:
+    status: untested
+    notes: "Read from the vendor app only. No monitor was used."
+  notes: >
+    A Bluetooth cuff. It sends the cuff pressure while it measures, then the result.
+  openness: {status: "undocumented", reverse_engineered: true}
+  safety_advisory:
+    severity: "warning"
+    summary: "Do not decide on treatment from a reading made with this spec. Do not start the cuff from afar."
+    detail: "The layout was read from an app and never compared with the monitor's own display. Trust the display. The start command inflates the cuff on a person's arm."
+    acknowledge_required: true
+  companion_apps:
+    - {name: "EufyLife", platform: "android", role: "primary", notes: "Version 1.0.2 was read. Newer versions may have dropped this model."}
+  identification:
+    local_names: ["eufy T9201"]
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "exact", value: "eufy T9201"}
+        notes: "Match the name. The service UUID is a generic one that many products use."
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "No account or login was seen on the Bluetooth side."
+    methods:
+      - type: "ble_direct"
+        description: "Connect while the device is on, then subscribe."
+        verified: false
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Put on the cuff and turn on the monitor.", actor: "user"}
+          - {action: "Connect at once and subscribe to the notify characteristic.", actor: "client", expect: "Notifications while it measures."}
+    factory_reset: {effect: "Not known.", applicable: "unknown", confidence: low, description: "No reset steps were found."}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "No login was seen in the app."}
+    credentials: {wifi_passphrase_protection: not_applicable, stored_on_device: []}
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "none"
+    bonding: "unknown"
+    notes: "The app sends no key before it reads."
+    exclusivity: {single_connection: true, single_bond: false, recovery: "Close the EufyLife app."}
+    enter_pairing_mode: {required: false}
+
+services:
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: "Blood pressure"
+    notes: "Generic service. Do not identify the device by it."
+    characteristics:
+      - uuid: "0000fff3-0000-1000-8000-00805f9b34fb"
+        name: "Commands"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        commands:
+          start: {description: "Start a measurement. The cuff inflates.", encoding: "bytes", value: [0xff, 0xfd, 0x02, 0x01], verification: "reported", advanced: true, advanced_reason: "It squeezes a person's arm. Start it only with the person ready."}
+          stop: {description: "Stop the measurement.", encoding: "bytes", value: [0xff, 0xfd, 0x02, 0x02], verification: "reported"}
+          bluetooth_off: {description: "Turn off the monitor's Bluetooth.", encoding: "bytes", value: [0xff, 0xfd, 0x02, 0x03], verification: "reported", advanced: true, advanced_reason: "The client loses the connection."}
+          power_off: {description: "Probably turns off the monitor. The app sends it without the leading FF of the other commands, which may be a slip.", encoding: "bytes", value: [0xfd, 0x02, 0x04], verification: "hypothesis"}
+          stop_sending: {description: "Stop the notifications.", encoding: "bytes", value: [0x02, 0x40, 0xdd, 0x04, 0xff, 0xfd, 0x02, 0x05, 0x9c], verification: "reported"}
+          set_time:
+            description: "Set the clock. The last byte is the XOR of every byte after the first."
+            encoding: "bytes"
+            template: [0x02, 0x40, 0xdd, 0x09, 0xff, 0xfd, 0x01, "{year}", "{month}", "{day}", "{hour}", "{minute}", "{second}", "{xor}"]
+            parameters:
+              year: {type: "uint8", min: 0, max: 99, description: "Two digits."}
+              month: {type: "uint8", min: 1, max: 12}
+              day: {type: "uint8", min: 1, max: 31}
+              hour: {type: "uint8", min: 0, max: 23}
+              minute: {type: "uint8", min: 0, max: 59}
+              second: {type: "uint8", min: 0, max: 59}
+              xor: {type: "uint8", auto: "xor_checksum", checksum_start: 1}
+            verification: "reported"
+      - uuid: "0000fff4-0000-1000-8000-00805f9b34fb"
+        name: "Readings"
+        properties: ["notify"]
+        role: "notify"
+        notes: "Three kinds of message share this characteristic, and only flag bits tell them apart. Test them in the order in payload_formats. No fixed format is given here, because a wrong match would show a false blood pressure."
+
+entities:
+  - {platform: "button", name: "Stop Measurement", command_characteristic: "0000fff3-0000-1000-8000-00805f9b34fb", commands: {press: "stop"}}
+
+payload_formats:
+  Event:
+    description: "Test this first. The message starts FF FE."
+    fields:
+      - {name: "kind", index: 2, length: 1, type: "uint8", description: "FF error, 01 asks for the time. 02 is power off when the message has three bytes, and the answer to set_time when it has four."}
+      - {name: "code", index: 3, length: 1, type: "uint8", description: "For an error: 1 sensor, 2 no data, 3 fault, 4 limit, 5 loose cuff, 6 low battery, 7 other."}
+  Measuring:
+    description: "Test this second. Bit 5 (20) of byte 0 is set."
+    fields:
+      - {name: "cuff_pressure", index: 1, length: 1, type: "uint8", description: "Pressure now. Probably mmHg."}
+  Result:
+    description: "Everything else."
+    fields:
+      - {name: "flags", index: 0, length: 1, type: "uint8", description: "01 kPa, 02 has time, 04 has pulse, 08 has user, 10 measuring."}
+      - {name: "systolic", index: 2, length: 1, type: "uint8", description: "mmHg."}
+      - {name: "diastolic", index: 4, length: 1, type: "uint8", description: "mmHg."}
+      - {name: "pulse", index: 8, length: 1, type: "uint8", description: "Beats per minute."}
+      - {name: "user", index: 9, length: 1, type: "uint8", description: "User number."}
+    parse_rules: ["The app takes the pressures as mmHg and does not look at the kPa flag. If that flag is set, show no reading."]
+
+evidence:
+  artifacts:
+    - {type: "app_static_analysis", artifact: "EufyLife 1.0.2", description: "The vendor's old app, read for interoperability."}
+  open_questions:
+    - "What does the monitor send when it is set to kPa?"
+    - "Are bytes 1 and 3 the high bytes of the pressures?"
+
+remaining_unknowns:
+  - "Number format with the kPa flag set."
+  - "Bytes 1, 3 and 5 to 7 of a result."
+  - "Whether stored readings can be read."
+  - "Whether it has the standard battery service 180f. The app names it but never reads it."

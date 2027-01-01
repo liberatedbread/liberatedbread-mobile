@@ -1,0 +1,191 @@
+# Robo Wunderkind Main Block — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Robo-Wunderkind/robopython, the maker's own Python client (Apache-2.0), commit 9bba33d:
+#     robopython/ble_robo.py, mqtt_robo.py, robopython.py and robo/*.py.
+#   - JonRobo/Robo_Arduino_BLE_ESP32, commit fc294ef: src/Robo_BLE.cpp (the service number).
+#   - The maker's starter guide for the Main Block (setup and charging).
+# Nothing here was run on a device by this project.
+
+device:
+  name: "Robo Wunderkind robotics kit"
+  aliases: ["Robo Wunderkind", "Robo Wunderkind Main Block"]
+  manufacturer: "Robo Wunderkind"
+  manufacturer_status: "active"
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    notes: "The maker published a Python client with the Bluetooth commands. There is no written protocol document."
+  testing:
+    status: untested
+    notes: "Read from the maker's Python client and one Arduino client. No kit was used."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "robot"
+  type: "toy-robot-kit"
+  companion_apps:
+    - {name: "Robo Wunderkind", package: "com.robo.universe", role: "primary", platform: "android"}
+  notes: >
+    A building kit. The Main Block has the battery, the speaker and the radio. Motors, servos,
+    lights, buttons and sensors are blocks that plug into it. Commands for a block only make sense
+    when that block is attached; ask for the build first.
+  identification:
+    local_name_prefix: "RW_"
+    service_uuids: ["aaaaaaaa-77f1-415f-9c9e-8a22a7f02242"]
+    notes: "The name is RW_ and the name the owner chose. The clients find it by name. Whether the service is in the advertisement is not known, so check it after connecting."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {local_name_prefix: "RW_"}
+        verification: "reported"
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "From the maker's starter guide and client. We have not done it."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "The maker's starter guide and Python client."
+        description: "Hold the power button for about 2 seconds. The block plays a sound and its four lights flash one after the other. Then connect."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Bluetooth only, as far as this spec goes. No network to rejoin."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "The maker's client connects and writes without pairing."
+
+services:
+  - uuid: "aaaaaaaa-77f1-415f-9c9e-8a22a7f02242"
+    name: "Robo"
+    characteristics:
+      - uuid: "aa000000-77f1-415f-9c9e-8a22a7f02242"
+        name: "Answers and events"
+        properties: ["read", "notify"]
+        role: "notify"
+        format_match: {offset: 0, value: 16, notes: "The battery answer, which is read and not notified. See payload_formats for the others."}
+        format:
+          - {offset: 0, length: 1, name: "message", type: "uint8", role: "framing"}
+          - {offset: 1, length: 1, name: "data_length", type: "uint8", role: "framing"}
+          - {offset: 2, length: 1, name: "battery_level", type: "uint8", notes: "Probably percent. The client gives no unit."}
+          - {offset: 3, length: 1, name: "battery_state", type: "uint8", notes: "0 unknown, 1 discharging, 2 charging, 3 full."}
+        notes: "Write the request, wait for the accepted signal, then read the answer here. Events (the build, low battery, triggers) come as notifications."
+      - uuid: "aa000001-77f1-415f-9c9e-8a22a7f02242"
+        name: "Read done"
+        properties: ["write"]
+        notes: "After each read of an answer the client writes one byte here: a counter from 0 to 254 that then starts again."
+      - uuid: "aa000003-77f1-415f-9c9e-8a22a7f02242"
+        name: "Command accepted"
+        properties: ["notify"]
+        notes: "Notifies after each command. Turn it on first, and wait for it before the next command. The value is not used."
+      - uuid: "aa000002-77f1-415f-9c9e-8a22a7f02242"
+        name: "Commands"
+        properties: ["write"]
+        role: "command"
+        framing: {description: "Number of bytes that follow, command, number of data bytes, data. No checksum. Block numbers in the data start at 0."}
+        commands:
+          get_build: {description: "Ask which blocks are attached.", value: [0x02, 0x01, 0x01], verification: "reported", notes: "The third byte is 01 although no data follows. The client sends it that way."}
+          get_battery: {description: "Ask for the battery level.", value: [0x02, 0x10, 0x00], verification: "reported"}
+          get_firmware: {description: "Ask for the firmware version.", value: [0x02, 0x07, 0x00], verification: "reported", notes: "The layout of the answer is not known."}
+          play_sound:
+            description: "Play a built-in sound."
+            template: [0x03, 0x61, 0x01, "{sound}"]
+            parameters:
+              sound: {type: "uint8", min: 0, max: 7, description: "0 robot, 1 cheer, 2 honk, 3 cat, 4 alarm, 5 dog, 6 laser, 7 ding."}
+            verification: "reported"
+          motor_speed:
+            description: "Run one motor until told otherwise."
+            template: [0x04, 0x50, 0x02, "{motor}", "{speed}"]
+            parameters:
+              motor: {type: "uint8", min: 0, max: 5, description: "Motor block, counted from 0."}
+              speed: {type: "uint8", min: 0, max: 255, description: "0 and 128 stop. 127 is full speed clockwise, 129 full speed the other way."}
+            advanced: true
+            advanced_reason: "Starts a motor. It runs until it gets speed 0."
+            verification: "reported"
+          motor_1_stop: {description: "Stop motor 1.", value: [0x04, 0x50, 0x02, 0x00, 0x00], verification: "reported"}
+          motor_2_stop: {description: "Stop motor 2.", value: [0x04, 0x50, 0x02, 0x01, 0x00], verification: "reported"}
+          servo_angle:
+            description: "Turn servo 1 to an angle."
+            template: [0x06, 0xA1, 0x04, 0x07, 0x00, "{angle}"]
+            parameters:
+              angle: {type: "uint16", endianness: "big", min: 0, max: 355, unit: "deg", description: "Angle in degrees."}
+            advanced: true
+            advanced_reason: "Moves a servo."
+            verification: "reported"
+            notes: "Byte 3 is the action number (7 to 12 for servo 1 to 6) and byte 4 the servo, counted from 0."
+          light_color:
+            description: "Set the colour of a light block."
+            template: [0x07, 0x53, 0x05, "{light}", 0x01, "{red}", "{green}", "{blue}"]
+            parameters:
+              light: {type: "uint8", min: 0, max: 7, description: "Light block, counted from 0."}
+              red: {type: "uint8", min: 0, max: 255, description: "Red."}
+              green: {type: "uint8", min: 0, max: 255, description: "Green."}
+              blue: {type: "uint8", min: 0, max: 255, description: "Blue."}
+            verification: "reported"
+          get_distance_1: {description: "Ask the first distance sensor.", value: [0x03, 0x84, 0x01, 0x00], verification: "reported"}
+          get_button_1: {description: "Ask the first button block.", value: [0x03, 0x85, 0x01, 0x00], verification: "reported"}
+
+entities:
+  - {platform: "button", name: "Stop motor 1", commands: {press: "motor_1_stop"}}
+  - {platform: "button", name: "Stop motor 2", commands: {press: "motor_2_stop"}}
+
+payload_formats:
+  DistanceAnswer:
+    description: "Answer to 84, 7 bytes."
+    fields:
+      - {offset: 0, length: 1, name: "message", type: "uint8"}
+      - {offset: 1, length: 1, name: "data_length", type: "uint8"}
+      - {offset: 2, length: 2, name: "distance", type: "uint16", endianness: "little", unit: "cm"}
+  ButtonAnswer:
+    description: "Answer to 85, 4 bytes."
+    fields:
+      - {offset: 0, length: 1, name: "message", type: "uint8"}
+      - {offset: 1, length: 1, name: "data_length", type: "uint8"}
+      - {offset: 2, length: 1, name: "pressed", type: "uint8"}
+
+protocol_details:
+  more_commands:
+    verification: "reported"
+    notes: "The bytes as the client sends them. Two-byte numbers in commands have the high byte first. Action is the number that comes back in the event when it is done."
+    motor_by_angle: "07 5b 05, motor, action (1 to 6), angle (2 bytes), direction (1 clockwise, 0 the other way)"
+    motor_by_distance: "0a a0 08, action, motor, speed (2 bytes, up to 300), wheel size (2 bytes, 89 for the big wheel), distance in cm (2 bytes)"
+    drive: "0b a6 09, action (a6 drive, a7 turn), motors (one bit each), directions (one bit each), speed (2 bytes), wheel size (2 bytes), distance in cm (2 bytes)"
+    blink: "0a a2 08, action (13 to 20 for light 1 to 8), light, red, green, blue, period (2 bytes), count"
+    sound_level: "03 81 01, sensor. The answer has the level in byte 2."
+    rename: "length of the name plus 2, 06, length of the name, name (up to 16 letters)"
+    triggers: {button: "05 b1 03, trigger (21 to 24), button, condition", distance: "06 b0 04, trigger, sensor, 0 less or 1 more, value", sound: "06 b4 04, trigger, sensor, 0 less or 1 more, value"}
+  events:
+    verification: "reported"
+    "01": "The build changed. From byte 2 on, one bit for each block, highest bit first."
+    build_byte_2: "light 2, light 1, servo 2, servo 1, motor 4, motor 3, motor 2, motor 1"
+    build_byte_3: "main block, weather sensor, light sensor 1, button 2, button 1, camera, infrared, LED screen 1"
+    "11": "Battery low."
+    "c0": "A trigger fired or an action ended. The last byte is the state, the one before it the trigger or action number."
+  mqtt:
+    verification: "reported"
+    topics: {commands: "robo/<name>/receive", answers: "robo/<name>/transmit"}
+    notes: "The maker's client can also reach a robot through an MQTT broker. The bytes are the same without the first one, written as hex text. How a robot is told to join a broker was not found."
+
+local_access: {status: "native", internet_block_safe: true, summary: "Bluetooth only. No account."}
+evidence:
+  open_questions: ["Is the service in the advertisement?", "Does every firmware accept the published commands?"]
+remaining_unknowns: ["The layout of the firmware version answer.", "How a robot joins an MQTT broker."]
+helpful_urls:
+  - {title: "robopython", url: "https://github.com/Robo-Wunderkind/robopython", kind: "implementation", description: "The maker's Python client."}
+  - {title: "Robo Arduino BLE ESP32", url: "https://github.com/JonRobo/Robo_Arduino_BLE_ESP32", kind: "implementation", description: "A client for the ESP32."}
+  - {title: "Main Block starter guide", url: "https://www.robowunderkind.com/starter-guide/main-block", kind: "manual", description: "Switching on, connecting and charging."}

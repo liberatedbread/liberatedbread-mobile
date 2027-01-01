@@ -1,0 +1,208 @@
+# Ring doorbells, cameras and Chime: set-up interfaces — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static reading of the Ring Android app 3.112.1.
+# No device was used by this project, and no traffic was captured.
+
+device:
+  name: "Ring Doorbell / Camera / Chime"
+  manufacturer: "Ring (Amazon)"
+  manufacturer_status: "active"
+  aliases: ["Ring Video Doorbell", "Ring Battery Doorbell", "Ring Video Doorbell Wired", "Ring Video Doorbell Pro 2", "Ring Stick Up Cam", "Ring Indoor Cam", "Ring Chime"]
+  companion_apps:
+    - {name: "Ring - Always Home", package: "com.ringapp", role: "primary", platform: "android"}
+  type: "video-doorbell"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "camera"
+  pictogram: "ip-camera"
+  integration: "identify_only"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+    notes: "From the app's code alone. This project used no device and has no capture."
+  notes: >
+    This spec can identify a Ring device during set-up, and explains how set-up works. It gives
+    no local control, because none is known. Live video, the button and motion all go through
+    Amazon's cloud. Even set-up needs numbers that only the cloud gives out.
+
+    Which model uses which of the three set-up ways is not recorded. The Ring Alarm base
+    station uses other numbers and is not covered.
+
+  identification:
+    service_uuids:
+      - "9760face-a234-4686-9e00-fcbbee3373f7"
+      - "9760face-a234-4686-9e00-fcbbee000002"
+    notes: "Ring's own numbers, which the app searches for. fe03 belongs to Amazon and is on many Amazon products, so it does not prove a Ring."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["9760face-a234-4686-9e00-fcbbee3373f7"]
+        verification: "reported"
+        notes: "Ring Chime, and probably other simple models, during set-up."
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["9760face-a234-4686-9e00-fcbbee000002"]
+        verification: "reported"
+        notes: "The app's second family, during set-up. Which models is not known."
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Needs a Ring account and the internet."
+    methods:
+      - type: "cloud_account"
+        name: "Ring app"
+        role: "primary"
+        verified: false
+        basis: "The app's code. Every way of set-up gets its numbers from the cloud."
+        description: "The only way known to work."
+        cloud:
+          provider: "Ring"
+          local_alternative: "None known."
+        steps:
+          - action: "Put the device in set-up mode as its guide says."
+            actor: "user"
+          - action: "Follow the Ring app."
+            actor: "user"
+            expect: "The app asks the cloud for a set-up number and a secret, and gives both to the device with your Wi-Fi password."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known. The link to the account is in the cloud, so its owner has to remove the device there."
+      description: "The guides we have do not describe one. Many models have a set-up button; holding it for some 20 seconds is often named as a reset, which we have not checked."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Probably: through the Ring app, without a reset. Not in our sources."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Name and password of the home network", "Set-up secret from the cloud"]
+      issued_to_client: []
+      notes: "One kind of Bluetooth set-up uses TLS, the other Ring's own encryption. On the set-up network the app uses plain HTTP; whether the password is encrypted inside is not known."
+
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    enter_pairing_mode: {required: "unknown"}
+    notes: "The app and the device make their own encryption, then the app hands over a secret from the cloud. Without Ring's cloud there is no secret, and so no set-up."
+
+services:
+  - uuid: "9760face-a234-4686-9e00-fcbbee3373f7"
+    name: "Ring set-up"
+    notes: "The second family has service 9760face-a234-4686-9e00-fcbbee000002, probably with the same characteristics."
+    characteristics:
+      - uuid: "9760face-a234-4686-9e20-d087333c2c01"
+        name: "Handshake, to the device"
+        properties: ["write"]
+        role: "stream"
+        notes: "Simple models: a public key. Others: TLS, in pieces of up to 512 bytes."
+        verification: "reported"
+      - uuid: "9760face-a234-4686-9e20-d087333c2c02"
+        name: "Handshake, from the device"
+        properties: ["read", "indicate"]
+        role: "stream"
+        notes: "Simple models answer with exactly 116 bytes. Others: TLS."
+        verification: "reported"
+      - uuid: "9760face-a234-4686-9e20-d087333c2c03"
+        name: "List of networks"
+        properties: ["read"]
+        verification: "reported"
+      - uuid: "9760face-a234-4686-9e20-d087333c2c04"
+        name: "Join a network"
+        properties: ["write"]
+        role: "bulk"
+        notes: "XML with the network, the set-up number and the secret from the cloud. Simple models only."
+        verification: "reported"
+      - uuid: "9760face-a234-4686-9e20-d087333c2c05"
+        name: "Search for networks"
+        properties: ["write"]
+        role: "command"
+        verification: "reported"
+        commands:
+          scan_networks:
+            description: "Search for Wi-Fi networks. The text 1. Simple models take it after the handshake, maybe encrypted."
+            encoding: "bytes"
+            value: [0x31]
+            verification: "reported"
+      - uuid: "9760face-a234-4686-9e20-d087333c2c06"
+        name: "Country"
+        properties: ["write"]
+        verification: "reported"
+      - uuid: "9760face-a234-4686-9e20-d087333c2c07"
+        name: "Set-up state"
+        properties: ["read"]
+        notes: "Probably says how the set-up goes. Only its name is known. It may also notify."
+        verification: "hypothesis"
+      - uuid: "9760face-a234-4686-9e20-d087333c2c0d"
+        name: "MAC address"
+        properties: ["read"]
+        verification: "reported"
+      - uuid: "9760face-a234-4686-9e20-d087333c2c0f"
+        name: "Region"
+        properties: ["write"]
+        verification: "reported"
+
+cloud:
+  required: true
+  vendor_service: "Ring"
+  failure_mode: "No set-up, live video, alerts or settings. A wired doorbell should still ring an old mechanical chime, which we have not checked."
+
+local_access:
+  status: "none_known"
+  summary: "No local control. Open projects go through Ring's cloud."
+  covers: []
+  not_covered: ["live video", "button", "motion", "settings"]
+  software:
+    - {name: "ring-client-api and ring-mqtt", role: "controller", url: "https://github.com/dgreif/ring", language: "TypeScript", covers: "Cloud only"}
+    - {name: "python-ring-doorbell", role: "controller", url: "https://github.com/python-ring-doorbell/python-ring-doorbell", language: "Python", covers: "Cloud only"}
+  notes: "The app can also add ONVIF cameras of other brands to Ring. That does not mean a Ring camera speaks ONVIF."
+
+protocol_details:
+  bluetooth_tls:
+    verification: "reported"
+    text: "Newer models run TLS through the first two characteristics and send protobuf messages inside. Message 7 carries the Wi-Fi settings with the set-up number and secret. Other messages read the MAC address and the firmware version. One variant also checks a certificate of the device."
+  setup_network:
+    verification: "reported"
+    gateway_ip: "192.168.240.1"
+    base: "http://192.168.240.1/gainspan/"
+    paths:
+      - {path: "system/prov/ap_list", use: "list of networks"}
+      - {path: "system/config/network", use: "test, and POST to join a network"}
+      - {path: "system/config/reg_domain", use: "region"}
+      - {path: "system/config/app_info", use: "about the app"}
+      - {path: "e2ee/enrollment, e2ee/certificate, e2ee/recovery_key, e2ee/status", use: "end-to-end encryption"}
+    notes: "On the network that the device makes during set-up. Nothing shows that it stays open later. The forms of the messages are not written down here."
+  amazon_bluetooth:
+    verification: "reported"
+    service: "0000fe03-0000-1000-8000-00805f9b34fb"
+    write: "74f996c9-7d6c-4d58-9232-0427ab61c53c"
+    notify: "b32e83c0-fece-47c1-9015-53b7e7f0d2fe"
+    text: "Amazon's common set-up and Sidewalk service. The app uses it for some models, and can send firmware through it."
+  live_video: "WebRTC. The start goes through Ring's cloud with an account. Whether the video then goes directly is not known. It can be encrypted from end to end."
+  not_ring_doorbell: "Numbers that start with 9760d077 belong to the Ring Alarm base station."
+
+evidence:
+  artifacts:
+    - {type: "app", artifact: "com.ringapp 3.112.1", obtained_via: "APK mirror", sha256: "0b23f6d58e32dca22037936c2d0266fd01f9047e478b49e19f0a8de6c0b25ea8"}
+  open_questions:
+    - "Which model uses which set-up way?"
+    - "Does any Ring device answer on the home network after set-up?"
+
+remaining_unknowns:
+  - "Local control. None is known."
+  - "The simple handshake and its encryption."
+  - "The name that the devices advertise."
+
+helpful_urls:
+  - {title: "ring-client-api", url: "https://github.com/dgreif/ring", kind: "implementation", description: "Cloud client."}
+  - {title: "Home Assistant Ring integration", url: "https://www.home-assistant.io/integrations/ring/", kind: "implementation", description: "Cloud client."}
+  - {title: "FCC listing of the Video Doorbell 2nd generation", url: "https://fccid.co/fcc/2AEUPBHARG061", kind: "other", description: "Photos and guide."}

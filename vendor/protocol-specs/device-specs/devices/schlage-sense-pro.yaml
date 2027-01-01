@@ -1,0 +1,202 @@
+# Schlage Sense Pro (BE889) smart deadbolt — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The Matter and Aliro certificates and the BE889 compliance archive, from the CSA.
+#   - The Matter 1.3 core specification and the connectedhomeip 1.3 cluster definitions.
+#   - Schlage's product page and FAQ.
+# Nothing here was run on a lock by this project.
+
+device:
+  name: "Schlage Sense Pro Smart Deadbolt"
+  aliases: ["BE889", "Sense Pro"]
+  manufacturer: "Schlage (Allegion)"
+  manufacturer_status: "active"
+  companion_apps:
+    - name: "Schlage Home"
+      package: "com.allegion.leopard"
+      role: "primary"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.allegion.leopard"
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    notes: "Local control is the Matter standard. Schlage's own Bluetooth and Wi-Fi protocols are not public."
+  testing:
+    status: untested
+    notes: "Read from certificates, compliance files and the Matter specification. No lock was used."
+  protocol: "ble"
+  integration: "identify_only"
+  category: "lock"
+  notes: >
+    A deadbolt with a keypad and no keyhole. It is a Matter lock on Thread, so a home needs a
+    Thread border router and a Matter controller to run it locally. Its 2.4 GHz Wi-Fi is only
+    for Schlage's own cloud. It is not a Matter-over-Wi-Fi lock.
+
+    This spec recognises a lock that is waiting to be added to Matter, and lists which lock and
+    battery readings the maker declared. It gives no way to open the lock outside Matter.
+    The protocol field says ble because the format has no value for Thread. Bluetooth is used
+    for adding the lock. Control then runs over Thread.
+  safety_advisory:
+    severity: "warning"
+    summary: "This lock has no keyhole. If it cannot be opened electronically, there is no key to fall back on."
+    detail: "Keep fresh AA cells in it and keep a working code. USB-C on the outside can power it for one opening but does not charge it."
+  identification:
+    service_data:
+      - uuid: "0000fff6-0000-1000-8000-00805f9b34fb"
+        offset: 3
+        pattern: "36120038"
+        notes: >
+          Vendor 0x1236 and product 0x3800, both low byte first. The position comes from the
+          Matter specification. It was not seen from a real lock. Service fff6 alone means any
+          Matter device.
+    notes: "Visible only while the lock is open for adding. A lock already in use does not show this."
+  discovery:
+    none: "A lock in use shows nothing that names it. While it is open for adding, its Matter service data carries the maker and product numbers, listed above. Service fff6 alone means any Matter device, so it is not offered as a match."
+    identity:
+      stable_keys: ["mac"]
+      display: "name"
+      notes: "Matter devices change their Bluetooth address, so the address is not a lasting name."
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Use Matter for local control. The maker's app is the cloud path."
+    methods:
+      - type: "ble_provisioning"
+        name: "Add it to a Matter home"
+        role: "primary"
+        verified: false
+        description: "Done by a Matter controller. The certificate lists Bluetooth, a QR code and a typed code, and no NFC tag."
+        ble:
+          protocol: "Matter commissioning over Bluetooth LE"
+          service_uuid: "0000fff6-0000-1000-8000-00805f9b34fb"
+          pairing_required: false
+        steps:
+          - action: "Make sure the home has a Thread border router."
+            actor: "user"
+          - action: "In the Matter controller, add a device and scan the lock's Matter QR code or type its code."
+            actor: "user"
+      - type: "cloud_account"
+        name: "Schlage Home app"
+        role: "alternative"
+        verified: false
+        description: "The maker's app. It uses Bluetooth nearby and 2.4 GHz Wi-Fi with Schlage's cloud."
+        cloud:
+          provider: "Schlage"
+          local_alternative: "Matter over Thread."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "The maker's reset steps were not found. Matter requires that a reset clears every home the lock was added to."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "A Matter device can be shared with a second controller from the first. Not checked on this lock."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Access codes", "Matter home credentials"]
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    pin:
+      source: "printed_label"
+      notes: "The Matter setup code, as a QR code or digits. Treat it like a key."
+    enter_pairing_mode:
+      required: true
+      notes: "How to open the lock for adding was not found."
+
+cloud:
+  required: false
+  vendor_service: "Schlage Home"
+  failure_mode: "Without the internet the maker's app still works nearby over Bluetooth, by the maker's FAQ. Matter keeps working over Thread."
+
+protocol_details:
+  matter:
+    verification: "reported"
+    vendor_id: "0x1236"
+    product_id: "0x3800"
+    device_type: "0x000A door lock"
+    certificate: "CSA25124MAT45174-24, 2025-03-06"
+    matter_version: "1.3"
+    network: "Thread"
+    certified_firmware: "00.26.969033"
+    endpoint: "Not recorded. Read the Descriptor cluster. Do not assume endpoint 1."
+    door_lock_cluster:
+      id: "0x0101"
+      attributes:
+        - {id: "0x0000", name: "lock state", type: "enum8", values: {0: "not fully locked", 1: "locked", 2: "unlocked", 3: "unlatched"}, null_means: "unknown"}
+        - {id: "0x0001", name: "lock type", type: "enum8"}
+        - {id: "0x0002", name: "motor enabled", type: "bool"}
+        - {id: "0x0011", name: "users supported", type: "uint16"}
+        - {id: "0x0012", name: "code users supported", type: "uint16"}
+        - {id: "0x0014", name: "weekly schedules per user", type: "uint8"}
+        - {id: "0x0015", name: "yearly schedules per user", type: "uint8"}
+        - {id: "0x0017", name: "longest code", type: "uint8", unit: "digits"}
+        - {id: "0x0018", name: "shortest code", type: "uint8", unit: "digits"}
+      not_supported: ["0x0003 door state. The lock does not report whether the door is open."]
+      commands:
+        verification: "hypothesis"
+        notes: >
+          Probably the standard ones: 0x00 lock and 0x01 unlock, both sent as timed requests, with
+          an optional code. This is what Matter requires of a door lock. It was not tried here.
+          They move the bolt, so this spec offers no button for them.
+    power_source_cluster:
+      id: "0x002F"
+      attributes:
+        - {id: "0x0000", name: "status", type: "enum8"}
+        - {id: "0x000C", name: "battery left", type: "uint8", unit: "%", scale: 0.5, range: "0 to 200 raw", null_means: "unknown"}
+        - {id: "0x000E", name: "battery level", type: "enum8", values: {0: "ok", 1: "warning", 2: "critical"}}
+        - {id: "0x000F", name: "battery needs replacing", type: "bool"}
+        - {id: "0x0010", name: "how the battery is replaced", type: "enum8"}
+        - {id: "0x001F", name: "endpoints powered", type: "list"}
+      not_supported: ["0x000B battery voltage", "0x000D time left"]
+    descriptor_cluster:
+      id: "0x001D"
+      attributes: ["0x0000 device types", "0x0001 server clusters", "0x0003 parts"]
+  aliro:
+    verification: "reported"
+    certificate: "CSA2600EALR80014-UW, 2026-05-05"
+    version: "1.0"
+    certified_firmware: "01.06.347712"
+    notes: "Phone-as-key over NFC, Bluetooth and ultra-wideband. No protocol details are recorded here."
+  hardware:
+    batteries: "4 AA"
+    usb_c: "Outside, for emergency power only."
+    access_codes: "Up to 250, by the maker."
+    wifi: "2.4 GHz, for the maker's cloud only."
+
+evidence:
+  certificates: "The CSA records give the vendor and product numbers, the firmware versions and Thread as the network."
+  compliance_file: "The maker's own BE889 compliance archive gives the supported and unsupported attributes."
+  open_questions:
+    - "Which Matter endpoint carries the lock."
+    - "Whether Schlage's own Bluetooth protocol is the one older Schlage locks use."
+
+remaining_unknowns:
+  - "The factory reset steps."
+  - "How to open the lock for adding to a second home."
+  - "The maker's own Bluetooth protocol."
+
+helpful_urls:
+  - title: "Matter certificate"
+    url: "https://csa-iot.org/csa_product/schlage-sense-pro-4/"
+    kind: "other"
+  - title: "Aliro certificate"
+    url: "https://csa-iot.org/csa_product/schlage-sense-pro/"
+    kind: "other"
+  - title: "Schlage Sense Pro support"
+    url: "https://www.schlage.com/en/home/support/faqs/schlage-sense-pro.html"
+    kind: "vendor_support"
+    description: "The maker's support page for the Sense Pro, BE889."
+  - title: "Sense Pro technical FAQ"
+    url: "https://www.schlage.com/en/blog/product_updates/sense-pro-faq.html"
+    kind: "vendor_support"
+    description: "The maker's technical answers for the Sense Pro."
+  - title: "Matter 1.3 core specification"
+    url: "https://csa-iot.org/wp-content/uploads/2024/05/matter-1-3-core-specification.pdf"
+    kind: "standard"

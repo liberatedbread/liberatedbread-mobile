@@ -261,6 +261,13 @@ protocol_details:
         current: {offset: 10, length: 2, type: "int16", endianness: "little", scale: 0.01, unit: "A"}
         temperature: {offset: 12, length: 2, type: "int16", endianness: "little", scale: 0.01, unit: "C"}
       commands: "beep 0x88, request name 0x9B, request serial 0x63, power-off 0x40 (written at byte 16)."
+      vendor_app_extras:
+        verification: "reported"
+        description: >
+          The maker's own app also uses service 0000ad00-0000-1000-8000-00805f9b34fb for firmware
+          updates, with writes on ad01 and notifications on ad02. Update messages on the normal
+          channel have 0x70, 0x7A or 0x1D at byte 16. Do not write any of them. A wrong update can
+          make the wheel unsafe.
     gotway_begode:
       frame: "24 bytes, header 55 AA, footer 5A 5A 5A 5A (@20-23); type byte @18."
       frame_a_0x00: "big-endian: voltage @2-3 (1/100 V), speed @4-5 (signed raw * 3.6 / 100 = raw * 0.036 km/h), distance @8-9 (m), phase current @10-11 (1/100 A signed), temperature @12-13 (v/340+36.53 C), PWM @14-15."
@@ -268,6 +275,25 @@ protocol_details:
         speed: {offset: 4, length: 2, type: "int16", endianness: "big", scale: 0.036, unit: "km/h", example: "00 64 = +100 -> +3.6 km/h; ff 9c = -100 -> -3.6 km/h"}
       voltage_multiplier: "base 67.2 V x {0:1.0, 1:1.25, 2:1.5, 3:1.738, 4:2.0, 5:2.5, 6:2.25} (config-selected) for 84/100.8 V packs."
       commands: "ASCII: beep 'b', calibration 'c', lights E/Q/T, max-speed 'W', miles/km 'm'/'g'."
+      vendor_app_reading:
+        verification: "reported"
+        description: >
+          How the maker's own Android app reads the same frames. Nothing here was tried on a
+          wheel. Where it differs from WheelLog, both readings are given.
+        recognise: "The name contains gotway, begode, extreme bull or extremebull, or starts with gw, or the advert lists service ffe0."
+        characteristics: "Listens on ffe1, else fff1. Writes to the first it finds of ffe1, fff2, ffe2, fff1."
+        channels: "Eight 16-bit values, high byte first, at bytes 2 to 17. Byte 18 is the type. Byte 19 is a block number, or 24 for a plain frame."
+        type_0: "1 voltage, 2 speed (signed, 1/100 m/s), 3 range left in m, 4 trip, 5 current, 6 temperature, 7 settings bits (10-13 angle compensation, 5-9 pedal adjust, 3-4 brake cutoff), 8 beeper and flags."
+        two_sources_disagree: "Current in type 0: the app divides by 1000, WheelLog by 100. Range left: the app reads bytes 6-7 as range, WheelLog does not use them. Bytes 14-15: the app reads settings bits, WheelLog reads PWM."
+        type_1: "1 power alarm, 2 tilt-back speed, 3 voltage (times 10), 4 battery current (signed, 1/10 A), 5 and 6 battery temperatures (signed, C), 7 pack voltage (1/100 V, pack number in byte 19), 8 battery state bits."
+        type_1_state_bits: "Bits 4-6 protection: 0 normal, 1 communication error, 2 battery disconnected, 4 cell voltage, 5 abnormal charge. Bits 8-9 switch: 0 on, 1 off, 3 fault. Bits 10-11 voltage and 12-13 temperature: 0 over, 1 under, 3 normal. Bits 14-15: 0 idle, 1 discharging, 3 charging."
+        types_2_3_5_6: "Cell voltages of packs 0 to 3. Byte 19 is the block, 0 to 6, with 8 cells each."
+        command_answers: "When byte 19 is 24, type 2 answers a calibration (0 refused, 1 started, 2 done) and type 3 a mode change (0 refused, 1 soft, 2 medium, 3 hard)."
+        type_4: "1 and 2 total distance in m (32 bit), 3 settings bits (13-15 ride mode, 10-12 alarm level, 7-9 tilt gear, 0 miles), 4 auto power-off in s, 5 pedal sensitivity, 6 ambient light, 7 headlight in the low byte and faults in the high byte, 8 vehicle id."
+        type_4_faults: "Bit values in the high byte: 2 power stage, 4 gyroscope, 8 low voltage, 16 high voltage, 32 high temperature, 64 hall sensor."
+        type_7: "1 phase current (signed, 1/100 A), 2 advanced settings bits, 3 motor temperature (signed, C), 4 PWM in percent."
+        ascii_codes: "N name, V firmware, Q light on, E light off, T flash, b beep. Ride mode s, f, h. Alarm level u, i, 0. W followed by letters and digits sets limits: WY tilt-back speed, WP power alarm, WB beeper, WM ambient light, WR angle compensation."
+        safety: "Ride mode, tilt-back, alarm, brake, calibration and current limit codes change how the wheel balances. A change while riding can throw the rider. They are listed for reading captures and are not offered as commands."
     veteran_leaperkim:
       frame: "header DC 5A 5C + length byte; big-endian: voltage @4 (0.01 V), speed @6 (signed 0.1 km/h), distance @8 (word-reversed), total @12, phase current @16 (signed 0.1 A), temperature @18 (signed 0.01 C); CRC32 on longer frames."
       live_fields:

@@ -1,0 +1,170 @@
+# HUUM UKU WiFi sauna controller — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - kpalang/huum-controller, open source, tested by its author
+
+device:
+  name: "HUUM UKU WiFi sauna controller"
+  manufacturer: "HUUM"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: >-
+      From one open project, tested by its author on a real controller. We have not tried it.
+  protocol: "lan"
+  transport: "tcp"
+  category: "climate"
+  type: "sauna-control"
+  integration: "identify_only"
+  notes: >-
+    The Wi-Fi controller of HUUM sauna heaters. It opens a plain TCP connection to api.huum.eu port 6969.
+    A server at home can take that place if the router sends the name there. Then the sauna works without
+    the cloud. The author reports that firmware 4.4.18.0-4 no longer works this way.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/kpalang/huum-controller"
+  identification:
+    notes: >-
+      It does not announce itself. Look for a DNS question for api.huum.eu and a connection to TCP port
+      6969.
+  discovery:
+    none: "The controller calls a server. Nothing can be searched for."
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "cloud_account"
+        cloud: {local_alternative: "None known for setup."}
+        name: "HUUM app"
+        role: "primary"
+        verified: false
+        description: "The normal way. It puts the controller on your Wi-Fi."
+        steps:
+          - {action: "Follow the HUUM app.", actor: "user"}
+      - type: "none"
+        name: "Local server"
+        role: "alternative"
+        verified: false
+        description: "After the controller is on your Wi-Fi."
+        steps:
+          - action: "Make your router answer api.huum.eu with the address of your own server."
+            actor: "user"
+          - action: >-
+              Listen on TCP port 6969, wait for a message that starts with 0b, then send set_report_time.
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded in our research. Follow the manual."
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi password"]
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode: {required: false}
+    notes: >-
+      The controller sends its name and version. It gets no login from the server.
+
+local_access:
+  status: "none_known"
+  internet_block_safe: false
+  summary: >-
+    Works with your own server in place of the HUUM cloud. Not with firmware 4.4.18.0-4, as reported.
+
+payload_formats:
+  Report:
+    description: "Message 09 from the controller, 11 bytes."
+    fields:
+      - {name: "temperature", offset: 1, type: "uint8", unit: "C"}
+      - {name: "report_time", offset: 3, type: "uint8", unit: "s"}
+      - name: "state"
+        offset: 4
+        type: "uint8"
+        description: >-
+          23 hex offline, 24 heating, 25 not heating. The names are from the project.
+  HeaterControl:
+    description: >-
+      Message 07, both ways, 24 bytes. Times are seconds since 1970, low byte first.
+    fields:
+      - name: "target_temperature"
+        offset: 1
+        type: "uint8"
+        unit: "C"
+        description: >-
+          The project text calls it the current temperature. Its code uses it as the target.
+      - name: "start_time"
+        offset: 7
+        type: "uint32"
+        endianness: "little"
+        description: "0 to stop."
+      - name: "stop_time"
+        offset: 11
+        type: "uint32"
+        endianness: "little"
+        description: "0 to stop."
+      - {name: "now", offset: 15, type: "uint32", endianness: "little"}
+  Hello:
+    description: "Message 0b, sent when the controller connects."
+    fields:
+      - name: "mac_reversed"
+        offset: 1
+        type: "bytes"
+        length: 6
+        description: "MAC address, last byte first. Do not log it."
+      - {name: "firmware", offset: 32, type: "string", length: 25}
+      - {name: "name", offset: 62, type: "string", length: 11}
+
+protocol_details:
+  server: {name: "api.huum.eu", port: 6969, encryption: "none"}
+  messages:
+    "02": "server sets the report time"
+    "07": "heater on or off"
+    "08": "controller reports a change. Starts like 07, but the one sample is 26 bytes long"
+    "09": "report"
+    "0b": "hello"
+  set_report_time: {layout: "02, time now u32 low byte first, seconds, 00", sample: "023f312e68fc00"}
+  heater_off_sample: "07380000000003000000000000000065422e687559fc1000"
+  unknown_bytes: >-
+    Byte 6 is 03. Bytes 19 to 22 are ec c5 ef 10 to start and 75 59 fc 10 to stop in the project. Their
+    meaning is unknown.
+  heater_on:
+    description: >-
+      Message 07 starts the heater. Build it as the HeaterControl layout: set target_temperature,
+      put the present time in start_time and a later time in stop_time (both seconds since 1970, low
+      byte first), and set "now" to the present time. The heater runs until stop_time.
+    advanced: true
+    advanced_reason: >-
+      Starts a sauna heater. A fire can start if a towel, a cover or anything else lies on the stones.
+      Send it only when a person has looked at the sauna and it is clear. To stop, send message 07
+      with start_time and stop_time both 0 (see heater_off_sample).
+    verification: "reported"
+    grade: "reported"
+    entity_bound: false
+  warning: >-
+    Message 07 with times starts a sauna heater. It is an advanced command (see heater_on) and is not
+    bound to an entity, so one tap cannot start heat by accident.
+
+evidence:
+  artifacts:
+    - type: "other"
+      artifact: "kpalang/huum-controller, open source"
+      description: "README, message builder and server."
+  open_questions: ["Which newer firmware still works?"]
+
+remaining_unknowns: ["Bytes 19 to 22 of message 07.", "Light and steamer control."]
+
+helpful_urls:
+  - title: "huum-controller"
+    url: "https://github.com/kpalang/huum-controller"
+    kind: "implementation"
+    description: "Local server for the UKU controller."

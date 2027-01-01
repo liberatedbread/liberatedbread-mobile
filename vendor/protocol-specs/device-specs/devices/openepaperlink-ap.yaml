@@ -1,0 +1,298 @@
+# OpenEPaperLink access point (ESP32) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - OpenEPaperLink source, ESP32 access point firmware, commit 3f58904.
+
+device:
+  name: "OpenEPaperLink Access Point"
+  manufacturer: "OpenEPaperLink community"
+  manufacturer_status: "active"
+  aliases: ["OpenEPaperLink", "OEPL AP", "OpenEPaperLink ESP32 AP"]
+  testing:
+    status: untested
+    notes: "Not tried by this project. Read from the project's own source code."
+  protocol: "wifi"
+  transport: "http"
+  type: "esl-access-point"
+  category: "hub"
+  notes: >
+    Free firmware for an ESP32 that turns it into the base station for e-paper price tags.
+    Tags fetch their pictures from it by radio. Clients on the home network use plain HTTP
+    and a WebSocket. Some builds also send pictures to Bluetooth tags.
+
+  openness:
+    status: "open_by_design"
+    reverse_engineered: false
+    source_code: "https://github.com/OpenEPaperLink/OpenEPaperLink"
+    upstream_docs:
+      - {url: "https://github.com/OpenEPaperLink/OpenEPaperLink/wiki", title: "OpenEPaperLink wiki", covers: "Hardware, installation, tag types and the web API."}
+
+  identification:
+    dhcp_hostnames: ["openepaperlink-*"]
+    default_port: 80
+    default_scheme: "http"
+    ssid_prefix: "OpenEPaperLink"
+    notes: >
+      The DHCP name is OpenEpaperLink- and the last four hex digits of the hardware
+      address. If the owner gave the access point a name, that name is used instead.
+      Check GET /sysinfo.
+
+  discovery:
+    none: >
+      It does not announce itself by mDNS. Access points find each other over UDP port
+      16033. See protocol_details.peer_sync. For a client, ask the owner for the address
+      or look at the router's DHCP list.
+    identity:
+      stable_keys: ["mac"]
+      display: "alias"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Join its open network once and choose the home network."
+    methods:
+      - type: "softap_http"
+        name: "Setup page"
+        verified: false
+        basis: "The project's source code."
+        description: "Without a working network it opens its own, called OpenEPaperLink, with a setup page."
+        softap:
+          ssid_examples: ["OpenEPaperLink"]
+          open_network: true
+          gateway_ip: "192.168.4.1"
+          port: 80
+        steps:
+          - {action: "Power the access point and wait for its network.", actor: "user"}
+          - {action: "Join the network OpenEPaperLink. It has no password.", actor: "user"}
+          - {action: "Open http://192.168.4.1/setup, choose your network, enter its password and save.", actor: "user", expect: "It restarts and joins your network.", notes: "The address is the ESP32's usual one. The source prints the real one on the serial port."}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset button was found in the source. If it cannot join its network, it opens its own again. Flashing it anew clears everything."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Open /setup on the running access point, or wait for its own network when the old one is gone."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Home Wi-Fi name and password"]
+      issued_to_client: []
+      notes: "GET /get_wifi_config gives the password back to anyone who asks."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    notes: "There is no login."
+
+  security_advisory:
+    severity: "reported"
+    summary: "Anyone on the same network can read the Wi-Fi password and change everything."
+    detail: "The source has no login on any page. GET /get_wifi_config answers with the network name and password in plain text, and other requests change files and firmware."
+    mitigation: {summary: "Put it on a network that only trusted devices can reach."}
+
+http_endpoints:
+  - method: "GET"
+    path: "/sysinfo"
+    name: "System information"
+    description: "Versions and hardware. Use it to recognise the access point."
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "ap_version", type: "integer", description: "Firmware version of the tag radio."}
+        - {name: "ap_typename", type: "string", description: "Kind of tag radio."}
+        - {name: "hasFlasher", type: "integer", description: "1 if it can flash tags."}
+  - method: "GET"
+    path: "/get_db"
+    name: "List tags"
+    description: "All known tags. Add ?mac= for one tag, or ?pos= with the number in continu for the next page."
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "tags", type: "array", description: "See payload_formats.tag."}
+        - {name: "continu", type: "integer", description: "Present when there are more tags."}
+  - method: "POST"
+    path: "/imgupload"
+    name: "Send a picture"
+    description: "JPEG as multipart form data. The size must fit the tag. Tags pick it up at their next check-in."
+    request_body:
+      content_type: "multipart/form-data"
+      fields:
+        - {name: "mac", type: "string", description: "Tag address in hex. Put it before the file."}
+        - {name: "file", type: "file", description: "The JPEG."}
+        - {name: "dither", type: "integer", description: "0 off. 1 is the default."}
+        - {name: "ttl", type: "integer", description: "Minutes the tag may sleep before it checks in again. 0 is the default."}
+        - {name: "alias", type: "string", description: "New name for the tag."}
+        - {name: "rotate", type: "integer", description: "Rotation."}
+        - {name: "lut", type: "integer", description: "Refresh pattern."}
+        - {name: "invert", type: "integer", description: "1 swaps black and white."}
+  - method: "POST"
+    path: "/jsonupload"
+    name: "Send a drawing"
+    description: "A JSON list of text and shapes that the access point draws."
+    request_body:
+      content_type: "application/x-www-form-urlencoded"
+      fields:
+        - {name: "mac", type: "string", description: "Tag address in hex."}
+        - {name: "json", type: "string", description: "The drawing."}
+        - {name: "ttl", type: "integer", description: "Minutes between two drawings. 0 is the default."}
+  - method: "POST"
+    path: "/tag_cmd"
+    name: "Tag command"
+    description: "Send a command to one tag. See protocol_details.tag_commands."
+    advanced: true
+    advanced_reason: "Some commands delete the tag, reset it or put it to sleep for good."
+    request_body:
+      content_type: "application/x-www-form-urlencoded"
+      fields:
+        - {name: "mac", type: "string", description: "Tag address in hex."}
+        - {name: "cmd", type: "string", description: "The command word."}
+  - method: "POST"
+    path: "/save_cfg"
+    name: "Change a tag's content"
+    description: "Name, content type and display settings of a tag."
+    advanced: true
+    advanced_reason: "Replaces what the tag shows."
+    request_body:
+      content_type: "application/x-www-form-urlencoded"
+      fields:
+        - {name: "mac", type: "string", description: "Tag address in hex."}
+        - {name: "contentmode", type: "integer", description: "Kind of content."}
+        - {name: "modecfgjson", type: "string", description: "Settings of that kind, as JSON."}
+        - {name: "alias", type: "string", description: "Name."}
+        - {name: "rotate", type: "integer", description: "Rotation."}
+        - {name: "lut", type: "integer", description: "Refresh pattern."}
+        - {name: "invert", type: "integer", description: "1 swaps black and white."}
+  - method: "GET"
+    path: "/led_flash"
+    name: "Flash a tag's light"
+    description: "Needs ?mac= and ?pattern= with 24 hex digits."
+  - method: "GET"
+    path: "/get_ap_config"
+    name: "Access point settings"
+    description: "Name, radio channel, schedule and other settings, with what the hardware can do."
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "alias", type: "string", description: "Name given by the owner."}
+        - {name: "hasBLE", type: "string", description: "1 if it can send to Bluetooth tags."}
+        - {name: "hasSubGhz", type: "string", description: "Sub-GHz radio, 0 for none."}
+        - {name: "hasFlasher", type: "string", description: "1 if it can flash tags."}
+        - {name: "apstate", type: "string", description: "State of the tag radio."}
+  - method: "POST"
+    path: "/reboot"
+    name: "Restart"
+    description: "Restart the access point."
+    advanced: true
+    advanced_reason: "Tags cannot check in while it restarts."
+
+websocket:
+  connect: {port: 80, scheme: "ws", path: "/ws"}
+  channels:
+    - name: "events"
+      default: true
+      direction: "receive"
+      encoding: "json"
+      description: "State and tag changes. See payload_formats."
+
+commands:
+  refresh_tag:
+    description: "Make a tag's content again and send it."
+    transport: "http"
+    method: "POST"
+    path: "/tag_cmd"
+    headers: {Content-Type: "application/x-www-form-urlencoded"}
+    body: "mac={mac}&cmd=refresh"
+    body_encoding: "text"
+    parameters: &tag
+      mac: {type: "string", description: "Tag address in hex, from GET /get_db."}
+    verification: "reported"
+  flash_tag_light:
+    description: "Flash the light of a tag, to find it. The tag does it at its next check-in."
+    transport: "http"
+    method: "POST"
+    path: "/tag_cmd"
+    headers: {Content-Type: "application/x-www-form-urlencoded"}
+    body: "mac={mac}&cmd=ledflash"
+    body_encoding: "text"
+    parameters: *tag
+    verification: "reported"
+
+entities:
+  - platform: "sensor"
+    name: "Radio State"
+    state_endpoint: "/get_ap_config"
+    state_mapping: {value: "apstate"}
+
+payload_formats:
+  tag:
+    description: "One tag, in GET /get_db and in the tags message of the WebSocket."
+    fields:
+      - {name: "mac", role: "identity", description: "Tag address in hex."}
+      - {name: "alias", description: "Name given by the owner."}
+      - {name: "hwType", description: "Number of the tag model."}
+      - {name: "batteryMv", description: "Battery voltage in mV."}
+      - {name: "temperature", description: "Temperature in °C."}
+      - {name: "RSSI", description: "Signal strength."}
+      - {name: "LQI", description: "Link quality."}
+      - {name: "lastseen", role: "timestamp", description: "Unix time of the last contact."}
+      - {name: "nextcheckin", role: "timestamp", description: "Unix time when it should call next."}
+      - {name: "nextupdate", role: "timestamp", description: "Unix time of the next new content."}
+      - {name: "pending", description: "Number of pictures waiting for it."}
+      - {name: "contentMode", description: "Kind of content."}
+      - {name: "hash", description: "MD5 of the picture."}
+      - {name: "apip", description: "Which access point serves it. 0.0.0.0 is this one."}
+      - {name: "ver", description: "Tag firmware version."}
+  system_message:
+    description: "WebSocket message with the key sys."
+    fields:
+      - {name: "sys.recordcount", description: "Number of tags."}
+      - {name: "sys.lowbattcount", description: "Tags with a low battery."}
+      - {name: "sys.timeoutcount", description: "Tags that did not call in time."}
+      - {name: "sys.apstate", description: "State of the tag radio."}
+      - {name: "sys.runstate", description: "State of the access point."}
+      - {name: "sys.rssi", description: "Its own Wi-Fi signal in dBm."}
+      - {name: "sys.uptime", description: "Time since it started."}
+      - {name: "sys.heap", description: "Free memory in bytes."}
+
+protocol_details:
+  verification: "reported"
+  tag_commands:
+    everyday: ["refresh", "scan", "ledflash", "ledflash_long", "ledflash_stop", "clear (drops waiting pictures)"]
+    careful: ["del (forget the tag)", "purge (forget all tags that stopped calling)", "reboot", "reset (clear the tag's settings)", "deepsleep (the tag stops calling until it is restarted by hand)"]
+  other_messages: ["upload: progress of a transfer", "apitem: another access point", "console: log text", "touch: touch screen of some builds"]
+  other_requests:
+    read: ["/getdata?mac=&md5= (picture as the tag gets it)", "/get_wifi_config", "/get_ssid_list", "/check_file", "/backup_db"]
+    write: ["/save_apcfg", "/set_time", "/set_var", "/set_vars", "/save_wifi_config", "/restore_db", "/littlefs_put"]
+    firmware: ["/update_ota", "/rollback", "/update_c6", "/flash_tlsr", "/update_actions"]
+    notes: "Listed, not offered as commands. The last two groups change settings or firmware."
+  busy: "Uploads answer 409 while it is starting or stopping."
+  peer_sync:
+    verification: "reported"
+    transport: "UDP port 16033, multicast group 239.10.0.1, or broadcast if it is set that way."
+    ask: "80: who is there. Access points answer the sender directly."
+    answer: "81, address (4 bytes), name (32 bytes, zero ended), radio channel, number of tags, version."
+    notes: "Meant for other access points. A client could use it to find them, but we know of none that does."
+
+remaining_unknowns:
+  - "Whether every build has every request. Some need extra hardware."
+
+helpful_urls:
+  - {title: "OpenEPaperLink", url: "https://github.com/OpenEPaperLink/OpenEPaperLink", description: "Firmware and hardware files."}
+  - {title: "OpenEPaperLink wiki", url: "https://github.com/OpenEPaperLink/OpenEPaperLink/wiki", description: "Guides and supported tags."}
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Everything runs at home. Some content types, such as weather, fetch data from the internet."
+  covers: ["Pictures", "Tag list", "Settings"]
+
+evidence:
+  documentation_review: "Read from the access point's source code."
+  open_questions:
+    - "No access point of our own."

@@ -1,0 +1,108 @@
+# Thermacell LIV mosquito repellent hub — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: vendor app analysis. Nothing here was run by this project.
+
+device:
+  name: "Thermacell LIV mosquito repellent hub"
+  manufacturer: "Thermacell"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "The vendor app. Two community clients for the cloud say that there is no local\
+      \ interface."
+  integration: "identify_only"
+  protocol: "wifi"
+  category: "appliance"
+  notes: >-
+    Hub for outdoor mosquito repellers. Version 1.5 and 2 hubs are built on Espressif's
+    RainMaker, which uses the cloud. The phone sends the home network to the hub over
+    Bluetooth or the hub's own Wi-Fi. The app also has the code for RainMaker's local
+    control. Whether the hub answers it is not known.
+  safety_advisory:
+    severity: "caution"
+    summary: "The repellers heat and release an insecticide. Follow the label."
+  identification:
+    notes: >-
+      During setup the name probably starts with PROV_. Every RainMaker product does that
+      by default, so it does not identify this hub.
+  discovery:
+    none: "Only the shared setup name PROV_ is known, and it matches every product made\
+      \ with the same kit."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Setup follows the standard Espressif provisioning."
+    methods:
+      - type: "ble_provisioning"
+        verified: false
+        description: "The app finds the hub and sends the home network."
+        steps:
+          - action: "Use the vendor app. The code on the hub holds the setup secret."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Puts the hub back to factory settings. The Wi-Fi details are erased and it must be set up again."
+      procedures:
+        - name: "Hub power button"
+          verified: false
+          basis: "Thermacell's LIV support page."
+          duration_seconds: 25
+          indicator: "Five purple flashes, then a blue flash."
+          steps:
+            - {action: "Make sure the blue light round the power button is off. Hold the power button.", actor: "user", expect: "Five purple flashes."}
+            - {action: "Keep holding, for about 20 seconds more. Let go as soon as you see a blue flash.", actor: "user", expect: "The hub light flashes."}
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "device_encrypted"
+      stored_on_device: ["Name and password of the home network"]
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: false
+    notes: "Espressif security 2: a user name and a secret per hub."
+
+protocol_details:
+  provisioning:
+    kit: "Espressif unified provisioning"
+    security: 2
+    user_names: ["wifiprov", "threadprov"]
+    name_prefix: "PROV_"
+    rainmaker_device_type: "tri.device.hub"
+  local_control:
+    verification: "hypothesis"
+    mdns_service: "_esp_local_ctrl._tcp.local."
+    http_paths: ["/esp_local_ctrl/session", "/esp_local_ctrl/control"]
+    notes: >-
+      The app looks for this service and can read and set values there. This is Espressif's standard ESP Local
+      Control. Its secret, user name and security kind come from the cloud, as values of the hub. The app's code
+      is common to all RainMaker products, so it does not prove that the hub offers it. Community clients say it
+      has no local interface.
+
+local_access:
+  status: "none_known"
+  summary: "Cloud only after setup, as far as known. See protocol_details.local_control for a path to test."
+
+remaining_unknowns: ["Whether the hub offers ESP Local Control on the home network after setup."]
+
+helpful_urls:
+  - title: "thermacell_liv"
+    url: "https://github.com/joyfulhouse/thermacell_liv"
+    kind: "implementation"
+    description: "Home Assistant integration through the cloud."

@@ -1,0 +1,223 @@
+# Qolsys IQ Panel alarm panels — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - XaF/qolsysgw (MIT)
+#   - EHylands/QolsysController
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "Qolsys IQ Panel alarm panels"
+  aliases: ["IQ Panel 2", "IQ Panel 2+", "IQ Panel 4", "Johnson Controls IQ"]
+  manufacturer: "Qolsys"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "Two open-source projects use these links every day. We have not run them on a panel."
+  protocol: "lan"
+  transport: "tls"
+  category: "hub"
+  type: "alarm-panel"
+  notes: >-
+    Alarm panels with two local links. The older one is a simple text link made for Control4. It works
+    on IQ Panel 2 and 2+ from software 2.5.3 and on IQ Panel 4 from 4.1. The newer one acts as an extra
+    wall screen and uses MQTT with certificates.
+  safety_advisory:
+    severity: "warning"
+    summary: "This is a burglar and fire alarm."
+    detail: >-
+      Commands can switch the alarm off or call for help. Keep the token and user codes secret, and tell
+      the monitoring company before tests.
+    acknowledge_required: false
+  identification:
+    default_port: 12345
+    notes: "The port alone does not identify the panel. Ask the user for the address."
+  discovery:
+    none: "The panel does not announce the Control4 link in our sources. Type in its address."
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "device_ui"
+      name: "Turn on the Control4 link"
+      role: "primary"
+      verified: false
+      description: "Turn on third-party connections on the panel and copy the token. The menu needs the\
+        \ installer or dealer code."
+      steps:
+      - action: >-
+          Open the installer settings on the panel. Turn on 6-digit user codes and third-party connections,
+          then Control4.
+        actor: "user"
+      - action: "Copy the token that the panel shows."
+        actor: "user"
+    - type: "device_ui"
+      name: "Pair as an extra wall screen"
+      role: "alternative"
+      verified: false
+      description: "The client acts like an IQ Remote. The panel finds it and gives it a certificate.\
+        \ See protocol_details."
+      steps:
+      - action: "Start the client, then start IQ Remote pairing on the panel."
+        actor: "user"
+      - action: "Trade certificates and store them safely."
+        actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not found in our sources."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Not recorded."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device:
+      - "Control4 token"
+      issued_to_client:
+      - "control4_token"
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: true
+      notes: "Turn on the Control4 option in the installer menu, or start IQ Remote pairing."
+    notes: "The Control4 link asks for a token in every message. Arming and disarming also need a user\
+      \ code."
+
+cloud:
+  required: false
+  notes: "Both links are local. The alarm itself may report to a monitoring company."
+
+commands:
+  read_state:
+    description: "Ask for partitions, zones and their states."
+    transport: "tcp-json"
+    body: "{\"nonce\":\"qolsys\",\"source\":\"C4\",\"version\":0,\"token\":\"{token}\",\"action\":\"INFO\"\
+      ,\"info_type\":\"SUMMARY\"}"
+    body_encoding: "json"
+    parameters:
+      token: {type: "string", source: "credential:control4_token", description: "The access token. The\
+          \ panel shows it in the installer menu after the Control4 option is turned on."}
+    verification: "reported"
+  arm_away:
+    description: "Arm for an empty house."
+    transport: "tcp-json"
+    body: >-
+      {"nonce":"qolsys","source":"C4","version":0,"token":"{token}","action":"ARMING","arming_type":"ARM_AWAY","partition_id":{partition},"usercode":"{code}","delay":{delay}}
+    body_encoding: "json"
+    parameters:
+      token: {type: "string", source: "credential:control4_token", description: "The access token. The\
+          \ panel shows it in the installer menu after the Control4 option is turned on."}
+      partition: {type: "uint8", default: 0, description: "Partition number. 0 on most systems."}
+      code: {type: "string", description: "A user code of the alarm. Ask each time. Do not store it."}
+      delay: {type: "uint16", default: 60, description: "Exit delay in seconds."}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Changes the state of a burglar alarm."
+  arm_stay:
+    description: "Arm with people at home."
+    transport: "tcp-json"
+    body: >-
+      {"nonce":"qolsys","source":"C4","version":0,"token":"{token}","action":"ARMING","arming_type":"ARM_STAY","partition_id":{partition},"usercode":"{code}"}
+    body_encoding: "json"
+    parameters:
+      token: {type: "string", source: "credential:control4_token", description: "The access token. The\
+          \ panel shows it in the installer menu after the Control4 option is turned on."}
+      partition: {type: "uint8", default: 0, description: "Partition number. 0 on most systems."}
+      code: {type: "string", description: "A user code of the alarm. Ask each time. Do not store it."}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Changes the state of a burglar alarm."
+  disarm:
+    description: "Disarm."
+    transport: "tcp-json"
+    body: >-
+      {"nonce":"qolsys","source":"C4","version":0,"token":"{token}","action":"ARMING","arming_type":"DISARM","partition_id":{partition},"usercode":"{code}"}
+    body_encoding: "json"
+    parameters:
+      token: {type: "string", source: "credential:control4_token", description: "The access token. The\
+          \ panel shows it in the installer menu after the Control4 option is turned on."}
+      partition: {type: "uint8", default: 0, description: "Partition number. 0 on most systems."}
+      code: {type: "string", description: "A user code of the alarm. Ask each time. Do not store it."}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Switches the burglar alarm off."
+  trigger_alarm:
+    description: "Raise an alarm."
+    transport: "tcp-json"
+    body: >-
+      {"nonce":"qolsys","source":"C4","version":0,"token":"{token}","action":"ALARM","alarm_type":"{kind}","partition_id":{partition}}
+    body_encoding: "json"
+    parameters:
+      token: {type: "string", source: "credential:control4_token", description: "The access token. The\
+          \ panel shows it in the installer menu after the Control4 option is turned on."}
+      partition: {type: "uint8", default: 0, description: "Partition number. 0 on most systems."}
+      kind: {type: "string", allowed: ["POLICE", "FIRE", "AUXILIARY"], description: "Kind of alarm."}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Can call the police, the fire service or an ambulance."
+
+protocol_details:
+  control4_link:
+  - "TLS on TCP port 12345. The panel has its own certificate, so it cannot be checked against a public\
+    \ authority."
+  - "Each message is one JSON object on one line."
+  - "The panel answers a command with the plain word ACK on a line, not JSON. Messages it starts have an event\
+    \ field with the names below."
+  - "Send an empty line every four minutes. The panel drops a silent link after five."
+  events:
+  - "INFO with info_type SUMMARY: partition_list with partition_id, name, status, secure_arm and zone_list."
+  - "INFO with info_type SECURE_ARM: partition_id and value."
+  - >-
+    ZONE_EVENT with zone_event_type ZONE_ACTIVE: zone.zone_id and zone.status. ZONE_UPDATE and ZONE_ADD
+    carry the whole zone.
+  - >-
+    ARMING: partition_id, arming_type and delay. ALARM: partition_id and alarm_type. ERROR: error_type
+    and description.
+  remote_link:
+  - "The client announces NsdPairService._http._tcp.local. and opens a TLS server on a port from 50000\
+    \ to 55000."
+  - >-
+    The panel connects and sends a big-endian 16-bit length, 17, and its hardware address as text. The
+    client answers in the same way.
+  - >-
+    The client sends a certificate request in PEM form and the word sent. The panel returns a signed client
+    certificate and its own certificate.
+  - >-
+    Then MQTT over TLS on port 8883. iq2meid carries updates. mastermeid takes commands. Answers come
+    on response_ and the hardware address of the client.
+  - "The panel gives one certificate for each client. Keep a copy, or the pairing must be done again."
+
+evidence:
+  artifacts:
+  - type: "public_repository"
+    artifact: "XaF/qolsysgw"
+    url: "https://github.com/XaF/qolsysgw"
+    description: "Control4 link."
+  - type: "public_repository"
+    artifact: "EHylands/QolsysController"
+    url: "https://github.com/EHylands/QolsysController"
+    description: "IQ Remote link."
+  open_questions:
+  - "Does newer IQ Panel 4 software still offer the Control4 link?"
+
+remaining_unknowns:
+- "The full list of MQTT commands."
+- "Whether the panel limits the number of Control4 clients."
+
+helpful_urls:
+- title: "qolsysgw"
+  url: "https://github.com/XaF/qolsysgw"
+  kind: "implementation"
+  description: "Client for the Control4 link."
+- title: "QolsysController"
+  url: "https://github.com/EHylands/QolsysController"
+  kind: "implementation"
+  description: "Client for the IQ Remote link."

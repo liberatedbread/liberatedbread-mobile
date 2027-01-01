@@ -80,8 +80,11 @@ class SpecPackLimits {
   /// for a scheduled build that starts late.
   static const Duration maxBundleAge = Duration(days: 7, hours: 12);
 
-  /// Most specs a single manifest may list.
-  static const int maxSpecCount = 1024;
+  /// Most specs a single manifest may list. The default pack is the bundled
+  /// catalogue republished and grows with it (1069 specs, Jan 2027); this
+  /// keeps headroom above that so a default install is never refused for
+  /// count alone, while still bounding a hostile manifest.
+  static const int maxSpecCount = 2048;
 }
 
 /// Parsed remote manifest. Kept separate from the on-disk [SpecPack] record.

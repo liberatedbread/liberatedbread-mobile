@@ -1,0 +1,238 @@
+# Nice IT4WIFI gate and garage interface — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - valdaaak/nice-it4wifi-ha (MIT), docs/PROTOCOL.md
+#   - moeriki/mynicelib (MIT), commit 49f88dd
+#   - MyNice Welcome Android app, read statically
+#   - IT4WIFI manual IS0512A01MM
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "Nice IT4WIFI gate and garage interface"
+  aliases: ["IT4WIFI", "BiDi-WiFi", "MyNice Welcome"]
+  manufacturer: "Nice S.p.A."
+  manufacturer_status: "active"
+  companion_apps:
+  - {name: "MyNice Welcome", package: "com.nice.nhk", platform: "android", role: "primary"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: >-
+      The author of nice-it4wifi-ha reports local control working on an IT4WIFI with firmware 0.4.43 and
+      a ROBUS motor. We have not run it.
+  protocol: "wifi"
+  transport: "tls"
+  category: "motor"
+  type: "gate-opener"
+  notes: >-
+    A Wi-Fi interface that plugs into Nice gate and garage motors. It takes XML messages over TLS on port
+    443 of the local network. Each message after the login is signed. It can open, close and stop, and
+    reads back the state.
+  safety_advisory:
+    severity: "warning"
+    summary: "These commands move a gate or garage door."
+    detail: "A moving gate can crush people and animals. Only move it when you can see it and the safety\
+      \ sensors work."
+    acknowledge_required: false
+  identification:
+    mdns_service_type: "_nap._tcp.local."
+    default_port: 443
+    default_scheme: "https"
+    notes: >-
+      The TXT field md or model reads like Nice Spa - IT4WIFI - version. It announces _hap._tcp instead
+      when it is in HomeKit mode.
+  discovery:
+    methods:
+    - type: "mdns"
+      mdns:
+        service_type: "_nap._tcp.local."
+        identity_mapping:
+          stable_keys:
+          - source: "txt:deviceid"
+            key: "deviceid"
+          display:
+            source: "instance_name"
+      verification: "reported"
+      notes: "Check that the model text contains IT4WIFI, CORE or BIDI_WIFI."
+    identity:
+      stable_keys: ["deviceid"]
+      display: "name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "softap_http"
+      name: "MyNice Welcome app"
+      verified: false
+      description: >-
+        The app joins the interface to the home Wi-Fi and pairs with the setup code on its label. Later
+        clients can pair on their own.
+      steps:
+      - action: "Plug the interface into the motor board and set it up in the MyNice Welcome app."
+        actor: "user"
+      - action: "Close the app. The interface allows one session at a time."
+        actor: "user"
+      - action: "Pair as described in protocol_details.pairing."
+        actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "Clears the users. The next pairing with the setup code becomes the administrator again."
+      procedures:
+      - name: "See the manual"
+        source: "manual"
+        steps:
+        - action: "Follow the reset section of the IT4WIFI manual for your version."
+          actor: "user"
+    rejoin:
+      requires_factory_reset: false
+      notes: "Not recorded."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+      - "Name and password of the home network"
+      issued_to_client:
+      - "pairing_password"
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: >-
+      With the setup code from the label, and no users on the device yet, the client becomes administrator.
+      Without the code the device returns a password at once, but the user must be approved by an administrator.
+
+cloud:
+  required: false
+  notes: "The vendor relay forwards the same messages. Local control does not need it."
+
+payload_formats:
+  Message:
+    description: "One request or answer on the TLS connection."
+    fields:
+    - {index: 0, length: 1, name: "start", type: "uint8", description: "Always 02."}
+    - {index: 1, name: "xml", type: "string", description: "Request or Response element. Sign is its last\
+        \ child."}
+    - {index: 2, length: 1, name: "end", type: "uint8", description: "Always 03."}
+
+protocol_details:
+  transport:
+    port: 443
+    tls: >-
+      TLS 1.2 with a 1024-bit DH key and no secure renegotiation. In OpenSSL allow legacy servers and
+      use DEFAULT:@SECLEVEL=0. The certificate is self-signed.
+    framing: "02, the XML text, then 03."
+    one_session: "Error 15 means another session is open. Power the interface off and on to clear it."
+  message:
+    layout: >-
+      Request element with the attributes gw, id, protocolType="NHK", protocolVersion="1.0", source, target
+      and type, in that order.
+    source: "A name for the client."
+    target: "The address of the interface."
+    id: "(counter * 256) + (session number and 255)"
+    signature: "The Sign element comes last. It is base64(SHA-256(SHA-256(text before Sign) + session\
+      \ key))."
+  session:
+    steps:
+    - "VERIFY looks up the user. Its id is the user number, not the session."
+    - >-
+      CONNECT sends a random client challenge cc of eight hex digits. The answer holds the session number
+      id and the server challenge sc.
+    - "Session key: SHA-256(pairing password bytes + sc bytes reversed + cc bytes reversed)."
+  pairing:
+    check: >-
+      Eight upper-case hex digits of the inverted CRC-32 over: setup code text with dashes, cc bytes reversed,
+      the text Nice4U.
+    password: "SHA-256 over: setup code text, sc bytes reversed, cc bytes reversed, the text Nice."
+    body: "Authentication element with CType, OSType, OSVer, cc, check, desc and username."
+  status:
+    request: "type STATUS"
+    field: "DoorStatus"
+    values:
+    - "open"
+    - "opening"
+    - "closing"
+    - "closed"
+    - "stopped"
+  door_action:
+    verification: "reported"
+    request: "type CHANGE"
+    body: "Devices, Device id 1, Services, DoorAction. The value is the plain word open, stop or close."
+    advanced: true
+    advanced_reason: "Moves a gate."
+    notes: "This is what the local client sends. The author uses it on a real IT4WIFI."
+  action:
+    request: "type CHANGE"
+    body: "Devices, Device id 1, Services, T4Action. The value is the code in base64."
+    advanced: true
+    advanced_reason: "Moves a gate."
+    codes:
+      step: "001"
+      stop: "002"
+      open: "003"
+      close: "004"
+      partial_1: "005"
+      partial_2: "006"
+      partial_3: "007"
+      apartment_step: "00b"
+      step_high_priority: "00c"
+      open_and_block: "00d"
+      close_and_block: "00e"
+      block: "00f"
+      release: "010"
+      courtesy_light_timer: "011"
+    notes: >-
+      Only step was seen in captured traffic. For plain open, close and stop use door_action.
+  motor_settings:
+    request: "T4_CONFIG with Status 1, then T4_REQUEST with a wrapped motor-bus frame"
+    obfuscation: "XOR with SHA-256 of a key that is sent in the same message."
+    position: "Percent open is the encoder position (register 04/11) divided by the open position (register\
+      \ 04/18)."
+    notes: "Registers were read on one ROBUS motor. Others may differ."
+  errors:
+    "3": "Bad signature or session"
+    "10": "No users yet"
+    "14": "Wrong source address in a motor-bus frame"
+    "15": "Session in use"
+  homekit_mode: >-
+    In HomeKit mode the device announces _hap._tcp on port 5710 and the protocol here is off. The MyNice
+    app can switch it over, which breaks the HomeKit pairing.
+
+evidence:
+  artifacts:
+  - type: "public_repository"
+    artifact: "valdaaak/nice-it4wifi-ha"
+    url: "https://github.com/valdaaak/nice-it4wifi-ha"
+    description: "Notes from a working local client."
+  - type: "public_repository"
+    artifact: "moeriki/mynicelib"
+    url: "https://github.com/moeriki/mynicelib"
+    description: "Message signing, pairing and action codes, tested through the vendor relay."
+  open_questions:
+  - "Do the action codes work on every motor board?"
+
+remaining_unknowns:
+- "Which action codes each motor supports."
+- "Motor registers other than on the ROBUS."
+
+helpful_urls:
+- title: "IT4WIFI manual (PDF)"
+  url: "https://www.niceforyou.com/sites/default/files/upload/manuals/is0512a01mm.pdf"
+  kind: "manual"
+  description: "IT4WIFI, many languages."
+- title: "nice-it4wifi-ha"
+  url: "https://github.com/valdaaak/nice-it4wifi-ha"
+  kind: "implementation"
+  description: "Home Assistant client that works locally."
+- title: "mynicelib"
+  url: "https://github.com/moeriki/mynicelib"
+  kind: "implementation"
+  description: "TypeScript client and protocol notes."

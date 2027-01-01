@@ -1,0 +1,369 @@
+# Lovense Toys — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Lovense Remote app for Android (static analysis)
+#   - buttplug.io device file for Lovense, open source
+#   - Lovense developer pages (Standard API, Toy Events API)
+
+device:
+  name: "Lovense Toys"
+  manufacturer: "Lovense"
+  manufacturer_status: "active"
+  aliases: ["Ambi", "Calor", "Diamo", "Dolce", "Domi", "Edge", "Ferri", "Flexer", "Gemini", "Gravity", "Gush", "Gush\
+      \ 2", "Hush", "Hyphy", "Lapis", "Lush", "Max", "Mini Sex Machine", "Mission", "Mission 2", "Nora", "Osci",
+    "Osci 3", "Ridge", "Sex Machine", "Solace", "Solace Pro", "Spinel", "Tenera", "Vulse"]
+  protocol: "ble"
+  type: "intimate-toy"
+  category: "personal_care"
+  notes: >-
+    Bluetooth toys that take plain text commands ending in a semicolon. The maker's own phone and PC apps also offer
+    a documented control API on the home network.
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    notes: >-
+      The LAN API through the Lovense app is documented by the maker. The Bluetooth text commands are not.
+  testing:
+    status: untested
+    notes: >-
+      From the vendor app, an open-source project and the maker's API pages. Not tried by this project.
+  safety_advisory:
+    severity: "caution"
+    acknowledge_required: false
+    summary: "These commands start motors in a toy worn on or in the body."
+    detail: >-
+      Only use them with the consent of the wearer, start low, and keep stop within reach. What the toy does when
+      the link drops was not established.
+  identification:
+    local_name_prefixes: ["LVS-", "LVS_", "LOVE-"]
+    notes: >-
+      The service UUID spells the model code in its first two bytes, then 0001-0023-4bd4-bbd5-a6920e4c5653. 50 30
+      is P0, an Edge. Some models have 0024 in the middle. Old toys use fff0 or Nordic UART.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            values: ["LVS-", "LVS_", "LOVE-"]
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: >-
+          Lovense Remote app for Android (static analysis); buttplug.io device file for Lovense, open source; Lovense
+          developer pages (Standard API, Toy Events API)
+        description: "Connect and turn on notifications."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Switch the toy on."
+            actor: "user"
+          - action: >-
+              Connect, find the service whose UUID ends -4bd4-bbd5-a6920e4c5653, turn on notifications and send
+              DeviceType;
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No key was found."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing button was found in the sources."
+
+services:
+  - uuid: "53300001-0023-4bd4-bbd5-a6920e4c5653"
+    name: "Text control (example: the S0 service)"
+    notes: "Example UUIDs for model code S0. Another model has its own two first bytes."
+    characteristics:
+      - uuid: "53300002-0023-4bd4-bbd5-a6920e4c5653"
+        name: "Commands"
+        properties: ["write", "write_without_response"]
+        notes: >-
+          The first two bytes of the UUID change with the model. Find the characteristic by its 0002 and its ending.
+        commands:
+          stop:
+            description: "Stop vibrating."
+            value: [0x56, 0x69, 0x62, 0x72, 0x61, 0x74, 0x65, 0x3A, 0x30, 0x3B]
+            verification: "reported"
+          vibrate_low:
+            description: "Vibrate at 5 of 20."
+            value: [0x56, 0x69, 0x62, 0x72, 0x61, 0x74, 0x65, 0x3A, 0x35, 0x3B]
+            advanced: true
+            advanced_reason: "It starts a motor against the body."
+            verification: "reported"
+          vibrate_medium:
+            description: "Vibrate at 10 of 20."
+            value: [0x56, 0x69, 0x62, 0x72, 0x61, 0x74, 0x65, 0x3A, 0x31, 0x30, 0x3B]
+            advanced: true
+            advanced_reason: "It starts a motor against the body."
+            verification: "reported"
+          vibrate_high:
+            description: "Vibrate at 20 of 20."
+            value: [0x56, 0x69, 0x62, 0x72, 0x61, 0x74, 0x65, 0x3A, 0x32, 0x30, 0x3B]
+            advanced: true
+            advanced_reason: "It starts a motor against the body."
+            verification: "reported"
+          vibrate:
+            description: "Vibrate at a level."
+            template: [0x56, 0x69, 0x62, 0x72, 0x61, 0x74, 0x65, 0x3A, "{level}", 0x3B]
+            parameters:
+              level:
+                type: "bytes"
+                min_length: 1
+                max_length: 2
+                description: "ASCII number 0 to 20."
+            advanced: true
+            advanced_reason: "It starts a motor against the body."
+            verification: "reported"
+          vibrate_motor_1:
+            description: "First motor of a two-motor toy."
+            template: [0x56, 0x69, 0x62, 0x72, 0x61, 0x74, 0x65, 0x31, 0x3A, "{level}", 0x3B]
+            parameters:
+              level:
+                type: "bytes"
+                min_length: 1
+                max_length: 2
+                description: "ASCII 0 to 20."
+            advanced: true
+            advanced_reason: "It starts a motor against the body."
+            verification: "reported"
+          vibrate_motor_2:
+            description: "Second motor."
+            template: [0x56, 0x69, 0x62, 0x72, 0x61, 0x74, 0x65, 0x32, 0x3A, "{level}", 0x3B]
+            parameters:
+              level:
+                type: "bytes"
+                min_length: 1
+                max_length: 2
+                description: "ASCII 0 to 20."
+            advanced: true
+            advanced_reason: "It starts a motor against the body."
+            verification: "reported"
+          rotate:
+            description: "Rotate. Nora and Ridge."
+            template: [0x52, 0x6F, 0x74, 0x61, 0x74, 0x65, 0x3A, "{level}", 0x3B]
+            parameters:
+              level:
+                type: "bytes"
+                min_length: 1
+                max_length: 2
+                description: "ASCII 0 to 20."
+            advanced: true
+            advanced_reason: "It starts a motor against the body."
+            verification: "reported"
+          change_rotation:
+            description: "Change the turning direction."
+            value: [0x52, 0x6F, 0x74, 0x61, 0x74, 0x65, 0x43, 0x68, 0x61, 0x6E, 0x67, 0x65, 0x3B]
+            advanced: true
+            advanced_reason: "It starts a motor against the body."
+            verification: "reported"
+          air_level:
+            description: "Hold the air pump at a level. Max."
+            template: [0x41, 0x69, 0x72, 0x3A, 0x4C, 0x65, 0x76, 0x65, 0x6C, 0x3A, "{level}", 0x3B]
+            parameters:
+              level:
+                type: "bytes"
+                min_length: 1
+                max_length: 1
+                description: "ASCII 0 to 3. The app's own limit was not checked beyond 3."
+            advanced: true
+            advanced_reason: "It inflates an air chamber."
+            verification: "reported"
+          thrust:
+            description: "Thrust. Gravity and the machines."
+            template: [0x54, 0x68, 0x72, 0x75, 0x73, 0x74, 0x69, 0x6E, 0x67, 0x3A, "{level}", 0x3B]
+            parameters:
+              level:
+                type: "bytes"
+                min_length: 1
+                max_length: 2
+                description: "ASCII 0 to 20."
+            advanced: true
+            advanced_reason: "It starts a motor against the body."
+            verification: "reported"
+          get_battery:
+            description: "Ask for the battery. The reply is the percent and a semicolon."
+            value: [0x42, 0x61, 0x74, 0x74, 0x65, 0x72, 0x79, 0x3B]
+            verification: "reported"
+          get_type:
+            description: "Ask for the model."
+            value: [0x44, 0x65, 0x76, 0x69, 0x63, 0x65, 0x54, 0x79, 0x70, 0x65, 0x3B]
+            verification: "reported"
+            notes: >-
+              Reply: model code, firmware number and the Bluetooth address in 12 hex digits, with colons between.
+          get_batch:
+            description: "Ask for the production batch."
+            value: [0x47, 0x65, 0x74, 0x42, 0x61, 0x74, 0x63, 0x68, 0x3B]
+            verification: "reported"
+          power_off:
+            description: "Switch the toy off."
+            value: [0x50, 0x6F, 0x77, 0x65, 0x72, 0x4F, 0x66, 0x66, 0x3B]
+            verification: "reported"
+            notes: "It has to be switched on again by hand."
+          light_on:
+            description: "Light on."
+            value: [0x4C, 0x69, 0x67, 0x68, 0x74, 0x3A, 0x6F, 0x6E, 0x3B]
+            verification: "reported"
+          light_off:
+            description: "Light off."
+            value: [0x4C, 0x69, 0x67, 0x68, 0x74, 0x3A, 0x6F, 0x66, 0x66, 0x3B]
+            verification: "reported"
+      - uuid: "53300003-0023-4bd4-bbd5-a6920e4c5653"
+        name: "Replies"
+        properties: ["notify"]
+        notes: "ASCII text ending in a semicolon. OK; or a value."
+  - uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "Text control, older toys"
+    notes: "Nordic UART: write 6e400002, listen on 6e400003. Same commands."
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: "Text control, oldest toys"
+    notes: "Write fff2, listen on fff1. Same commands."
+  - uuid: "1d14d6ee-fd63-4fa1-bfa4-8f47b42119f0"
+    name: "Firmware update"
+    notes: "Leave it alone."
+
+entities:
+  - platform: "button"
+    name: "Stop"
+    command_characteristic: "53300002-0023-4bd4-bbd5-a6920e4c5653"
+    commands:
+      press: "stop"
+  - platform: "button"
+    name: "Read battery"
+    command_characteristic: "53300002-0023-4bd4-bbd5-a6920e4c5653"
+    commands:
+      press: "get_battery"
+
+protocol_details:
+  model_codes:
+    B: "Max"
+    P: "Edge"
+    A: "Nora"
+    C: "Nora"
+    CE: "Nora 2"
+    CB: "Velvo"
+    AN: "Lush Anal"
+    ZA: "Synth"
+    L: "Ambi"
+    S: "Lush"
+    Z: "Hush"
+    W: "Domi"
+    O: "Osci"
+    V: "Mission"
+    X: "Ferri"
+    R: "Diamo"
+    F: "Sex Machine"
+    FS: "Mini Sex Machine"
+    J: "Dolce"
+    OC: "Osci 3"
+    ED: "Gush"
+    EZ: "Gush 2"
+    EB: "Hyphy"
+    T: "Calor"
+    EI: "Flexer"
+    "N": "Gemini"
+    EA: "Gravity"
+    Q: "Tenera"
+    EL: "Ridge"
+    U: "Lapis"
+    SD: "Vulse"
+    H: "Solace"
+    BA: "Solace Pro"
+    CA: "Mission 2"
+    WD: "Spinel"
+  model_code_notes: >-
+    DeviceType; starts with this code. Nora and Mission 2 codes moved between generations, so treat the table as
+    a hint.
+  other_text_commands:
+    "Rotate:True:n; / Rotate:False:n;": "Rotate one way or the other."
+    "Air:In:n; / Air:Out:n;": "Pump in or out by steps."
+    "Depth:n;": "Stroke depth. The app allows 0-20 and the API page 0-3."
+    "Finger:n; / suck:n;": "Other motors, 0-20."
+    "Preset:n;": "Run a stored pattern."
+    "StartMove:n; / StopMove;": "Report movement."
+    "GetLight; / GetAlight; / ALight:x;": "Lights."
+    "AutoSwith:x:x; / GetAS;": "What to do on connect and disconnect. Spelled that way."
+    "GetLevel; / SetLevel:x:x;": "Levels for the button on the toy."
+    "Mply: / LVS: / Pat:": "Pattern data, not decoded."
+    "SetPinCode / TravelLock / DFU;": "Lock the toy or start a firmware update. Do not send these."
+  lan_api:
+    what: >-
+      Lovense Remote or Lovense Connect must be open, with its game mode or LAN API on. It is the phone or PC that
+      answers, not the toy.
+    post: "https://<address with dashes>.lovense.club:30010/command"
+    dns: >-
+      That name resolves to the LAN address itself, which is how the certificate works. It needs a DNS answer from
+      the maker.
+    header: "X-platform: the name of your program"
+    get_toys:
+      command: "GetToys"
+    function:
+      command: "Function"
+      action: "Vibrate:10"
+      timeSec: 5
+      toy: "<toy id>"
+      apiVer: 1
+    stop:
+      command: "Function"
+      action: "Stop"
+      timeSec: 0
+      apiVer: 1
+    actions: >-
+      Vibrate, Rotate, Thrusting, Fingering, Suction, Oscillate and All take 0-20, Pump and Depth 0-3, Stroke 0-100.
+      Join several with commas. timeSec 0 runs until stopped.
+    pattern:
+      command: "Pattern"
+      rule: "V:1;F:v;S:1000#"
+      strength: "5;10;20"
+      timeSec: 5
+      apiVer: 2
+    others: "Position (0-100), PatternV2 (Setup, Play, Stop), Preset."
+  toy_events:
+    address: "ws://<phone>:20010/v1, or wss on the lovense.club name and port 30010"
+    first:
+      type: "access"
+      data:
+        appName: "<name>"
+    every_5_seconds:
+      type: "ping"
+
+helpful_urls:
+  - title: "Lovense Standard API"
+    url: "https://developer.lovense.com/docs/standard-solutions/standard-api.html"
+    description: "The maker's LAN API."
+  - title: "Lovense Toy Events API"
+    url: "https://developer.lovense.com/docs/standard-solutions/toy-events-api.html"
+    description: "The maker's event stream."
+
+evidence:
+  documentation_review: >-
+    Lovense Remote app for Android (static analysis); buttplug.io device file for Lovense, open source; Lovense
+    developer pages (Standard API, Toy Events API)
+  open_questions: ["Which commands each model accepts.", "What the toy does when the link drops."]
+
+remaining_unknowns: ["Which commands each model accepts.", "What the toy does when the link drops."]

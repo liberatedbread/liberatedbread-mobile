@@ -1,0 +1,388 @@
+# xBloom Studio coffee machine over Bluetooth — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: brAzzi64/xbloom-ble (PROTOCOL.md) and Janczykkkko/xbloom-ble (MIT).
+
+device:
+  name: "xBloom Studio / Original Coffee Machine"
+  manufacturer: "xBloom"
+  manufacturer_status: "active"
+  aliases: ["xBloom J15", "xBloom Studio"]
+  type: "coffee-machine"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/brAzzi64/xbloom-ble"
+    notes: "A second project, Janczykkkko/xbloom-ble, worked it out on its own."
+  testing:
+    status: "untested"
+    notes: >-
+      Nothing here was run on hardware by this project. Two open projects each brewed coffee with these messages
+      on a Studio, model J15, firmware V12.0D.500.
+  protocol: "ble"
+  category: "appliance"
+  pictogram: "coffee-maker"
+  notes: >-
+    Pour-over coffee machine with a grinder and a scale. Bluetooth gives the live weight, the state and recipes,
+    with no account.
+  safety_advisory:
+    severity: "warning"
+    summary: "The machine pours near-boiling water and starts its grinder on command."
+    detail: >-
+      start_loaded_recipe skips the button on the machine. Only send it when somebody has checked that a cup and
+      dripper are in place.
+  security_advisory:
+    severity: "reported"
+    summary: "Any Bluetooth client nearby can start it. There is no login."
+    detail: "Unplug it when away if that matters."
+  identification:
+    local_name_prefix: "XBLOOM"
+    service_uuids:
+      - "0000e0ff-3c17-d293-8e48-14fe2e4da212"
+    notes: "GoodWe solar inverters use the same service number, so the name is needed."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "XBLOOM"
+          service_uuids:
+            - "0000e0ff-3c17-d293-8e48-14fe2e4da212"
+    identity:
+      stable_keys: ["local_name"]
+      display: "local_name"
+    notes: "Match on the name. One project also accepts the service from the advertisement, but no advertisement was recorded."
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to set up for Bluetooth. Wi-Fi is set in the vendor app."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect and say hello."
+        steps:
+          - action: "Close the vendor app."
+            actor: "user"
+          - action: "Connect, subscribe to notifications and send handshake, then home."
+            actor: "client"
+            expect: "Weight messages start, about ten a second."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded. Pressing the right knob of a Studio three times only restarts it."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Bluetooth does not depend on the network. A new Wi-Fi is set in the vendor app."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+        - "Wi-Fi password"
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: >-
+      The open projects connect without pairing. On the Original, holding the back button for 3 seconds starts Bluetooth
+      pairing for the vendor app, and five clicks turn Bluetooth and Wi-Fi off or on.
+
+protocol_handler: "xbloom_frame"
+
+services:
+  - uuid: "0000e0ff-3c17-d293-8e48-14fe2e4da212"
+    name: "xBloom"
+    characteristics:
+      - uuid: "0000ffe1-0000-1000-8000-00805f9b34fb"
+        name: "To the machine"
+        properties: ["write_without_response"]
+        role: "command"
+        verification: "reported"
+        notes: "Write without response only. A write that asks for a response is refused."
+        commands:
+          handshake:
+            description: "First message after connecting. The machine ignores the rest without it."
+            value: [88, 1, 1, 164, 31, 20, 0, 0, 0, 1, 185, 0, 0, 0, 1, 0, 0, 0, 189, 209]
+            encoding: "bytes"
+            verification: "reported"
+          home:
+            description: "Back to the start screen."
+            value: [88, 1, 1, 86, 31, 12, 0, 0, 0, 1, 192, 21]
+            encoding: "bytes"
+            verification: "reported"
+          stop_brewing:
+            description: "Stop brewing."
+            value: [88, 1, 1, 155, 17, 12, 0, 0, 0, 1, 54, 67]
+            encoding: "bytes"
+            verification: "reported"
+          quit_brewing:
+            description: "Leave the brew screen."
+            value: [88, 1, 1, 77, 31, 12, 0, 0, 0, 1, 139, 214]
+            encoding: "bytes"
+            verification: "reported"
+          pro_mode:
+            description: "Pro mode. Needed before recipes are stored in the easy slots."
+            value: [88, 1, 2, 247, 44, 16, 0, 0, 0, 1, 0, 0, 0, 0, 42, 144]
+            encoding: "bytes"
+            verification: "reported"
+          auto_mode:
+            description: "Auto (easy) mode."
+            value: [88, 1, 2, 247, 44, 16, 0, 0, 0, 1, 145, 50, 120, 86, 255, 88]
+            encoding: "bytes"
+            verification: "reported"
+          set_dose_16g:
+            description: "Coffee dose of 16 g, no bypass water."
+            value: [88, 1, 1, 166, 31, 24, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0, 8, 140]
+            encoding: "bytes"
+            verification: "reported"
+            notes: "The last number is the dose in grams."
+          set_cup_range:
+            description: "Cup weight between 80 and 200 g."
+            value: [88, 1, 1, 168, 31, 20, 0, 0, 0, 1, 0, 0, 72, 67, 0, 0, 160, 66, 42, 15]
+            encoding: "bytes"
+            verification: "reported"
+            notes: "Two floats: highest, then lowest."
+          start_loaded_recipe:
+            description: "Run the loaded recipe, without asking on the machine."
+            value: [88, 1, 1, 66, 31, 12, 0, 0, 0, 1, 127, 207]
+            encoding: "bytes"
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Starts hot water or the grinder. Check the cup, dripper and beans first."
+          tare:
+            description: "Set the scale to zero."
+            value: [88, 1, 1, 52, 33, 12, 0, 0, 0, 1, 140, 120]
+            encoding: "bytes"
+            verification: "reported"
+            notes: "Built from the frame rule in protocol_details, not copied from a capture."
+          pause_brewing:
+            description: "Pause brewing."
+            value: [88, 1, 1, 83, 31, 12, 0, 0, 0, 1, 99, 229]
+            encoding: "bytes"
+            verification: "reported"
+            notes: "Built from the frame rule in protocol_details, not copied from a capture."
+          resume_brewing:
+            description: "Go on brewing."
+            value: [88, 1, 1, 85, 31, 12, 0, 0, 0, 1, 174, 189]
+            encoding: "bytes"
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Starts hot water or the grinder. Check the cup, dripper and beans first."
+            notes: "Built from the frame rule in protocol_details, not copied from a capture."
+          stop_grinder:
+            description: "Stop the grinder."
+            value: [88, 1, 1, 177, 13, 12, 0, 0, 0, 1, 166, 186]
+            encoding: "bytes"
+            verification: "reported"
+            notes: "Built from the frame rule in protocol_details, not copied from a capture."
+          start_grinder:
+            description: "Grind at size 50 and 100 rpm."
+            value: [88, 1, 1, 172, 13, 24, 0, 0, 0, 1, 232, 3, 0, 0, 50, 0, 0, 0, 100, 0, 0, 0, 214, 255]
+            encoding: "bytes"
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Starts hot water or the grinder. Check the cup, dripper and beans first."
+            notes: >-
+              Built from the frame rule in protocol_details, not copied from a capture. Numbers: 1000, size 1 to
+              80, speed 60 to 120 rpm.
+          weight_in_grams:
+            description: "Show weight in g."
+            value: [88, 1, 1, 69, 31, 16, 0, 0, 0, 1, 0, 0, 0, 0, 188, 183]
+            encoding: "bytes"
+            verification: "reported"
+            notes: "Built from the frame rule in protocol_details, not copied from a capture. 1 is oz, 2 is ml."
+          temperature_in_celsius:
+            description: "Show C."
+            value: [88, 1, 1, 74, 31, 16, 0, 0, 0, 1, 0, 0, 0, 0, 240, 171]
+            encoding: "bytes"
+            verification: "reported"
+            notes: "Built from the frame rule in protocol_details, not copied from a capture. 1 is F."
+          water_from_tank:
+            description: "Use the tank."
+            value: [88, 1, 1, 156, 17, 16, 0, 0, 0, 1, 0, 0, 0, 0, 39, 241]
+            encoding: "bytes"
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Wrong source: the pump runs dry or the tap line is used."
+            notes: "Built from the frame rule in protocol_details, not copied from a capture. 1 is the tap."
+      - uuid: "0000ffe2-0000-1000-8000-00805f9b34fb"
+        name: "From the machine"
+        properties: ["notify"]
+        role: "notify"
+        verification: "reported"
+        notes: >-
+          Frames start 58 02 07. Bytes 3 and 4 are the code. This format is the weight, code 20501, whose byte 3
+          is 15 (hex). Check byte 4 too: it must be 50 (hex).
+        format_match:
+          offset: 3
+          value: 21
+        format:
+          - {offset: 3, length: 2, name: "code", type: "uint16", endianness: "little", notes: "20501 for weight."}
+          - {offset: 10, length: 4, name: "weight", type: "float32", endianness: "little", unit: "g", notes: "Weight\
+              \ on the scale."}
+      - uuid: "0000ffe3-0000-1000-8000-00805f9b34fb"
+        name: "Extra"
+        properties: ["read", "write", "write_without_response", "notify"]
+        verification: "reported"
+        notes: "Neither project uses it. One calls it status, the other auxiliary."
+
+initialization:
+  - characteristic: "0000ffe2-0000-1000-8000-00805f9b34fb"
+    subscribe: true
+    description: "Turn notifications on."
+  - characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    write: [88, 1, 1, 164, 31, 20, 0, 0, 0, 1, 185, 0, 0, 0, 1, 0, 0, 0, 189, 209]
+    description: "handshake"
+
+entities:
+  - platform: "sensor"
+    name: "Weight"
+    device_class: "weight"
+    unit: "g"
+    state_characteristic: "0000ffe2-0000-1000-8000-00805f9b34fb"
+    value_template: "{{ weight }}"
+    notes: "Reads 14 to 19 g low while hot water is in the dripper, by one project's measurements."
+  - platform: "button"
+    name: "Tare"
+    command_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "tare"
+  - platform: "button"
+    name: "Stop Brewing"
+    command_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "stop_brewing"
+  - platform: "button"
+    name: "Pause Brewing"
+    command_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "pause_brewing"
+  - platform: "button"
+    name: "Stop Grinder"
+    command_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "stop_grinder"
+
+protocol_details:
+  frame:
+    layout:
+      - "58 01: to the machine. 58 02: from it."
+      - "one byte: 01 numbers follow, 02 raw bytes follow. 07 from the machine"
+      - "2 bytes: code, low byte first"
+      - "4 bytes: length of the whole frame, low byte first"
+      - "01 to the machine. From it, C1 repeated or C2 answer"
+      - "data. Numbers are 4 bytes each, low byte first"
+      - "2 bytes: checksum, low byte first"
+    checksum: "CRC-16, polynomial 8408 (reflected 1021), start 0, over everything before it. Also called KERMIT."
+    example: {frame: "580101A41F1400000001B900000001000000BDD1", code: 8100, numbers: [185, 1]}
+  codes:
+    - {code: "3500", meaning: "start grinder", data: "1000, size, rpm"}
+    - {code: "3505", meaning: "stop grinder"}
+    - {code: "4506", meaning: "start brewer", data: "used for plain water"}
+    - {code: "4507", meaning: "stop brewer"}
+    - {code: "4508", meaning: "water source", data: "0 tank, 1 tap"}
+    - {code: "4512", meaning: "send tea recipe"}
+    - {code: "4513", meaning: "start tea recipe"}
+    - {code: "8001", meaning: "load a recipe with grinding", data: "recipe bytes"}
+    - {code: "8002", meaning: "run the loaded recipe"}
+    - {code: "8004", meaning: "load a recipe without grinding", data: "recipe bytes"}
+    - {code: "8005", meaning: "weight unit", data: "0 g, 1 oz, 2 ml"}
+    - {code: "8006", meaning: "open grinder page", data: "size, rpm"}
+    - {code: "8010", meaning: "temperature unit", data: "0 C, 1 F"}
+    - {code: "8013", meaning: "quit brewing"}
+    - {code: "8014", meaning: "leave scale"}
+    - {code: "8018", meaning: "pause grinder"}
+    - {code: "8019", meaning: "pause brewer"}
+    - {code: "8020", meaning: "resume grinder"}
+    - {code: "8021", meaning: "resume brewer"}
+    - {code: "8022", meaning: "home"}
+    - {code: "8100", meaning: "handshake", data: "185, 1"}
+    - {code: "8102", meaning: "bypass and dose", data: "float, float, grams"}
+    - {code: "8103", meaning: "light"}
+    - {code: "8104", meaning: "cup range", data: "float highest, float lowest"}
+    - {code: "8500", meaning: "tare"}
+    - {code: "11510", meaning: "store an easy recipe", data: "slot, flags, recipe"}
+    - {code: "11511", meaning: "mode", data: "00000000 pro, 91327856 auto"}
+    - {code: "11512", meaning: "order of easy recipes"}
+    - {code: "40518", meaning: "start, second way", data: "see starting"}
+    - {code: "40519", meaning: "cancel, second way", data: "see starting"}
+  notifications:
+    - {code: "20501", meaning: "weight", data: "float in g at offset 10, about ten times a second"}
+    - {code: "40523", meaning: "water poured", data: "float at offset 10, in thousandths of a gram: 35000 is 35 g, about 35 ml. One project\
+        \ checked this against the app. The other prints the number as ml."}
+    - {code: "8023", meaning: "machine state", data: "byte at offset 10: 01 idle, 1d loading, 1f loaded, 1e waiting\
+        \ for the button, 22 starting or grinding, 10, 23 and 3b brewing, 24 coffee ready, 41 done, 0c no water, 0f no beans\
+        \ (it waits), 43 saving, 25 saved. In auto mode 41 is the resting state"}
+    - {code: "8011", meaning: "machine awake", data: "8009 is asleep"}
+    - {code: "40521", meaning: "machine information", data: "serial number, model, firmware, settings. See machine_information"}
+    - {code: "40522", meaning: "water tank", data: "0 low, 1 fine"}
+    - {code: "40502", meaning: "starting"}
+    - {code: "40510", meaning: "pour started"}
+    - {code: "40511", meaning: "brewing stopped"}
+    - {code: "40512", meaning: "brewing done", data: "40513 also"}
+    - {code: "9000", meaning: "grinder opened", data: "9000 opens the grinder, 9003 is grinding started, 40507 stopped, 9004 closed"}
+    - {code: "9002", meaning: "scale page opened", data: "9008 is another scale event"}
+  recipe:
+    layout:
+      - "one byte: length of the pours in bytes"
+      - "the pours"
+      - "one byte: grind size 1 to 80"
+      - "one byte: water to coffee ratio times 10"
+    pour:
+      - "ml, at most 127"
+      - "water temperature in C"
+      - "pattern: 0 centre, 1 ring, 2 spiral"
+      - "shaking: 0 none, 1 with the centre pattern, 2 with the spiral pattern"
+      - "256 minus the pause in seconds, or 0"
+      - "0"
+      - "grinder rpm"
+      - "flow in ml per second times 10"
+    long_pours: >-
+      More than 127 ml is split: first 4-byte parts of 127 ml with ml, temperature, pattern and shake, then the
+      full 8 bytes for the rest.
+    disagreements:
+      - "Two sources disagree: without grinding, one sends FE as grind size, the other stored 70."
+      - "Two sources disagree: one says the machine ignores the ratio, the other says it checks it against the pours."
+  starting:
+    steps:
+      - "handshake"
+      - "set_dose_16g, with your dose"
+      - "set_cup_range"
+      - "the recipe, with code 8001 or 8004"
+      - "wait for state 1f (loaded)"
+      - "start_loaded_recipe, or let the user press the button"
+    disagreement: >-
+      Two sources disagree: one starts with 8002 alone. The other sends 8002 to confirm, then a frame with code
+      bytes 46 9E (40518).
+  easy_slots: >-
+    Code 11510 with the slot number, flags (10 hex scale on, 02 grinder on, 04 grinder off) and the recipe. Send
+    all three slots together, in pro mode.
+  machine_information: {0 to 12: "serial number", 13 to 18: "model", 19 to 28: "firmware", '33': "water fine", '37': "grind\
+      \ size plus 30", '40': "temperature unit", '41': "weight unit", notes: "Offsets count from the start of the\
+      \ data, byte 10 of the frame. Do not publish the serial number."}
+
+evidence:
+  documentation_review: >-
+    The nine frames printed by the projects were rebuilt from the frame rule, checksum included, and match. The
+    frames marked as built were not seen in a capture.
+  open_questions:
+    - "Does the Original use the same messages as the Studio?"
+
+remaining_unknowns:
+  - "The Original model over Bluetooth: both projects had a Studio."
+  - "The tea recipe layout."
+  - "What characteristic ffe3 does."
+
+helpful_urls:
+  - title: "brAzzi64/xbloom-ble"
+    url: "https://github.com/brAzzi64/xbloom-ble/blob/main/PROTOCOL.md"
+    kind: "implementation"
+    description: "Protocol description with a capture of the vendor app."
+  - title: "Janczykkkko/xbloom-ble"
+    url: "https://github.com/Janczykkkko/xbloom-ble"
+    kind: "implementation"
+    description: "Second project, with its own protocol notes."

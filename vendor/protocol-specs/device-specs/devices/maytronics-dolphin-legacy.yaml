@@ -1,0 +1,207 @@
+# Maytronics Dolphin Pool Robots (first MyDolphin app) — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - randrcomputers/ha-maytronics-dolphin and sergiorademacher/maytronics-dolphin-esphome, open-source clients
+#   - MyDolphin app for Android (static analysis)
+
+device:
+  name: "Maytronics Dolphin Pool Robots (first MyDolphin app)"
+  manufacturer: "Maytronics"
+  manufacturer_status: "active"
+  protocol: "ble"
+  type: "pool-robot"
+  category: "robot"
+  notes: >-
+    Older pool robots with Bluetooth in the power supply, used with the first MyDolphin app. They start, stop and
+    take a cycle length without any cloud.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "From two open clients. Not tried by this project."
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: "These commands start a pool robot with brushes and a mains power supply at the poolside."
+    detail: >-
+      Keep people out of the water while it runs. Do not run it out of the water. Follow the maker's rules for the
+      power supply.
+  identification:
+    notes: >-
+      The name is 12 hex digits and the company number in the advert is 13 (Texas Instruments). The advert usually
+      has the service fff0 too. None of these proves a Dolphin. Check for the characteristics fff8, fff9, fffa and fffc after connecting.
+  discovery:
+    none: >-
+      The advert has only a 12-digit hex name and a chip maker number, which other devices share. The owner has
+      to choose the robot.
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: >-
+          randrcomputers/ha-maytronics-dolphin and sergiorademacher/maytronics-dolphin-esphome, open-source clients;
+          MyDolphin app for Android (static analysis)
+        description: "Connect and turn on notifications."
+        ble:
+          pairing_required: false
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No key was found."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing button was found in the sources."
+
+services:
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: "Robot"
+    characteristics:
+      - uuid: "0000fff8-0000-1000-8000-00805f9b34fb"
+        name: "Commands"
+        properties: ["write"]
+        notes: >-
+          19 bytes: ab, command, two value bytes, zeros, CRC-8. Write with response, after turning on notifications.
+        commands:
+          start:
+            description: "Start cleaning."
+            value: [0xAB, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+              0x00, 0x00, 0xA0]
+            advanced: true
+            advanced_reason: "It starts a machine that climbs walls and has brushes. Nobody should be in the pool."
+            verification: "reported"
+          stop:
+            description: "Switch the robot off."
+            value: [0xAB, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+              0x00, 0x00, 0x50]
+            verification: "reported"
+          leave_manual_drive:
+            description: "Leave manual driving."
+            value: [0xAB, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+              0x00, 0x00, 0x68]
+            verification: "reported"
+          return_home:
+            description: "Come to the wall for pickup."
+            value: [0xAB, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+              0x00, 0x00, 0xF8]
+            advanced: true
+            advanced_reason: "It starts a machine that climbs walls and has brushes. Nobody should be in the pool."
+            verification: "reported"
+          ping:
+            description: "Check the link."
+            value: [0xAB, 0x0F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+              0x00, 0x00, 0x40]
+            verification: "reported"
+          leds_on:
+            description: "Lights on."
+            value: [0xAB, 0x10, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+              0x00, 0x00, 0x10]
+            verification: "hypothesis"
+            notes: "Probably 1 is on. The source names one value byte only."
+          leds_off:
+            description: "Lights off."
+            value: [0xAB, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+              0x00, 0x00, 0x00]
+            verification: "hypothesis"
+            notes: "Probably 0 is off."
+          reset_faults:
+            description: "Clear the stored faults."
+            value: [0xAB, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+              0x00, 0x00, 0x98]
+            advanced: true
+            advanced_reason: "It erases faults a repairer may need."
+            verification: "reported"
+          reset_filter:
+            description: "Reset the filter reminder."
+            value: [0xAB, 0x0A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+              0x00, 0x00, 0xC0]
+            advanced: true
+            advanced_reason: "It clears the filter reminder."
+            verification: "reported"
+          restart:
+            description: "Restart the controller."
+            value: [0xAB, 0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+              0x00, 0x00, 0x08]
+            advanced: true
+            advanced_reason: "It resets the controller."
+            verification: "reported"
+      - uuid: "0000fff9-0000-1000-8000-00805f9b34fb"
+        name: "Settings"
+        properties: ["write"]
+        notes: >-
+          46 bytes. The cycle length is written in units of 6 minutes. Full layout in the open clients. Cleaning
+          modes: 1 regular, 2 ultraclean, 3 swimmer, 4 waterline, 5 fast, 6 line to line, 7 dynamic fast, 98 (hex)
+          tic-tac.
+      - uuid: "0000fffa-0000-1000-8000-00805f9b34fb"
+        name: "Settings reply"
+        properties: ["read", "notify"]
+        notes: >-
+          Ask with a 3-byte frame: ab, number, CRC. 1 cycle length (times 6 minutes), 5 cleaning mode, 13 supply
+          state (0 off, 1 on, 2 hold, 3 programming, 4 self test).
+      - uuid: "0000fffc-0000-1000-8000-00805f9b34fb"
+        name: "Status"
+        properties: ["read", "notify"]
+        verification: "reported"
+        notes: >-
+          Ask with the 3 bytes ab, 01, CRC. The answer has 12 bytes. Byte 2 is an error number, 0 for none. Byte 4 is
+          the state: 0 at work, 1 finished, 2 fault, ff none.
+      - uuid: "0000fffd-0000-1000-8000-00805f9b34fb"
+        name: "Internal"
+        properties: ["read"]
+        notes: "Same question as on fffc. The answer has 132 bytes and was not worked out."
+
+entities:
+  - platform: "switch"
+    name: "Cleaning"
+    key: "power"
+    command_characteristic: "0000fff8-0000-1000-8000-00805f9b34fb"
+    commands:
+      turn_on: "start"
+      turn_off: "stop"
+
+protocol_details:
+  crc: "CRC-8 with polynomial d8, start 0, over the 18 bytes before it."
+  test_vector:
+    start: "ab0700000000000000000000000000000000a0"
+  other_commands:
+    "3": "Manual drive: two signed speeds. A negative value is its size plus 128."
+    "11": "Automatic clean, 0 or 1."
+    "13": "Wall sensor."
+    "14": "Board test."
+
+helpful_urls:
+  - title: "ha-maytronics-dolphin"
+    url: "https://github.com/randrcomputers/ha-maytronics-dolphin"
+    description: "Open client."
+  - title: "maytronics-dolphin-esphome"
+    url: "https://github.com/sergiorademacher/maytronics-dolphin-esphome"
+    description: "Open ESPHome client."
+
+evidence:
+  documentation_review: >-
+    randrcomputers/ha-maytronics-dolphin and sergiorademacher/maytronics-dolphin-esphome, open-source clients; MyDolphin
+    app for Android (static analysis)
+  open_questions: ["Meaning of the error numbers on fffc.", "Light values."]
+
+remaining_unknowns: ["Meaning of the error numbers on fffc.", "Light values.", "Contents of fffd."]

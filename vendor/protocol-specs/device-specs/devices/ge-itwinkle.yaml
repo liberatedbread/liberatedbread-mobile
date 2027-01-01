@@ -1,0 +1,421 @@
+# GE iTwinkle Bluetooth light strings and trees — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: a static reading of the iTwinkle Android app 1.1.9, the pyTwinkle
+# and homebridge-itwinkle-tree clients, and GE's own FAQ. No light was driven.
+
+device:
+  name: "GE iTwinkle Bluetooth lights and trees"
+  manufacturer: "GE (app by Kywoo)"
+  manufacturer_status: "unsupported"
+  aliases: ["iTwinkle", "GE iTwinkle 36-light set", "GE iTwinkle 50-light tree"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/natejgreene/pyTwinkle"
+    notes: "No protocol was published. Three open clients exist."
+  testing:
+    status: untested
+    notes: >
+      The frames come from the vendor app. Other people report that the tree
+      and the 36-light set obey them. They do not agree on the frame length
+      for the 36-light set: see protocol_details.frame_length_dispute.
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  category: "light"
+  type: "holiday-lights"
+  companion_apps:
+    - {platform: "android", name: "iTwinkle", package: "com.kywooinno.itwinkle", notes: "Version 1.1.9 was read."}
+  safety_advisory:
+    severity: "caution"
+    summary: "Some patterns flash."
+    detail: "Twinkle, sparkle and music patterns flash quickly. Avoid them near people with photosensitive epilepsy."
+    acknowledge_required: false
+  notes: >
+    Color light strings and pre-lit trees driven over Bluetooth serial. There
+    is no account and no cloud. Every command is a fixed 10-byte frame. The
+    lights send nothing back that a client can read as state.
+
+    GE also sold a Wi-Fi iTwinkle with a different protocol. See the
+    ge-itwinkle-wifi spec.
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name:
+            match: "regex"
+            value: "^(00610|00612|0065[01]|0068[0124]) "
+          requires_discoverable_mode: true
+        verification: "reported"
+        notes: "The app reads the first five characters of the Bluetooth name as the model code. Names seen: 00651 36L RGB and 00684 50L Tree."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From the app, GE's FAQ and two open clients. Not run here."
+    methods:
+      - type: "bt_classic_pairing"
+        verified: false
+        description: "Plug the lights in, pair in the host's Bluetooth settings, then open the serial port."
+        steps:
+          - action: "Plug the lights in and close the iTwinkle app on every phone nearby."
+            actor: "user"
+          - action: "Pair with the name that starts with the model code."
+            actor: "user"
+            expect: "No PIN is asked for on the tree."
+          - action: "Open an RFCOMM socket to SPP. Use SDP, or channel 6."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known."
+      description: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Any host can pair. Nothing is tied to a network."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Bluetooth link key, if it keeps one"]
+      issued_to_client: []
+      notes: "No account."
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "just_works"
+    bonding: "optional"
+    exclusivity:
+      single_connection: true
+      single_bond: "unknown"
+      recovery: "Close the app or turn Bluetooth off on the phone that holds the lights."
+      notes: "GE's FAQ says one phone at a time."
+    enter_pairing_mode:
+      required: false
+      notes: "No button is described. The lights can be found while no phone is connected."
+    notes: "The app opens an insecure socket, which does not force pairing. A Linux user reports no PIN on the tree."
+  host_compatibility:
+    - {stack: "android", status: "compatible", verification: "reported", basis: "The vendor app."}
+    - {stack: "bluez", status: "compatible", verification: "reported", basis: "pyTwinkle and homebridge-itwinkle-tree run on Linux."}
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause: {missing_api: "rfcomm"}
+      workaround: "none_known"
+      verification: "reported"
+      basis: "CoreBluetooth has no RFCOMM. The iOS app used Apple's accessory program (protocol com.kywooinno.itwinklelight50)."
+  variants:
+    - {model: "00651", notes: "36-light RGB set. Name 00651 36L RGB. Frame length disputed."}
+    - {model: "00650", notes: "Light set. Same frames in the app."}
+    - {model: "00684", notes: "50-light tree with a speaker. Name 00684 50L Tree. The app shows the songs for it."}
+    - {model: "00680", notes: "Same frames in the app. Product not known."}
+    - {model: "00681", notes: "Same frames in the app, and it shows the songs. Product not known."}
+    - {model: "00682", notes: "Same frames in the app, and it shows the songs. Product not known."}
+    - {model: "00610", notes: "Single light. Different short messages: protocol_details.single_light_models."}
+    - {model: "00612", notes: "Single light with music. Different short messages."}
+
+bluetooth_classic:
+  dual_mode: false
+  ble_role: "none"
+  profiles:
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      channel: 6
+      role: "control"
+      secure: false
+      verification: "reported"
+      notes: "Ask SDP first. An SDP listing of a tree shows serial on 6 and Apple's accessory service on 3."
+  serial:
+    profile_uuid: "00001101-0000-1000-8000-00805f9b34fb"
+    encoding: "binary"
+    correlation: "none"
+    inter_write_delay_ms: 500
+    framing:
+      length_prefix: false
+      checksum: "none"
+      notes: "Ten bytes: ff, a command, then eight values. No checksum and no end byte. Only the first byte may be ff."
+    notes: "Half a second between commands is what an open client uses. Single-bulb writes can go every 20 to 35 ms."
+  verification: "reported"
+
+commands:
+  set_color:
+    description: "Show one color on every light. Each channel is 0 to 15. The order on the wire is blue, green, red. The app sends this while a finger moves over the color wheel. An open client says this is the form that is saved. The two disagree."
+    transport: "rfcomm"
+    template: [0xff, 0x28, 0xfe, "{blue}", "{green}", "{red}", 0x00, 0x00, 0x00, 0x00]
+    parameters:
+      red: {type: "uint8", min: 0, max: 15, description: "Red, 0 to 15."}
+      green: {type: "uint8", min: 0, max: 15, description: "Green, 0 to 15."}
+      blue: {type: "uint8", min: 0, max: 15, description: "Blue, 0 to 15."}
+    response: {expected: false}
+    verification: "reported"
+  preview_color:
+    description: "Show one color on every light. The app sends this when the finger leaves the color wheel. An open client says this form is not saved, and that both look the same."
+    transport: "rfcomm"
+    template: [0xff, 0x18, 0xfe, "{blue}", "{green}", "{red}", 0x00, 0x00, 0x00, 0x00]
+    parameters:
+      red: {type: "uint8", min: 0, max: 15, description: "Red, 0 to 15."}
+      green: {type: "uint8", min: 0, max: 15, description: "Green, 0 to 15."}
+      blue: {type: "uint8", min: 0, max: 15, description: "Blue, 0 to 15."}
+    response: {expected: false}
+    verification: "reported"
+  turn_off:
+    description: "All lights dark. It is set_color with every channel at zero. An open client uses this as off."
+    transport: "rfcomm"
+    value: [0xff, 0x28, 0xfe, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    response: {expected: false}
+    verification: "reported"
+  turn_on_white:
+    description: "All lights white at full. There is no separate on command."
+    transport: "rfcomm"
+    value: [0xff, 0x28, 0xfe, 0x0f, 0x0f, 0x0f, 0x00, 0x00, 0x00, 0x00]
+    response: {expected: false}
+    verification: "reported"
+  set_brightness:
+    description: "Set the brightness and save it. 254 is brightest."
+    transport: "rfcomm"
+    template: [0xff, 0x04, "{level}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    parameters:
+      level: {type: "uint8", min: 1, max: 254, description: "Raw brightness. Never send 255: ff starts a frame."}
+    response: {expected: false}
+    verification: "reported"
+  preview_brightness:
+    description: "Set the brightness without saving it. The app sends 01 in the fourth byte while the slider moves."
+    transport: "rfcomm"
+    template: [0xff, 0x04, "{level}", 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    parameters:
+      level: {type: "uint8", min: 1, max: 254, description: "Raw brightness."}
+    response: {expected: false}
+    verification: "reported"
+  set_bulb:
+    description: "Set one bulb. The app keeps the index below 50. Wait about a second after a whole-string color, then 20 to 35 ms between bulbs."
+    transport: "rfcomm"
+    template: [0xff, 0x06, "{bulb}", 0xfe, "{blue}", "{green}", "{red}", 0x00, 0x00, 0x00]
+    parameters:
+      bulb: {type: "uint8", min: 0, max: 49, description: "Bulb number from 0. A 36-light set stops at 35."}
+      red: {type: "uint8", min: 0, max: 15, description: "Red, 0 to 15."}
+      green: {type: "uint8", min: 0, max: 15, description: "Green, 0 to 15."}
+      blue: {type: "uint8", min: 0, max: 15, description: "Blue, 0 to 15."}
+    response: {expected: false}
+    verification: "reported"
+  pattern_color:
+    description: "Set the color the next pattern uses."
+    transport: "rfcomm"
+    template: [0xff, 0x01, 0xfe, "{blue}", "{green}", "{red}", 0x00, 0x00, 0x00, 0x00]
+    parameters:
+      red: {type: "uint8", min: 0, max: 15, description: "Red, 0 to 15."}
+      green: {type: "uint8", min: 0, max: 15, description: "Green, 0 to 15."}
+      blue: {type: "uint8", min: 0, max: 15, description: "Blue, 0 to 15."}
+    response: {expected: false}
+    verification: "reported"
+    notes: "For the fade pattern the app sends 00 in place of fe in the third byte."
+  pattern_fade:
+    description: "Start the Fade pattern."
+    transport: "rfcomm"
+    value: [0xff, 0x21, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    response: {expected: false}
+    verification: "reported"
+  pattern_cascading:
+    description: "Start the Cascading pattern."
+    transport: "rfcomm"
+    value: [0xff, 0x22, 0xfe, 0x0f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    response: {expected: false}
+    verification: "reported"
+  pattern_circular:
+    description: "Start the Circular pattern."
+    transport: "rfcomm"
+    value: [0xff, 0x23, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    response: {expected: false}
+    verification: "reported"
+  pattern_tip_to_toe:
+    description: "Start the Tip 2 Toe pattern."
+    transport: "rfcomm"
+    value: [0xff, 0x24, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    response: {expected: false}
+    verification: "reported"
+  pattern_sparkling:
+    description: "Start the Sparkling pattern."
+    transport: "rfcomm"
+    value: [0xff, 0x25, 0xfe, 0x0f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    response: {expected: false}
+    verification: "reported"
+  pattern_rainbow_chase:
+    description: "Start the Rainbow Chase pattern."
+    transport: "rfcomm"
+    value: [0xff, 0x26, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    response: {expected: false}
+    verification: "reported"
+  pattern_multi:
+    description: "Start the Multi pattern."
+    transport: "rfcomm"
+    value: [0xff, 0x27, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    response: {expected: false}
+    verification: "reported"
+  song_1:
+    description: "Play song 1. Trees with a speaker."
+    transport: "rfcomm"
+    value: [0xff, 0xd1, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    response: {expected: false}
+    verification: "reported"
+  song_2:
+    description: "Play song 2. Trees with a speaker."
+    transport: "rfcomm"
+    value: [0xff, 0xd2, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    response: {expected: false}
+    verification: "reported"
+  song_3:
+    description: "Play song 3. Trees with a speaker."
+    transport: "rfcomm"
+    value: [0xff, 0xd3, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    response: {expected: false}
+    verification: "reported"
+  song_4:
+    description: "Play song 4. Trees with a speaker."
+    transport: "rfcomm"
+    value: [0xff, 0xd4, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    response: {expected: false}
+    verification: "reported"
+  song_5:
+    description: "Play song 5. Trees with a speaker."
+    transport: "rfcomm"
+    value: [0xff, 0xd5, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    response: {expected: false}
+    verification: "reported"
+  song_6:
+    description: "Play song 6. Trees with a speaker."
+    transport: "rfcomm"
+    value: [0xff, 0xd6, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    response: {expected: false}
+    verification: "reported"
+  song_7:
+    description: "Play song 7. Trees with a speaker."
+    transport: "rfcomm"
+    value: [0xff, 0xd7, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    response: {expected: false}
+    verification: "reported"
+  song_all:
+    description: "Play every song. Trees with a speaker."
+    transport: "rfcomm"
+    value: [0xff, 0xdf, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    response: {expected: false}
+    verification: "reported"
+  music_pause:
+    description: "Pause the music."
+    transport: "rfcomm"
+    value: [0xff, 0xdd, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    response: {expected: false}
+    verification: "reported"
+  music_resume:
+    description: "Resume the music."
+    transport: "rfcomm"
+    value: [0xff, 0xde, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    response: {expected: false}
+    verification: "reported"
+  set_volume:
+    description: "Set the speaker volume, 0 to 30. The app sends it twice, one second apart."
+    transport: "rfcomm"
+    template: [0xff, 0xdc, "{volume}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    parameters:
+      volume: {type: "uint8", min: 0, max: 30, description: "Raw volume step."}
+    response: {expected: false}
+    verification: "reported"
+
+entities:
+  - platform: "light"
+    name: "Lights"
+    commands:
+      turn_on: "turn_on_white"
+      turn_off: "turn_off"
+      set_brightness: "set_brightness"
+      set_color: "set_color"
+    notes: "No state comes back. Scale a 0-255 color channel down to 0-15."
+  - platform: "button"
+    name: "Fade"
+    commands: {press: "pattern_fade"}
+  - platform: "button"
+    name: "Cascading"
+    commands: {press: "pattern_cascading"}
+  - platform: "button"
+    name: "Circular"
+    commands: {press: "pattern_circular"}
+  - platform: "button"
+    name: "Tip 2 Toe"
+    commands: {press: "pattern_tip_to_toe"}
+  - platform: "button"
+    name: "Sparkling"
+    commands: {press: "pattern_sparkling"}
+  - platform: "button"
+    name: "Rainbow Chase"
+    commands: {press: "pattern_rainbow_chase"}
+  - platform: "button"
+    name: "Multi"
+    commands: {press: "pattern_multi"}
+  - platform: "button"
+    name: "Play Songs"
+    variants: ["00681", "00682", "00684"]
+    commands: {press: "song_all"}
+  - platform: "button"
+    name: "Pause Music"
+    variants: ["00681", "00682", "00684"]
+    commands: {press: "music_pause"}
+  - platform: "button"
+    name: "Resume Music"
+    variants: ["00681", "00682", "00684"]
+    commands: {press: "music_resume"}
+
+protocol_details:
+  frame: "ff, command, eight values. Ten bytes in all. Unused values are 00."
+  color_order: "Blue, green, red. Each 0 to 15."
+  steady_pattern: "Command 28 with a color is also the Steady pattern."
+  frame_length_dispute:
+    verification: "hypothesis"
+    applies_to: "36-light sets (00650, 00651)"
+    this_app: "10 bytes for every string and tree model."
+    pytwinkle: "11 bytes, with a closing ff."
+    pytwinkle_frames:
+      set_bulb: "ff 06 LL DD BB GG RR ?? ?? ?? ff"
+      set_color: "ff 28 DD BB GG RR ?? ?? ?? ?? ff"
+      save_color: "ff 15 then the same layout"
+      red_and_white: "ff 1a then the same layout"
+    pytwinkle_brightness: "DD is a dimmer value in those frames. This app always sends fe there."
+    what_to_try: "Send 10 bytes. If a 36-light set ignores it, add the closing ff."
+  tap_effects:
+    verification: "reported"
+    use: "The app sends these when the screen is tapped or the phone is shaken. Pad each to ten bytes with 00."
+    frames_hex: ["ff1b", "ff1c05", "ff1e04", "ff10", "ff11", "ff12", "ff1318", "ff14", "ff15", "ff16", "ff19", "ff30"]
+    shake_hex: "ff1300"
+    note: "What each one looks like is not known."
+  test_panel:
+    verification: "hypothesis"
+    note: "The app hides a factory test panel with effects numbered 01 to 32 hex. The first sends ff 33 00 00 0f and zeros. What they do is not known, so none is a command here."
+  single_light_models:
+    verification: "hypothesis"
+    applies_to: "00610, 00612"
+    basis: "Read from the app. No one has reported trying it."
+    brightness: "p is dimmer x 31 / 254, at least 1. To save, send the one byte p. To preview, send three bytes: p + 128, p + 192, p + 64."
+    patterns: "One byte, a1 to a8."
+    tap: "80 c0 40, or 9f df 5f."
+  ios_accessory_protocol: "com.kywooinno.itwinklelight50"
+
+evidence:
+  app: "iTwinkle 1.1.9 for Android, static reading."
+  clients: "pyTwinkle 3349d82 (36-light set), homebridge-itwinkle-tree e4bf5fa (50-light tree)."
+  open_questions: "Does a 36-light set need the eleventh byte? What do the tap effects look like?"
+  artifacts:
+    - {type: "android_app", artifact: "com.kywooinno.itwinkle 1.1.9", sha256: "25167fa1d97c97d9f4766593d7c55f68595ea7118e34cf9d6ceeec52ab50bfc9", description: "Vendor app."}
+    - {type: "public_implementation", artifact: "natejgreene/pyTwinkle", url: "https://github.com/natejgreene/pyTwinkle", description: "36-light client."}
+    - {type: "public_implementation", artifact: "jedis00/homebridge-itwinkle-tree", url: "https://github.com/jedis00/homebridge-itwinkle-tree", description: "50-light tree client."}
+
+remaining_unknowns:
+  - "Whether 36-light sets want 10 or 11 bytes."
+  - "Which products the codes 00680, 00681 and 00682 are."
+  - "What the single-light models really accept."
+  - "Whether the lights ever send anything back."
+  - "The look of the tap effects and the test panel effects."
+
+helpful_urls:
+  - {title: "GE iTwinkle Bluetooth FAQ", url: "https://support.geholidaylighting.com/hc/en-us/articles/115000513714-FAQ-iTwinkle-Bluetooth", kind: "vendor_support", description: "Pairing and one phone at a time."}
+  - {title: "pyTwinkle", url: "https://github.com/natejgreene/pyTwinkle", kind: "implementation", description: "Python client for the 36-light set."}
+  - {title: "homebridge-itwinkle-tree", url: "https://github.com/jedis00/homebridge-itwinkle-tree", kind: "implementation", description: "Homebridge client for the 50-light tree."}

@@ -61,6 +61,12 @@ device:
     answered on 00000af7; health-data sync (command ID 0x08) runs over the
     parallel channel 00000af1 (write) / 00000af2 (notify).
 
+    Maybe related: the app for the Timex iConnect Next watches holds the same
+    service 00000af0 and the same characteristics 00000af1, af2, af6 and af7,
+    plus 00000af4, from a newer kit of the same maker. Nobody has compared the
+    commands, and the advertised name of those watches is not recorded. Treat
+    the commands below as a lead for them, not as a fact.
+
     Command IDs (from the app's base command table): firmware update 0x01,
     get-info 0x02, settings 0x03, bind/unbind 0x04, phone→band notify 0x05,
     app control 0x06, BLE control 0x07, health data 0x08, dump-stack 0x20,

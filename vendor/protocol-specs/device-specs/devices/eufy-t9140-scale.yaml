@@ -1,0 +1,147 @@
+# eufy T9140 smart scale — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only):
+#   - Static read of the vendor's old EufyLife app 1.0.2. No app code or names
+#     are reproduced.
+
+device:
+  name: "eufy Smart Scale T9140"
+  manufacturer: "eufy (Anker Innovations)"
+  manufacturer_status: "active"
+  model: "T9140"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "scale"
+  category_hierarchy: ["measurement", "health", "body_composition"]
+  type: "body-scale"
+  testing:
+    status: untested
+    notes: "Read from the vendor app only. No scale was used."
+  notes: >
+    An early eufy Bluetooth scale. It sends weight and a body impedance number, and it keeps readings taken with no phone near. Later eufy scales (T9146 to T9150) use other protocols and are not covered here.
+  openness: {status: "undocumented", reverse_engineered: true}
+  safety_advisory:
+    severity: "warning"
+    summary: "Weight and impedance from this spec are for information only."
+    detail: "The layout was read from an app and not checked on a scale. People with a pacemaker or other implant should not use the impedance measurement."
+    acknowledge_required: true
+  companion_apps:
+    - {name: "EufyLife", platform: "android", role: "primary", notes: "Version 1.0.2 was read. Newer versions may have dropped this model."}
+  identification:
+    local_names: ["eufy T9140"]
+    notes: "The app also accepts a form of the name with a control character (10) in place of the space. The scale's own address is in its manufacturer data; do not log it."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "exact", value: "eufy T9140"}
+        notes: "Match the name. The service UUID is a generic one that many products use."
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "No account or login was seen on the Bluetooth side."
+    methods:
+      - type: "ble_direct"
+        description: "Connect while the device is on, then subscribe."
+        verified: false
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Step on the scale to wake it.", actor: "user"}
+          - {action: "Connect at once and subscribe to the notify characteristic.", actor: "client", expect: "Notifications while it measures."}
+    factory_reset: {effect: "Not known.", applicable: "unknown", confidence: low, description: "No reset steps were found."}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "No login was seen in the app."}
+    credentials: {wifi_passphrase_protection: not_applicable, stored_on_device: []}
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "none"
+    bonding: "unknown"
+    notes: "The app sends no key before it reads."
+    exclusivity: {single_connection: true, single_bond: false, recovery: "Close the EufyLife app."}
+    enter_pairing_mode: {required: false}
+
+services:
+  - uuid: "0000ffb0-0000-1000-8000-00805f9b34fb"
+    name: "Scale"
+    notes: "Generic service. Do not identify the scale by it."
+    characteristics:
+      - uuid: "0000ffb1-0000-1000-8000-00805f9b34fb"
+        name: "Commands"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        notes: "Frame: AC 02, four bytes, a kind byte, and the sum of those five bytes."
+        commands:
+          read_stored: {description: "Send the stored readings.", encoding: "bytes", value: [0xac, 0x02, 0xff, 0x00, 0x00, 0x00, 0xcf, 0xce], verification: "reported"}
+          set_unit:
+            description: "Choose the unit that the scale shows."
+            encoding: "bytes"
+            template: [0xac, 0x02, 0xfe, 0x06, "{unit}", 0x00, 0xcc, "{sum}"]
+            parameters:
+              unit: {type: "uint8", min: 0, max: 2, labels: ["kg", "lb", "st"]}
+              sum: {type: "uint8", auto: "checksum", checksum_start: 2}
+            verification: "reported"
+          set_time:
+            description: "Set the clock, so that stored readings have a time. The sum starts at byte 2."
+            encoding: "bytes"
+            template: [0xac, 0x02, 0xf2, "{unix_time}", 0xcc, "{sum}"]
+            parameters:
+              unix_time: {type: "uint32", endianness: "little", min: 0, max: 4294967295}
+              sum: {type: "uint8", auto: "checksum", checksum_start: 2}
+            verification: "reported"
+      - uuid: "0000ffb2-0000-1000-8000-00805f9b34fb"
+        name: "Readings"
+        properties: ["notify"]
+        role: "notify"
+        notes: "Byte 6 says what the 8-byte frame is: CE weight still moving, CA settled weight, CB impedance, CC settings, CF stored readings. The format below is the settled weight only. The others are in payload_formats."
+        format_match: {offset: 6, value: 202, notes: "CA, the settled weight."}
+        format:
+          - {offset: 2, length: 2, name: "weight", type: "uint16", endianness: "big", scale: 0.1, unit: "kg", device_class: "weight", notes: "Always kilograms in the app, whatever the scale shows."}
+
+entities:
+  - {platform: "sensor", name: "Weight", unit: "kg", device_class: "weight", state_characteristic: "0000ffb2-0000-1000-8000-00805f9b34fb", state_mapping: {value: "weight"}}
+  - {platform: "select", name: "Display Unit", command_characteristic: "0000ffb1-0000-1000-8000-00805f9b34fb", commands: {select_option: "set_unit"}}
+
+payload_formats:
+  Impedance:
+    description: "Notification with CB at byte 6."
+    fields:
+      - {name: "marker", index: 2, length: 1, type: "uint8", description: "FD."}
+      - {name: "state", index: 3, length: 1, type: "uint8", description: "0 measuring, 1 done."}
+      - {name: "impedance", index: 4, length: 2, type: "uint16_be", description: "Raw. The app divides it by 1000 before its body fat formula. 0 and 65535 mean no reading. The unit is not known."}
+  Settings:
+    description: "Notification with CC at byte 6. Bytes 2 and 3 name the event."
+    fields:
+      - {name: "event", index: 2, length: 2, type: "bytes", description: "FE 10 all data sent, FE 03 overload, FE 1A switching off, FE 06 unit answer, FE 07 and FE 08 time answer. Byte 4 is FE for good and FF for failed."}
+  StoredBlock:
+    description: "A 19-byte notification with two stored readings."
+    fields:
+      - {name: "time_1", index: 3, length: 4, type: "uint32_le", description: "Unix time."}
+      - {name: "weight_1", index: 7, length: 2, type: "uint16_be", description: "Tenths of a kilogram."}
+      - {name: "impedance_1", index: 9, length: 2, type: "uint16_be", description: "Raw."}
+      - {name: "time_2", index: 11, length: 4, type: "uint32_le", description: "Unix time."}
+      - {name: "weight_2", index: 15, length: 2, type: "uint16_be", description: "Tenths of a kilogram."}
+      - {name: "impedance_2", index: 17, length: 2, type: "uint16_be", description: "Raw."}
+    parse_rules: ["A frame with CF at byte 6 marks the start (byte 3 is 1), the end (2) or no stored data (0)."]
+  ReadingTime:
+    description: "A 9-byte notification with F1 at byte 2. It gives the time of the reading."
+    fields:
+      - {name: "time", index: 3, length: 4, type: "uint32_le", description: "Unix time."}
+
+evidence:
+  artifacts:
+    - {type: "app_static_analysis", artifact: "EufyLife 1.0.2", description: "The vendor's old app, read for interoperability."}
+  open_questions:
+    - "What unit is the impedance in?"
+    - "Does a scale on sale today still use this protocol?"
+
+remaining_unknowns:
+  - "Impedance unit and the body fat formula."
+  - "Protocols of the T9120, T9130 and the T9146 to T9150 scales."
+
+helpful_urls:
+  - {title: "Home Assistant EufyLife integration", url: "https://www.home-assistant.io/integrations/eufylife_ble/", kind: "implementation", description: "Supports later eufy scales, with another protocol."}
+  - {title: "eufy-smart-scale-ble", url: "https://github.com/Skriipt/eufy-smart-scale-ble", kind: "implementation", description: "Work on later eufy scales."}

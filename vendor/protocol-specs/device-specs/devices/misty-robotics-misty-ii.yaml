@@ -1,0 +1,219 @@
+# Misty II Robot — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Misty Robotics web API documents
+#   - MistyCommunity REST-API samples
+
+device:
+  name: "Misty II Robot"
+  manufacturer: "Misty Robotics"
+  manufacturer_status: "active"
+  protocol: "wifi"
+  type: "education-robot"
+  category: "robot"
+  notes: >-
+    A programmable robot with a screen, camera, arms and wheels. Its local web API is documented by the maker and
+    has no password.
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    notes: "The maker publishes the web API."
+  testing:
+    status: untested
+    notes: "From the maker's documents. Not tried by this project."
+  safety_advisory:
+    severity: "caution"
+    acknowledge_required: false
+    summary: "The robot drives by itself and can fall off a table."
+    detail: >-
+      Put it on the floor with clear space before any drive command. Anyone on the network can send one.
+  identification:
+    notes: "No discovery message is documented. GET /api/device proves it is a Misty."
+  discovery:
+    none: "Read the address in the Misty app, or look in the router list."
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "ble_provisioning"
+        name: "Misty app"
+        verified: false
+        basis: "The maker's setup page and its app."
+        description: >-
+          The Misty app sends the Wi-Fi details over Bluetooth. Two Bluetooth UUIDs are in the app, but what each
+          does is unknown.
+        steps:
+          - action: "Use the Misty app to put the robot on Wi-Fi."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably by running setup again. Not confirmed."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi details"]
+      issued_to_client: []
+      notes: "The web API has no password."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing button was found in the sources."
+
+commands:
+  get_battery:
+    description: "Battery state."
+    transport: "http"
+    method: "GET"
+    path: "/api/battery"
+    verification: "reported"
+  stop_driving:
+    description: "Stop the wheels."
+    transport: "http"
+    method: "POST"
+    path: "/api/drive/stop"
+    verification: "reported"
+  halt:
+    description: "Stop all motors."
+    transport: "http"
+    method: "POST"
+    path: "/api/halt"
+    verification: "reported"
+  set_led:
+    description: "Chest light colour."
+    transport: "http"
+    method: "POST"
+    path: "/api/led"
+    body: "{\"Red\":{red},\"Green\":{green},\"Blue\":{blue}}"
+    parameters:
+      red:
+        type: "integer"
+        min: 0
+        max: 255
+        description: "Red."
+      green:
+        type: "integer"
+        min: 0
+        max: 255
+        description: "Green."
+      blue:
+        type: "integer"
+        min: 0
+        max: 255
+        description: "Blue."
+    verification: "reported"
+  led_off:
+    description: "Chest light off."
+    transport: "http"
+    method: "POST"
+    path: "/api/led"
+    body: "{\"Red\":0,\"Green\":0,\"Blue\":0}"
+    verification: "reported"
+  led_white:
+    description: "Chest light white."
+    transport: "http"
+    method: "POST"
+    path: "/api/led"
+    body: "{\"Red\":255,\"Green\":255,\"Blue\":255}"
+    verification: "reported"
+  speak:
+    description: "Say a text."
+    transport: "http"
+    method: "POST"
+    path: "/api/tts/speak"
+    body: "{\"Text\":\"{text}\"}"
+    parameters:
+      text:
+        type: "string"
+        description: "What to say."
+    verification: "reported"
+  drive_slowly:
+    description: "Drive forward slowly for one second."
+    transport: "http"
+    method: "POST"
+    path: "/api/drive/time"
+    body: "{\"LinearVelocity\":10,\"AngularVelocity\":0,\"TimeMs\":1000}"
+    advanced: true
+    advanced_reason: "The robot drives or moves its arms and head."
+    verification: "reported"
+
+http_endpoints:
+  - method: "GET"
+    path: "/api/device"
+    name: "Device information"
+  - method: "GET"
+    path: "/api/battery"
+    name: "Battery"
+  - method: "GET"
+    path: "/api/help"
+    name: "List of commands"
+  - method: "GET"
+    path: "/api/audio/list"
+    name: "Sounds"
+  - method: "GET"
+    path: "/api/images/list"
+    name: "Pictures"
+  - method: "GET"
+    path: "/api/skills"
+    name: "Skills"
+
+websocket:
+  connect:
+    port: 80
+    scheme: "ws"
+    path: "/pubsub"
+  channels:
+    - name: "events"
+      default: true
+      encoding: "json"
+      direction: "receive"
+      description: >-
+        Send {"Operation":"subscribe","Type":"BatteryCharge","DebounceMs":1000,"EventName":"battery"}. Send unsubscribe
+        with the same EventName to stop.
+
+entities:
+  - platform: "button"
+    name: "Stop everything"
+    commands:
+      press: "halt"
+  - platform: "light"
+    name: "Chest light"
+    commands:
+      turn_on: "led_white"
+      turn_off: "led_off"
+      set_color: "set_led"
+
+protocol_details:
+  bluetooth:
+    uuids: ["418f52ab-10c6-42a6-9590-58cccb818f64", "1562c132-3a0d-4f39-9e67-a9a632e8d6aa"]
+    meaning: "Used for setup. Which is a service and which a characteristic is unknown."
+  drive_values: "Speeds are percent, -100 to 100. Times under 100 ms do nothing."
+  port: "The documents give no port, so 80."
+
+helpful_urls:
+  - title: "Misty web API overview"
+    url: "https://docs.mistyrobotics.com/misty-ii/web-api/overview/"
+    description: "How the API works."
+  - title: "Misty web API reference"
+    url: "https://docs.mistyrobotics.com/misty-ii/web-api/api-reference/"
+    description: "Every command."
+
+evidence:
+  documentation_review: "Misty Robotics web API documents; MistyCommunity REST-API samples"
+  open_questions:
+    - "The Bluetooth setup messages."
+    - "Whether port 80 is right for the event socket on every version."
+
+remaining_unknowns:
+  - "The Bluetooth setup messages."
+  - "Whether port 80 is right for the event socket on every version."

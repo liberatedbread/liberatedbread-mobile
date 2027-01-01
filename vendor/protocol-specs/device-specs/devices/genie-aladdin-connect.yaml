@@ -1,0 +1,144 @@
+# Genie Aladdin Connect garage door controller — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - Aladdin Connect Android app, static reading
+
+device:
+  name: "Genie Aladdin Connect garage door controller"
+  manufacturer: "Genie"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: "Read in the Aladdin Connect app. Nothing was sent to a device."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "motor"
+  type: "garage-door-controller"
+  integration: "identify_only"
+  notes: >-
+    Adds Wi-Fi to a garage door opener. Bluetooth only carries the setup: Wi-Fi scan, network name and
+    password. Opening and closing the door goes through the Genie cloud. No local door command was found.
+  openness: {status: "undocumented", reverse_engineered: true}
+  identification:
+    local_name_prefixes: ["CICO"]
+    notes: "The app looks only at the name. The service aabb is checked after connecting."
+  companion_apps:
+    - name: "Aladdin Connect"
+      package: "com.geniecompany.AladdinConnect"
+      platform: "android"
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "prefix", value: "CICO"}
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "cloud_account"
+        cloud: {local_alternative: "None known for setup."}
+        name: "Genie app"
+        verified: false
+        description: "The normal way."
+        steps:
+          - {action: "Put the controller in setup mode as the manual says.", actor: "user"}
+          - {action: "Follow the Aladdin Connect app.", actor: "user"}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded in our research. Follow the manual."
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "device_encrypted"
+      stored_on_device: ["Wi-Fi password"]
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode: {required: false}
+    notes: "Newer units swap an ECDH public key before the password is sent."
+
+services:
+  - uuid: "0000aabb-0000-1000-8000-00805f9b34fb"
+    name: "Setup"
+    characteristics:
+      - uuid: "00001aa1-0000-1000-8000-00805f9b34fb"
+        name: "Commands"
+        properties: ["write"]
+        role: "command"
+        notes: "Text in JSON."
+        commands:
+          scan_networks:
+            description: "Scan for Wi-Fi networks."
+            encoding: "bytes"
+            value: [0x7b, 0x22, 0x73, 0x63, 0x61, 0x6e, 0x22, 0x3a, 0x31, 0x7d]
+            verification: "reported"
+          start_key_exchange:
+            description: "Make the controller show its public key, if it has one."
+            encoding: "bytes"
+            value: [0x7b, 0x22, 0x63, 0x6d, 0x64, 0x22, 0x3a, 0x31, 0x32, 0x31, 0x7d]
+            verification: "reported"
+      - uuid: "00001bb1-0000-1000-8000-00805f9b34fb"
+        name: "Networks and replies"
+        properties: ["notify"]
+        role: "notify"
+        notes: >-
+          JSON. A network list has Total (number of pieces), List (number of this piece) and networks, each
+          with ssid and sec. A reply to a command has cmd_id, status (0 busy, 1 good, 2 failed) and reason.
+      - uuid: "00001cc1-0000-1000-8000-00805f9b34fb"
+        name: "Keys and Wi-Fi details"
+        properties: ["write"]
+        notes: "JSON for the key and for plain Wi-Fi details. Sealed Wi-Fi details are raw bytes."
+      - uuid: "00001dd1-0000-1000-8000-00805f9b34fb"
+        name: "Device details"
+        properties: ["read"]
+        notes: >-
+          JSON: model, fw_ver, proto_ver and serial, or ecdh_public_key after command 121. Do not log
+          the serial number.
+      - uuid: "00001ee1-0000-1000-8000-00805f9b34fb"
+        name: "Setup progress"
+        properties: ["notify"]
+        notes: >-
+          JSON with stage (0 idle, 1 connecting to the router, 2 to the internet, 3 to the cloud, 4 done),
+          status (0 busy, 1 good, 2 failed) and reason (0 none, 1 wrong password, 2 no address, 3 no
+          internet, 4 name lookup, 5 cloud not reached, 6 cloud timeout, 7 cloud refused).
+
+local_access:
+  status: "none_known"
+  internet_block_safe: false
+  summary: "Only setup is local. The door needs the Genie cloud."
+
+protocol_details:
+  client_key: "{\"type\":\"ecdh\",\"payload\":{\"ecdh_public_key\":\"...\"}} written to 1cc1."
+  plain_details: "{\"ssid\":\"...\",\"password\":\"...\",\"security\":2}"
+  key_exchange: >-
+    Send command 121. After the reply with reason 0, read 1dd1. Keys are P-256 points of 65 bytes, not
+    compressed, in Base64. The 32-byte ECDH secret is used directly as the key. Nothing is derived from it.
+  sealed_details: >-
+    One packet of at most 127 bytes: 02, 12-byte random nonce, 16-byte tag, then the encrypted bytes.
+    The cipher is ChaCha20-Poly1305 without extra data. The plain bytes are not JSON: security (1 byte),
+    length of the name (1 byte), name, length of the password (1 byte), password.
+  security: {"0": "open", "1": "WPA", "2": "WPA2", "6": "WPA3", "8": "WPA2 or WPA3"}
+
+evidence:
+  artifacts:
+    - type: "apk"
+      artifact: "com.geniecompany.AladdinConnect"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. Not redistributed."
+  open_questions: ["Is there any local door command?"]
+
+remaining_unknowns: ["If the service is in the scan data. The app looks only at the name."]
+
+helpful_urls:
+  - title: "Home Assistant: Aladdin Connect"
+    url: "https://www.home-assistant.io/integrations/aladdin_connect/"
+    kind: "implementation"
+    description: "Cloud integration. It does not use Bluetooth."

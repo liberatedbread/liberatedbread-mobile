@@ -1,0 +1,160 @@
+# Brother ScanNCut cutting machines — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - markuryy/open-fcm and justjanne/fcmlib, two open-source readers of the cutting file.
+#   - Brother's ScanNCut DX manuals.
+
+device:
+  name: "Brother ScanNCut"
+  manufacturer: "Brother Industries, Ltd."
+  manufacturer_status: "active"
+  integration: "identify_only"
+  aliases: ["ScanNCut CM", "ScanNCut DX", "ScanNCut SDX"]
+  testing:
+    status: untested
+    notes: >
+      Only the file format is described. Two open-source readers agree on it and were
+      tested on many real files. No machine was used by this project.
+  protocol: "wifi"
+  category: "tool"
+  type: "cutting-machine"
+  companion_apps:
+    - name: "Brother Artspira"
+      package: "com.brother.ph.mobile.craftsewing"
+      role: "primary"
+      platform: "android"
+      notes: "Sends designs through Brother's server, not directly to the machine."
+  notes: >
+    A machine that cuts paper, vinyl and cloth. Designs reach it over Wi-Fi only through
+    Brother's server, and no way to talk to it on the home network is known.
+
+    What works without the server is a file on a USB stick. This spec describes that
+    file, FCM, so a client can make one. The machine also reads SVG files, though not
+    every model does. On Windows the vendor's program can also send files over a USB
+    cable; how is not known.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - url: "https://github.com/markuryy/open-fcm/tree/e80a97462e30911c8d65f83178ffb81763f0e8e2"
+        title: "markuryy/open-fcm"
+        covers: "Reads and writes FCM and VCM files."
+      - url: "https://github.com/justjanne/fcmlib/tree/c0f6e5e4ce990c48a6a2f521bc66fc65ea2178fc"
+        title: "justjanne/fcmlib"
+        covers: "Reads FCM files. Tested on over a thousand samples."
+    notes: "Brother does not document the file."
+
+  safety_advisory:
+    severity: "caution"
+    acknowledge_required: false
+    summary: >-
+      The machine cuts what the file says. Check a made-up file before you cut it.
+    detail: >-
+      Look at the design on the machine's screen, and try it on scrap first. One
+      open-source project reports that a bad preview picture in the file can make the
+      machine restart.
+
+  discovery:
+    none: "No listening port, network announcement or Bluetooth was found. The machine fetches designs from Brother's server, or from a USB stick put in by hand."
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to set up for the USB stick. Wi-Fi is set up on the machine and needs a Brother account."
+    methods:
+      - type: "none"
+        verified: false
+        basis: "Brother's ScanNCut DX manual."
+        description: "Copy the .fcm file to a USB stick and open it on the machine."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "A USB stick needs no joining."
+    credentials:
+      wifi_passphrase_protection: unknown
+      stored_on_device: ["Wi-Fi name and password", "Link to a Brother account"]
+      issued_to_client: []
+      notes: "None are needed for the USB stick."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "A USB stick needs no pairing. Brother's own Wi-Fi route links the machine to an account."
+
+payload_formats:
+  FcmFile:
+    description: >
+      A cutting file. Every number has the low byte first, and is a uint32 unless stated.
+      A point is two int32, x then y. Lengths are in hundredths of a millimetre. The
+      parts follow each other with no padding.
+    parse_rules:
+      - "Header: #FCM or #VCM, then 0100, then a number for the content, then the length of the rest of the header."
+      - "Rest of the header: short name (8 bytes), then long name, author and copyright. Each of these three is one byte with the number of characters, then UTF-16."
+      - "Then two bytes for the block size of the preview, across and down (open-fcm writes 3 and 3; this is not the size in pixels), the length of the preview, and the preview, a one-colour BMP of 88 by 88."
+      - "Then who made it: 1APP or 1WEB and a version, or a device number and a version. If 4 bytes are left, they say whether it is a print-and-cut file."
+      - "Cut data: type (0x10 cut, 0x38 print and cut), mat, width, height, seam allowance. Print-and-cut files add whether to look for marks, the number of marks, and a point for each."
+      - "Piece table: number of pieces, where each one starts, length of all the pieces together, the number of pieces again, a uint16 ID for each, then the pieces. Starts count from the first piece."
+      - "Piece: 8 bytes to skip, width, height, whether a transform follows, and if so six float32 (a b c d x y). Then the enlarging limit, shrinking limit, restrictions, the length of the label, the label, and the number of paths."
+      - "Label: if its first byte is 1, the next three are text."
+      - "Path: its length, then the length of the tool value (always 4), the tool, number of outlines, number of rhinestones, rhinestone size (0x3f000000 if none). If there are outlines, a start point and the outlines. Then a point for each rhinestone."
+      - "Outline: 0 for lines or 1 for curves, then how many. A line is its end point. A curve is two control points and its end point. Each one starts where the last ended."
+      - "Points count from the middle of the piece. The transform puts the piece on the mat."
+    values:
+      "0x0001": "Path is open"
+      "0x0002": "Cut"
+      "0x0004": "Draw"
+      "0x0008": "Add a seam allowance"
+      "0x0010": "Rhinestones"
+      "0x0020": "Fill"
+      "0x0040": "Line up with the material"
+      "0x1000": "Draw only"
+      "0x2000": "Emboss"
+      "0x4000": "Foil"
+      "0x8000": "Perforate"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Files on a USB stick work without the internet. Sending over Wi-Fi does not."
+
+protocol_details:
+  tool_values: "The values listed with payload_formats.FcmFile are the path's tool. Add them together."
+  path_vector:
+    origin: "Made here from the rules above."
+    meaning: "Cut a closed 10 mm square around the middle of the piece."
+    hex: "04000000 02000000 01000000 00000000 0000003f 0cfeffff 0cfeffff 00000000 04000000 f4010000 0cfeffff f4010000 f4010000 0cfeffff f4010000 0cfeffff 0cfeffff"
+  other_files:
+    notes: "Named in the research. Their contents are not known."
+    CWPRJ: "Editable project of Brother's PC program"
+    FCN: "Licensed Disney design. Must go by USB stick."
+    UPF_and_DJF: "Firmware for the machine"
+
+remaining_unknowns:
+  - "Whether the machine listens for anything on the home network."
+  - "How the USB cable transfer works."
+  - "What a made file must contain before every model accepts it."
+
+helpful_urls:
+  - title: "ScanNCut DX manual"
+    url: "https://download.brother.com/welcome/doch101450/snc3_om04_en.pdf"
+    kind: "manual"
+    description: "Manual for the Brother ScanNCut DX (SDX) machines, with the file types and USB."
+  - title: "markuryy/open-fcm"
+    url: "https://github.com/markuryy/open-fcm"
+    description: "Reads and writes the cutting files."
+
+evidence:
+  documentation_review: "Read from two open-source readers and Brother's manuals."
+  open_questions:
+    - "No made file was tried on a machine."

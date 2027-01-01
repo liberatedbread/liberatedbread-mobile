@@ -1,0 +1,126 @@
+# Keurig Eccellenza with Remote Brew — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The Keurig Remote Brew Android app 1.0.4 (static analysis).
+# Nothing here was run on a device by this project.
+
+device:
+  name: "Keurig Eccellenza Touch / Momentum with Remote Brew"
+  manufacturer: "Keurig Dr Pepper"
+  manufacturer_status: "active"
+  openness: {status: "undocumented", reverse_engineered: true}
+  testing:
+    status: untested
+    notes: "Read from the vendor app. No machine was used."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "appliance"
+  type: "coffee-maker"
+  companion_apps:
+    - {name: "Keurig Remote Brew", package: "com.keurig.remote", role: "primary", platform: "android"}
+  notes: >
+    Office machines that grind beans. Bluetooth comes with an extra kit. Home Keurig brewers are a
+    different product. Each machine has its own service number, which is in the QR code stuck on it.
+  safety_advisory:
+    severity: "warning"
+    summary: "Brewing pours hot liquid. Brew only when a cup is in place and someone is at the machine."
+  identification:
+    notes: "There is no fixed service number and no known name. Read the QR code. After connecting, the characteristic 39426f07 tells that it is this product."
+  discovery:
+    none: >
+      Each machine advertises its own service number. The user must scan the QR code on the machine.
+      The code holds the service UUID to look for.
+    identity: {stable_keys: ["service_uuid"], display: "local_name"}
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Taken from the sources named below. We have not done it."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "The vendor app."
+        description: "Scan the QR code on the machine, look for the service in it, connect and turn on notifications."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Bluetooth only, as far as this spec goes. No network to rejoin."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "No pairing step was found in the app."
+services:
+  - uuid: "00000000-0000-0000-0000-000000000000"
+    name: "The machine's own service"
+    notes: "Not a real number. It stands for the service UUID in the machine's QR code, which differs per machine. Put that one here, or find the characteristics by their own UUIDs."
+    characteristics:
+      - uuid: "39426f07-786f-4a0b-88b4-613f2c3770cc"
+        name: "Machine state"
+        properties: ["read", "notify"]
+        role: "notify"
+        format:
+          - {offset: 0, length: 1, name: "state", type: "uint8", notes: "The app reads the whole value as one big-endian number. One byte is likely.", values: {0: "not initialised", 1: "starting", 2: "updating", 3: "warming up", 4: "ready", 5: "making a drink", 6: "needs the user", 7: "starting again", 8: "maintenance", 9: "filling with water", 10: "saving power", 11: "manual activation", 99: "test", 110: "unreachable", 111: "call for service", 112: "interrupted", 113: "thank you", 114: "debug", 115: "rebooting"}}
+      - uuid: "ff55be3a-a7dc-4e66-a8d2-605666e50155"
+        name: "Command"
+        properties: ["write"]
+        role: "command"
+        framing: {description: "One code byte and, for some codes, one argument byte."}
+        commands:
+          select_drink:
+            description: "Choose a drink, 1 to 15. The machine's own list tells which is which."
+            template: [0x01, "{drink}"]
+            parameters: {drink: {type: "uint8", min: 1, max: 15, description: "Drink number."}}
+            verification: "reported"
+          select_size:
+            description: "Choose the size."
+            template: [0x02, "{size}"]
+            parameters: {size: {type: "uint8", min: 0, max: 3, labels: ["small", "medium", "large", "carafe"], description: "Size."}}
+            verification: "reported"
+          select_strength:
+            description: "Choose the strength."
+            template: [0x03, "{strength}"]
+            parameters: {strength: {type: "uint8", min: 0, max: 2, labels: ["mild", "regular", "strong"], description: "Strength."}}
+            verification: "reported"
+          select_beans:
+            description: "Choose the coffee source."
+            template: [0x04, "{source}"]
+            parameters: {source: {type: "uint8", allowed: [1, 2, 4, 8], labels: ["source 1", "source 2", "source 3", "source 4"], description: "One bit for each source."}}
+            verification: "reported"
+          brew: {description: "Brew what was chosen.", value: [0x05], advanced: true, advanced_reason: "Pours hot liquid. A cup must be in place.", verification: "reported", notes: "The app sends it only in state 4."}
+          clear_selection: {description: "Forget the choice.", value: [0x06], verification: "reported"}
+          request_settings: {description: "Ask for the machine settings.", value: [0x09], verification: "reported"}
+          request_drinks: {description: "Ask for the drink list. It comes on dec03840.", value: [0x10], verification: "reported"}
+          request_names: {description: "Ask for the texts. They come on a62ff736.", value: [0x11], verification: "reported"}
+      - {uuid: "dec03840-8e36-11ea-bc55-0242ac130003", name: "Drink list", properties: ["notify"], role: "bulk", framing: {description: "a0 a0 starts, then JSON text in pieces, a1 a1 ends."}}
+      - {uuid: "a62ff736-e63d-11ea-adc1-0242ac120002", name: "Texts", properties: ["notify"], role: "bulk", framing: {description: "Same as the drink list."}}
+      - {uuid: "d03a6c37-c0dd-45cc-acb5-aa5297e3819e", name: "Machine settings", properties: ["read"], notes: "A list of bytes. Not decoded."}
+      - {uuid: "3ed5de52-8e36-11ea-bc55-0242ac130003", name: "Language", properties: ["read", "write"], format: [{offset: 0, length: 2, name: "language", type: "string", notes: "Language code as text. Two letters are likely, longer codes were not ruled out."}]}
+entities:
+  - {platform: "sensor", name: "State", state_characteristic: "39426f07-786f-4a0b-88b4-613f2c3770cc", state_mapping: {value: "state"}}
+  - {platform: "button", name: "Clear selection", commands: {press: "clear_selection"}}
+protocol_details:
+  start: "Turn on the state, write the language, read the settings, then ask for texts and drinks."
+  order: "Choose drink, size, strength and source, then brew. Send commands only in state 4."
+  drink_list:
+    verification: "reported"
+    fields: "For each drink: i number, e enabled, w and o not explained further. o is a list of options with i source and z sizes. Each size has i, s and q."
+  texts: "A list of key and value. Keys that start with B are drinks. Keys that start with LBL_ are coffee names."
+local_access: {status: "native", internet_block_safe: true, summary: "Bluetooth only. No account was seen in the app."}
+evidence:
+  app_static_analysis: "UUIDs, codes, states and the list parser."
+  open_questions: ["Is the state one byte?"]
+remaining_unknowns: ["The machine settings.", "The form of the QR code beyond the service number."]
+helpful_urls:
+  - {title: "Eccellenza Touch product page", url: "https://commercial.keurig.com/brewers/keurig-collection-eccellenza-touch/", kind: "vendor_support", description: "The maker's page for the machine."}

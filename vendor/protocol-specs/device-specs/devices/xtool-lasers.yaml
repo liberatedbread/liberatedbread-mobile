@@ -1,0 +1,372 @@
+# xTool laser cutters — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - thecodingdad/ha-xtool at 0f45273c.
+#   - xTool S1 and P2 guides.
+
+device:
+  name: "xTool laser cutters"
+  manufacturer: "Makeblock (xTool)"
+  manufacturer_status: "active"
+  aliases: ["xTool S1", "xTool D1", "xTool D1 Pro", "xTool F1", "xTool F1 Ultra", "xTool F2", "xTool\
+      \ M1", "xTool P2", "xTool P3"]
+  testing:
+    status: "untested"
+    notes: >-
+      The S1 part was measured by the author of an open client. The other models were read from the
+      vendor's program by the same author. Nothing was tried here.
+  protocol: "wifi"
+  transport: "http"
+  category: "tool"
+  type: "laser-cutter"
+  companion_apps:
+    - {name: "xTool Studio", package: "com.xtool.xstudio.mobile", role: "primary", platform: "android"}
+  notes: >-
+    Laser cutters and engravers on the local network. Four interfaces exist. The S1 takes text commands
+    over a WebSocket. The D1 family and the older firmware of the F, M and P models use plain HTTP
+    on port 8080, and the M1 and P1 have paths of their own there. Newer firmware uses an encrypted
+    WebSocket on port 28900. Only the S1 was tested by the author of the open client. The entities
+    here are for F, P2, P3 and M1 Ultra models with older firmware.
+  safety_advisory:
+    severity: "danger"
+    summary: >-
+      A laser can start a fire and blind you. Never start, resume or move the machine from afar. Stay
+      next to it while it works.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - {url: "https://github.com/thecodingdad/ha-xtool", title: "ha-xtool", covers: "All four interfaces\
+          \ and both search methods."}
+  identification:
+    lan_protocols: ["xtool-udp"]
+    default_port: 8080
+    default_scheme: "http"
+    ssid_prefix: "XTOOL-P2-"
+    notes: >-
+      The prefix is the hotspot of the P2, followed by six characters. Other models probably use their
+      own names.
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 20000
+          broadcast_address: "255.255.255.255"
+          probe_template: "{\"ip\":\"192.0.2.10\",\"port\":20000,\"requestId\":1}"
+          passive_ok: false
+          response_format: "json"
+          response_match:
+            - {source: "json:name", match: "regex", value: "(?i)xtool"}
+          identity_mapping:
+            stable_keys:
+              - {source: "json:name", key: "name"}
+        verification: "reported"
+        notes: >-
+          Put your own address and port in the request. Most machines ignore them, but an M1 drops a
+          request without them. Send the same request to the multicast group 224.0.1.77, port 20000:
+          some machines, the M1 among them, listen only there. The answer has requestId, ip, name and
+          version, but no serial number. The owner can change the name, so a machine may be missed.
+          Newer firmware uses an encrypted search instead, see protocol_details.search_2.
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "The vendor's program puts the machine on Wi-Fi, over USB or over the machine's hotspot."
+    methods:
+      - type: "wired"
+        description: "Send the Wi-Fi details over USB with the vendor's program."
+        verified: false
+        basis: "xTool S1 and P2 guides."
+        steps:
+          - {action: "Connect the machine to a computer with a USB cable.", actor: "user"}
+          - {action: "Enter your Wi-Fi name and password in the vendor's program.", actor: "user"}
+    credentials: {wifi_passphrase_protection: "unknown", stored_on_device: ["Wi-Fi name and password"],
+      issued_to_client: []}
+    factory_reset: {applicable: "unknown", confidence: "low", effect: "Not recorded."}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not recorded. Probably\
+        \ by running the setup again."}
+  pairing:
+    enter_pairing_mode: {required: false}
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    notes: "No password on any interface. Anyone on the network can control the machine."
+
+http_endpoints:
+  - method: "GET"
+    path: "/device/machineInfo"
+    name: "Machine information"
+    description: "F, P2, P3 and M1 Ultra models: model, serial number and firmware."
+  - {method: "GET", path: "/device/runningStatus", name: "State", description: "F, P2, P3 and M1 Ultra\
+      \ models: what the machine is doing."}
+  - {method: "GET", path: "/cnc/status", name: "State of the M1", description: "M1 and P1: what the\
+      \ machine is doing."}
+  - {method: "GET", path: "/processing/progress", name: "Progress", description: "F, P2, P3 and M1 Ultra models:\
+      \ how far the job is."}
+  - method: "POST"
+    path: "/cmd"
+    name: "Text command"
+    description: "S1: runs one text command. The answer never holds the data."
+    advanced: true
+    advanced_reason: "Some codes move the head or fire the laser."
+  - {method: "GET", path: "/progress", name: "Progress of the D1", description: "D1 family: percent,\
+      \ time and line."}
+  - method: "GET"
+    path: "/peripherystatus"
+    name: "Accessories of the D1"
+    description: "D1 family: state of sensors and accessories. Only read in the vendor's program."
+
+commands:
+  machine_info:
+    description: "Ask for the model, serial number and firmware."
+    transport: "http"
+    method: "GET"
+    path: "/device/machineInfo"
+    verification: "reported"
+    notes: "The F models use /v1/device/machineInfo. The M1 and P1 do not have it."
+  get_status: {description: "Ask what the machine is doing. Not for the M1 and P1.", transport: "http", method: "GET",
+    path: "/device/runningStatus", verification: "reported", notes: "The state is data.curMode.mode."}
+  m1_status: {description: "M1 and P1: ask what the machine is doing.", transport: "http", method: "GET", path: "/cnc/status",
+    verification: "reported", notes: "The state is in mode or subMode."}
+  m1_pause: {description: "M1 and P1: pause the job.", transport: "http", method: "GET", path: "/cnc/data?action=pause",
+    verification: "reported"}
+  m1_stop: {description: "M1 and P1: stop the job.", transport: "http", method: "GET", path: "/cnc/data?action=stop",
+    verification: "reported"}
+  m1_resume:
+    description: "M1 and P1: go on with a paused job."
+    transport: "http"
+    method: "GET"
+    path: "/cnc/data?action=start"
+    advanced: true
+    advanced_reason: "The laser starts to burn again. Only do this next to the machine."
+    verification: "reported"
+  get_progress: {description: "Ask how far the job is.", transport: "http", method: "GET", path: "/processing/progress",
+    verification: "reported"}
+  pause:
+    description: "Pause the job."
+    transport: "http"
+    method: "GET"
+    path: "/processing/pause"
+    verification: "reported"
+    notes: "Not for the M1 and P1: use the m1 commands. The open client uses GET."
+  stop:
+    description: "Stop the job."
+    transport: "http"
+    method: "GET"
+    path: "/processing/stop"
+    verification: "reported"
+    notes: "Not for the M1 and P1: use the m1 commands. The open client uses GET."
+  resume:
+    description: "Go on with a paused job."
+    transport: "http"
+    method: "GET"
+    path: "/processing/resume"
+    advanced: true
+    advanced_reason: "The laser starts to burn again. Only do this next to the machine."
+    verification: "reported"
+  s1_pause: {description: "S1 only: pause the job.", transport: "http", method: "POST", path: "/cmd",
+    body: "M22 S1", verification: "reported"}
+  s1_cancel: {description: "S1 only: cancel the job.", transport: "http", method: "POST", path: "/cmd",
+    body: "M108", verification: "reported"}
+  s1_resume:
+    description: "S1 only: go on with a paused job."
+    transport: "http"
+    method: "POST"
+    path: "/cmd"
+    body: "M22 S0"
+    advanced: true
+    advanced_reason: "The laser starts to burn again. Only do this next to the machine."
+    verification: "reported"
+  s1_light:
+    description: "S1 only: set the work light."
+    transport: "http"
+    method: "POST"
+    path: "/cmd"
+    body: "M13 A{level} B{level}"
+    parameters:
+      level: {type: "integer", min: 0, max: 100, description: "Brightness in percent."}
+    verification: "reported"
+  s1_home:
+    description: "S1 only: drive all axes to the start."
+    transport: "http"
+    method: "POST"
+    path: "/cmd"
+    body: "M111 S7"
+    advanced: true
+    advanced_reason: "The head moves. Keep hands out."
+    verification: "reported"
+  d1_working_state:
+    description: "D1 family: ask the work state. 0 idle, 1 job from the network, 2 job from the button."
+    transport: "http"
+    method: "GET"
+    path: "/system?action=get_working_sta"
+    verification: "reported"
+  d1_progress:
+    description: "D1 family: ask for the progress in percent, the time in ms and the line."
+    transport: "http"
+    method: "GET"
+    path: "/progress"
+    verification: "reported"
+  d1_pause: {description: "D1 family: pause the job.", transport: "http", method: "GET", path: "/cnc/data?action=pause",
+    verification: "reported"}
+  d1_stop: {description: "D1 family: stop the job.", transport: "http", method: "GET", path: "/cnc/data?action=stop",
+    verification: "reported"}
+  d1_resume:
+    description: "D1 family: go on with a paused job."
+    transport: "http"
+    method: "GET"
+    path: "/cnc/data?action=resume"
+    advanced: true
+    advanced_reason: "The laser starts to burn again. Only do this next to the machine."
+    verification: "reported"
+
+entities:
+  - platform: "button"
+    name: "Pause"
+    commands: {press: "pause"}
+  - platform: "button"
+    name: "Stop"
+    commands: {press: "stop"}
+
+local_access: {status: "native", internet_block_safe: true, summary: "Control runs on the local network\
+    \ without an account."}
+
+protocol_details:
+  which: {S1: "s1", D1 family: "d1", 'F, M and P models, older firmware': "http", 'F, M and P models, newer firmware': "websocket_2"}
+  s1:
+    verification: "reported"
+    basis: "Measured on an S1 by the author of the open client."
+    socket: >-
+      WebSocket on port 8081. One text line per message, ending in LF. An answer repeats the code.
+      The vendor's program takes the only connection when it starts.
+    http: "POST /cmd on port 8080 runs the same codes, but always answers result ok and never the\
+      \ data."
+    read:
+      M222: "state"
+      M2003: "everything, as JSON"
+      M27: "position X Y Z U"
+      M13: "light A B, 0 to 100"
+      M15: "air assist A, S"
+      M340: "flame alarm, 0 high, 1 low, 2 off"
+      M7: "fan"
+      M21: "beeper"
+      M318: "stop when moved"
+      M815: "job time"
+      M810: "job name"
+      M2211: "push all states"
+    lifetime: "M2008 A1 gives A work time, B number of jobs, C standby time, D total time, in seconds."
+    states:
+      "0": "starting"
+      "1": "idle"
+      "2": "Wi-Fi set-up"
+      "3": "idle"
+      "4": "limit error"
+      "7": "laser module error"
+      "9": "limit error"
+      "10": "measuring"
+      "11": "frame ready"
+      "12": "framing"
+      "13": "ready"
+      "14": "working"
+      "15": "paused"
+      "16": "firmware update"
+      "17": "asleep"
+      "18": "cancelling"
+      "19": "finished"
+      "20": "limit error"
+      "21": "laser control error"
+      "22": "laser module error"
+      "24": "measuring the area"
+    never_send: ["M341 S1", "M9006 A1", "M120 A1.1", "M2810", "M9097 without a value"]
+    never_send_why: "The open client's author warns against these."
+  "d1":
+    verification: "reported"
+    basis: "Read from the vendor's program, not tested by the open client's author."
+    port: 8080
+    paths:
+      - "/ping"
+      - "/getmachinetype"
+      - "/getlaserpowerinfo"
+      - "/peripherystatus"
+      - "/progress"
+      - "/system?action=version"
+      - "/system?action=get_dev_name"
+      - "/system?action=get_working_sta"
+      - "/cnc/data?action=pause"
+      - "/cnc/data?action=stop"
+      - "/cmd?cmd="
+    warning: "Do not try unknown values of action under /system."
+    push: "WebSocket on port 8081 sends the state as text, such as ok:IDLE, ok:WORKING_ONLINE, ok:PAUSING or err:flameCheck. It takes no commands."
+  http:
+    verification: "reported"
+    port: 8080
+    m1_and_p1: "Name from /system?action=get_dev_name, type from /getmachinetype, firmware from /system?action=version_v2, light from /getfilllight and /setfilllight?bright=<0 to 255>. They have neither /device/ nor /processing/ paths."
+    camera: "http://<address>:8329/camera/snap"
+    light: "/peripheral/fill_light, 0 to 255"
+    firmware_port: 8087
+  websocket_2:
+    verification: "reported"
+    url: "wss://<address>:28900/websocket?id=<time in ms>&function=instruction"
+    certificate: "Self-signed."
+    frame: >-
+      ba be | length of the JSON, 3 | kind, 1, 4 is JSON | CRC of the JSON, 2 | CRC of the 8 bytes before,
+      2 | JSON. High byte first. Send it as binary. Plain text is ignored.
+    crc: "CRC-16/ARC."
+    request: >-
+      {"type":"request","method":"GET","url":"<path>","params":{},"data":{},"timestamp":<ms>,"transactionId":<number>}
+    answer: >-
+      Has type response, code 0 when it worked, the same transactionId and data. Other messages are news
+      from the machine.
+    first_request: >-
+      GET /v1/user/parity with the data {"userID":"mk-guest","userKey":"bWFrZWJsb2NrLXh0b29s","timezone":"<zone name>"}.
+      Nothing else works before it. The key is the same for everyone.
+    keep_alive: "GET /v1/user/ping every 3 seconds, with transactionId 65510."
+    first_firmware: {F1: "40.51.020.04", F1 Ultra: "40.52.016.05", F2: "40.56.021.08", F2 Ultra: "40.54.020.05", M1 Ultra: "40.41.017", P2S: "40.22.011.06", P3: "40.23.006.03"}
+    paths:
+      /v1/device/machineInfo: "information"
+      /v1/device/runtime-infos: "state"
+      /v1/processing/progress: "progress"
+      /v1/processing/state: "PUT with the parameter action: start, pause or stop"
+  search_2:
+    verification: "reported"
+    groups: ["224.0.0.251:5353", "224.0.0.252:5354", "239.0.1.251:25353", "239.0.1.252:25354"]
+    cipher: "AES-256-CBC with PKCS#7 padding. 16 random bytes, the IV, stand in front."
+    request: >-
+      {"type":"deviceFind","method":"request","data":{"version":"1.0","clientType":"atomnClient","requestId":1,"key":"<answer
+      key>"}}
+    request_key: "makeblockmakeblockmakeblock-2025"
+    answer_key: "makeblocsdbfjssjkkejqbcsdjfbqlla"
+    notes: >-
+      The same keys are in every copy of the vendor's program. The request is encrypted with the request
+      key and the answer with the answer key. The answer has deviceIp, deviceName, firmwareVersion and
+      deviceSn.
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "thecodingdad/ha-xtool at 0f45273c"
+      url: "https://github.com/thecodingdad/ha-xtool"
+      description: "Protocol notes. Tested on an S1, the rest read from the vendor's program."
+    - type: "vendor_documentation"
+      artifact: "xTool P2 instructions"
+      url: "https://image-res.xtool.com/resource/xtool/support/activity/49fd1f0b-8f39-4fba-8416-7c1b4e5f6097.pdf"
+      description: "Hotspot name."
+  open_questions: ["Which firmware of the M1 and P2 switches to the newer interface."]
+
+helpful_urls:
+  - title: "xTool S1 quick start guide"
+    url: "https://image-res.xtool.com/resource/xtool/support/activity/2629aa9c-d52a-4695-b19c-caa00dbbdf3f.pdf"
+    kind: "manual"
+    description: "Quick start guide of the xTool S1."
+  - title: "ha-xtool"
+    url: "https://github.com/thecodingdad/ha-xtool"
+    kind: "implementation"
+    description: "Home Assistant integration with protocol notes."
+
+remaining_unknowns:
+  - "Which firmware of the M1 and P2 switches to the newer interface."
+  - "The hotspot names of models other than the P2."
+  - "Factory reset."

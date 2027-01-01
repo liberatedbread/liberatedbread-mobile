@@ -1,0 +1,194 @@
+# eufy Security HomeBase, cameras and doorbells — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Maker's user guides and FCC filings, for models and radios.
+#   - The community project bropat/eufy-security-client, as a pointer only.
+#   - Names of commands seen in the eufy app 6.0.90.
+#   - eufy-security-client source, for the local search and framing.
+# Nothing was run on a device.
+
+device:
+  name: "eufy Security HomeBase, cameras and doorbells"
+  aliases: ["eufyCam", "HomeBase 2", "HomeBase 3", "S380 HomeBase", "SoloCam", "eufy Video Doorbell"]
+  manufacturer: "Anker Innovations (eufy)"
+  manufacturer_status: "active"
+  companion_apps:
+    - name: "eufy"
+      package: "com.oceanwing.battery.cam"
+      role: "primary"
+      platform: "android"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The maker publishes no local API. A community project reaches stations over the local network after a cloud login."
+  testing:
+    status: untested
+    notes: "Identity only. Models come from guides and FCC filings. The local search and framing were read in a community project. They were not tried here."
+  protocol: "wifi"
+  integration: "identify_only"
+  category: "camera"
+  pictogram: "ip-camera"
+  notes: >
+    A family of battery cameras, doorbells and hubs. Most battery cameras talk to a HomeBase,
+    and the HomeBase talks to the home network.
+
+    The HomeBase and some cameras speak the PPPP (CS2 P2P) protocol over UDP. The spec
+    pppp-p2p-camera describes its base. Commands also need keys from the owner's eufy account,
+    so use the community project for control.
+  identification:
+    notes: >
+      No sure sign is known. A station answers the PPPP search on UDP 32108, but so do cameras
+      of many other makers. The model number on the label is the best way to tell.
+  discovery:
+    none: "A station answers the PPPP search on UDP 32108 (see protocol_details), but so do cameras of other makers. Compare the id with the one in the eufy account."
+  setup:
+    required: true
+    confidence: "low"
+    notes: "The app and a eufy account are needed. No set-up path without them is known."
+    methods:
+      - type: "cloud_account"
+        verified: false
+        description: "Set up the HomeBase in the eufy app, then pair each camera with it."
+        cloud:
+          provider: "eufy"
+          local_alternative: "None known for stock devices. Some indoor cameras can run Thingino instead."
+        steps:
+          - action: "Connect the HomeBase to power and, for a wired set-up, to the router."
+            actor: "user"
+          - action: "Add the HomeBase in the eufy app."
+            actor: "user"
+          - action: "Bring the camera close to the HomeBase and add it in the app."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "Probably clears the network and owner. The HomeBase 3 guide shows a reset hole. The hold time was not recorded."
+      procedures:
+        - name: "Reset hole on the HomeBase 3"
+          verified: false
+          basis: "The HomeBase 3 (T8030) guide shows the hole."
+          description: "The guide names the hole but the hold time was not found in it."
+          steps:
+            - action: "Find the small hole marked Reset on the HomeBase."
+              actor: "user"
+            - action: "Press the button inside with a pin and watch the light."
+              actor: "user"
+        - name: "eufyCam Solo and Solo Pro button"
+          verified: false
+          basis: "The FCC user manual for the T8130 and T8131."
+          description: "Hold the button for 10 seconds."
+          hold_seconds: 10
+          applies_to: ["eufyCam Solo and Solo Pro (T8130, T8131)"]
+          steps:
+            - action: "Hold the button for 10 seconds."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably done from the app. Not checked."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Name and password of the home network"]
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: true
+      notes: "On the HomeBase 3, the SYNC / ALARM OFF button starts pairing with a camera."
+  variants:
+    - model: "HomeBase 2 (T8010)"
+    - model: "HomeBase 3 / S380 (T8030)"
+    - model: "HomeBase S1 Pro (T9000)"
+    - model: "eufyCam 2C (T8113)"
+    - model: "eufyCam 2 Pro (T8140R)"
+    - model: "eufyCam 3 / S330 (T8160)"
+    - model: "eufyCam S3 Pro (T8162, kit T8892)"
+    - model: "eufyCam Solo and Solo Pro (T8130, T8131)"
+    - model: "eufyCam C32 and C33 (T8119)"
+    - model: "Video Doorbell E340 (T8214)"
+    - model: "Indoor Cam C120 (T8400X)"
+    - model: "Indoor Cam E220 (T8410X, T8410C, T8441X)"
+    - model: "Indoor Cam E210 (T8442X)"
+
+cloud:
+  required: true
+  vendor_service: "eufy Security"
+  failure_mode: "Not known. Local recording on a HomeBase may go on without the internet."
+  notes: "The community project also logs in to the cloud before it can talk to a station."
+
+local_access:
+  status: "firmware_replacement"
+  summary: >
+    For some indoor cameras only. Thingino publishes replacement firmware for the C120, E220 and
+    E210, which gives a local video stream. It does not cover the HomeBase or any battery camera.
+  covers: ["Indoor Cam C120 (T8400X)", "Indoor Cam E220 (T8410X, T8410C, T8441X)", "Indoor Cam E210 (T8442X)"]
+  not_covered: ["HomeBase", "Battery eufyCam models", "Doorbells"]
+  software:
+    - name: "eufy-security-client"
+      url: "https://github.com/bropat/eufy-security-client"
+      role: "reference_implementation"
+      covers: "Cloud login and the local peer-to-peer protocol of stock devices."
+      transcribed: false
+      verification: "reported"
+    - name: "eufy-security-ws"
+      url: "https://github.com/bropat/eufy-security-ws"
+      role: "bridge_daemon"
+      covers: "A WebSocket server on top of eufy-security-client."
+      transcribed: false
+      verification: "reported"
+
+protocol_details:
+  local_protocol:
+    verification: "reported"
+    transport: "udp"
+    port: 32108
+    description: >
+      PPPP, also called CS2 P2P. The eufy app carries that library. Every packet starts with a
+      two-byte type and a two-byte length, high byte first.
+    search: "Broadcast f13000020000 to UDP 32108."
+    search_reply: "f141, length, then the id: 8 characters, a 32-bit number (high byte first), 8 characters. It is written as prefix-number-suffix, the number with six digits."
+    packet_types: {f1d0: "data", f1d1: "data received", f1e0: "ping", f1e1: "pong", f1f0: "end", f141: "check camera", f142: "camera id"}
+    data_channels: {d100: "commands", d101: "video", d102: "control", d103: "binary"}
+    command_numbers: {"1101": "read battery", "1103": "camera information", "1128": "read hub name", "1151": "read alarm mode"}
+    keys: "The id, the licence key and the command keys come from the cloud login."
+  radios:
+    homebase_3: "Ethernet and Wi-Fi to the home, plus a 920 MHz link."
+    cameras: "2.4 GHz Wi-Fi on the 2 Pro, S330, Solo, C32, C33 and E340, by their FCC filings."
+  indoor_camera_chip: "Ingenic T31X on the C120, E220 and E210, by Thingino's list."
+
+evidence:
+  models: "FCC filings under 2AOKB and the maker's guides."
+  open_questions:
+    - "Which models answer the local search."
+    - "Whether any stock model serves RTSP with no account."
+
+remaining_unknowns:
+  - "A sign that tells a HomeBase from other PPPP cameras."
+  - "The layout of each command. See the community project."
+  - "The reset hold times."
+
+helpful_urls:
+  - title: "HomeBase 3 (T8030) guide"
+    url: "https://salesforce-knowledge-download.s3.us-west-2.amazonaws.com/000010581/en_US/000010581.pdf"
+    kind: "manual"
+    description: "The maker's guide for the S380 HomeBase, also called HomeBase 3."
+  - title: "HomeBase 2 (T8010) guide"
+    url: "https://salesforce-knowledge-download.s3.us-west-2.amazonaws.com/000028524/en_US/000028524.pdf"
+    kind: "manual"
+    description: "The maker's guide for the HomeBase 2."
+  - title: "eufyCam S3 Pro guide"
+    url: "https://salesforce-knowledge-download.s3.us-west-2.amazonaws.com/000021630/en_US/000021630.pdf"
+    kind: "manual"
+    description: "The maker's guide for the eufyCam S3 Pro."
+  - title: "Video Doorbell E340 guide"
+    url: "https://salesforce-knowledge-download.s3.us-west-2.amazonaws.com/000028573/en_US/000028573.pdf"
+    kind: "manual"
+    description: "The maker's guide for the Video Doorbell E340."
+  - title: "eufy_security for Home Assistant"
+    url: "https://github.com/fuatakgun/eufy_security"
+    kind: "implementation"

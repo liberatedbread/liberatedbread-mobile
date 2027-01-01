@@ -8,6 +8,154 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **323 more devices from the research archive that had no spec.** None was tried on our
+  hardware, each fact is graded, and each page has a "How sure are we?" section. Every one of these
+  specs was then re-checked against its primary source (decompiled app, cloned client, capture or
+  manual) before merge, and the errors that check found were corrected.
+  `abode-cam-3`, `abode-lock`, `aicare-ble-tpms`, `alivecor-kardia`, `alpicool-car-fridge`,
+  `amazon-eero`, `amazon-halo`, `ambient-weather-console`, `anker-solix-ble`, `anker-solix-modbus`,
+  `anycubic-kobra-lan`, `aosmith-icomm`, `apera-zentest`, `audio-pro-linkplay`, `aventon-ebike`,
+  `basis-peak`, `beats-headphones`, `bedjet`, `beha-ble-heater`, `bestway-layz-spa`,
+  `birdfy-feeder`, `blackstar-beam`, `blink-camera`, `bluesound-bluos`,
+  `bmw-motorrad-connectedride`, `bold-smart-lock`, `bond-bridge`, `bosch-leveling-lasers`,
+  `bose-bmap-headphones`, `boss-katana-gen3`, `bowers-wilkins-headphones`, `br-ky-ble-tpms`,
+  `bryton-gardia-radar`, `canon-eos-ble`, `cardo-intercom`, `catlink-pet-devices`,
+  `celestron-origin`, `chargepoint-home-flex`, `chatillon-dfii-force-gauge`, `circular-ring`,
+  `control4-director`, `core-body-temperature-sensor`, `cosmo-connected-lights`, `cowboy-ebike`,
+  `creality-wifi-box`, `cricut-bluetooth-cutters`, `deeper-sonar`, `deltadore-tydom`, `denon-heos`,
+  `dimplex-flame-connect`, `dji-drones-ble`, `dlink-dcs-cameras`, `dlink-mydlink-home`,
+  `dometic-cfx3-cooler`, `domyos-bikes-ellipticals`, `dormakaba-bluetooth-lock`,
+  `dreame-mova-robots`, `dremel-digilab-3d-printers`, `dreo-wifi-setup`, `ecobee-ble-setup`,
+  `ecovacs-deebot-setup`, `ecowater-ayla-wifi-setup`, `edifier-connect-audio`,
+  `edimax-ic-3115w-camera`, `edimax-smart-plug`, `ednet-cube-move-camera`, `ednet-power-gateway`,
+  `eight-sleep-pod`, `elite-smart-trainers`, `elvie-pump`, `eqiva-bluetooth-smart-lock`,
+  `eufy-clean-robots`, `evolve-skateboards`, `ezlo-hub`, `faba-story-player`, `fanlamp-ble-adv`,
+  `fender-mustang-gt-amps`, `fibaro-home-center`, `fireboard-thermometers`, `firewalla-ble-setup`,
+  `fixd-car-sensor`, `flashforge-3d-printers`, `flipr-pool-analyser`, `fluval-connect-lights`,
+  `fluval-smart-lights`, `fobo-tire-pressure-sensors`, `foresight-mach-2-radar`,
+  `fujifilm-x-gfx-cameras`, `galcon-gl6100bt`, `gardena-smart-gateway`, `ge-appliances-gea-serial`,
+  `generac-mobile-link`, `genie-aladdin-connect`, `giant-ridecontrol`, `gigaset-elements`,
+  `glinet-routers`, `gloryfit-band`, `gopro-camera`, `growatt-inverter`, `happiest-baby-snoo`,
+  `harvia-xenio-wifi`, `hayward-eyespool`, `hive-home`, `hobot-window-robot`, `hohem-gimbal`,
+  `hollyland-wireless-video`, `holystone-drone`, `honeywell-resideo-thermostat`,
+  `hotone-ampero-control`, `hp-sprocket`, `hpe-instant-on`, `huawei-hilink-router`,
+  `hubble-motorola-monitor`, `hubitat-hub`, `humane-ai-pin`, `hunter-douglas-powerview`,
+  `hunter-douglas-powerview-hub`, `hunter-douglas-tuiss`, `hunter-simpleconnect-fan`,
+  `husqvarna-automower`, `huum-sauna`, `iconsole-fitness-equipment`, `igloohome-smart-lock`,
+  `ilockit-bike-lock`, `innovv-dashcam`, `instant-pot-wifi-setup`, `instax-link`, `iseo-argo-ble`,
+  `ismartgate`, `jabra-elite-10`, `jackery-power-station`, `jacuzzi-smarttub`, `jawbone-up`,
+  `jbl-headphones`, `jbl-partybox`, `jooki-speaker`, `karcher-smart-control-washers`,
+  `kef-ls50-wireless-lsx`, `keurig-remote-brew`, `kosmos-robotics`, `kwikset-halo-aura`,
+  `la-marzocco-espresso`, `laserpecker-engravers`, `lattis-ellipse`, `ledlenser-connect`,
+  `leggett-platt-bed`, `lego-powered-up`, `level-lock`, `levelmatepro-rv`,
+  `leviton-decora-smart-wifi`, `lifespan-fitness-equipment`, `lightmode-helmet`,
+  `linak-bed-control`, `linka-bike-lock`, `litime-solar-mppt`, `livall-helmet`, `living-ai-aibi`,
+  `lockly-smart-lock`, `logitech-circle`, `loqed-smart-lock`, `love-spouse-toys`, `lovense-toys`,
+  `lumos-helmet`, `lunii-flam`, `lutron-radiora2`, `macrovideo-v380-camera`,
+  `magicshine-legacy-lights`, `magicshine-seemee`, `magicshine-velo-link`, `mahle-ebikemotion`,
+  `makeblock-mbot`, `mammotion-luba`, `masterbuilt-smoker`, `masterlock-vault`,
+  `maytronics-dolphin-legacy`, `maytronics-dolphin-plus`, `meatstick-thermometer`,
+  `melitta-barista-smart`, `mertik-maxitrol-fireplace`, `mevo-live-cameras`, `microair-easytouch`,
+  `microbot-push`, `miele-home`, `miku-baby-monitor`, `minn-kota-ipilot`, `misfit-wearables`,
+  `misty-robotics-misty-ii`, `mitsubishi-ma-touch-ble`, `mobvoi-ticwatch`, `moen-flo`,
+  `molekule-air`, `motorline-gate`, `myq-chamberlain`, `mysa-thermostat`, `mysmartblinds`,
+  `nanit-camera`, `nanoleaf`, `napoleon-efire`, `narwal-robot`, `nebula-projectors`, `nello-one`,
+  `neo-smart-blinds-blue`, `neo-smart-blinds-controller`, `nespresso-smart`,
+  `netatmo-homekit-devices`, `nextbase-dashcam`, `nice-it4wifi`, `nike-adapt`,
+  `nikon-snapbridge-cameras`, `ninja-woodfire-grill`, `norman-shadeauto-hub`, `nux-mighty-amps`,
+  `oase-fm-master-egc`, `okin-smart-bed`, `onkyo-eiscp-receivers`, `openipc-cameras`,
+  `osim-massage-devices`, `owl-labs-meeting-owl`, `panasonic-comfort-cloud-adapter`,
+  `panasonic-lumix-cameras`, `pentair-erie-softener`, `perfect-company-scales`, `petcube-cameras`,
+  `petlibro-lite-feeders`, `petnet-smartfeeder-v2`, `petoi-bittle`, `philips-smartsleep-headband`,
+  `pin-genie-smart-lock`, `plejd-mesh`, `plume-labs-flow`, `polar-heart-rate-sensors`,
+  `polaroid-hi-print-gen2`, `positive-grid-spark`, `potensic-atom-drones`, `qicycle-electric-bikes`,
+  `qolsys-iq-panel`, `raymarine-wifish`, `redarc-redvision`, `revolv`, `rheem-econet`,
+  `richmat-bed`, `ricoh-theta`, `ringconn-ring`, `risco-panel`, `robo-wunderkind`,
+  `rollease-acmeda-automate`, `samsung-galaxy-buds`, `sena-cycling-helmet`, `sengled-g4`,
+  `sengled-pulse`, `sennheiser-momentum`, `sense-energy-monitor`, `sensibo-wifi-setup`,
+  `sharkclean-robot`, `shimano-etube`, `sig-sauer-smart-targets`, `silvercrest-ssg500a1`,
+  `simplisafe`, `sofabaton-u-remotes`, `sofabaton-x-hub`, `solarlife-mppt`, `solarman-logger`,
+  `sole-fitness-equipment`, `solem-bluetooth-watering`, `sony-alpha-camera`, `sony-lspx-102e26`,
+  `soundbrenner-pulse`, `spanet-spa`, `subzero-wolf-cove-ble`, `sunpower-pvs`,
+  `sure-petcare-wifi-setup`, `sysgration-ble-tpms`, `tablo-dvr`, `tacx-smart-trainers`,
+  `technics-audio`, `tedee-bridge`, `tedee-smart-lock`, `tempur-ergo-bed`, `tesla-powerwall`,
+  `thermacell-liv`, `thingino-cameras`, `tidbyt-display`, `tineco-life`, `toniebox-2`,
+  `trane-american-standard`, `turn-touch-remote`, `uafx-pedals`, `ubiquiti-amplifi`, `ubtech-ukit`,
+  `ue-boom-speaker`, `ultraloq-xthings`, `unit1-smart-helmets`, `vaultek-smart-safe`,
+  `velux-active-gateway`, `vera-controller`, `vitruvian-cable-trainers`, `voltronic-axpert`,
+  `votol-controller`, `vox-adio-amps`, `wahoo-kickr`, `warn-winch-hub`, `whalen-fireplace-ble`,
+  `whirlpool-appliances`, `whistle-gps`, `whoop-band`, `wifi-uav-drones`, `wiim-linkplay`,
+  `wilson-x-basketball`, `winix-air-purifiers`, `wonder-workshop-robots`, `wybotics-pool-robot`,
+  `xiaomi-wear-bands`, `xiongmai-dvrip-cameras`, `xtool-lasers`, `yamaha-smart-pianist-pianos`,
+  `yesoul-fitness-bikes`, `yolink-local-hub`, `yoto-players`, `zepp-play-sensors`,
+  `zero-motorcycles`, `zhiyun-gimbal`, `zooz-zbox-hub`, `zwo-seestar`.
+
+- **124 more devices from the research archive that had no spec.** As in the first batch, none was
+  tried on our hardware, each fact is graded, and each page has a "How sure are we?" section.
+  `aiper-pool-robot`, `amazon-echo-dot`, `apple-airplay-raop`, `atc-ble-oepl`, `atmotube-pro`,
+  `atmotube-pro-2`, `aura-digital-frame`, `avm-fritzbox`, `awox-eglo-connect`, `baseus-x1-pro`,
+  `beyond-power-voltra`, `blipblox`, `brivo-mobile-key`, `broadlink-rm4`, `bwt-pool-robot`,
+  `cambridge-audio-streammagic`, `canary-camera`, `carrier-infinity`, `casio-watches`,
+  `cielo-mrcool-smarthvac`, `colmi-yawell-rings`, `coros-pace-3`, `delonghi-pinguino-ble-remote`,
+  `dexcom-g7`, `dji-osmo`, `dymo-labelwriter-550`, `echonet-lite`, `elegoo-sdcp-printer`,
+  `eq3-max-cube`, `escea-fireplace`, `eufy-t9140-scale`, `eufy-t9170-thermometer`,
+  `eufy-t9201-blood-pressure`, `eve-matter`, `eyezon-envisalink`, `ezviz-camera`,
+  `fender-tone-master-pro`, `fermob-linkio-lamps`, `flywheel-home-bike`, `furrion-rv`,
+  `futurehome-charge`, `futurehome-smarthub`, `garmin-wearables`, `ge-itwinkle`, `ge-itwinkle-wifi`,
+  `gicisky-esl`, `glowforge-forgefirm`, `google-wifi-onhub`, `homematic-ip`, `homerunpet-appliances`,
+  `huawei-sun2000`, `huawei-watch-fit-4`, `hubspace-afero`, `iammeter-energy`, `ifit-fitpro`,
+  `ifreqtech-wm500`, `ikea-dirigera`, `jibo-robot`, `lenovo-hybrid-watches`, `lg-netcast`,
+  `lg-soundbar`, `lg-thinq`, `linksys-velop`, `loops-lab`, `lume-control-mesh-lights`, `lume-cube`,
+  `lume-cube-panel-pro`, `mayfield-kuri`, `mellow-sous-vide`, `melnor-raincloud`,
+  `microsoft-xbox-smartglass`, `mill-heat`, `muse-headband`, `nixplay-frame`, `noke-padlock`,
+  `nothing-cmf-buds`, `novatek-dashcam`, `openepaperlink-ap`, `paradox-ip-module`,
+  `petkit-ble-accessories`, `petkit-wifi-appliances`, `phomemo-label-printers`, `poshiji-esl`,
+  `powerup-3-paper-airplane`, `pppp-p2p-camera`, `pure-electric-scooter`, `qingping-private-mqtt`,
+  `rademacher-homepilot`, `ring-doorbell`, `rokid-glasses`, `ryze-tello`, `salus-it600`,
+  `senec-home-v3`, `skybell-chime`, `skybell-doorbell`, `somfy-ble-motor`, `sony-headphones-mdr`,
+  `sony-ps4-second-screen`, `span-panel`, `starlink-dish`, `steelseries-free`, `sungrow-winet`,
+  `super73-ebike`, `tapplock`, `tesla-vehicle-ble`, `therabody-theragun`, `tplink-archer-routers`,
+  `tplink-deco`, `typhur-sync-gold`, `uplift-desk-ble`, `upright-go`, `urtopia-ebike`,
+  `viatom-o2ring`, `wd-mycloud`, `worx-landroid`, `xbloom-ble`, `yamaha-musiccast`, `yamaha-ynca`,
+  `yi-home-camera`, `zeemote-js1`, `zendure-solarflow`, `zeo-sleep-manager`, `zhsunyco-easytag-esl`,
+  `zhsunyco-wolink-esl`.
+- **More facts for 19 existing specs** from research that had not been checked against them. The
+  Lippert spec also gets back the blocks it was first published without. Its cipher constants stay out.
+  `airthings-wave-family`, `apple-airpods-pro-3-aap`, `brother-embroidery-lan`,
+  `casambi-evolution-ble`, `enphase-iqbattery-ble`, `eufymake-e1`, `fichero-d11-printer`,
+  `ikea-tradfri-gateway`, `laifen-wave-tb92`, `lippert-onecontrol-ble`, `neeo-brain`,
+  `nest-learning-thermostat-gen2-nolongerevil`, `rain-bird`, `roku-ecp`, `sengled-wifi-bulb`,
+  `somfy-tahoma-developer-mode`, `sonoff-ewelink-lan`, `tplink-kasa-smart-plug`, `tplink-tapo-klap`.
+
+- **115 devices from the research archive that had no spec.** None was tried on our hardware. Each fact is
+  graded `reported` or `hypothesis`, and each page has a "How sure are we?" section naming the weak
+  points. Uncertain commands that move, heat, unlock or erase something are not bound to a control. Some
+  specs only identify the device, because nothing more is known or the schema cannot carry the rest.
+  `ampler-ebike`, `ankuoo-neo`, `apsystems-ecu`, `asus-router`, `balboa-spa`, `beewi-bt-toys`,
+  `blackvue-dashcam`, `boogey-lights-gen1`, `boogey-lights-gen2`, `bosch-home-connect`,
+  `bowflex-c6-schwinn-ic4`, `braven-ready-speakers`, `brmesh`, `brother-scanncut`, `daly-bms`,
+  `danfoss-eco-ble`, `davis-airlink`, `davis-weatherlink-live`, `decent-espresso-de1`,
+  `delonghi-coffee-link`, `difluid-microbalance`, `difluid-r2-extract`, `drayton-wiser`,
+  `dreem-2-headband`, `ecowitt-gateways`, `epever`, `eufy-security`, `fellow-stagg-ekg`,
+  `fellow-stagg-ekg-pro`, `flightscope-mevo-gen2`, `gametel-gamepad`, `gardena-bluetooth`,
+  `garmin-varia`, `ge-cync-xlink-wifi`, `gecko-spa`, `goal-zero-alta-fridge`, `goal-zero-yeti`,
+  `goodwe-inverter`, `gopoint-bt1`, `green-throttle-atlas`, `hatch-rest`, `horizon-fitness-equipment`,
+  `hoymiles-dtu`, `icade-controllers`, `imou-camera`, `intex-spa`, `iqair-airvisual-pro`, `jk-bms`,
+  `jura-smart-connect`, `kano-4sb`, `kestrel-4500bt`, `kinetic-inride`, `lametric-time`,
+  `lascar-el-bt-2`, `lennox-icomfort`, `libratone-zipp`, `lifescan-onetouch-select-plus-flex`,
+  `linak-idasen`, `litime-bluetooth-battery`, `meater-2-plus`, `meater-probe`, `melnor-bluetooth`,
+  `metawatch-sw12`, `microsoft-band`, `mitsubishi-kumo`, `moga-controllers`, `motionblinds`,
+  `motiv-ring`, `mycoolman-mcmr-fridge`, `neeo-brain`, `nest-protect`, `neurometrix-quell`,
+  `ouya-controller`, `owlet-smart-sock-2`, `parrot-flower-power`, `parrot-minidrones`,
+  `petkit-eversweet`, `philips-sonicare`, `phin-pool-monitor`, `pit-boss-grills`, `playbulb`,
+  `polaroid-instant-cameras`, `polaroid-zip`, `qstarz-bt-q1000x`, `rain-bird`, `rainforest-eagle-200`,
+  `ray-ban-meta-gen2`, `recon-snow2-hud`, `renpho-qn-scale`, `roca-inwash-toilet`, `roli-blocks`,
+  `schlage-sense-pro`, `seplos-bms-v2`, `seplos-bms-v3`, `shelly`, `sleep-number-sleepiq`,
+  `sma-webconnect`, `somfy-mylink`, `sonos`, `sony-ericsson-liveview`, `sony-smartwatch-sw2`,
+  `sphero-classic`, `suunto-watch`, `swimmo-watch`, `tesla-wall-connector`, `trace-snow-tracker`,
+  `trackr-bravo-pixel`, `tractive-motion`, `vestaboard`, `wahoo-kickr-headwind`, `wallbox-pulsar`,
+  `wink-hub`, `withings-steel-hr`, `wowwee-mip`, `zwift-controllers`.
+
 - **Beurer BM69 / Series 800 blood pressure monitor** (`beurer-bm69-blood-pressure`): stored readings
   for both users over the standard profile, and the setup steps. Not tried on hardware.
 
@@ -702,6 +850,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   finds them as before. Entries from before the move give the old path.
 
 ### Fixed
+
+- **Re-verified the research-archive specs against their primary sources and corrected them.**
+  About a quarter carried at least one fact that would have broken a client built from them --- a
+  library UUID taken for the device's own, a sibling product's identifier, an offset off by one, a
+  command from the wrong table, or one transport claimed for every model. Corrections to specs
+  already published include `super73-ebike` (identification and firmware-update services
+  relabelled), `pure-electric-scooter` (status header byte), `ifit-fitpro` (package name and unlock
+  transform), and the restoration of facts earlier drafts had deliberately omitted against the
+  clean-room rules (`rain-bird`, `urtopia-ebike`, `worx-landroid`, `microsoft-band`,
+  `sleep-number-sleepiq` and others). Corrected, already-published specs:
+  `aiper-pool-robot`, `air-mentor-pro`, `aura-digital-frame`, `beyond-power-voltra`,
+  `cielo-mrcool-smarthvac`, `colmi-yawell-rings`, `daly-bms`, `euc-wheellog-ble`, `gecko-spa`,
+  `ifit-fitpro`, `ipixel-color-led-panel`, `jbd-xiaoxiang-bms-ble`, `linak-idasen`,
+  `logitech-harmony-hub`, `microsoft-band`, `novatek-dashcam`, `owlet-smart-sock-2`,
+  `parrot-minidrones`, `pure-electric-scooter`, `rain-bird`, `renpho-r-q002-n`,
+  `roca-inwash-toilet`, `samsung-galaxy-ring`, `sleep-number-sleepiq`, `sony-headphones-mdr`,
+  `super73-ebike`, `uplift-desk-ble`, `urtopia-ebike`, `veryfit-2-fitness-band`, `worx-landroid`,
+  `xiaomi-huami-miband`, `yi-home-camera`, `zendure-solarflow`, `zwift-controllers`.
 
 - **UREVO walking pads can be started.** The field called a workout mode is a target step count, and
   the app's plain start leaves all four targets at 0, so the command needs no input. It now has a Start

@@ -1,0 +1,305 @@
+# iFit / FitPro 1 cardio equipment (BLE) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no vendor code reproduced):
+#   - Static analysis of the iFit Android app com.ifit.wolf 3.20.17.
+#   - Public community captures of NordicTrack / ProForm machines (the
+#     qdomyos-zwift issue tracker), decoded locally. The framing, the checksum
+#     and the unlock transform were checked against them.
+#   - No machine or account was available to this project.
+
+device:
+  name: "iFit / FitPro 1 cardio equipment"
+  manufacturer: "iFIT (ICON Health & Fitness)"
+  manufacturer_status: "active"
+  aliases:
+    - "NordicTrack treadmill / bike / elliptical / rower (FitPro)"
+    - "ProForm cardio equipment (FitPro)"
+    - "FreeMotion equipment (FitPro)"
+  testing:
+    status: untested
+    notes: >
+      Not run against a machine by this project. The services, framing, command
+      bytes and register list come from the iFit app and agree with public
+      community captures of about twenty consoles. The unlock transform was
+      checked against three of those captures. Replies are packed by a bitmask
+      and split over several packets, which the format schema cannot express, so
+      no telemetry or control entity is bound. This covers FitPro "version 1";
+      a newer FitPro 2 exists and is not covered. The security
+      unlock is a keyless transform of the console's own replies; it is
+      described in protocol_details.unlock.
+  companion_apps:
+    - name: "iFit"
+      package: "com.ifit.wolf"
+      role: "primary"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.ifit.wolf"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "fitness"
+  type: "cardio-equipment"
+  notes: >
+    A family of cardio machines (treadmills, bikes, ellipticals, rowers) that
+    speak the "FitPro" BLE protocol to the iFit app. One vendor GATT service
+    carries a byte-framed command protocol: the phone writes frames to the write
+    characteristic and the machine answers on the notify characteristic. Frames
+    end in a one-byte modular sum (sum-8) of every preceding byte. The machine
+    type is encoded in the advertised name prefix (below).
+
+    A READ_WRITE_DATA command reads and writes about ninety numbered fields
+    (speed, incline, resistance, RPM, distance, workout state and more). A bitmask
+    in the request picks the fields and the reply packs their values in order.
+    The layout and the main fields are in protocol_details. The console never
+    sends data on its own; the client must poll.
+  safety_advisory:
+    severity: "warning"
+    summary: "Writing the speed or workout-mode field starts a treadmill belt; writing incline moves the deck."
+    detail: >
+      The field list in protocol_details includes speed, incline, resistance and
+      workout mode. None is offered as a command. Treat every write as advanced:
+      have a person at the machine with the safety key clipped on, start from the
+      lowest speed, and stop at once when workout mode reads 8 (safety key out).
+    acknowledge_required: false
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No vendor protocol is published; FitPro is documented only by community reverse engineering."
+
+  identification:
+    local_name_prefixes:
+      - "I_TL"
+      - "I_EB"
+      - "I_SB"
+      - "I_EL"
+      - "I_VE"
+      - "I_IT"
+      - "I_FS"
+      - "I_RW"
+    service_uuids:
+      - "00001533-1412-efde-1523-785feabcd123"
+    manufacturer_data:
+      company_id: 0x01A5
+      description: >
+        Icon Health and Fitness. After the company id: an optional 02, then CC, the
+        product code (u16 little-endian), 00, the FitPro device type (one byte),
+        DD, and a pair key (u16 little-endian).
+    notes: >
+      The machine advertises the FitPro service and a name beginning I_<type>
+      (I_TL treadmill, I_EB exercise bike, I_SB spin bike, I_EL elliptical, I_VE
+      vertical elliptical, I_IT incline trainer, I_FS FreeStrider, I_RW rower).
+      Community captures show manufacturer data under company 0x01A5 on every
+      console. Do not confuse the write characteristic 00001534-1412-… with the
+      Nordic firmware-update service 00001530-1212-… on the same device.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids:
+            - "00001533-1412-efde-1523-785feabcd123"
+          local_name:
+            match: "regex"
+            value: "^I_(TL|EB|SB|EL|VE|IT|FS|RW)"
+        verification: "reported"
+        notes: "Match the FitPro service plus an I_<type> name; derive the machine type from the prefix."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "low"
+    notes: >
+      The transport is phone-direct BLE. A VERIFY_SECURITY unlock step gates
+      every write on FitPro 1; its token derivation is in
+      protocol_details.unlock. Plain reads work before the unlock; writes are
+      refused until it succeeds.
+    methods:
+      - type: "ble_direct"
+        name: "Connect to the FitPro service"
+        role: "primary"
+        verified: false
+        basis: "The iFit app and public community captures."
+        description: "Connect, subscribe to the notify characteristic, and exchange framed commands on the write characteristic."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Scan for the FitPro service and an I_<type> name and connect."
+            actor: "client"
+          - action: "Subscribe to 00001535-1412-efde-1523-785feabcd123 for replies, then write framed commands to 00001534-1412-efde-1523-785feabcd123."
+            actor: "client"
+          - action: "Read DEVICE_INFO (0x81), SYSTEM_INFO (0x82) and VERSION_INFO (0x84). Poll fields with READ_WRITE_DATA (0x02), asking only for fields that DEVICE_INFO lists. Send VERIFY_SECURITY (0x90) first if you will write."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset procedure was recovered. The machine holds no client pairing state over this protocol."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Reconnect over BLE."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "A VERIFY_SECURITY unlock gates every write; its token derivation is in protocol_details.unlock. No stored secret is involved."
+
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: false
+    notes: >
+      No BLE bonding is required to connect. A separate application-layer
+      VERIFY_SECURITY unlock gates every write on FitPro 1; its derivation is in
+      protocol_details.unlock.
+
+services:
+  - uuid: "00001533-1412-efde-1523-785feabcd123"
+    name: "FitPro service"
+    characteristics:
+      - uuid: "00001534-1412-efde-1523-785feabcd123"
+        name: "Write (phone to machine)"
+        properties: ["write"]
+        role: "command"
+        notes: "Framed commands are written here. Framing and checksum in protocol_details."
+      - uuid: "00001535-1412-efde-1523-785feabcd123"
+        name: "Notify (machine to phone)"
+        properties: ["notify"]
+        role: "notify"
+        notes: "Replies only; the console sends nothing that was not asked for. Every message is split into 20-byte packets, see protocol_details.framing."
+
+protocol_details:
+  framing:
+    verification: "reported"
+    message: >
+      device | length | command | payload | sum-8. The length byte counts the
+      whole message including itself and the checksum. A reply is device | length |
+      command echo | status | data | sum-8.
+    wrapper: >
+      Over Bluetooth each message is prefixed with four bytes: 02 04 02 and the
+      message length when the phone sends, 01 04 02 and the length in replies.
+    packets: >
+      First write a header packet FE 02, the total length (wrapper plus message),
+      and the number of data packets plus one. Then write the data packets, 20
+      bytes each: sequence number, count of data bytes in this packet (at most
+      18), the data, zero padding. The sequence counts from 0, and the last packet
+      always uses FF instead. The number of data packets is the total length
+      divided by 18, rounded up. Replies arrive in the same form. One request at a
+      time; the app waits up to 400 ms for short ones and 1 s for the others.
+    checksum: "sum-8: the last byte equals (sum of every preceding byte of the message, without the 4-byte wrapper) mod 256."
+  device_types:
+    verification: "reported"
+    note: "First byte of a message. Send the first DEVICE_INFO to 2 (main); the reply carries the real type."
+    values: "2 main, 4 treadmill, 5 incline trainer, 6 elliptical, 7 fitness bike, 8 spin bike, 9 vertical elliptical, 19 FreeStrider, 20 rower"
+  status_codes:
+    verification: "reported"
+    values: "0 device not supported, 1 command not supported, 2 done, 3 in progress, 4 failed, 5 time left, 7 unknown failure, 8 blocked by security, 9 communication failed"
+  commands:
+    verification: "reported"
+    read_write_data: "0x02. See read_write_data_layout."
+    supported_devices: "0x80, no payload. Reply: a count, then sub-device types."
+    device_info: "0x81, no payload, sent to device 2. Offsets in the reply message: 4 software version, 5 hardware version, 6-9 serial record u32, 10-11 manufacturer u16, 12 number of bitmap bytes, 13.. bitmap of supported fields (same numbering as the fields below)."
+    system_info: "0x82, payload 00 00 00, sent to device 2. Offsets in the reply message: 7-10 model number u32, 11-14 part number u32."
+    version_info: "0x84, sent to device 2 with no payload. Captured apps send two zero bytes. Offset 4 in the reply message is the master-library version."
+    supported_commands: "0x88, no payload. Reply: a count, then command bytes."
+    verify_security: "0x90, sent to the real device type. See unlock."
+    serial_number: "0x95, no payload, sent to device 2. May be all FF; do not use it as an identity."
+    dangerous: "0x06 calibrate moves the incline. 0x38 enters the bootloader. 0x70 and 0x71 are factory tests. Do not send them."
+  read_write_data_layout:
+    verification: "reported"
+    request: >
+      A write section followed by a read section. Each section is a count of mask
+      bytes and then the mask, where field n is bit (n mod 8) of mask byte (n div
+      8). In the write section the new values follow the mask in ascending field
+      order. An empty section is the single byte 00.
+    reply: >
+      After the status byte come the values of the requested fields, in ascending
+      field order with no gaps. Values are little-endian. Ask only for fields that
+      DEVICE_INFO lists, because an unlisted field gives a reply of unknown size.
+  fields:
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Writing field 0, 1, 2, 12 or 108 can start the belt or move the deck. Writes are refused until the unlock succeeds."
+    note: "Number, meaning, size in bytes, encoding. Fields marked RO are read-only in the app."
+    list:
+      - "0 target speed, 2, u16 km/h x 100"
+      - "1 target incline, 2, s16 percent x 100"
+      - "2 resistance, 2, u16 = level x (10000 div highest level) - 1; read field 42 for the highest level"
+      - "3 power, 2, u16 W, RO"
+      - "4 current distance, 4, u32, RO (unit not established; probably metres)"
+      - "5 cadence, 2, u16 rpm, RO"
+      - "6 distance, 4, u32, RO (unit not established; probably metres)"
+      - "7 key press record, 14, RO"
+      - "8 fan speed, 1"
+      - "9 volume, 1"
+      - "10 pulse, 4: bpm, average, count, source (0 none, then hand, Polar, ANT, BLE)"
+      - "11 running time, 4, u32 s, RO"
+      - "12 workout mode, 1: 1 idle, 2 running, 3 pause, 4 results, 8 safety key out, 10 warm-up, 11 cool-down, 12 sleep, 13 resume, 14 locked"
+      - "13 calories and 21 current calories, 4, u32 x 1024 / 100000000 = kcal, RO"
+      - "15 lap time, 2, RO"
+      - "16 actual speed, 2, u16 km/h x 100, RO"
+      - "17 actual incline, 2, s16 percent x 100, RO"
+      - "26 gear, 8: byte 4 is the gear"
+      - "27 highest and 28 lowest incline, 2, s16 percent x 100, RO"
+      - "30 highest and 31 lowest speed, 2, u16 km/h x 100, RO"
+      - "36 units, 1 (1 is probably metric)"
+      - "42 highest resistance level, 1, RO"
+      - "69 motor total distance and 70 total time, 4, u32, RO"
+      - "96 start key pressed, 1, RO"
+      - "108 start requested, 1"
+      - "109 strokes (2), 110 strokes per minute (1), 111 and 112 time per 500 m now and average (2 each), rowers, RO"
+  unlock:
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Until this succeeds the console refuses every write; it is the gate in front of the speed/incline writes. Compute it from the owner's own console over its own link, with the machine clear and the safety key to hand."
+    note: >
+      The VERIFY_SECURITY (0x90) payload is 36 bytes: a 32-byte token followed
+      by a 4-byte little-endian trailer. No server or stored secret is involved;
+      the phone derives the token from three values the console itself has just
+      reported: the serial record S (DEVICE_INFO), and the model number M and part
+      number P (SYSTEM_INFO). In its own terms (not copied code): build 32 bytes
+      indexed 0..31; byte i starts as i+1. If bit i of S is clear, XOR byte i with
+      the low byte of ((i + M) * (i + 1)). Otherwise, for i < 16 XOR it with the
+      low byte of (P rotated by 16 bits, then shifted right by i), and for i >= 16
+      XOR it with the low byte of (P shifted right by i). The trailer is the
+      master-library version times eight. The app replaces part number 370357 with
+      374677 when the model is 39915, before computing the token. The reply
+      reports done (2) or failed (4); after a failure every write returns status 8
+      while reads still work. This reproduced the token that the console accepted
+      in all three community captures we checked.
+    example:
+      meaning: "Made-up inputs, not a real console."
+      serial_record: 3
+      model_number: 12345
+      part_number: 400000
+      master_library_version: 84
+      payload_hex: "0701b2f43472be08409eea3c8cda2690c82682e444a20e98f04eda2cbc0a9620a0020000"
+  test_vector:
+    meaning: "One message from a community capture, without the wrapper: to a fitness bike, write field 108 (start requested) = 1 and read nothing."
+    frame_hex: "0715020E000000000000000000000000001001003D"
+
+remaining_unknowns:
+  - "The unit of the distance fields, and the meaning of field 87, which several consoles list but the app does not name."
+  - "Whether the console enforces the safety-key state against writes."
+  - "FitPro 2, which the app uses over USB on touchscreen consoles."
+
+evidence:
+  artifacts:
+    - type: "android_app"
+      artifact: "com.ifit.wolf 3.20.17"
+      obtained_via: "apkpure"
+      description: "iFit app; services, name prefixes, framing, command bytes, field list, checksum and unlock transform."
+  open_questions:
+    - "A capture with the machine's own display in view, to settle the distance unit and check the field values against the display."
+
+helpful_urls:
+  - title: "iFit app"
+    url: "https://play.google.com/store/apps/details?id=com.ifit.wolf"
+    kind: "vendor_support"
+    description: "The companion app implementing the FitPro protocol."

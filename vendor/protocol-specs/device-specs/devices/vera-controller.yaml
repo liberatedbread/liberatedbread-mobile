@@ -1,0 +1,203 @@
+# Vera home controllers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Luup requests, Mi Casa Verde wiki, archived.
+#   - maximvelichko/pyvera at c7f78769.
+#   - Vera support pages.
+
+device:
+  name: "Vera home controllers"
+  manufacturer: "Vera Control (Ezlo Innovation)"
+  manufacturer_status: "unsupported"
+  aliases: ["VeraEdge", "VeraPlus", "VeraSecure", "VeraLite", "Vera 3", "Mi Casa Verde Vera"]
+  integration: "identify_only"
+  testing: {status: "untested", notes: "The maker described these requests and Home Assistant uses\
+      \ them. Nothing was tried here."}
+  protocol: "lan"
+  transport: "http"
+  category: "hub"
+  type: "home-automation-controller"
+  companion_apps:
+    - {name: "VeraMobile", package: "com.vera.android", role: "primary", platform: "android"}
+  notes: >-
+    Z-Wave and Zigbee controllers with UI7 or older firmware. They answer plain web requests on the
+    local network. The newer Ezlo hubs work differently and have their own page.
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - url: "https://web.archive.org/web/20210523202451/http://wiki.micasaverde.com/index.php/Luup_Requests"
+        title: "Luup requests"
+        covers: "Every request here."
+  identification:
+    default_port: 3480
+    default_scheme: "http"
+    notes: >-
+      Nothing in the research announces it on the network. Ask for sdata on port 3480 and check that
+      the answer has model and serial_number.
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "A network cable is enough for local use. The vendor's own set-up asks for an account."
+    methods:
+      - type: "wired"
+        description: "Connect it with a network cable."
+        verified: false
+        basis: "Vera support page for the VeraEdge."
+        steps:
+          - {action: "Connect it to the router with the cable, then plug in the power.", actor: "user"}
+          - {action: "Wait until the lights stay green. This can take 15 minutes.", actor: "user"}
+          - {action: "Look up its address in the router.", actor: "user"}
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: >-
+        Everything goes back to the factory settings. Z-Wave devices have to be removed first or reset
+        one by one.
+      procedures:
+        - name: "VeraPlus and VeraSecure"
+          verified: false
+          basis: "Vera support page."
+          steps:
+            - {action: "Press the reset button 6 times within 6 seconds.", actor: "user"}
+        - name: "VeraEdge"
+          verified: false
+          basis: "Vera support page."
+          steps:
+            - {action: "Hold the reset button for more than 20 seconds.", actor: "user"}
+        - name: "From the dashboard"
+          verified: false
+          basis: "Vera support page."
+          steps:
+            - {action: "Choose Settings, Backup, Restore Factory Defaults.", actor: "user"}
+        - name: "Network settings only"
+          verified: false
+          basis: "Vera support page."
+          steps:
+            - {action: "VeraPlus and VeraSecure: press the reset button 3 times within 6 seconds. VeraEdge: hold it for 5 to 10 seconds.", actor: "user", expect: "Only the network settings are cleared. Devices and scenes stay."}
+    credentials: {stored_on_device: ["Account link", "Wi-Fi details", "Z-Wave keys"], issued_to_client: [],
+      wifi_passphrase_protection: "unknown"}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not recorded. Probably\
+        \ by running the setup again."}
+  pairing:
+    enter_pairing_mode: {required: false}
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    notes: >-
+      The local port asks for no password. Anyone on the network can control the house, door locks
+      included. Never open it to the internet.
+
+commands:
+  get_summary:
+    description: "Short list of devices, scenes and rooms with their state. JSON."
+    transport: "http"
+    method: "GET"
+    path: "/data_request?id=sdata&output_format=json"
+    verification: "reported"
+  get_everything:
+    description: "All variables of all devices. JSON."
+    transport: "http"
+    method: "GET"
+    path: "/data_request?id=user_data&output_format=json"
+    verification: "reported"
+  get_status:
+    description: "Status of all devices. JSON."
+    transport: "http"
+    method: "GET"
+    path: "/data_request?id=status&output_format=json"
+    verification: "reported"
+  wait_for_change:
+    description: "Answers when something changed or the time is over."
+    transport: "http"
+    method: "GET"
+    path: "/data_request?id=lu_sdata&loadtime={loadtime}&dataversion={dataversion}&timeout=60&minimumdelay=2000"
+    parameters:
+      loadtime: {type: "integer", min: 0, description: "loadtime of the last answer, or 0."}
+      dataversion: {type: "integer", min: 0, description: "dataversion of the last answer, or 0."}
+    verification: "reported"
+  set_switch:
+    description: "Turn a switch on or off."
+    transport: "http"
+    method: "GET"
+    path: >-
+      /data_request?id=lu_action&output_format=json&DeviceNum={device}&serviceId=urn:upnp-org:serviceId:SwitchPower1&action=SetTarget&newTargetValue={on}
+    parameters:
+      device: {type: "integer", min: 1, description: "Device number from the summary."}
+      "on": {type: "integer", enum: [0, 1]}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "The number decides what gets switched. It may be a heater or a pump."
+  set_dimmer:
+    description: "Set a lamp's brightness."
+    transport: "http"
+    method: "GET"
+    path: >-
+      /data_request?id=lu_action&output_format=json&DeviceNum={device}&serviceId=urn:upnp-org:serviceId:Dimming1&action=SetLoadLevelTarget&newLoadlevelTarget={level}
+    parameters:
+      device: {type: "integer", min: 1, description: "Device number from the summary."}
+      level: {type: "integer", min: 0, max: 100}
+    verification: "reported"
+  set_lock:
+    description: "Lock or unlock a door."
+    transport: "http"
+    method: "GET"
+    path: >-
+      /data_request?id=lu_action&output_format=json&DeviceNum={device}&serviceId=urn:micasaverde-com:serviceId:DoorLock1&action=SetTarget&newTargetValue={locked}
+    parameters:
+      device: {type: "integer", min: 1, description: "Device number from the summary."}
+      locked: {type: "integer", enum: [0, 1], description: "1 locks, 0 unlocks."}
+    advanced: true
+    advanced_reason: "0 unlocks a door."
+    verification: "reported"
+  run_scene:
+    description: "Run a scene."
+    transport: "http"
+    method: "GET"
+    path: >-
+      /data_request?id=lu_action&serviceId=urn:micasaverde-com:serviceId:HomeAutomationGateway1&action=RunScene&SceneNum={scene}
+    parameters:
+      scene: {type: "integer", min: 1, description: "Scene number from the summary."}
+    advanced: true
+    advanced_reason: "A scene can do anything the owner has put in it, such as opening a door."
+    verification: "reported"
+
+http_endpoints:
+  - method: "GET"
+    path: "/data_request?id=sdata"
+    name: "Summary"
+    description: >-
+      JSON with devices, scenes, rooms, categories, model, serial_number, version, loadtime and dataversion.
+  - {method: "GET", path: "/data_request?id=alive", name: "Alive", description: "Answers OK when the\
+      \ engine runs."}
+
+local_access: {status: "native", internet_block_safe: true, summary: "Local requests need no account\
+    \ and no internet."}
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "maximvelichko/pyvera at c7f78769"
+      url: "https://github.com/maximvelichko/pyvera"
+      description: "Requests, used by Home Assistant."
+    - type: "vendor_documentation"
+      artifact: "Luup requests, Mi Casa Verde wiki"
+      url: "https://web.archive.org/web/20210523202451/http://wiki.micasaverde.com/index.php/Luup_Requests"
+      description: "The maker's own description."
+  open_questions: ["How a controller can be found on the network without its address."]
+
+helpful_urls:
+  - title: "Luup requests"
+    url: "https://web.archive.org/web/20210523202451/http://wiki.micasaverde.com/index.php/Luup_Requests"
+    kind: "vendor_support"
+    description: "The maker's list of requests, archived."
+  - title: "How to reset a Vera controller"
+    url: >-
+      https://support.getvera.com/hc/en-us/articles/360021753234-How-do-you-Factory-Reset-a-Vera-controller
+    kind: "vendor_support"
+    description: "Button presses for each model."
+
+remaining_unknowns: ["How to find a controller without its address."]

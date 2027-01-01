@@ -1,0 +1,331 @@
+# Seplos BMS 3.0 BLE device spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Scope: Seplos BMS 3.0 (V3). The older BPxx boards are in seplos-bms-v2.yaml.
+# Source: patman15/aiobmsble and its sample replies.
+
+device:
+  name: "Seplos BMS 3.0 (V3)"
+  manufacturer: "Seplos"
+  manufacturer_status: "active"
+  aliases: ["Seplos V3", "Seplos BMS 3.0 Type A", "Seplos BMS 3.0 Type B", "Seplos BMS 3.0 Type C", "B-48100", "B-48200"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/patman15/aiobmsble"
+    license: "Apache-2.0"
+    notes: "Seplos does not publish the Bluetooth protocol. Its app and manual downloads now need a login."
+  testing:
+    status: untested
+    notes: "Not run on our hardware. One open client reads these packs; its tests hold sample replies. Seplos product pages promise Bluetooth monitoring for the 100, 150 and 200 A boards but do not say which protocol each uses."
+  protocol: "ble"
+  category: "energy"
+  type: "battery-bms"
+  notes: "Plain Modbus RTU in Bluetooth packets. Function 4 reads registers and function 1 reads coils. Address 0 is the whole system and 1 to 16 are the packs. Replies must be joined: the third byte gives the data length. 32-bit system values have their low word first. Temperatures are tenths of a kelvin. No write is known."
+  identification:
+    notes: "Advertised names are SPxxB, SP1xxB, XZHX or CSY, each followed by more text. The client also accepts any name starting ST, which is too broad to use here. Service fff0 is generic, and PACE boards use it with different framing. Confirm with a Modbus reply that has a good CRC."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "regex", value: "^(SP1?..B|XZHX|CSY)"}
+        verification: "reported"
+        confidence: "low"
+        notes: "Low confidence. The names come from one client's list. Check with read_system before use."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to provision."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect without pairing, subscribe, then read."
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Connect and enable notifications on fff1.", actor: "client"}
+          - {action: "Write read_system to fff2. It gives the number of packs.", actor: "client", expect: "00 04 34 and 52 data bytes."}
+          - {action: "Read each pack by its number.", actor: "client"}
+        timing:
+          poll_interval_s: "10-30"
+          notes: "A cautious value. No tested limit is recorded."
+    factory_reset:
+      applicable: "unknown"
+      confidence: low
+      effect: "Not known."
+      description: "No reset command was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership. A new client just connects."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "None are used by this interface."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: >
+      The open clients connect and read without bonding.
+
+services:
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: "Seplos V3 Modbus bridge"
+    notes: "A generic UUID. Not proof of a Seplos pack."
+    initialization:
+      - characteristic: "0000fff1-0000-1000-8000-00805f9b34fb"
+        subscribe: true
+        notes: "Subscribe first."
+      - characteristic: "0000fff2-0000-1000-8000-00805f9b34fb"
+        write: [0x00, 0x04, 0x20, 0x00, 0x00, 0x1a, 0x7b, 0xd0]
+        notes: "First read."
+    characteristics:
+      - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
+        name: "Replies"
+        properties: ["read", "notify"]
+        role: "notify"
+        notes: "A reply spans several notifications. System totals and pack cells both hold 52 data bytes: tell them apart by the address byte. An error reply has bit 7 set in byte 1."
+        format_match: {offset: 2, value: 34, notes: "Pack live data is the only known reply with 34 data bytes. Other replies use payload_formats."}
+        format:
+          - {offset: 0, length: 1, name: "pack_address", type: "uint8", role: "framing", notes: "1 to 16. 0 is the whole system."}
+          - {offset: 1, length: 1, name: "function", type: "uint8", role: "framing"}
+          - {offset: 2, length: 1, name: "byte_count", type: "uint8", role: "framing", notes: "34 for this block."}
+          - {offset: 3, length: 2, name: "pack_voltage", type: "uint16", endianness: "big", scale: 0.01, unit: "V", device_class: "voltage"}
+          - {offset: 5, length: 2, name: "current", type: "int16", endianness: "big", scale: 0.01, unit: "A", device_class: "current", notes: "Negative = discharging."}
+          - {offset: 7, length: 2, name: "remaining_capacity", type: "uint16", endianness: "big", scale: 0.01, unit: "Ah"}
+          - {offset: 9, length: 2, name: "full_capacity", type: "uint16", endianness: "big", scale: 0.01, unit: "Ah"}
+          - {offset: 11, length: 2, name: "total_discharged", type: "uint16", endianness: "big", notes: "Probably total discharged capacity. Unit not known."}
+          - {offset: 13, length: 2, name: "state_of_charge", type: "uint16", endianness: "big", scale: 0.1, unit: "%", device_class: "battery"}
+          - {offset: 15, length: 2, name: "state_of_health", type: "uint16", endianness: "big", scale: 0.1, unit: "%"}
+          - {offset: 17, length: 2, name: "cycle_count", type: "uint16", endianness: "big"}
+          - {offset: 19, length: 2, name: "average_cell_voltage", type: "uint16", endianness: "big", scale: 0.001, unit: "V", device_class: "voltage", notes: "Probably. Inferred from the sample reply, where it fits the cell block."}
+          - {offset: 21, length: 2, name: "average_temperature", type: "uint16", endianness: "big", scale: 0.1, value_offset: -273.1, unit: "C", device_class: "temperature", notes: "Probably. Inferred from the sample reply, where it fits the cell block."}
+          - {offset: 23, length: 2, name: "highest_cell_voltage", type: "uint16", endianness: "big", scale: 0.001, unit: "V", device_class: "voltage", notes: "Probably. Inferred from the sample reply, where it fits the cell block."}
+          - {offset: 25, length: 2, name: "lowest_cell_voltage", type: "uint16", endianness: "big", scale: 0.001, unit: "V", device_class: "voltage", notes: "Probably. Inferred from the sample reply, where it fits the cell block."}
+          - {offset: 27, length: 2, name: "highest_temperature", type: "uint16", endianness: "big", scale: 0.1, value_offset: -273.1, unit: "C", device_class: "temperature", notes: "Probably. Inferred from the sample reply, where it fits the cell block."}
+          - {offset: 29, length: 2, name: "lowest_temperature", type: "uint16", endianness: "big", scale: 0.1, value_offset: -273.1, unit: "C", device_class: "temperature", notes: "Probably. Inferred from the sample reply, where it fits the cell block."}
+          - {offset: 31, length: 2, name: "unidentified_value", type: "uint16", endianness: "big", notes: "Zero in the sample. Meaning not known."}
+          - {offset: 33, length: 2, name: "max_discharge_current", type: "uint16", endianness: "big", notes: "Probably amps: 180 in the sample."}
+          - {offset: 35, length: 2, name: "max_charge_current", type: "uint16", endianness: "big", notes: "Probably amps: 180 in the sample."}
+          - {offset: 37, length: 2, name: "crc", type: "uint16", endianness: "little", role: "framing", notes: "CRC-16/MODBUS, low byte first."}
+      - uuid: "0000fff2-0000-1000-8000-00805f9b34fb"
+        name: "Requests"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        commands:
+          read_system:
+            description: "System totals, registers 0x2000-0x2019. Layout: payload_formats.System."
+            verification: "reported"
+            value: [0x00, 0x04, 0x20, 0x00, 0x00, 0x1a, 0x7b, 0xd0]
+          read_system_extremes:
+            description: "System highs and lows, registers 0x2100-0x2115. Layout: payload_formats.SystemExtremes."
+            verification: "reported"
+            value: [0x00, 0x04, 0x21, 0x00, 0x00, 0x16, 0x7a, 0x29]
+          read_system_status:
+            description: "Switches and alarms: 80 coils from 0x2200. Layout: payload_formats.SystemStatus."
+            verification: "reported"
+            value: [0x00, 0x01, 0x22, 0x00, 0x00, 0x50, 0x37, 0x9f]
+          read_limits_1:
+            description: "Protection limits, registers 0x1300-0x1334. Layout: payload_formats.Limits."
+            verification: "reported"
+            value: [0x00, 0x04, 0x13, 0x00, 0x00, 0x35, 0x35, 0x48]
+          read_limits_2:
+            description: "Protection limits, registers 0x1335-0x1369."
+            verification: "reported"
+            value: [0x00, 0x04, 0x13, 0x35, 0x00, 0x35, 0x25, 0x46]
+          read_pack_1:
+            description: "Live data for pack 1, registers 0x1000-0x1010. Decoded by the format on fff1."
+            verification: "reported"
+            value: [0x01, 0x04, 0x10, 0x00, 0x00, 0x11, 0x34, 0xc6]
+          read_pack_1_cells:
+            description: "Cells and temperatures for pack 1, registers 0x1100-0x1119. Layout: payload_formats.PackCells."
+            verification: "reported"
+            value: [0x01, 0x04, 0x11, 0x00, 0x00, 0x1a, 0x74, 0xfd]
+          read_pack:
+            description: "Live data for any pack. The reply has the same layout as read_pack_1."
+            verification: "reported"
+            template: ["{pack}", 0x04, 0x10, 0x00, 0x00, 0x11, "{crc}"]
+            parameters:
+              pack: {type: "uint8", min: 1, max: 16, description: "Pack number."}
+              crc: {type: "uint16", endianness: "little", auto: "crc16_modbus", checksum_start: 0}
+          read_pack_cells:
+            description: "Cells and temperatures for any pack."
+            verification: "reported"
+            template: ["{pack}", 0x04, 0x11, 0x00, 0x00, 0x1a, "{crc}"]
+            parameters:
+              pack: {type: "uint8", min: 1, max: 16, description: "Pack number."}
+              crc: {type: "uint16", endianness: "little", auto: "crc16_modbus", checksum_start: 0}
+
+payload_formats:
+  System:
+    description: "Reply to read_system. Offsets count from the address byte."
+    fields:
+      - {name: "system_voltage", offset: 3, length: 4, type: "bytes", description: "Four bytes, low word first, high byte first in each word. Times 0.01 V."}
+      - {name: "system_current", offset: 7, length: 4, type: "bytes", description: "Four bytes, low word first, high byte first in each word. Signed. Times 0.1 A. Negative = discharging."}
+      - {name: "remaining_capacity", offset: 11, length: 4, type: "bytes", description: "Four bytes, low word first, high byte first in each word. Times 0.01 Ah."}
+      - {name: "full_capacity", offset: 15, length: 4, type: "bytes", description: "Probably. Four bytes, low word first, high byte first in each word. Times 0.01 Ah."}
+      - {name: "rated_capacity", offset: 23, length: 4, type: "bytes", description: "Four bytes, low word first, high byte first in each word. Times 0.01 Ah."}
+      - {name: "pack_count", offset: 47, length: 2, type: "uint16", endianness: "big"}
+      - {name: "cycle_count", offset: 49, length: 2, type: "uint16", endianness: "big"}
+      - {name: "state_of_charge", offset: 51, length: 2, type: "uint16", endianness: "big", scale: 0.1, unit: "%"}
+      - {name: "state_of_health", offset: 53, length: 2, type: "uint16", endianness: "big", scale: 0.1, unit: "%"}
+
+  SystemExtremes:
+    description: "Reply to read_system_extremes. The client reads it but decodes nothing from it."
+    fields:
+      - {name: "highest_cell_voltage", offset: 3, length: 2, type: "uint16", endianness: "big", scale: 0.001, unit: "V", description: "Probably. Read from the sample values only."}
+      - {name: "lowest_cell_voltage", offset: 5, length: 2, type: "uint16", endianness: "big", scale: 0.001, unit: "V", description: "Probably. Read from the sample values only."}
+
+  SystemStatus:
+    description: "Reply to read_system_status."
+    fields:
+      - {name: "alarm_bits", offset: 4, length: 9, type: "bytes", description: "Alarm bits mixed with normal states. One client masks with FF FF 00 FF 00 FF 00 00 FF and calls any other set bit a problem. Bit names are not recorded."}
+      - {name: "switches", offset: 10, length: 1, type: "uint8", description: "Bit 0 discharge MOSFET, 1 charge MOSFET, 2 current limiter, 3 heater."}
+
+  PackCells:
+    description: "Reply to read_pack_1_cells."
+    fields:
+      - {name: "cell_1_voltage", offset: 3, length: 2, type: "uint16", endianness: "big", scale: 0.001, unit: "V", description: "16 cells, every 2 bytes."}
+      - {name: "temperature_1", offset: 35, length: 2, type: "uint16", endianness: "big", scale: 0.1, value_offset: -273.1, unit: "C", description: "Four cell sensors, every 2 bytes. Four spare slots follow."}
+      - {name: "ambient_temperature", offset: 51, length: 2, type: "uint16", endianness: "big", scale: 0.1, value_offset: -273.1, unit: "C"}
+      - {name: "mosfet_temperature", offset: 53, length: 2, type: "uint16", endianness: "big", scale: 0.1, value_offset: -273.1, unit: "C"}
+
+  Limits:
+    description: "Reply to read_limits_1."
+    fields:
+      - {name: "pack_overvoltage_release", offset: 11, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "V", description: "Register 0x1304."}
+      - {name: "pack_overvoltage", offset: 13, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "V", description: "Register 0x1305."}
+      - {name: "pack_undervoltage_release", offset: 19, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "V", description: "Register 0x1308."}
+      - {name: "pack_undervoltage", offset: 21, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "V", description: "Register 0x1309."}
+      - {name: "cell_overvoltage_release", offset: 27, length: 2, type: "uint16", endianness: "big", scale: 0.001, unit: "V", description: "Register 0x130C."}
+      - {name: "cell_overvoltage", offset: 29, length: 2, type: "uint16", endianness: "big", scale: 0.001, unit: "V", description: "Register 0x130D."}
+      - {name: "cell_undervoltage_release", offset: 35, length: 2, type: "uint16", endianness: "big", scale: 0.001, unit: "V", description: "Register 0x1310."}
+      - {name: "cell_undervoltage", offset: 37, length: 2, type: "uint16", endianness: "big", scale: 0.001, unit: "V", description: "Register 0x1311."}
+      - {name: "charge_overcurrent_release", offset: 45, length: 2, type: "uint16", endianness: "big", scale: 1, unit: "A", description: "Register 0x1315."}
+      - {name: "charge_overcurrent", offset: 49, length: 2, type: "uint16", endianness: "big", scale: 1, unit: "A", description: "Register 0x1317."}
+      - {name: "charge_overcurrent_delay", offset: 51, length: 2, type: "uint16", endianness: "big", scale: 0.1, unit: "s", description: "Register 0x1318."}
+      - {name: "discharge_overcurrent", offset: 61, length: 2, type: "int16", endianness: "big", scale: 1, unit: "A", description: "Register 0x131D. Negative."}
+      - {name: "discharge_overcurrent_delay", offset: 63, length: 2, type: "uint16", endianness: "big", scale: 0.1, unit: "s", description: "Register 0x131E."}
+      - {name: "charge_overtemperature_release", offset: 101, length: 2, type: "uint16", endianness: "big", scale: 0.1, unit: "C", value_offset: -273.1, description: "Register 0x1331."}
+      - {name: "charge_overtemperature", offset: 103, length: 2, type: "uint16", endianness: "big", scale: 0.1, unit: "C", value_offset: -273.1, description: "Register 0x1332."}
+
+  TemperatureLimits:
+    description: "Reply to read_limits_2."
+    fields:
+      - {name: "charge_undertemperature_release", offset: 3, length: 2, type: "uint16", endianness: "big", scale: 0.1, unit: "C", value_offset: -273.1, description: "Register 0x1335."}
+      - {name: "charge_undertemperature", offset: 5, length: 2, type: "uint16", endianness: "big", scale: 0.1, unit: "C", value_offset: -273.1, description: "Register 0x1336."}
+      - {name: "discharge_overtemperature_release", offset: 11, length: 2, type: "uint16", endianness: "big", scale: 0.1, unit: "C", value_offset: -273.1, description: "Register 0x1339."}
+      - {name: "discharge_overtemperature", offset: 13, length: 2, type: "uint16", endianness: "big", scale: 0.1, unit: "C", value_offset: -273.1, description: "Register 0x133A."}
+      - {name: "discharge_undertemperature_release", offset: 19, length: 2, type: "uint16", endianness: "big", scale: 0.1, unit: "C", value_offset: -273.1, description: "Register 0x133D."}
+      - {name: "discharge_undertemperature", offset: 21, length: 2, type: "uint16", endianness: "big", scale: 0.1, unit: "C", value_offset: -273.1, description: "Register 0x133E."}
+      - {name: "mosfet_overtemperature_release", offset: 43, length: 2, type: "uint16", endianness: "big", scale: 0.1, unit: "C", value_offset: -273.1, description: "Register 0x1349."}
+      - {name: "mosfet_overtemperature", offset: 45, length: 2, type: "uint16", endianness: "big", scale: 0.1, unit: "C", value_offset: -273.1, description: "Register 0x134A."}
+
+protocol_details:
+  test_vectors:
+    requests:
+      - {command: "read_system", hex: "00 04 20 00 00 1a 7b d0"}
+      - {command: "read_pack_1", hex: "01 04 10 00 00 11 34 c6"}
+    live_data:
+      source: "aiobmsble test data, pack 1, discharging"
+      hex: "01 04 22 14 72 fd 30 34 64 6d 60 00 d5 01 df 03 e7 00 09 0c c7 0b 9f 0c c8 0c c6 0b a5 0b 99 00 00 00 b4 00 b4 6f f3"
+      decodes_to: {pack_voltage: 52.34, current: -7.2, remaining_capacity: 134.12, full_capacity: 280.0, state_of_charge: 47.9, state_of_health: 99.9, cycle_count: 9}
+
+entities:
+  - platform: "sensor"
+    name: "Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.01
+    state_characteristic: "0000fff1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "pack_voltage"
+    commands:
+      poll: "read_pack_1"
+    notes: "Pack 1."
+  - platform: "sensor"
+    name: "Current"
+    device_class: "current"
+    unit: "A"
+    precision: 0.01
+    state_characteristic: "0000fff1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "current"
+    commands:
+      poll: "read_pack_1"
+    notes: "Pack 1."
+  - platform: "sensor"
+    name: "State of Charge"
+    device_class: "battery"
+    unit: "%"
+    precision: 0.1
+    state_characteristic: "0000fff1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "state_of_charge"
+    commands:
+      poll: "read_pack_1"
+    notes: "Pack 1."
+  - platform: "sensor"
+    name: "State of Health"
+    unit: "%"
+    precision: 0.1
+    state_characteristic: "0000fff1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "state_of_health"
+    commands:
+      poll: "read_pack_1"
+    notes: "Pack 1."
+  - platform: "sensor"
+    name: "Remaining Capacity"
+    unit: "Ah"
+    precision: 0.01
+    state_characteristic: "0000fff1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "remaining_capacity"
+    commands:
+      poll: "read_pack_1"
+    notes: "Pack 1."
+  - platform: "sensor"
+    name: "Full Capacity"
+    unit: "Ah"
+    state_characteristic: "0000fff1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "full_capacity"
+    commands:
+      poll: "read_pack_1"
+    notes: "Pack 1."
+  - platform: "sensor"
+    name: "Cycle Count"
+    state_characteristic: "0000fff1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cycle_count"
+    commands:
+      poll: "read_pack_1"
+    notes: "Pack 1."
+
+evidence:
+  open_questions:
+    - "Names of the alarm bits in the status block."
+    - "Does every BMS 3.0 type use this register map?"
+remaining_unknowns:
+  - "Whether any write works over Bluetooth."
+  - "Most of the system extremes block."
+
+helpful_urls:
+  - title: "patman15/aiobmsble"
+    url: "https://github.com/patman15/aiobmsble"
+    description: "Python client for both generations, with sample replies in its tests."
+  - title: "Seplos 48 V 100 A BMS 3.0 Type A"
+    url: "https://seplos.com/seplos-48v-100a-bms-3-a.html"
+    description: "Product page. States Bluetooth monitoring."

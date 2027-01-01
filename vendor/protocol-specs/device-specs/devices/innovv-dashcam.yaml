@@ -1,0 +1,194 @@
+# INNOVV motorcycle dashcams — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - INNOVV Android app 1.0.40, static reading
+#   - INNOVV K7 manual, for the Wi-Fi name
+
+device:
+  name: "INNOVV motorcycle dashcams"
+  manufacturer: "INNOVV"
+  manufacturer_status: "active"
+  aliases: ["INNOVV K7", "K6", "K5", "K3", "K2", "N3", "N2", "N1", "H5", "RC6"]
+  testing:
+    status: "untested"
+    notes: "Read in the INNOVV app. Nothing was sent to a device."
+  protocol: "wifi"
+  transport: "http"
+  category: "camera"
+  type: "dashcam"
+  notes: >-
+    Dashcams for motorcycles with their own Wi-Fi. There are two kinds. One has the Novatek web interface
+    at 192.168.1.254, described in full in novatek-dashcam. The other has an Allwinner chip and answers
+    at 192.168.10.1 port 8082 with the same kind of request.
+  openness: {status: "undocumented", reverse_engineered: true}
+  identification:
+    ssid_prefix: "INNOVV_"
+    default_port: 80
+    default_scheme: "http"
+    notes: >-
+      The camera is the access point. Try 192.168.1.254 first, then 192.168.10.1 port 8082. The manual
+      gives INNOVV_K7_ for the K7.
+  companion_apps:
+    - {name: "INNOVV", package: "cn.rxt.case.innovv", platform: "android"}
+  discovery:
+    none: "Look for the INNOVV_ Wi-Fi. The camera is then the gateway."
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "none"
+        name: "Join the camera's Wi-Fi"
+        verified: false
+        description: "No account is needed."
+        steps:
+          - action: >-
+              Park the bike. Turn the camera on and join its INNOVV_ Wi-Fi. The password is in the manual.
+            actor: "user"
+          - action: >-
+              Send heartbeat to 192.168.1.254. If there is no answer, send allwinner_check to 192.168.10.1
+              port 8082.
+            actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Back to the factory settings, with the Wi-Fi password of the manual."
+      procedures:
+        - name: "K7, button on the remote"
+          verified: false
+          basis: "Manual of the INNOVV K7."
+          hold_seconds: 10
+          steps:
+            - {action: "Hold the function button on the remote for 10 seconds.", actor: "user"}
+            - {action: "Join the camera's Wi-Fi again with the default password.", actor: "user"}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi password"]
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode: {required: false}
+    notes: "The Wi-Fi password is the only check."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "The camera makes its own Wi-Fi. No internet is needed."
+
+http_endpoints:
+  - method: "GET"
+    path: "/?custom=1&cmd=3016"
+    name: "Heartbeat"
+    description: "Check that the camera answers."
+  - method: "GET"
+    path: "/?custom=1&cmd=3015"
+    name: "List files"
+    description: "List the recordings."
+  - method: "GET"
+    path: "/?custom=1&cmd=3012"
+    name: "Get system information"
+    description: "Read model and firmware."
+  - method: "GET"
+    path: "/?custom=1&cmd=3014"
+    name: "Get settings"
+    description: "Read all settings."
+  - method: "GET"
+    path: "/?custom=1&cmd=2019"
+    name: "Get live address"
+    description: "Read the live view address."
+  - method: "GET"
+    path: "/api/getdeviceinfo/?custom=1&cmd=2001"
+    name: "Allwinner check"
+    description: "Check a camera of the second kind. The app sends it to port 8082."
+
+commands:
+  heartbeat:
+    description: "Check that the camera answers."
+    transport: "http"
+    method: "GET"
+    path: "/?custom=1&cmd=3016"
+    verification: "reported"
+  list_files:
+    description: "List the recordings."
+    transport: "http"
+    method: "GET"
+    path: "/?custom=1&cmd=3015"
+    verification: "reported"
+  get_system_information:
+    description: "Read model and firmware."
+    transport: "http"
+    method: "GET"
+    path: "/?custom=1&cmd=3012"
+    verification: "reported"
+  get_settings:
+    description: "Read all settings."
+    transport: "http"
+    method: "GET"
+    path: "/?custom=1&cmd=3014"
+    verification: "reported"
+  get_live_address:
+    description: "Read the live view address."
+    transport: "http"
+    method: "GET"
+    path: "/?custom=1&cmd=2019"
+    verification: "reported"
+  allwinner_check:
+    description: "Check a camera of the second kind. The app sends it to port 8082."
+    transport: "http"
+    method: "GET"
+    path: "/api/getdeviceinfo/?custom=1&cmd=2001"
+    verification: "reported"
+
+camera:
+  streams:
+    - name: "Novatek kind"
+      transport: "rtsp"
+      url_template: "rtsp://{address}:554/xxx.mp4"
+      default_port: 554
+      served_by: "device"
+      notes: "The name xxx.mp4 is meant literally."
+    - name: "Allwinner kind, channel 1"
+      transport: "rtsp"
+      url_template: "rtsp://{address}:8554/ch01"
+      default_port: 8554
+      served_by: "device"
+      notes: "Probably the front camera."
+    - name: "Allwinner kind, channel 13"
+      transport: "rtsp"
+      url_template: "rtsp://{address}:8554/ch13"
+      default_port: 8554
+      served_by: "device"
+      notes: "Probably the rear camera or both."
+
+protocol_details:
+  more: >-
+    The Novatek kind also has port 8192 for thumbnails or video. See novatek-dashcam for the reply format
+    and more command numbers.
+
+evidence:
+  artifacts:
+    - type: "apk"
+      artifact: "cn.rxt.case.innovv 1.0.40"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. Not redistributed."
+  open_questions: ["Which models are of which kind?"]
+
+remaining_unknowns: ["File list of the Allwinner kind.", "What ch01 and ch13 show."]
+
+helpful_urls:
+  - title: "INNOVV K7"
+    url: "https://innovv.com/products/innovv-k7-dashcam"
+    kind: "vendor_support"
+    description: "Product page."
+  - title: "INNOVV K7 manual"
+    url: >-
+      https://cdn.shopify.com/s/files/1/0636/9656/8528/files/K7_User_Manual.pdf?v=1791884978
+    kind: "manual"
+    description: "Manual of the INNOVV K7."

@@ -1,0 +1,358 @@
+# Somfy myLink RTS Wi-Fi bridge — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+
+device:
+  name: "Somfy myLink RTS Wi-Fi bridge"
+  manufacturer: "Somfy"
+  manufacturer_status: "unsupported"
+  testing:
+    status: untested
+    notes: >
+      Not run against hardware by this project. The JSON interface comes from
+      an open-source client that people use, and was checked only against a
+      fake server. The binary protocol was read from the vendor app and has
+      never been replayed.
+  protocol: "wifi"
+  category: "hub"
+  transport: "tcp"
+  aliases: ["Somfy myLink 1811403", "Somfy myLink 1871525", "Simu LiveIn"]
+  notes: >
+    A plug-in bridge that turns Wi-Fi commands into Somfy RTS radio commands at
+    433.42 MHz for blinds, shades, awnings and screens. Somfy calls it
+    obsolete and points owners to TaHoma. There are two local ways in. The
+    easy one is the Synergy interface: JSON over TCP 44100, authorised by a
+    System ID the owner sets in the app. The other is the app's own binary
+    protocol on port 44040.
+    RTS is one-way. The bridge cannot tell you where a blind is or whether it
+    moved.
+  safety_advisory:
+    severity: "warning"
+    summary: "Moves motors without knowing their position."
+    detail: >
+      The motors send nothing back. A command can move an awning in high wind
+      or close a shade on something. Make sure someone can see the whole path,
+      and keep stop within reach.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/bendews/somfy-mylink-synergy"
+  companion_apps:
+    - name: "Somfy myLink"
+      package: "com.windriver.somfy"
+      role: "primary"
+      platform: "android"
+
+  identification:
+    default_port: 44100
+    lan_protocols: ["somfy-mylink-beacon"]
+    notes: "No mDNS or SSDP record is known. Listen for the beacon on UDP 55050, or use the address from the router."
+
+  variants:
+    - model: "myLink, current"
+      notes: "Spec sheet from May 2020: SKU 1811403, 16 channels, 2.4 and 5 GHz, FCC ID DWNMYLINK, device IDs start with CC. An installer guide from 2017 says 5 channels for this revision too."
+    - model: "myLink, legacy"
+      notes: "5 channels, 2.4 GHz, FCC ID DWNWRTSI, device IDs start with AAAA, LED and setup button on the right side. Sources give its SKU as 1811403 or 1811264."
+    - model: "Simu LiveIn"
+      notes: "A related bridge in the same app, 25 channels. It packs the binary move command differently."
+
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          listen_port: 55050
+          port: 55050
+          multicast_address: "224.0.0.251"
+          passive_ok: true
+          response_format: "binary"
+        notes: "Only listen. Nothing is sent. The beacon layout is in protocol_details.beacon."
+    identity:
+      stable_keys: ["device_id"]
+      display: "device_id"
+    static_ip_required: true
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Set up with the vendor app. No account is needed for local use."
+    methods:
+      - type: "softap_udp"
+        name: "myLink app setup"
+        role: "primary"
+        verified: false
+        description: "The app joins the bridge's own network and writes the Wi-Fi details with binary command 4."
+        softap:
+          gateway_ip: "192.168.1.1"
+          port: 44040
+        issues_credentials:
+          system_id:
+            user_entered: true
+            notes: "Open the app's menu, choose Integration and set a System ID. The Integration Report then shows it. The JSON interface needs it."
+        steps:
+          - action: "Plug in the bridge and press the setup button until the light is solid red."
+            actor: "user"
+            expect: "The bridge opens its own Wi-Fi network."
+          - action: "Follow the app to choose the home Wi-Fi network."
+            actor: "user"
+            expect: "The light turns solid green."
+          - action: "In the app, pair each channel with its motor, using the motor's own remote."
+            actor: "user"
+          - action: "In the app menu, open Integration and set a System ID."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "Probably clears Wi-Fi, channels and the System ID. The motors keep their own pairing."
+      description: "The FCC manual says an amber light means factory reset mode. We have no full button sequence."
+      procedures:
+        - name: "Setup button (unconfirmed)"
+          verified: false
+          basis: "FCC manual for the bridge. It names the amber light but the steps we hold are incomplete."
+          power_state: "on"
+          steps:
+            - action: "Probably: hold the setup button until the light turns amber, then let go. Ask Somfy for the exact steps for your revision."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Run the setup button steps again. We have not checked that channels survive."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Wi-Fi credentials", "System ID", "4-digit PIN", "Channels, scenes and schedules"]
+      issued_to_client: ["system_id"]
+      notes: "The binary protocol hides data with one XOR byte, which protects nothing."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    pin:
+      source: "user_chosen"
+      notes: "The binary protocol wants a 4-digit PIN. The JSON interface wants the System ID instead."
+    enter_pairing_mode:
+      required: false
+    unpair:
+      supported: true
+      requires_factory_reset: false
+      notes: "Change the System ID in the app. Old clients then fail."
+    notes: "The System ID is sent in the clear with every request."
+
+commands:
+  list_channels:
+    description: "List the channels and their names."
+    transport: "tcp-json"
+    body: '{"id":1,"method":"mylink.status.info","params":{"targetID":"*.*","auth":"{system_id}"}}'
+    parameters: &auth
+      system_id: {type: "string", source: "credential:system_id", description: "System ID set in the app."}
+    example_body: '{"id":1,"method":"mylink.status.info","params":{"targetID":"*.*","auth":"EXAMPLE-ID"}}'
+    returns:
+      - {name: "result", type: "array", description: "Objects with targetID and name."}
+    verification: "reported"
+  ping:
+    description: "Check that the bridge answers. Returns the channel ids."
+    transport: "tcp-json"
+    body: '{"id":1,"method":"mylink.status.ping","params":{"targetID":"*.*","auth":"{system_id}"}}'
+    parameters: *auth
+    example_body: '{"id":1,"method":"mylink.status.ping","params":{"targetID":"*.*","auth":"EXAMPLE-ID"}}'
+    verification: "reported"
+  cover_up:
+    description: "Raise one channel."
+    transport: "tcp-json"
+    body: '{"id":1,"method":"mylink.move.up","params":{"targetID":"{target_id}","auth":"{system_id}"}}'
+    parameters: &target
+      target_id: {type: "string", source: "instance:target_id", description: "<device id>.<channel>, channels from 1. Example: CC000001.1"}
+      system_id: {type: "string", source: "credential:system_id", description: "System ID set in the app."}
+    example_body: '{"id":1,"method":"mylink.move.up","params":{"targetID":"CC000001.1","auth":"EXAMPLE-ID"}}'
+    advanced: true
+    advanced_reason: "Starts a motor, and the bridge cannot tell where it is."
+    verification: "reported"
+  cover_down:
+    transport: "tcp-json"
+    parameters:
+      target_id: {type: "string", source: "instance:target_id", description: "<device id>.<channel>, channels from 1. Example: CC000001.1"}
+      system_id: {type: "string", source: "credential:system_id", description: "System ID set in the app."}
+    advanced: true
+    advanced_reason: "Starts a motor, and the bridge cannot tell where it is."
+    verification: "reported"
+    description: "Lower one channel."
+    body: '{"id":1,"method":"mylink.move.down","params":{"targetID":"{target_id}","auth":"{system_id}"}}'
+    example_body: '{"id":1,"method":"mylink.move.down","params":{"targetID":"CC000001.1","auth":"EXAMPLE-ID"}}'
+  cover_stop:
+    description: "Stop one channel. If it is not moving, most RTS motors go to their favourite (My) position instead."
+    transport: "tcp-json"
+    body: '{"id":1,"method":"mylink.move.stop","params":{"targetID":"{target_id}","auth":"{system_id}"}}'
+    parameters: *target
+    example_body: '{"id":1,"method":"mylink.move.stop","params":{"targetID":"CC000001.1","auth":"EXAMPLE-ID"}}'
+    verification: "reported"
+  list_scenes:
+    description: "List scenes."
+    transport: "tcp-json"
+    body: '{"id":1,"method":"mylink.scene.list","params":{"auth":"{system_id}"}}'
+    parameters: *auth
+    example_body: '{"id":1,"method":"mylink.scene.list","params":{"auth":"EXAMPLE-ID"}}'
+    returns:
+      - {name: "result", type: "array", description: "Objects with sceneID and name."}
+    verification: "reported"
+  run_scene:
+    description: "Run a scene."
+    transport: "tcp-json"
+    body: '{"id":1,"method":"mylink.scene.run","params":{"sceneID":{scene_id},"auth":"{system_id}"}}'
+    parameters:
+      scene_id: {type: "integer", required: true, description: "sceneID from list_scenes, sent back in the type it came in."}
+      system_id: {type: "string", source: "credential:system_id"}
+    example_body: '{"id":1,"method":"mylink.scene.run","params":{"sceneID":1,"auth":"EXAMPLE-ID"}}'
+    advanced: true
+    advanced_reason: "Can start several motors at once."
+    verification: "reported"
+
+entities:
+  - platform: "cover"
+    name: "Shade"
+    instances:
+      keyed_by: "target_id"
+      children_path: "result"
+      id_field: "targetID"
+      label_path: "name"
+    state_command: "list_channels"
+    commands: {open_cover: "cover_up", close_cover: "cover_down", stop_cover: "cover_stop"}
+    notes: "There is no position or state. Show up, stop and down as buttons that are always active."
+
+protocol_details:
+  synergy_json:
+    port: 44100
+    framing: >
+      One JSON object per request on a plain TCP connection. There is no length
+      and no newline. Open a connection per command, read until one whole JSON
+      object has arrived, and wait about 3 seconds.
+    keepalive: "The bridge can send mylink.status.keepalive objects before or between replies. Skip them."
+    jsonrpc_member: "Two sources disagree: the vendor app adds \"jsonrpc\":\"2.0\", the community client leaves it out. Both are believed to work."
+    wildcard: "targetID *.* means every channel."
+    pacing: "The FCC filing mentions a 17 second pause between channels. Expect slow answers when you move several."
+    other_methods:
+      note: >
+        These names were found in the firmware. Their parameters are not known.
+        Do not send them blindly: some change the setup.
+      names:
+        - "mylink.move.program"
+        - "mylink.move.tiltup"
+        - "mylink.move.tiltdown"
+        - "mylink.status.ping.count"
+        - "mylink.config.auth"
+        - "mylink.config.channel"
+        - "mylink.config.device_name"
+        - "mylink.config.info"
+        - "mylink.config.location"
+        - "mylink.config.pin.check"
+        - "mylink.config.scene.list, get, set, delete"
+        - "mylink.config.schedule.list, get, set, delete"
+        - "mylink.log.get, clear"
+        - "mylink.system.config"
+      verification: "hypothesis"
+  beacon:
+    summary: "Sent by the bridge to UDP 55050. All numbers are little-endian."
+    layout:
+      - "10 bytes: prefix. 0x11 ten times means use TCP. 0xEE or 0x1E ten times means use UDP."
+      - "4 bytes: device id. The printed id is these bytes in reverse order, as hex."
+      - "4 bytes: second device id"
+      - "1 byte: status"
+      - "6 bytes, only on some models: uint32, uint8, uint8 for the radio module"
+      - "4 bytes: id of the client that currently has access"
+      - "1 byte: signal strength, signed, dBm"
+      - "12 bytes: three uint32 times of the last changes"
+    example_hex: "11111111111111111111010000cc010000cc0000000000c4010000000200000003000000"
+    example_note: "Made up. Id CC000001, TCP, -60 dBm, times 1, 2 and 3."
+    verification: "hypothesis"
+  binary_protocol:
+    summary: "The app's own protocol, port 44040, TCP or UDP as the beacon says. Little-endian."
+    request: "uint16 length of everything after this field, uint16 command, 4-byte device id, uint16 PIN, payload"
+    reply: "uint16 length, uint16 command, uint8 error, payload"
+    exceptions: "Command 3 leaves out id and PIN. Command 5 leaves out the PIN."
+    handshake: >
+      Command 5 carries a 4-byte client key. The reply has an error byte
+      (missing in one mode), the device id and a 4-byte device key. From then
+      on every byte of a request, length included, is XORed with one byte: the
+      XOR of the four client key bytes. Replies use the device key the same
+      way. Firmware commands 24578 to 24580 are not XORed.
+    move: >
+      Command 512, one payload byte: (code << 4) | channel, channels from 0.
+      Simu and later models use (code << 5) | channel.
+    codes: {0: "none", 1: "up", 2: "down", 3: "My or stop", 4: "tilt +", 5: "tilt -", 6: "program", 7: "sun sensor on", 8: "sun sensor off"}
+    commands:
+      3: "read setup network settings"
+      4: "write setup network settings"
+      5: "handshake"
+      256: "read config"
+      257: "write config"
+      512: "move"
+      513: "run scene, 16-byte scene id (4 bytes on later models)"
+      514: "sun sensor, Simu and others, payload code and channel"
+      768: "read log"
+      769: "clear log"
+      1024: "read clock"
+      1025: "set clock"
+      20480: "device info"
+      24576: "restart"
+    errors: {0: "ok", 1: "proxy offline", 2: "wrong PIN", 3: "bad scene", 4: "could not read the time", 5: "wrong device id", 6: "bad config", 8: "busy"}
+    example:
+      note: "Made up: lower channel 0 on CC123456 with PIN 1234 and client key bytes 44 33 22 11 (XOR byte 0x44)."
+      clear_hex: "09000002563412ccd20420"
+      xor_key_hex: "44332211"
+      sent_hex: "4d44444612705688964064"
+    verification: "hypothesis"
+  lights:
+    solid_green: "connected"
+    slow_green_blink: "connecting"
+    solid_red: "setup mode"
+    solid_orange: "updating firmware"
+    amber: "factory reset mode, says the FCC manual"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "The JSON interface needs only the System ID. The cloud is for remote use."
+  covers: ["Up, down, stop", "Scenes"]
+  not_covered: ["Position or state (the motors do not report it)", "Pairing motors", "Setup without the app"]
+  software:
+    - name: "somfy-mylink-synergy"
+      role: "reference_implementation"
+      url: "https://github.com/bendews/somfy-mylink-synergy"
+      language: "Python"
+      verification: "reported"
+    - name: "Home Assistant Somfy MyLink"
+      role: "controller"
+      url: "https://www.home-assistant.io/integrations/somfy_mylink/"
+      language: "Python"
+      verification: "reported"
+cloud:
+  required: false
+  vendor_service: "Somfy's remote access service, for control away from home and voice assistants."
+  failure_mode: "Local control keeps working."
+
+evidence:
+  artifacts:
+    - type: "source_code"
+      artifact: "bendews/somfy-mylink-synergy, commit 2129cedcddac467c46d80fea64dbc84c96078ed1"
+      url: "https://github.com/bendews/somfy-mylink-synergy"
+      description: "JSON requests, replies and keepalives."
+    - type: "vendor_app_static_analysis"
+      artifact: "Somfy myLink for Android and the firmware files inside it (build 526)"
+      description: "Beacon, binary protocol and the longer method list."
+    - type: "vendor_documentation"
+      artifact: "Somfy myLink quick start (April 2020) and legacy spec sheet (May 2020)"
+      description: "Models, channels, lights and setup."
+  open_questions: >
+    A capture of one beacon and one binary move would settle the layout.
+    Parameters of the config methods are not known.
+
+helpful_urls:
+  - {title: "myLink quick start guide", url: "https://service.somfy.com/downloads/nam_v5/mylinkquick_start_guide_april_2020.pdf", kind: "manual", description: "Somfy myLink setup, lights and adding channels."}
+  - {title: "myLink legacy spec sheet", url: "https://service.somfy.com/downloads/nam_v5/mylinkv2_-_legacy_spec_sheet_5.4.2020.pdf", kind: "manual", description: "Tells the current Somfy myLink from the legacy myLink: channels, FCC ID and id prefix."}
+  - {title: "Installer setup and programming guide", url: "https://www.innovativeopenings.com/wp-content/uploads/2020/04/Insolroll_Somfy_myLink_SetUp_Programming_Version_01_2017_03_28.pdf", kind: "manual", description: "Somfy myLink installer steps from 2017, including how to read the System ID."}
+  - {title: "somfy-mylink-synergy", url: "https://github.com/bendews/somfy-mylink-synergy", kind: "implementation", description: "Small Python client for the JSON interface."}
+
+remaining_unknowns:
+  - "The factory reset button sequence."
+  - "Whether the current model has 16 or 5 channels. The vendor sheet says 16."
+  - "Parameters of the config methods found in the firmware."
+  - "Whether the beacon and binary frames match a real unit."

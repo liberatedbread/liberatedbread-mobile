@@ -1,0 +1,393 @@
+# Zendure SolarFlow hubs over Bluetooth — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: epicRE/zendure_ble, danez/esphome-zendure-bridge 1.1.1 and
+# krumpholz/esphome-solarflow-ble, compared with vendor app 7.2.0.
+
+device:
+  name: "Zendure SolarFlow"
+  manufacturer: "Zendure"
+  manufacturer_status: "active"
+  aliases: ["Smart PV Hub 1200", "ZDSPVH1200", "SolarFlow Hub 2000", "Hyper 2000", "SolarFlow 800 Pro", "AB1000",
+    "AB2000"]
+  type: "home-battery"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/danez/esphome-zendure-bridge"
+  testing:
+    status: "untested"
+    notes: >-
+      Nothing here was run on hardware by this project. Three open clients run it on a Hub 1200 and Hub 2000, and
+      the vendor app has the same service and first messages. Hyper 2000 support is called experimental by its author.
+  protocol: "ble"
+  category: "energy"
+  pictogram: "power-station"
+  notes: >-
+    Solar hubs with add-on batteries. They send JSON over Bluetooth, and one connection gives all readings and limits.
+    No account is needed for it on the hubs that were tried.
+  safety_advisory:
+    severity: "warning"
+    summary: "The output limit must stay within what the inverter and local rules allow."
+    detail: "Read first. Change limits only when you know the inverter's rating."
+  security_advisory:
+    severity: "reported"
+    summary: "A Hub 1200 took reads and writes from any Bluetooth client nearby."
+    detail: "Newer firmware has a token message that may change this."
+  identification:
+    local_name_prefix: "Zen"
+    service_uuids:
+      - "0000a002-0000-1000-8000-00805f9b34fb"
+    notes: >-
+      One client filters for ZenHA, the other for Zen. DJI power stations use the same three UUIDs, so the name
+      is needed.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "Zen"
+          service_uuids:
+            - "0000a002-0000-1000-8000-00805f9b34fb"
+    identity:
+      stable_keys: ["deviceSn"]
+      display: "local_name"
+      notes: "deviceSn is in the answer to getInfo."
+    notes: "Match on the name. Whether the service is in the advertisement is not recorded."
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "For reading over Bluetooth. Wi-Fi is set up in the vendor app."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect, say hello, ask for everything."
+        steps:
+          - action: "Close the vendor app. The hub takes one connection."
+            actor: "user"
+          - action: "Connect, subscribe to notifications and wait 5 seconds."
+            actor: "client"
+            expect: "A JSON message with method BLESPP and the deviceId."
+          - action: "Answer with hello_ok, then send get_info and read_all."
+            actor: "client"
+            expect: "A getInfo-rsp, a read_reply, then partial reports."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Resets the hub and the batteries on it. Holding for 3 seconds only resets the connection, so that the hub can be added again."
+      procedures:
+        - name: "IoT button"
+          verified: false
+          basis: "Zendure's hub manual."
+          hold_seconds: 10
+          steps:
+            - {action: "Hold the IoT button for 10 seconds.", actor: "user"}
+    rejoin:
+      requires_factory_reset: false
+      notes: "Bluetooth does not depend on the network. A new Wi-Fi is set in the vendor app."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device:
+        - "Wi-Fi password"
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    exclusivity:
+      single_connection: true
+      recovery: "Disconnect the other client. While Bluetooth is held, the hub stops sending live data to the cloud."
+    notes: "Seen on hubs. Newer models may ask for a token."
+  companion_apps:
+    - name: "Zendure"
+      role: "primary"
+      platform: "android"
+      package: "com.zendure.iot"
+
+protocol_handler: "zendure_json"
+
+services:
+  - uuid: "0000a002-0000-1000-8000-00805f9b34fb"
+    name: "SolarFlow JSON"
+    characteristics:
+      - uuid: "0000c304-0000-1000-8000-00805f9b34fb"
+        name: "To the hub"
+        properties: ["write"]
+        role: "command"
+        verification: "reported"
+        notes: "Each message is one JSON object in UTF-8. Longer ones are split by the connection."
+        commands:
+          hello_ok:
+            description: "Answer to BLESPP."
+            encoding: "json"
+            payload:
+              key: "method"
+              value_type: "string"
+            verification: "reported"
+            notes: "Body: {\"messageId\":\"1009\",\"method\":\"BLESPP_OK\"}. The vendor app writes 1009 as a number."
+          get_info:
+            description: "Serial number and firmware. Also keeps the connection open."
+            encoding: "json"
+            payload:
+              key: "method"
+              value_type: "string"
+            verification: "reported"
+            notes: "Body: {\"method\":\"getInfo\",\"timestamp\":\"<unix seconds>\",\"messageId\":\"none\"}"
+          read_all:
+            description: "Ask for every property."
+            encoding: "json"
+            payload:
+              key: "properties"
+              value_type: "string"
+            verification: "reported"
+            notes: >-
+              Body: {"method":"read","timestamp":"<unix seconds>","messageId":"none","properties":["getAll"]}. Older
+              clients add deviceId.
+          set_output_limit:
+            description: "Most power to the house, in W."
+            encoding: "json"
+            payload:
+              key: "properties.outputLimit"
+              value_type: "int"
+            parameters:
+              value: {type: "uint16", min: 0, max: 1200, unit: "W", description: "Keep to the inverter's rating.\
+                  \ 1200 is the Hub 1200; others differ."}
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Changes how the house is fed from the battery."
+            notes: >-
+              Body: {"method":"write","timestamp":"<unix seconds>","messageId":"none","deviceId":"<id>","properties":{"outputLimit":<value>}}
+          set_input_limit:
+            description: "Most power from the grid, in W. Hyper 2000 and 800 Pro."
+            encoding: "json"
+            payload:
+              key: "properties.inputLimit"
+              value_type: "int"
+            parameters:
+              value: {type: "uint16", min: 0, max: 1200, unit: "W", description: "The highest value differs by model."}
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Buys energy to charge the battery."
+            notes: >-
+              Body: {"method":"write","timestamp":"<unix seconds>","messageId":"none","deviceId":"<id>","properties":{"inputLimit":<value>}}
+          set_charge_stop:
+            description: "Stop charging at this level, in tenths of a percent."
+            encoding: "json"
+            payload:
+              key: "properties.socSet"
+              value_type: "int"
+            parameters:
+              value: {type: "uint16", min: 700, max: 1000, description: "1000 is 100 %."}
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Changes how the battery is used."
+            notes: >-
+              Body: {"method":"write","timestamp":"<unix seconds>","messageId":"none","deviceId":"<id>","properties":{"socSet":<value>}}
+          set_discharge_stop:
+            description: "Stop discharging at this level, in tenths of a percent."
+            encoding: "json"
+            payload:
+              key: "properties.minSoc"
+              value_type: "int"
+            parameters:
+              value: {type: "uint16", min: 0, max: 500, description: "100 is 10 %."}
+            verification: "reported"
+            advanced: true
+            advanced_reason: "A low value wears the battery."
+            notes: >-
+              Body: {"method":"write","timestamp":"<unix seconds>","messageId":"none","deviceId":"<id>","properties":{"minSoc":<value>}}
+          set_bypass:
+            description: "Bypass: 0 automatic, 1 off, 2 on."
+            encoding: "json"
+            payload:
+              key: "properties.passMode"
+              value_type: "int"
+            parameters:
+              value: {type: "uint8", min: 0, max: 2, description: "See the description."}
+            verification: "reported"
+            advanced: true
+            advanced_reason: "With bypass on, solar power goes straight to the house."
+            notes: >-
+              Body: {"method":"write","timestamp":"<unix seconds>","messageId":"none","deviceId":"<id>","properties":{"passMode":<value>}}
+          set_buzzer:
+            description: "Beeper, 0 off or 1 on. Hubs."
+            encoding: "json"
+            payload:
+              key: "properties.buzzerSwitch"
+              value_type: "int"
+            parameters:
+              value: {type: "uint8", min: 0, max: 1, description: "0 off, 1 on."}
+            verification: "reported"
+            notes: "Same body as the other writes."
+      - uuid: "0000c305-0000-1000-8000-00805f9b34fb"
+        name: "From the hub"
+        properties: ["notify"]
+        role: "notify"
+        verification: "reported"
+        notes: >-
+          JSON. Methods: BLESPP, getInfo-rsp, read_reply, report and write_reply (success 1). A report holds only
+          what changed, so merge it into the last state. One object can arrive in several pieces.
+
+initialization:
+  - characteristic: "0000c305-0000-1000-8000-00805f9b34fb"
+    subscribe: true
+    description: "Turn notifications on."
+    delay_ms: 5000
+  - characteristic: "0000c304-0000-1000-8000-00805f9b34fb"
+    description: "Send hello_ok, then get_info, then read_all."
+
+entities:
+  - platform: "sensor"
+    name: "Battery Level"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "0000c305-0000-1000-8000-00805f9b34fb"
+    value_template: "{{ value_json.properties.electricLevel }}"
+  - platform: "sensor"
+    name: "Solar Power"
+    device_class: "power"
+    unit: "W"
+    state_characteristic: "0000c305-0000-1000-8000-00805f9b34fb"
+    value_template: "{{ value_json.properties.solarInputPower }}"
+  - platform: "sensor"
+    name: "Home Output"
+    device_class: "power"
+    unit: "W"
+    state_characteristic: "0000c305-0000-1000-8000-00805f9b34fb"
+    value_template: "{{ value_json.properties.outputHomePower }}"
+  - platform: "sensor"
+    name: "Battery Charging"
+    device_class: "power"
+    unit: "W"
+    state_characteristic: "0000c305-0000-1000-8000-00805f9b34fb"
+    value_template: "{{ value_json.properties.outputPackPower }}"
+    notes: "The name reads like output, but it is power into the battery."
+  - platform: "sensor"
+    name: "Battery Discharging"
+    device_class: "power"
+    unit: "W"
+    state_characteristic: "0000c305-0000-1000-8000-00805f9b34fb"
+    value_template: "{{ value_json.properties.packInputPower }}"
+    notes: "Power out of the battery."
+  - platform: "sensor"
+    name: "Output Limit"
+    device_class: "power"
+    unit: "W"
+    state_characteristic: "0000c305-0000-1000-8000-00805f9b34fb"
+    value_template: "{{ value_json.properties.outputLimit }}"
+
+protocol_details:
+  properties:
+    - {property: "electricLevel", unit: "%", meaning: "Battery charge, all packs"}
+    - {property: "solarInputPower", unit: "W", meaning: "Solar power"}
+    - {property: "solarPower1", unit: "W", meaning: "Solar input 1. Also solarPower2, and 3 and 4 on the 800 Pro"}
+    - {property: "outputHomePower", unit: "W", meaning: "Power to the house"}
+    - {property: "gridInputPower", unit: "W", meaning: "Power from the grid, Hyper 2000 and 800 Pro"}
+    - {property: "outputPackPower", unit: "W", meaning: "Into the batteries: charging"}
+    - {property: "packInputPower", unit: "W", meaning: "Out of the batteries: discharging"}
+    - {property: "packState", meaning: "0 idle, 1 charging, 2 discharging"}
+    - {property: "packNum", meaning: "Number of battery packs"}
+    - {property: "outputLimit", unit: "W", meaning: "Most power to the house"}
+    - {property: "inputLimit", unit: "W", meaning: "Most power from the grid"}
+    - {property: "socSet", unit: "0.1 %", meaning: "Stop charging at, 700 to 1000"}
+    - {property: "minSoc", unit: "0.1 %", meaning: "Stop discharging at, 0 to 500"}
+    - {property: "remainOutTime", unit: "min", meaning: "Time until empty. 59940 means none"}
+    - {property: "remainInputTime", unit: "min", meaning: "Time until full. 59940 means none"}
+    - {property: "hyperTmp", unit: "0.1 K", meaning: "Temperature: divide by 10, take off 273.15 for C"}
+    - {property: "passMode", meaning: "Bypass: 0 automatic, 1 off, 2 on"}
+    - {property: "pass", meaning: "Bypass now"}
+    - {property: "autoRecover", meaning: "Bypass goes back to automatic"}
+    - {property: "acMode", meaning: "Hyper 2000 and 800 Pro: charge or discharge mode. 1 takes from the grid,\
+        \ 2 gives to the house"}
+    - {property: "hubState", meaning: "At the lower limit: 0 standby, 1 switch off"}
+    - {property: "buzzerSwitch", meaning: "Beeper, hubs"}
+    - {property: "lampSwitch", meaning: "Light, Hyper 2000 and 800 Pro"}
+    - {property: "masterSwitch", meaning: "Main switch"}
+    - {property: "wifiState", meaning: "Wi-Fi connected"}
+    - {property: "pvBrand", meaning: "Inverter: 0 other, 1 Hoymiles, 2 Enphase, 3 APsystems, 4 Anker, 5 Deye, 6\
+        \ BossWerk, 7 Tsun"}
+    - {property: "inverseMaxPower", unit: "W", meaning: "Most the inverter may take"}
+    - {property: "gridOffMode", meaning: "800 Pro: off-grid socket mode. 0 on, 1 eco, 2 off"}
+    - {property: "gridOffPower", unit: "W", meaning: "800 Pro: off-grid socket power"}
+    - {property: "masterSoftVersion", meaning: "Firmware, packed number"}
+  battery_packs:
+    key: "packData"
+    notes: "A list with one object for each pack."
+    properties:
+      - {property: "sn", meaning: "Serial number of the pack"}
+      - {property: "power", unit: "W", meaning: "Power"}
+      - {property: "socLevel", unit: "%", meaning: "Charge"}
+      - {property: "state", meaning: "0 idle, 1 charging, 2 discharging"}
+      - {property: "maxTemp", unit: "0.1 K", meaning: "Warmest cell: divide by 10, take off 273.15 for C"}
+      - {property: "totalVol", unit: "0.01 V", meaning: "Pack voltage"}
+      - {property: "maxVol", unit: "0.01 V", meaning: "Highest cell"}
+      - {property: "minVol", unit: "0.01 V", meaning: "Lowest cell"}
+      - {property: "soh", unit: "0.1 %", meaning: "Health"}
+      - {property: "softVersion", meaning: "Firmware"}
+  timing: "Clients ask again with read_all every 10 minutes, or send get_info every 60 seconds, to keep the connection."
+  firmware_update:
+    verification: "reported"
+    advanced: true
+    advanced_reason: >
+      Flashes a lithium-battery, PV and grid-feed system, including a BMS module.
+      No stock image, recovery path or rollback is known; a bad or interrupted
+      update can break the hub. No command is built and no entity is bound.
+    notes: >
+      App-relayed BLE OTA, from two open clients and the vendor app. The app
+      negotiates in JSON: it sends method "otareq" with a firmware object
+      holding size, CRC16, type and version; the device replies "otareq-rsp"
+      with packetCount and payloadSize. It then streams data frames
+      "55 2F <block u8> <Y|Z nibble: Y=last packet index of the block, Z=packet
+      index> <len u8> <payload>". The device acknowledges with "55 24 <block>
+      .. <total bytes received>", reports the last block with "55 25", and
+      reports progress 0-100 with "55 26 .. <value>". Integrity is an app-side
+      CRC-16/MODBUS with the two result bytes swapped, computed over the
+      downloaded bytes, so it is corruption detection only; no signature field
+      exists in the JSON or frame header and any device-side check is unknown.
+  token:
+    verification: "reported"
+    notes: "This is how the app puts a hub on Wi-Fi. The values iotUrl and token come from the vendor cloud. Everything\
+      \ goes over Bluetooth as plain text, the Wi-Fi password too."
+    request: "JSON with messageId 1002, method token, iotUrl, ssid, password, timeZone (for example GMT+08:00),\
+      \ token, AM and homeId. iotUserName, iotPassword and virtualRfid may follow."
+    answer: "method Token, with a result."
+    then: "The app sends messageId 1003 with method station."
+    other_methods: ["BLEGetVersion", "WiFi.list", "WiFi.set", "BLEReady"]
+  models:
+    - {model: "Hub 1200, Hub 2000", support: "run by several people"}
+    - {model: "Hyper 2000", support: "experimental"}
+    - {model: "SolarFlow 800 Pro", support: "has its own property list in the bridge"}
+
+evidence:
+  app_static_analysis: >-
+    The vendor app 7.2.0 has the same service, the same two characteristics, the prefix Zen and the BLESPP_OK message.
+  open_questions:
+    - "Is Zen the start of the name on every model?"
+    - "Which models refuse reads before the token message?"
+
+remaining_unknowns:
+  - "Whether a hub takes a token or iotUrl that is not from the vendor cloud."
+  - "The highest limits for each model."
+
+helpful_urls:
+  - title: "esphome-zendure-bridge"
+    url: "https://github.com/danez/esphome-zendure-bridge"
+    kind: "implementation"
+    description: "ESPHome bridge with packages for each model."
+  - title: "esphome-solarflow-ble"
+    url: "https://github.com/krumpholz/esphome-solarflow-ble"
+    kind: "implementation"
+    description: "Second ESPHome client, with a protocol description."
+  - title: "zendure_ble"
+    url: "https://github.com/epicRE/zendure_ble"
+    kind: "implementation"
+    description: "First write-up, on a Hub 1200."
+  - title: "SolarFlow manual"
+    url: "https://cdn.shopify.com/s/files/1/0720/4379/0616/files/SolarFlow20230525_V8.pdf"
+    kind: "manual"
+    description: "Vendor manual for the Hub 1200 and AB1000."

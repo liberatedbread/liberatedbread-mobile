@@ -1,0 +1,397 @@
+# Fender Tone Master Pro — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: our own static reading of the vendor's Android app. The framing and
+# the message numbers were read from the app. Every byte string here was made
+# from those numbers by this project. None was captured from a unit.
+
+device:
+  name: "Fender Tone Master Pro"
+  manufacturer: "Fender"
+  manufacturer_status: "active"
+  aliases: ["Tone Master Pro", "TMP", "Fender Pro Control", "Tone Master Pro Control"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Fender documents MIDI control. It does not document the Bluetooth protocol."
+  testing:
+    status: untested
+    notes: >
+      The app has the whole message schema inside it, so the message and field
+      numbers are sure. We checked the numbers used here a second time. Nothing
+      was sent to a unit, and no traffic was captured.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "other"
+  companion_apps:
+    - {platform: "android", name: "Tone Master Pro Control", package: "com.fender.stompapp"}
+  notes: >
+    A floor unit for guitar with amplifier models, effects, a looper and a
+    tuner. The phone app controls it over Bluetooth Low Energy. Messages are
+    protocol buffers (proto3) in a small frame, described below.
+
+    Turn Bluetooth on first: it is off by default, in Global Settings.
+
+    The commands here are complete frames for short messages. Longer ones,
+    such as a parameter change, must be built. See protocol_details.
+
+    We found no login and no encryption in the app. The Wi-Fi
+    password also goes over this link in the clear. Whether the unit
+    asks for Bluetooth pairing is not known.
+  identification:
+    service_uuids: ["34de02d0-e323-4710-8966-8e756c40dd0f"]
+    manufacturer_data:
+      company_id: 1040
+      company_id_hex: "0x0410"
+      description: "The payload is a model id in ASCII. Its exact text is not known. The app drops any advert without this company id."
+    notes: "The advertised service UUID is only for finding the unit. The control service has another UUID."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["34de02d0-e323-4710-8966-8e756c40dd0f"]
+        notes: "The app scans for this UUID for 30 seconds and then checks the company id 0x0410."
+    identity:
+      stable_keys: ["ble_address"]
+      display: "local_name"
+      notes: "The owner can change the name in Global Settings, Bluetooth."
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to set up, but Bluetooth is off at first. Turn it on."
+    methods:
+      - type: "ble_direct"
+        name: "Turn on Bluetooth"
+        role: "primary"
+        verified: false
+        description: "Bluetooth is off by default."
+        steps:
+          - {action: "On the unit open Global Settings, then Bluetooth, and turn it on.", actor: "user"}
+          - {action: "Connect, turn on notifications, and send the connect command.", actor: "client", expect: "A frame with a ConnectionResponse."}
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Erases all presets and settings. Back them up first."
+      procedures:
+        - name: "Reset pinhole"
+          verified: false
+          basis: "Vendor owner's manual."
+          steps:
+            - {action: "Turn the unit off.", actor: "user"}
+            - {action: "Hold a paper clip in the RESET pinhole while you turn the unit on.", actor: "user"}
+        - name: "Menu"
+          verified: false
+          basis: "Vendor owner's manual."
+          steps:
+            - {action: "Open Global Settings, User Preferences, then Factory Reset.", actor: "user"}
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect from the new phone."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Wi-Fi credentials", "Presets"]
+      issued_to_client: []
+      notes: "The Wi-Fi message carries the password as plain text inside the Bluetooth link."
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode: {required: "unknown", notes: "The unit must have Bluetooth turned on. Nothing more is known."}
+    notes: "The app never asks for a bond. If the unit demands one is not known."
+
+services:
+  - uuid: "0c8d4c4d-27c4-4139-b052-be1bfb9a2ba3"
+    name: "Control service"
+    characteristics:
+      - uuid: "e9dd73ec-6030-4c1e-aca4-ddaa6f41d0e6"
+        name: "To the unit"
+        properties: ["write_without_response"]
+        role: "command"
+        notes: "One frame in each write. Wait until a write is done before the next. A frame can be 182 bytes, so the link needs an MTU of at least 185."
+        verification: "reported"
+        commands:
+          connect:
+            description: "Open the session. Send this first."
+            value: [0x35, 0x00, 0x06, 0x22, 0x04, 0x0a, 0x02, 0x08, 0x01]
+            notes: "The answer is a ConnectionResponse with a client id. Start reading the presets after it."
+            verification: "reported"
+          heartbeat:
+            description: "Keep the session alive. Send when nothing was sent for 0.25 seconds."
+            value: [0x35, 0x00, 0x06, 0x22, 0x04, 0x22, 0x02, 0x08, 0x01]
+            verification: "reported"
+          get_firmware:
+            description: "Ask for the firmware version."
+            value: [0x35, 0x00, 0x06, 0x1a, 0x04, 0x0a, 0x02, 0x08, 0x01]
+            verification: "reported"
+          get_current_preset_info:
+            description: "Ask for the name of the loaded preset and if it was changed."
+            value: [0x35, 0x00, 0x06, 0x12, 0x04, 0x0a, 0x02, 0x08, 0x01]
+            verification: "reported"
+          get_current_preset:
+            description: "Ask for the loaded preset as JSON. The answer comes in many frames."
+            value: [0x35, 0x00, 0x06, 0x12, 0x04, 0x12, 0x02, 0x08, 0x01]
+            verification: "reported"
+          list_presets:
+            description: "Ask for the names in a preset list."
+            template: [0x35, 0x00, 0x06, 0x12, 0x04, 0x22, 0x02, 0x08, "{list}"]
+            parameters:
+              list: {type: "uint8", min: 0, max: 127, description: "Raw list number. Which number is which list is not known."}
+            verification: "reported"
+          load_preset:
+            description: "Load a preset by slot."
+            template: [0x35, 0x00, 0x06, 0x12, 0x04, 0x52, 0x02, 0x30, "{slot}"]
+            parameters:
+              slot: {type: "uint8", min: 0, max: 127, description: "Slot number. Whether the first is 0 or 1 is not known. Above 127 the number needs two bytes."}
+            notes: "Only the slot is set here. The tab number also counts when you load from a setlist or the cloud list, and its values are not known."
+            verification: "reported"
+          load_scene:
+            description: "Load a scene of the current preset."
+            template: [0x35, 0x00, 0x07, 0x12, 0x05, 0xaa, 0x06, 0x02, 0x08, "{scene}"]
+            parameters:
+              scene: {type: "uint8", min: 0, max: 127, description: "Scene slot. Whether the first is 0 or 1 is not known."}
+            verification: "reported"
+          list_scenes:
+            description: "Ask for the scene names of the current preset."
+            value: [0x35, 0x00, 0x07, 0x12, 0x05, 0xf2, 0x07, 0x02, 0x08, 0x01]
+            verification: "reported"
+          tuner_on:
+            description: "Open the tuner."
+            value: [0x35, 0x00, 0x06, 0x32, 0x04, 0x0a, 0x02, 0x08, 0x01]
+            verification: "reported"
+          tuner_off:
+            description: "Close the tuner."
+            value: [0x35, 0x00, 0x06, 0x32, 0x04, 0x0a, 0x02, 0x08, 0x00]
+            verification: "reported"
+          get_tuner_note:
+            description: "Ask for the note the tuner hears."
+            value: [0x35, 0x00, 0x06, 0x32, 0x04, 0x1a, 0x02, 0x08, 0x01]
+            verification: "reported"
+          tuner_mute_on:
+            description: "Mute the output while the tuner is open."
+            value: [0x35, 0x00, 0x06, 0x32, 0x04, 0x2a, 0x02, 0x08, 0x01]
+            verification: "reported"
+          tuner_mute_off:
+            description: "Do not mute the output while the tuner is open."
+            value: [0x35, 0x00, 0x06, 0x32, 0x04, 0x2a, 0x02, 0x08, 0x00]
+            verification: "reported"
+          get_looper:
+            description: "Ask for the looper state."
+            value: [0x35, 0x00, 0x06, 0x3a, 0x04, 0x0a, 0x02, 0x08, 0x01]
+            verification: "reported"
+          looper_record_dub:
+            description: "Press the record / overdub switch of the looper."
+            value: [0x35, 0x00, 0x06, 0x3a, 0x04, 0x4a, 0x02, 0x08, 0x01]
+            verification: "reported"
+          looper_play_stop:
+            description: "Press the play / stop switch of the looper."
+            value: [0x35, 0x00, 0x06, 0x3a, 0x04, 0x52, 0x02, 0x08, 0x01]
+            verification: "reported"
+          looper_one_shot:
+            description: "Play the loop one time."
+            value: [0x35, 0x00, 0x06, 0x3a, 0x04, 0x5a, 0x02, 0x08, 0x01]
+            verification: "reported"
+          looper_undo:
+            description: "Undo the last looper layer."
+            value: [0x35, 0x00, 0x06, 0x3a, 0x04, 0x62, 0x02, 0x08, 0x01]
+            verification: "reported"
+          looper_half_speed:
+            description: "Switch half speed."
+            value: [0x35, 0x00, 0x06, 0x3a, 0x04, 0x6a, 0x02, 0x08, 0x01]
+            verification: "reported"
+          looper_reverse:
+            description: "Switch reverse."
+            value: [0x35, 0x00, 0x06, 0x3a, 0x04, 0x72, 0x02, 0x08, 0x01]
+            verification: "reported"
+          looper_volume_up:
+            description: "Looper one step louder."
+            value: [0x35, 0x00, 0x06, 0x3a, 0x04, 0x2a, 0x02, 0x08, 0x01]
+            verification: "reported"
+          looper_volume_down:
+            description: "Looper one step quieter."
+            value: [0x35, 0x00, 0x06, 0x3a, 0x04, 0x32, 0x02, 0x08, 0x01]
+            verification: "reported"
+          next_song:
+            description: "Load the next song of the setlist."
+            value: [0x35, 0x00, 0x07, 0x5a, 0x05, 0xd2, 0x01, 0x02, 0x08, 0x01]
+            verification: "reported"
+          previous_song:
+            description: "Load the previous song of the setlist."
+            value: [0x35, 0x00, 0x07, 0x5a, 0x05, 0xda, 0x01, 0x02, 0x08, 0x01]
+            verification: "reported"
+          get_bpm:
+            description: "Ask for the tempo."
+            value: [0x35, 0x00, 0x07, 0x1a, 0x05, 0x92, 0x04, 0x02, 0x08, 0x01]
+            verification: "reported"
+          set_bpm:
+            description: "Set the tap tempo."
+            template: [0x35, 0x00, 0x09, 0x1a, 0x07, 0x62, 0x05, 0x0d, "{bpm}"]
+            parameters:
+              bpm: {type: "float32", endianness: "little", description: "Beats per minute. The accepted range is not known."}
+            verification: "reported"
+          get_master_level:
+            description: "Ask for the master level."
+            value: [0x35, 0x00, 0x06, 0x2a, 0x04, 0x2a, 0x02, 0x08, 0x01]
+            verification: "reported"
+          save_current_preset:
+            description: "Save the loaded preset to a user slot."
+            template: [0x35, 0x00, 0x06, 0x12, 0x04, 0x72, 0x02, 0x08, "{slot}"]
+            parameters:
+              slot: {type: "uint8", min: 0, max: 127, description: "User slot. Whether the first is 0 or 1 is not known."}
+            advanced: true
+            advanced_reason: "Overwrites the preset in that slot."
+            verification: "reported"
+          factory_reset:
+            description: "Erase the unit."
+            value: [0x35, 0x00, 0x07, 0x1a, 0x05, 0x82, 0x04, 0x02, 0x08, 0x01]
+            advanced: true
+            advanced_reason: "Erases all presets and settings. Back up first."
+            verification: "reported"
+          request_firmware_update:
+            description: "Ask the unit to go into its firmware update state."
+            value: [0x35, 0x00, 0x06, 0x42, 0x04, 0x42, 0x02, 0x08, 0x01]
+            advanced: true
+            advanced_reason: "Puts the unit in an update state. The image does not travel over Bluetooth, so the unit could be stuck waiting."
+            verification: "reported"
+      - uuid: "21c9812e-9550-4b39-9dcb-c96e7bb19d0c"
+        name: "From the unit"
+        properties: ["notify"]
+        role: "notify"
+        notes: "Each notification is one frame. Join frames 0x33, 0x34 and 0x35 to get one message. The fields have no fixed place, so use a protocol buffer reader."
+        verification: "reported"
+
+entities:
+  - platform: "switch"
+    name: "Tuner"
+    icon: "mdi:tune"
+    commands: {turn_on: "tuner_on", turn_off: "tuner_off"}
+  - platform: "switch"
+    name: "Tuner Mute"
+    icon: "mdi:volume-off"
+    commands: {turn_on: "tuner_mute_on", turn_off: "tuner_mute_off"}
+  - platform: "button"
+    name: "Looper Record"
+    icon: "mdi:record-rec"
+    commands: {press: "looper_record_dub"}
+  - platform: "button"
+    name: "Looper Play Stop"
+    icon: "mdi:play-pause"
+    commands: {press: "looper_play_stop"}
+  - platform: "button"
+    name: "Looper One Shot"
+    icon: "mdi:numeric-1-circle"
+    commands: {press: "looper_one_shot"}
+  - platform: "button"
+    name: "Looper Undo"
+    icon: "mdi:undo"
+    commands: {press: "looper_undo"}
+  - platform: "button"
+    name: "Looper Half Speed"
+    icon: "mdi:speedometer-slow"
+    commands: {press: "looper_half_speed"}
+  - platform: "button"
+    name: "Looper Reverse"
+    icon: "mdi:rewind"
+    commands: {press: "looper_reverse"}
+  - platform: "button"
+    name: "Looper Volume Up"
+    icon: "mdi:volume-plus"
+    commands: {press: "looper_volume_up"}
+  - platform: "button"
+    name: "Looper Volume Down"
+    icon: "mdi:volume-minus"
+    commands: {press: "looper_volume_down"}
+  - platform: "button"
+    name: "Next Song"
+    icon: "mdi:skip-next"
+    commands: {press: "next_song"}
+  - platform: "button"
+    name: "Previous Song"
+    icon: "mdi:skip-previous"
+    commands: {press: "previous_song"}
+
+protocol_details:
+  frame:
+    layout: "Byte 0 is the type. Bytes 1 and 2 are the payload length of this frame, big-endian. Then the payload."
+    types:
+      "0x33": "First frame of a long message"
+      "0x34": "Middle frame"
+      "0x35": "Last frame, or the only one"
+    max_payload_per_frame: 179
+    max_frame: 182
+    max_message: 65535
+    checksum: "None. There is also no sequence number."
+    split_example: "A message of 412 bytes goes as 0x33 with 179 bytes, 0x34 with 179 bytes and 0x35 with 54 bytes."
+  session:
+    order: "1. Turn on notifications. 2. Send connect. 3. Wait for ConnectionResponse with the client id. 4. Ask for lists and the current preset. 5. Send heartbeat when idle for 0.25 seconds."
+    echo: "Probably parameterChanged carries the client id of the sender, so a client can ignore its own changes."
+  message:
+    format: "proto3. One outer message holds exactly one part. Field numbers of the outer message:"
+    outer_fields: {1: "factory test - do not send", 2: "preset", 3: "settings", 4: "connection", 5: "mixer", 6: "tuner", 7: "looper", 8: "backup", 9: "Wi-Fi", 10: "batch status (integer)", 11: "song", 12: "setlist", 13: "user impulse response", 14: "MIDI"}
+    connection: {1: "request (bool 1)", 2: "response (int32 1 = client id)", 3: "error (int32 1)", 4: "heartbeat (bool 1)"}
+    preset:
+      1: "current preset info request (bool 1)"
+      2: "current preset request (bool 1)"
+      3: "current preset (bytes 1 = JSON, bool 2 = scene loaded)"
+      4: "list request (uint32 1 = list)"
+      5: "list (uint32 1 = list, repeated 2 = name 1, active colour 2, inactive colour 3)"
+      8: "preset request (uint32 1 = list, uint32 2 = slot)"
+      9: "preset (1 = list, 2 = slot, string 3 = JSON)"
+      10: "load (1 tab, 2 setlist slot, 3 song slot in setlist, 4 song slot, 5 preset slot in song, 6 preset slot)"
+      11: "loaded (the same fields as load, and bool 7 = sync)"
+      12: "change parameter (string 1 group, string 2 node, string 3 parameter, then one of int32 4, float 5, string 6, bool 7)"
+      14: "save current (uint32 1 = user slot)"
+      22: "current preset info (string 1 name, bool 2 changed, bool 3 favourite)"
+      23: "parameter changed (int32 1 sender, string 2 group, string 3 node, string 4 parameter, then one of int32 5, float 6, string 7, bool 8)"
+      34: "insert node"
+      35: "remove node"
+      37: "move node"
+      39: "replace node"
+      41: "product profile request"
+      42: "product profile (JSON list of the models and parameters)"
+      76: "set preset level (float 1)"
+      77: "preset level changed (float 1, uint32 2 sender)"
+      101: "load scene (uint32 1 = scene slot)"
+      102: "scene loaded (uint32 1 = scene slot, bytes 2 = JSON)"
+      115: "export request (1 list, 2 slot)"
+      117: "import request (bytes 1 = JSON)"
+      125: "scene list (repeated string 2)"
+      126: "scene list request (bool 1)"
+    settings: {1: "firmware request (bool 1)", 2: "firmware (string 1)", 12: "tap tempo (float 1 = bpm, uint32 2 sender)", 64: "factory reset (bool 1)", 66: "tempo request (bool 1)", 67: "tempo (float 1 = bpm)", 88: "product id request (bool 1)", 89: "product id (uint32 1)"}
+    tuner: {1: "open or close (bool 1)", 2: "is open (bool 1)", 3: "note request (bool 1)", 4: "note (uint32 1 = MIDI note number, float 2 = cents)", 5: "mute (bool 1)", 10: "reference pitch (uint32 1, probably Hz)"}
+    looper: {2: "state (float 1 volume dB, float 2 high-pass, float 3 low-pass, 4 position, 5 state, 6 speed, 7 direction; the last four are raw numbers)", 4: "set volume (float 1, dB)", 9: "record / dub", 10: "play / stop", 11: "one shot", 12: "undo", 13: "half speed", 14: "reverse"}
+    mixer: {5: "master level request (bool 1)", 10: "master level (float 1, unit not known)", 16: "set master level (float 1)", 18: "set fader (uint32 1 channel, float 2)", 19: "mute (uint32 1 channel, bool 2)"}
+  backup:
+    note: "Backup data goes in parts of 10000 bytes with 10 ms between them, and a CRC32 over the whole backup. Which CRC32 form is not known. Do not restore with a home-made tool until it is."
+  firmware:
+    note: "Bluetooth carries only the request to update. The image probably goes by USB."
+  do_not_send: "The factory test part (outer field 1) can program chips and change test modes."
+  midi:
+    note: "The unit also takes MIDI by cable and USB. From Fender's release notes: CC 69 value 64 to 127 is next song, CC 70 value 64 to 127 is previous song, CC 30 is another number for footswitch and scene choice."
+    verification: "reported"
+  examples:
+    connect: "35 00 06 22 04 0a 02 08 01"
+    heartbeat: "35 00 06 22 04 22 02 08 01"
+    load_preset_slot_5: "35 00 06 12 04 52 02 30 05"
+    load_scene_2: "35 00 07 12 05 aa 06 02 08 02"
+    change_parameter: "35 00 15 12 13 62 11 0a 01 67 12 01 6e 1a 04 67 61 69 6e 2d 00 00 00 3f"
+    change_parameter_meaning: "group g, node n, parameter gain, float 0.5. The names are made up. Read the real ones from the preset JSON."
+
+evidence:
+  confirmed: []
+  reported:
+    - "UUIDs, scan filter, framing, heartbeat time and the message schema: read from the vendor app."
+  hypotheses:
+    - "Slots may count from 0. The app's numbering was not followed to the end."
+  open_questions:
+    - "Does the unit ask for bonding or encryption?"
+    - "Who starts the MTU exchange? The app never asks for one, but its frames need 185."
+    - "What do the list, tab, position and state numbers mean?"
+    - "What text is in the manufacturer data?"
+
+helpful_urls:
+  - {title: "Tone Master Pro owner's manual (firmware 1.2.55)", url: "https://www.fmicassets.com/Damroot/Original/10018/OM_2274900000_Tone-Master-PRO_English.pdf", kind: "manual", description: "Tone Master Pro. Bluetooth menu and reset pinhole."}
+  - {title: "Firmware and app release notes", url: "https://www.fmicassets.com/Damroot/Original/10045/ReleaseNotes_Tone-Master-Pro-and-Pro-Control_All-Releases.pdf", kind: "vendor_support", description: "Lists the MIDI control numbers."}

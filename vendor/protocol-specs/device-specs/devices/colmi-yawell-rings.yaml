@@ -1,0 +1,453 @@
+# Colmi / Yawell QRing smart rings — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - tahnok/colmi_r02_client, commit 19e70aa5 (working Python client, tests).
+#   - Puxtril/colmi-docs, commit 97f118d6 (notes taken from the vendor app).
+#   - Our own static reading of the QRing Android app 1.0.1.180.
+
+device:
+  name: "Colmi R02 smart ring"
+  manufacturer: "Colmi / Yawell"
+  manufacturer_status: "active"
+  aliases: ["Colmi R03", "Colmi R06", "Colmi R07", "Colmi R09", "Colmi R10", "Colmi R12", "Yawell ring", "QRing ring"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/tahnok/colmi_r02_client"
+    notes: "The vendor publishes no protocol. Two open projects describe it."
+  testing:
+    status: untested
+    notes: >
+      No ring was used by this project. Battery, heart rate, SpO2, steps and
+      heart rate history come from a working open client with recorded replies
+      in its tests. The other commands come from notes that a second project
+      took from the vendor app, so the layouts are known but not seen on a ring.
+  companion_apps:
+    - name: "QRing"
+      package: "com.app.cq.ring"
+      role: "primary"
+      platform: "android"
+    - name: "QRing"
+      role: "primary"
+      platform: "ios"
+      url: "https://apps.apple.com/us/app/qring/id6473672621"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "wearable"
+  type: "smart-ring"
+  integration: "supported"
+  notes: >
+    Cheap health rings that use the QRing app. Rings sold as R02, R03 or R06
+    that come with a different app use other electronics and will not work.
+    Check for the command service after you connect.
+  safety_advisory:
+    severity: "caution"
+    summary: "Heart rate, SpO2, stress and sleep values are estimates, not medical readings."
+    detail: "Do not use them for diagnosis, dosing or alarms. A reading of 0 means no reading."
+    acknowledge_required: false
+  identification:
+    local_name_prefixes: ["R01_", "R02_", "R03_", "R06_", "R07_", "R09_", "R10_", "R12_"]
+    service_uuids:
+      - "6e40fff0-b5a3-f393-e0a9-e50e24dcca9e"
+    local_name_advisory: true
+    notes: >
+      The name is a hint only. The service is the real sign. It looks like
+      Nordic UART but the service number is different (fff0).
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["6e40fff0-b5a3-f393-e0a9-e50e24dcca9e"]
+        verification: "hypothesis"
+        notes: "The service is there after you connect. Whether the ring advertises it was not recorded."
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "^R(01|02|03|06|07|09|10|12)_"
+        verification: "reported"
+        notes: "The open client picks rings by the start of the name. The underscore is known for R02; for the others it is assumed."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "The steps come from working open clients. Nobody here has run them."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        basis: "The open client works with no key, PIN or account."
+        description: "Close the QRing app, connect, subscribe, then send a command."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Close the QRing app on any phone near the ring."
+            actor: "user"
+          - action: "Connect and subscribe to 6e400003-b5a3-f393-e0a9-e50e24dcca9e."
+            actor: "client"
+          - action: "Send get_battery."
+            actor: "client"
+            expect: "A 16-byte reply that starts with 03."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known. No source says what a reset clears."
+      description: "No reset was found in the research."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: false
+    notes: "The open client never pairs."
+
+services:
+  - uuid: "6e40fff0-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "Commands"
+    characteristics:
+      - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Command"
+        properties: ["write_without_response"]
+        role: "command"
+        notes: >
+          Every frame is 16 bytes: a command, 14 payload bytes filled with zeros,
+          and a checksum. The checksum is the low byte of the sum of the first
+          15 bytes.
+        commands:
+          get_battery:
+            description: "Ask for the battery level and charging state."
+            value: [0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03]
+            encoding: "bytes"
+            verification: "reported"
+          blink_twice:
+            description: "Blink the ring's light twice."
+            value: [0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10]
+            encoding: "bytes"
+            locate: "flash"
+            verification: "reported"
+          find_ring:
+            description: "Turn on the green light for about 10 seconds."
+            value: [0x50, 0x55, 0xaa, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x4f]
+            encoding: "bytes"
+            locate: "flash"
+            verification: "reported"
+          start_measurement:
+            description: "Start a live measurement. Replies start with 69 and repeat until you stop it."
+            template: [0x69, "{type}", 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, "{checksum}"]
+            encoding: "bytes"
+            parameters:
+              type: {type: "uint8", allowed: [1, 3], labels: ["Heart rate", "SpO2"]}
+              checksum: {type: "uint8", auto: "checksum", checksum_start: 0}
+            verification: "reported"
+            notes: "The app has more types (blood pressure, blood sugar, ECG, stress, HRV). No working measurement is known for them."
+          continue_measurement:
+            description: "Keep a live measurement going."
+            template: [0x69, "{type}", 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, "{checksum}"]
+            encoding: "bytes"
+            parameters:
+              type: {type: "uint8", allowed: [1, 3], labels: ["Heart rate", "SpO2"]}
+              checksum: {type: "uint8", auto: "checksum", checksum_start: 0}
+            verification: "reported"
+          stop_measurement:
+            description: "Stop a live measurement. Always send this when done, because the sensor uses a lot of battery."
+            template: [0x6a, "{type}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, "{checksum}"]
+            encoding: "bytes"
+            parameters:
+              type: {type: "uint8", allowed: [1, 3], labels: ["Heart rate", "SpO2"]}
+              checksum: {type: "uint8", auto: "checksum", checksum_start: 0}
+            verification: "reported"
+          get_steps:
+            description: "Ask for one day of steps, calories and distance in 15-minute blocks."
+            template: [0x43, "{days_ago}", 0x0f, 0x00, 0x5f, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, "{checksum}"]
+            encoding: "bytes"
+            parameters:
+              days_ago: {type: "uint8", min: 0, max: 29, default: 0, notes: "0 is today. The upper limit is a guess."}
+              checksum: {type: "uint8", auto: "checksum", checksum_start: 0}
+            verification: "reported"
+            notes: "Replies follow payload_formats.Steps. The 0f 00 5f 01 bytes are always sent. 5f is probably the last block number (95)."
+          get_heart_rate_history:
+            description: "Ask for the stored heart rate of one day."
+            template: [0x15, "{day_start}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, "{checksum}"]
+            encoding: "bytes"
+            parameters:
+              day_start: {type: "uint32", endianness: "little", min: 0, max: 4294967295, notes: "Unix seconds for midnight at the start of the day, plus the offset from UTC, because the vendor app sets the ring to local time. The open client sets the ring to UTC and adds no offset."}
+              checksum: {type: "uint8", auto: "checksum", checksum_start: 0}
+            verification: "reported"
+            notes: "Replies follow payload_formats.HeartRateHistory."
+          get_heart_rate_log_settings:
+            description: "Ask whether the ring logs heart rate by itself, and how often."
+            value: [0x16, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x17]
+            encoding: "bytes"
+            verification: "reported"
+          set_heart_rate_log_settings:
+            description: "Turn the heart rate log on or off and set how often it measures."
+            template: [0x16, 0x02, "{state}", "{interval}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, "{checksum}"]
+            encoding: "bytes"
+            parameters:
+              state: {type: "uint8", min: 1, max: 2, labels: ["On", "Off"]}
+              interval: {type: "uint8", min: 1, max: 255, default: 60, unit: "min"}
+              checksum: {type: "uint8", auto: "checksum", checksum_start: 0}
+            verification: "reported"
+          set_time_bcd:
+            description: "Set the ring's clock. Each number is packed as BCD. The vendor app sends local time; one open client sends UTC."
+            template: [0x01, "{year}", "{month}", "{day}", "{hour}", "{minute}", "{second}", "{language}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, "{checksum}"]
+            encoding: "bytes"
+            parameters:
+              year: {type: "uint8", min: 0, max: 153, notes: "Year minus 2000, as BCD. 2026 is 0x26, which is 38."}
+              month: {type: "uint8", min: 1, max: 18, notes: "BCD. October is 0x10."}
+              day: {type: "uint8", min: 1, max: 49, notes: "BCD."}
+              hour: {type: "uint8", min: 0, max: 35, notes: "BCD, 24-hour clock."}
+              minute: {type: "uint8", min: 0, max: 89, notes: "BCD."}
+              second: {type: "uint8", min: 0, max: 89, notes: "BCD."}
+              language: {type: "uint8", min: 0, max: 35, default: 1, notes: "0 Chinese, 1 English, 4 French, 5 German, 6 Italian, 7 Spanish, 9 Portuguese, 10 Russian, 12 Japanese, 13 Korean."}
+              checksum: {type: "uint8", auto: "checksum", checksum_start: 0}
+            verification: "reported"
+            notes: "The vendor app and the working client both use this form. The reply lists what the ring supports; see payload_formats.Capabilities."
+          get_stress:
+            description: "Ask for stored stress values."
+            template: [0x37, "{index}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, "{checksum}"]
+            encoding: "bytes"
+            parameters:
+              index: {type: "uint8", min: 0, max: 255, default: 0, notes: "Probably the day, 0 for today."}
+              checksum: {type: "uint8", auto: "checksum", checksum_start: 0}
+            verification: "reported"
+            notes: "Replies follow payload_formats.StressOrHrv. Not on every model."
+          get_hrv:
+            description: "Ask for stored heart rate variability values."
+            template: [0x39, "{index}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, "{checksum}"]
+            encoding: "bytes"
+            parameters:
+              index: {type: "uint8", min: 0, max: 255, default: 0, notes: "Probably the day, 0 for today."}
+              checksum: {type: "uint8", auto: "checksum", checksum_start: 0}
+            verification: "reported"
+            notes: "Replies follow payload_formats.StressOrHrv. Not on every model."
+          get_sleep_old:
+            description: "Ask for one night of sleep in the older format."
+            template: [0x44, "{days_ago}", 0x0f, 0x00, 0x5f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, "{checksum}"]
+            encoding: "bytes"
+            parameters:
+              days_ago: {type: "uint8", min: 0, max: 29, default: 0}
+              checksum: {type: "uint8", auto: "checksum", checksum_start: 0}
+            verification: "reported"
+            notes: "Newer rings use get_sleep on the large-data service. The quality byte in the reply is not decoded."
+          reboot:
+            description: "Restart the ring."
+            value: [0x08, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x09]
+            encoding: "bytes"
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Drops the connection and restarts the ring."
+      - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Reply"
+        properties: ["notify"]
+        role: "notify"
+        notes: >
+          Byte 0 is the command that is being answered. If bit 7 is set the
+          command failed. Check the length and the checksum first. The layout
+          here is the battery reply. See payload_formats for the others.
+        format_match: {offset: 0, value: 0x03}
+        format:
+          - {offset: 0, length: 1, name: "reply_to", type: "uint8", role: "framing"}
+          - {offset: 1, length: 1, name: "battery_level", type: "uint8", unit: "%", device_class: "battery"}
+          - {offset: 2, length: 1, name: "charging", type: "uint8", values: {0: "Not charging", 1: "Charging"}}
+          - {offset: 15, length: 1, name: "checksum", type: "uint8", role: "framing"}
+  - uuid: "de5bf728-d711-4e47-af26-65e3012a5dc7"
+    name: "Large data"
+    characteristics:
+      - uuid: "de5bf72a-d711-4e47-af26-65e3012a5dc7"
+        name: "Request"
+        properties: ["write_without_response"]
+        role: "command"
+        notes: "The app writes here without waiting for a response. A request with data carries its length, then a CRC-16/MODBUS of the data, both little-endian."
+        commands:
+          get_sleep:
+            description: "Ask for stored sleep, newer format."
+            value: [0xbc, 0x27, 0x00, 0x00, 0xff, 0xff]
+            encoding: "bytes"
+            verification: "reported"
+            notes: "An empty request has length 0 and ffff in place of the CRC. The app version we read sends two data bytes instead: 00 for today or ff for every day, then 01. The reply follows payload_formats.Sleep."
+          get_spo2_history:
+            description: "Ask for stored SpO2 ranges."
+            value: [0xbc, 0x2a, 0x00, 0x00, 0xff, 0xff]
+            encoding: "bytes"
+            verification: "reported"
+            notes: "The app version we read sends one data byte instead of none. The reply follows payload_formats.Spo2History."
+      - uuid: "de5bf729-d711-4e47-af26-65e3012a5dc7"
+        name: "Large data reply"
+        properties: ["notify"]
+        role: "notify"
+        notes: "A reply can span several notifications. Join them until you have the length given in the header plus 6 bytes."
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information"
+    characteristics:
+      - uuid: "00002a26-0000-1000-8000-00805f9b34fb"
+        name: "Firmware revision"
+        properties: ["read"]
+        notes: "UTF-8 text."
+      - uuid: "00002a27-0000-1000-8000-00805f9b34fb"
+        name: "Hardware revision"
+        properties: ["read"]
+        notes: "UTF-8 text."
+
+payload_formats:
+  LiveReading:
+    description: "Reply to start_measurement and continue_measurement."
+    fields:
+      - {index: 0, length: 1, name: "reply_to", description: "69."}
+      - {index: 1, length: 1, name: "type", description: "1 heart rate, 3 SpO2."}
+      - {index: 2, length: 1, name: "error", description: "0 means the value is good."}
+      - {index: 3, length: 1, name: "value", description: "bpm for heart rate, percent for SpO2. 0 means the ring is still measuring."}
+  Steps:
+    description: "Reply to get_steps, one notification for each 15-minute block with activity."
+    parse_rules:
+      - "If byte 1 is ff there is no data for that day."
+      - "If byte 1 of the first reply is f0 it is a header. If its byte 3 is 1, multiply calories by 10."
+      - "The last block has a sequence number one below the total."
+    fields:
+      - {index: 1, length: 1, name: "year", description: "Year minus 2000, BCD."}
+      - {index: 2, length: 1, name: "month", description: "BCD."}
+      - {index: 3, length: 1, name: "day", description: "BCD."}
+      - {index: 4, length: 1, name: "block", description: "Time of day in 15-minute steps, 0 to 95."}
+      - {index: 5, length: 1, name: "sequence", description: "Number of this block, from 0."}
+      - {index: 6, length: 1, name: "total", description: "How many blocks follow."}
+      - {index: 7, length: 2, name: "calories", description: "uint16 little-endian. The unit is not known."}
+      - {index: 9, length: 2, name: "steps", description: "uint16 little-endian."}
+      - {index: 11, length: 2, name: "distance", unit: "m", description: "uint16 little-endian."}
+  HeartRateHistory:
+    description: "Reply to get_heart_rate_history, split over many notifications."
+    parse_rules:
+      - "Byte 1 is ff: no data."
+      - "Byte 1 is 0: a header. Byte 2 is the number of notifications, byte 3 is the minutes between readings (5 was seen)."
+      - "Byte 1 is 1: bytes 2 to 5 are a little-endian Unix time. Nine readings follow at byte 6."
+      - "Byte 1 is 2 or more: thirteen readings at byte 2."
+      - "A reading of 0 means nothing was measured. A full day has 288 readings."
+  HeartRateLogSettings:
+    description: "Reply to get_heart_rate_log_settings."
+    fields:
+      - {index: 2, length: 1, name: "state", description: "1 on, 2 off."}
+      - {index: 3, length: 1, name: "interval", unit: "min", description: "Time between readings."}
+    example: "16 01 01 3c 00 00 00 00 00 00 00 00 00 00 00 54 is on, every 60 minutes."
+  StressOrHrv:
+    description: "Reply to get_stress or get_hrv. From app notes, not seen on a ring. The unit is not known."
+    parse_rules:
+      - "Byte 1 is 0: a header. Byte 2 is the number of notifications, byte 3 is the minutes between values."
+      - "Byte 1 is 1: byte 2 is the day (0 is today), then twelve values from byte 3."
+      - "Byte 1 is 2 or more: thirteen values from byte 2. Byte 1 is ff: no data."
+  TodayTotals:
+    description: "Sent with first byte 48. Today's totals. From the app. The numbers are big-endian."
+    fields:
+      - {index: 1, length: 3, name: "steps", description: "Total steps."}
+      - {index: 4, length: 3, name: "running_steps", description: "Running steps."}
+      - {index: 7, length: 3, name: "calories", description: "The unit is not known."}
+      - {index: 10, length: 3, name: "distance", description: "Probably metres."}
+      - {index: 13, length: 2, name: "duration", unit: "min", description: "Activity time. The app multiplies it by 60."}
+  Notice:
+    description: "Sent by the ring by itself, first byte 73. Byte 1 says what is new."
+    parse_rules:
+      - "1 heart rate, 2 blood pressure, 3 SpO2, 4 steps, 5 temperature, 7 activity."
+      - "Other values exist. 0c probably reports the battery."
+  Capabilities:
+    description: "Reply to set_time_bcd. The client's author found some of these flags to be wrong."
+    parse_rules:
+      - "Byte 1 is 1: temperature."
+      - "Byte 4: bit 1 SpO2, bit 2 blood pressure, bit 4 one-key check."
+      - "Byte 9 is 1: use the newer sleep format."
+      - "Byte 12: bit 0 manual heart rate, bit 7 blood sugar."
+      - "Byte 14: bit 4 stress, bit 5 HRV."
+  Sleep:
+    description: "Reply to get_sleep. From app notes, not seen on a ring."
+    parse_rules:
+      - "Header: bc, 27, uint16 length, uint16 CRC-16/MODBUS of the data. Little-endian."
+      - "Byte 6 is the number of nights. Each night then has: days ago, bytes in this night, int16 start, int16 end, and pairs of stage and minutes."
+      - "Start and end are minutes after midnight, little-endian. The app works out the start from the end and the sum of the stages."
+      - "Stages: 0 no data, 1 error, 2 light, 3 deep, 5 awake."
+  Spo2History:
+    description: "Reply to get_spo2_history. From app notes, not seen on a ring."
+    parse_rules:
+      - "The same 6-byte header with 2a."
+      - "Byte 6 is not known. Byte 7 is days ago. Then pairs of lowest and highest percent."
+
+entities:
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+    state_mapping: {value: "battery_level"}
+  - platform: "button"
+    name: "Blink"
+    command_characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+    commands: {press: "blink_twice"}
+  - platform: "button"
+    name: "Find ring"
+    command_characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+    commands: {press: "find_ring"}
+
+protocol_details:
+  other_app_services:
+    verification: "hypothesis"
+    notes: "Seen in the QRing app, probably for watches of another platform. Their roles are not known."
+    uuids:
+      - "00006287-3c17-d293-8e48-14fe2e4da212"
+      - "00006387-3c17-d293-8e48-14fe2e4da212"
+      - "00006487-3c17-d293-8e48-14fe2e4da212"
+      - "00006587-3c17-d293-8e48-14fe2e4da212"
+      - "0000d0ff-3c17-d293-8e48-14fe2e4da212"
+      - "000002fd-3c17-d293-8e48-14fe2e4da212"
+      - "020002fd-3c17-d293-8e48-14fe2e4da212"
+  other_commands:
+    verification: "reported"
+    source: "colmi-docs. Seen in the shared vendor app. Many are for watches and probably do nothing on a ring."
+    "02": "Camera remote. 04 open, 05 keep on, 06 close. The ring sends 02 to take a photo."
+    "04": "Phone name and app version."
+    "1e": "Another live heart rate request. One client sends the letter 3 (33). The notes say the number 3."
+    "24": "Alarms, read one by index."
+    "25": "Sit reminder."
+    "61": "Notification support."
+    "72": "Push a message. For devices with a screen."
+
+evidence:
+  open_questions: "Does a ring accept the empty large-data requests as well as the app's newer ones?"
+  artifacts:
+    - type: "source_code"
+      artifact: "tahnok/colmi_r02_client at 19e70aa5"
+      url: "https://github.com/tahnok/colmi_r02_client"
+      description: "Commands, replies and recorded test data."
+    - type: "source_code"
+      artifact: "Puxtril/colmi-docs at 97f118d6"
+      url: "https://github.com/Puxtril/colmi-docs"
+      description: "Layouts taken from the vendor app, and the large-data service."
+    - type: "android_app"
+      artifact: "com.app.cq.ring 1.0.1.180"
+      description: "Same UUIDs, frame and checksum."
+
+remaining_unknowns:
+  - "The unit of calories, stress and HRV."
+  - "Which commands each model supports."
+
+helpful_urls:
+  - title: "colmi_r02_client"
+    url: "https://github.com/tahnok/colmi_r02_client"
+    kind: "implementation"
+    description: "Python client for the R02."
+  - title: "colmi-docs"
+    url: "https://github.com/Puxtril/colmi-docs"
+    kind: "protocol_writeup"
+    description: "Command layouts."
+  - title: "Gadgetbridge: Yawell rings"
+    url: "https://gadgetbridge.org/gadgets/rings/yawell/"
+    kind: "other"
+    description: "Supported models and features."

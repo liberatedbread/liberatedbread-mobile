@@ -1,0 +1,146 @@
+# UBTECH uKit and Jimu robot controllers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: vendor app analysis. Nothing here was run by this project.
+
+device:
+  name: "UBTECH uKit and Jimu robot controllers"
+  manufacturer: "UBTECH"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "The vendor app. No capture or client exists."
+  integration: "identify_only"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "robot"
+  notes: >-
+    Controllers of the uKit and Jimu building robots. The newer uKit one uses its own
+    Bluetooth service with protobuf messages. Older ones use Bluetooth Classic or a common
+    serial service. The frames are known, but not the content of most messages, so this spec only
+    recognises the controllers.
+  safety_advisory:
+    severity: "caution"
+    summary: "Robots move when they get a command."
+  identification:
+    local_name_prefixes: ["uKit2_", "Jimu_", "jimu"]
+    service_uuids: ["55425401-ff00-1000-8000-00805f9b34fb"]
+    require_name_and_service: false
+    notes: "uKit2_ is the newer controller. The others are older."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            values: ["uKit2_", "Jimu_", "jimu"]
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["55425401-ff00-1000-8000-00805f9b34fb"]
+        verification: "hypothesis"
+        notes: "It is the service of the newer controller. Whether it is advertised is\
+          \ not confirmed."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Connect from the client."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect to a newer controller."
+        steps:
+          - action: "Switch the controller on."
+            actor: "user"
+          - action: "Connect to a device whose name starts with uKit2_ and subscribe to\
+              \ 55425403."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not established."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "Not recorded."
+
+services:
+  - uuid: "55425401-ff00-1000-8000-00805f9b34fb"
+    name: "uKit smart controller"
+    verification: "reported"
+    characteristics:
+      - uuid: "55425402-ff00-1000-8000-00805f9b34fb"
+        name: "To the controller"
+        properties: ["write"]
+        verification: "reported"
+        notes: "See protocol_details.newer_frame. The app asks for an MTU of 203."
+      - uuid: "55425403-ff00-1000-8000-00805f9b34fb"
+        name: "From the controller"
+        properties: ["notify"]
+        verification: "reported"
+        notes: "Protobuf messages."
+  - uuid: "49535343-fe7d-4ae5-8fa9-9fafd205e455"
+    name: "Older serial service"
+    verification: "reported"
+    notes: "Common to many products. It does not identify this one."
+    characteristics:
+      - uuid: "49535343-8841-43f4-a8d4-ecbe34729bb3"
+        name: "To the controller"
+        properties: ["write"]
+        verification: "reported"
+      - uuid: "49535343-1e4d-4bd9-ba61-23c647249616"
+        name: "From the controller"
+        properties: ["notify"]
+        verification: "reported"
+
+protocol_details:
+  newer_frame:
+    verification: "reported"
+    layout: >-
+      db, length of the header (1 byte), header, check of the header, then the data and its check. With no data the
+      frame ends after the first check.
+    header: "Protobuf with device number, command number, target id, data length, type, error and a counter."
+    check: "CRC-8 with polynomial 07 and start 0 over that part, then XOR 55 (hex)."
+    data: "Protobuf, one form for each command."
+    commands: {"2, 1": "read serial number", "2, 3": "hardware version", "2, 4": "software version", "2, 8": "heartbeat", "2, 9": "start"}
+  older_frame:
+    verification: "reported"
+    layout: "fb bf, length, command, data, check, ed. Length is the data plus 5. Check is the sum of length, command and data."
+    commands: {1: "hello", 3: "heartbeat", 8: "board information", 39: "battery", 43: "serial number", 60: "stop"}
+    battery_answer: "Charging, full, voltage in tenths of a volt, percent. One byte each."
+    examples: {hello: "fb bf 06 01 00 07 ed", battery: "fb bf 06 27 00 2d ed"}
+    empty_request: "A request without data still carries one 00 byte."
+  bluetooth_classic:
+    profile: "Serial Port, 00001101-0000-1000-8000-00805f9b34fb"
+    fallback: "RFCOMM channel 6"
+    used_by: "older controllers"
+    verification: "reported"
+
+remaining_unknowns: ["The protobuf forms of the newer messages.", "The answers of the older controllers.", "Whether pairing is needed."]
+
+helpful_urls:
+  - title: "uKitExplore library"
+    url: "https://github.com/UBTEDU/uKitExplore-library"
+    description: >-
+      The maker's Arduino library for a related controller. It does not describe the Bluetooth
+      messages.

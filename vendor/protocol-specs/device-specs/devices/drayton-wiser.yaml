@@ -1,0 +1,887 @@
+# Drayton Wiser (Wiser Heat / Wiser Home) heating hub — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (all public; clean-room — derived facts only):
+#   - msp1974/wiserHeatAPIv2 (MIT) at a809d15: the maintained client
+#   - connor9/python-draytonwiser-api (MIT) at db90222: an older, separate client
+#   - Schneider Electric Wiser Home System User Guide DD00620149 (05/2026)
+#   - Schneider Electric support articles on HubR LEDs and model numbers
+#
+# NEVER COMMIT a real hub secret, hub name suffix or LAN address.
+
+device:
+  name: "Drayton Wiser Heating Hub (HubR)"
+  manufacturer: "Drayton (Schneider Electric)"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. Requests come from two
+      open-source clients. Both agree on the secret, the address and the
+      domain read. Most writes are from the maintained client only, which
+      is in daily use in a Home Assistant integration.
+  protocol: "wifi"
+  transport: "http"
+  category: "climate"
+  type: "heating-hub"
+  pictogram: "thermostat"
+  notes: >
+    The HubR wires to the boiler and talks Zigbee to room thermostats,
+    radiator thermostats, plugs, lights and shutters. Over Wi-Fi it serves a
+    plain HTTP JSON API on port 80. Everything works on the LAN with the
+    hub's own secret; the cloud account is not needed.
+
+    Temperatures are tenths of a degree C: 205 is 20.5 C. Two values are not
+    temperatures. -200 means off. 2000 or more means a sensor error.
+
+    Read everything with one GET of /data/v2/domain/. Change one item with a
+    PATCH to its own path. Send one request at a time, and allow 10 seconds.
+  variants:
+    - model: "WT714R1S0902"
+    - model: "WT724R1S0902"
+    - model: "WT734R1S0902"
+    - model: "CCTFR6311G2D"
+    - model: "CCTFR6312G2D"
+    - model: "CCTFR6313G2D"
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/msp1974/wiserHeatAPIv2"
+    license: "MIT"
+    notes: "The vendor publishes no API. The two clients are the source."
+
+  identification:
+    ssid_prefix: "WiserHeat"
+    default_port: 80
+    default_scheme: "http"
+    notes: >
+      The hub's setup network and its mDNS name are both "WiserHeat" plus six
+      characters. The mDNS service type is plain _http._tcp.local., which
+      many devices use, so the name is what matters.
+
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_http._tcp.local."
+          port: 80
+          identity_mapping:
+            stable_keys:
+              - source: "name"
+                key: "name"
+            display:
+              source: "name"
+        notes: >
+          Keep only services whose instance name contains "WiserHeat", with
+          that exact case. Every other web server on the network answers
+          this service type too.
+    identity:
+      stable_keys: ["name"]
+      display: "name"
+      notes: "The WiserHeatXXXXXX name stays the same when the address changes."
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      Two things are needed: the hub on the home Wi-Fi, which the Wiser Home
+      app does, and the hub's secret, read once from its setup network.
+    methods:
+      - type: "softap_http"
+        name: "Read the hub secret"
+        role: "primary"
+        verified: false
+        description: >
+          Press Setup on the hub, join its WiserHeat network and read the
+          secret with one GET. Press Setup again to leave setup mode.
+        softap:
+          ssid_prefix: "WiserHeat"
+          ssid_examples: ["WiserHeatXXXXXX"]
+          gateway_ip: "192.168.8.1"
+          port: 80
+        issues_credentials:
+          hub_secret:
+            user_entered: true
+            notes: >
+              The whole body of GET http://192.168.8.1/secret. It goes in the
+              SECRET header of every request. Anyone who has it controls the
+              heating.
+        steps:
+          - action: "Press the Setup button on the hub."
+            actor: "user"
+            expect: "The setup light flashes and the WiserHeat network appears."
+          - action: "Join the Wi-Fi network whose name starts with WiserHeat."
+            actor: "user"
+          - action: "Open http://192.168.8.1/secret and keep the text it returns."
+            actor: "user"
+            expect: "One line of text, the hub secret."
+          - action: "Press Setup again and rejoin the home Wi-Fi."
+            actor: "user"
+            expect: "The hub's lights return to normal."
+      - type: "cloud_account"
+        name: "First set-up in the Wiser Home app"
+        role: "alternative"
+        verified: false
+        description: >
+          The app puts the hub on the home Wi-Fi and adds rooms and devices.
+          How the app passes the Wi-Fi details to the hub is not recorded.
+        cloud:
+          provider: "Wiser Home"
+          local_alternative: "Once the hub is on Wi-Fi, control needs only the secret."
+        steps:
+          - action: "Follow the Wiser Home app to connect the hub to Wi-Fi and add devices."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Erases the configuration and every joined device. All of them must be added again."
+      description: "From the vendor's system user guide. Hold Setup on the hub."
+      procedures:
+        - name: "Hold Setup"
+          verified: false
+          basis: "Wiser Home System User Guide DD00620149."
+          glyph: "generic/hold-button.svg"
+          indicator: "The setup light turns solid red, then every light flashes red once."
+          steps:
+            - action: "Hold the Setup button until the setup light is solid red."
+              actor: "user"
+            - action: "Release and wait for every light to flash red once."
+              actor: "user"
+              expect: "The hub restarts with no configuration."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Press Setup and use the app to choose another Wi-Fi network. Rooms and devices stay."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+        - "Wi-Fi details"
+        - "Hub secret"
+        - "Rooms, devices and schedules"
+      issued_to_client:
+        - "hub_secret"
+      notes: "All traffic is plain HTTP, so the secret is visible on the LAN."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    exclusivity:
+      single_connection: false
+      notes: "Send requests one at a time and close each connection."
+    enter_pairing_mode:
+      required: true
+      procedures:
+        - name: "Press Setup"
+          verified: false
+          basis: "Both client projects."
+          steps:
+            - action: "Press the Setup button once."
+              actor: "user"
+              expect: "The hub opens its WiserHeat network."
+    notes: "The secret is read once. Any number of clients can use it."
+
+auth_schemes:
+  hub_secret:
+    type: "header"
+    credential: "hub_secret"
+    headers:
+      SECRET: "{hub_secret}"
+    description: "The hub secret, on every request. A wrong one gets 401."
+
+http_endpoints:
+  - method: "GET"
+    path: "/secret"
+    name: "HubSecret"
+    description: "The hub secret as plain text. Answers only on the hub's own setup network."
+  - method: "GET"
+    path: "/data/v2/domain/"
+    name: "Domain"
+    description: >
+      Everything the hub knows. Temperatures are tenths of a degree C. Strip
+      bytes outside ASCII before parsing; the maintained client does. An
+      older client reads /data/domain/ instead.
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "Room[].id", type: "int", description: "Room id, used in Room/{id}."}
+        - {name: "Room[].Name", type: "string", description: "Room name."}
+        - {name: "Room[].CalculatedTemperature", type: "int", description: "Measured room temperature in tenths of a degree C. 2000 or more is an error."}
+        - {name: "Room[].DisplayedSetPoint", type: "int", description: "Target shown to the user, tenths of a degree C. -200 is off."}
+        - {name: "Room[].CurrentSetPoint", type: "int", description: "Target in force now, tenths of a degree C."}
+        - {name: "Room[].ManualSetPoint", type: "int", description: "Target used in Manual mode, tenths of a degree C."}
+        - {name: "Room[].ScheduledSetPoint", type: "int", description: "Target from the schedule, tenths of a degree C."}
+        - {name: "Room[].Mode", type: "string", description: "Auto, Manual or Off."}
+        - {name: "Room[].ControlOutputState", type: "string", description: "On while the room asks for heat."}
+        - {name: "Room[].PercentageDemand", type: "int", unit: "%", description: "How much heat the room asks for."}
+        - {name: "Room[].SetpointOrigin", type: "string", description: "What set the current target."}
+        - {name: "Room[].OverrideTimeoutUnixTime", type: "int", unit: "s", description: "When the override ends, seconds since 1970."}
+        - {name: "Room[].WindowState", type: "string", description: "Open or Closed, when window detection is on."}
+        - {name: "Room[].ScheduleId", type: "int", description: "Schedule in use."}
+        - {name: "RoomStat[].MeasuredTemperature", type: "int", description: "Tenths of a degree C."}
+        - {name: "RoomStat[].MeasuredHumidity", type: "int", unit: "%", description: "Relative humidity."}
+        - {name: "SmartValve[].MeasuredTemperature", type: "int", description: "Tenths of a degree C, measured at the radiator."}
+        - {name: "SmartValve[].PercentageDemand", type: "int", unit: "%", description: "How far the valve asks to be open."}
+        - {name: "HotWater[].WaterHeatingState", type: "string", description: "On while water is heating."}
+        - {name: "HotWater[].Mode", type: "string", description: "Auto or Manual."}
+        - {name: "HeatingChannel[].PercentageDemand", type: "int", unit: "%", description: "Demand sent to the boiler on this channel."}
+        - {name: "SmartPlug[].OutputState", type: "string", description: "On or Off."}
+        - {name: "Light[].CurrentState", type: "string", description: "On or Off."}
+        - {name: "Light[].CurrentPercentage", type: "int", unit: "%", description: "Brightness."}
+        - {name: "Shutter[].CurrentLift", type: "int", unit: "%", description: "100 open, 0 closed."}
+        - {name: "Shutter[].LiftMovement", type: "string", description: "Opening or Closing while it moves."}
+        - {name: "Device[].id", type: "int", description: "Device id, used in Device/{id}."}
+        - {name: "Device[].ProductType", type: "string", description: "iTRV, RoomStat, SmartPlug, Controller and others."}
+        - {name: "Device[].BatteryVoltage", type: "int", description: "Tenths of a volt. See protocol_details.battery for percent."}
+        - {name: "System.ActiveSystemVersion", type: "string", description: "Hub firmware."}
+        - {name: "System.CloudConnectionStatus", type: "string", description: "Connected when the hub reaches the vendor cloud."}
+  - method: "GET"
+    path: "/data/v2/network/"
+    name: "Network"
+    description: "Wi-Fi name, signal, address and MAC of the hub."
+  - method: "GET"
+    path: "/data/v2/schedules/"
+    name: "Schedules"
+    description: "Every schedule, grouped as Heating, OnOff and Level."
+  - method: "GET"
+    path: "/data/v2/opentherm/"
+    name: "OpenTherm"
+    description: "Boiler values. A hub without OpenTherm answers 404."
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "operationalData.Ch1FlowTemperature", type: "int", description: "Flow temperature, tenths of a degree C."}
+        - {name: "operationalData.ChReturnTemperature", type: "int", description: "Return temperature, tenths of a degree C."}
+        - {name: "operationalData.Dhw1Temperature", type: "int", description: "Hot-water temperature, tenths of a degree C."}
+        - {name: "operationalData.ChPressureBar", type: "int", description: "Water pressure, tenths of a bar."}
+        - {name: "operationalData.RelativeModulationLevel", type: "int", unit: "%", description: "How hard the burner is working."}
+
+commands:
+  get_domain:
+    description: "Read everything: rooms, devices, hot water, heating channels, plugs, lights, shutters and system state."
+    transport: "http"
+    method: "GET"
+    path: "/data/v2/domain/"
+    auth: ["hub_secret"]
+    verification: "reported"
+  get_network:
+    description: "Read the hub's Wi-Fi and network state."
+    transport: "http"
+    method: "GET"
+    path: "/data/v2/network/"
+    auth: ["hub_secret"]
+    verification: "reported"
+  get_schedules:
+    description: "Read every schedule, grouped by type."
+    transport: "http"
+    method: "GET"
+    path: "/data/v2/schedules/"
+    auth: ["hub_secret"]
+    verification: "reported"
+  get_opentherm:
+    description: "Read boiler values over OpenTherm. 404 is normal on a hub without OpenTherm."
+    transport: "http"
+    method: "GET"
+    path: "/data/v2/opentherm/"
+    auth: ["hub_secret"]
+    verification: "reported"
+  set_room_temperature:
+    description: "Override one room's target until the next schedule change, or for good in Manual mode."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/Room/{id}"
+    body: '{"RequestOverride":{"Type":"Manual","SetPoint":{setpoint}}}'
+    auth: ["hub_secret"]
+    parameters:
+      id: {type: "string", source: "instance:id", description: "id of the item, from the domain reply."}
+      setpoint: {type: "int", min: 50, max: 300, required: true, unit: "C", scale: 0.1, description: "Tenths of a degree C, 5 to 30 C."}
+    verification: "reported"
+  set_room_temperature_for:
+    description: "Override one room's target for a set time."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/Room/{id}"
+    body: '{"RequestOverride":{"Type":"Manual","DurationMinutes":{minutes},"SetPoint":{setpoint}}}'
+    auth: ["hub_secret"]
+    parameters:
+      id: {type: "string", source: "instance:id", description: "id of the item, from the domain reply."}
+      setpoint: {type: "int", min: 50, max: 300, required: true, unit: "C", scale: 0.1, description: "Tenths of a degree C, 5 to 30 C."}
+      minutes: {type: "int", min: 1, max: 1440, required: true, unit: "min", description: "How long, in minutes. The upper bound here is ours; the hub's own limit is not recorded."}
+    verification: "reported"
+  boost_room:
+    description: "Raise one room above its current target for a while."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/Room/{id}"
+    body: '{"RequestOverride":{"Type":"Boost","DurationMinutes":{minutes},"IncreaseSetPointBy":{increase}}}'
+    auth: ["hub_secret"]
+    parameters:
+      id: {type: "string", source: "instance:id", description: "id of the item, from the domain reply."}
+      minutes: {type: "int", min: 1, max: 1440, required: true, unit: "min", description: "How long, in minutes. The upper bound here is ours; the hub's own limit is not recorded."}
+      increase: {type: "int", min: 0, max: 50, required: true, unit: "C", scale: 0.1, description: "Tenths of a degree to add, up to 5 C."}
+    verification: "reported"
+  cancel_room_override:
+    description: "Cancel a room's override or boost."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/Room/{id}"
+    body: '{"RequestOverride":{"Type":"None"}}'
+    auth: ["hub_secret"]
+    parameters:
+      id: {type: "string", source: "instance:id", description: "id of the item, from the domain reply."}
+    verification: "reported"
+  set_room_mode:
+    description: "Follow the schedule (Auto) or hold the target (Manual)."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/Room/{id}"
+    body: '{"Mode":"{mode}"}'
+    auth: ["hub_secret"]
+    parameters:
+      id: {type: "string", source: "instance:id", description: "id of the item, from the domain reply."}
+      mode: {type: "string", required: true, enum: ["Auto", "Manual"], description: "Room mode."}
+    verification: "reported"
+  turn_room_off:
+    description: "Turn a room off. Send set_room_mode Manual first. -200 is the hub's off value, not a temperature."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/Room/{id}"
+    body: '{"RequestOverride":{"Type":"Manual","SetPoint":-200}}'
+    auth: ["hub_secret"]
+    parameters:
+      id: {type: "string", source: "instance:id", description: "id of the item, from the domain reply."}
+    verification: "reported"
+  rename_room:
+    description: "Rename a room."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/Room/{id}"
+    body: '{"Name":"{name}"}'
+    auth: ["hub_secret"]
+    parameters:
+      id: {type: "string", source: "instance:id", description: "id of the item, from the domain reply."}
+      name: {type: "string", required: true, description: "New name."}
+    verification: "reported"
+  set_window_detection:
+    description: "Turn open-window detection on or off for a room."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/Room/{id}"
+    body: '{"WindowDetectionActive":{state}}'
+    auth: ["hub_secret"]
+    parameters:
+      id: {type: "string", source: "instance:id", description: "id of the item, from the domain reply."}
+      state: {type: "boolean", required: true, description: "true or false."}
+    verification: "reported"
+  create_room:
+    description: "Probably adds an empty room. The client library sends this to a path it forgot to fill in (Room/ and two braces), so this path is our reading of what it meant."
+    transport: "http"
+    method: "POST"
+    path: "/data/v2/domain/Room"
+    body: '{"name":"{name}"}'
+    auth: ["hub_secret"]
+    parameters:
+      name: {type: "string", required: true, description: "Name of the new room."}
+    verification: "hypothesis"
+  delete_room:
+    description: "Delete a room."
+    transport: "http"
+    method: "DELETE"
+    path: "/data/v2/domain/Room/{id}"
+    auth: ["hub_secret"]
+    parameters:
+      id: {type: "string", source: "instance:id", description: "id of the item, from the domain reply."}
+    advanced: true
+    advanced_reason: "Removes the room and its settings. There is no undo."
+    verification: "reported"
+  hot_water_on:
+    description: "Turn hot water on now. 1100 is the hub's on value, not a temperature."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/HotWater/{id}"
+    body: '{"RequestOverride":{"Type":"Manual","SetPoint":1100}}'
+    auth: ["hub_secret"]
+    parameters:
+      id: {type: "string", source: "instance:id", description: "id of the item, from the domain reply."}
+    verification: "reported"
+  hot_water_on_for:
+    description: "Turn hot water on for a set time."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/HotWater/{id}"
+    body: '{"RequestOverride":{"Type":"Manual","DurationMinutes":{minutes},"SetPoint":1100}}'
+    auth: ["hub_secret"]
+    parameters:
+      id: {type: "string", source: "instance:id", description: "id of the item, from the domain reply."}
+      minutes: {type: "int", min: 1, max: 1440, required: true, unit: "min", description: "How long, in minutes. The upper bound here is ours; the hub's own limit is not recorded."}
+    verification: "reported"
+  hot_water_off:
+    description: "Turn hot water off now."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/HotWater/{id}"
+    body: '{"RequestOverride":{"Type":"Manual","SetPoint":-200}}'
+    auth: ["hub_secret"]
+    parameters:
+      id: {type: "string", source: "instance:id", description: "id of the item, from the domain reply."}
+    verification: "reported"
+  hot_water_cancel_override:
+    description: "Return hot water to its mode."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/HotWater/{id}"
+    body: '{"RequestOverride":{"Type":"None"}}'
+    auth: ["hub_secret"]
+    parameters:
+      id: {type: "string", source: "instance:id", description: "id of the item, from the domain reply."}
+    verification: "reported"
+  set_hot_water_mode:
+    description: "Follow the schedule (Auto) or not (Manual)."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/HotWater/{id}"
+    body: '{"Mode":"{mode}"}'
+    auth: ["hub_secret"]
+    parameters:
+      id: {type: "string", source: "instance:id", description: "id of the item, from the domain reply."}
+      mode: {type: "string", required: true, enum: ["Auto", "Manual"], description: "Hot-water mode."}
+    verification: "reported"
+  plug_on:
+    description: "Turn a smart plug on."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/SmartPlug/{id}"
+    body: '{"RequestOutput":"On"}'
+    auth: ["hub_secret"]
+    parameters:
+      id: {type: "string", source: "instance:id", description: "id of the item, from the domain reply."}
+    verification: "reported"
+  plug_off:
+    description: "Turn a smart plug off."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/SmartPlug/{id}"
+    body: '{"RequestOutput":"Off"}'
+    auth: ["hub_secret"]
+    parameters:
+      id: {type: "string", source: "instance:id", description: "id of the item, from the domain reply."}
+    verification: "reported"
+  set_plug_mode:
+    description: "Follow the plug's schedule (Auto) or not (Manual)."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/SmartPlug/{id}"
+    body: '{"Mode":"{mode}"}'
+    auth: ["hub_secret"]
+    parameters:
+      id: {type: "string", source: "instance:id", description: "id of the item, from the domain reply."}
+      mode: {type: "string", required: true, enum: ["Auto", "Manual"], description: "Plug mode."}
+    verification: "reported"
+  set_plug_away_action:
+    description: "What the plug does when Away starts."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/SmartPlug/{id}"
+    body: '{"AwayAction":"{action}"}'
+    auth: ["hub_secret"]
+    parameters:
+      id: {type: "string", source: "instance:id", description: "id of the item, from the domain reply."}
+      action: {type: "string", required: true, enum: ["Off", "NoChange"], description: "Away action."}
+    verification: "reported"
+  light_on:
+    description: "Turn a light on at its last level."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/Light/{id}"
+    body: '{"RequestOverride":{"State":"On"}}'
+    auth: ["hub_secret"]
+    parameters:
+      id: {type: "string", source: "instance:id", description: "id of the item, from the domain reply."}
+    verification: "reported"
+  light_off:
+    description: "Turn a light off."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/Light/{id}"
+    body: '{"RequestOverride":{"State":"Off"}}'
+    auth: ["hub_secret"]
+    parameters:
+      id: {type: "string", source: "instance:id", description: "id of the item, from the domain reply."}
+    verification: "reported"
+  set_light_level:
+    description: "Turn a dimmable light on at a level."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/Light/{id}"
+    body: '{"RequestOverride":{"State":"On","Percentage":{level}}}'
+    auth: ["hub_secret"]
+    parameters:
+      id: {type: "string", source: "instance:id", description: "id of the item, from the domain reply."}
+      level: {type: "int", min: 0, max: 100, required: true, unit: "%", description: "Brightness."}
+    verification: "reported"
+  shutter_open:
+    description: "Open a shutter fully."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/Shutter/{id}"
+    body: '{"RequestAction":{"Action":"LiftTo","Percentage":100}}'
+    auth: ["hub_secret"]
+    parameters:
+      id: {type: "string", source: "instance:id", description: "id of the item, from the domain reply."}
+    verification: "reported"
+  shutter_close:
+    description: "Close a shutter fully."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/Shutter/{id}"
+    body: '{"RequestAction":{"Action":"LiftTo","Percentage":0}}'
+    auth: ["hub_secret"]
+    parameters:
+      id: {type: "string", source: "instance:id", description: "id of the item, from the domain reply."}
+    verification: "reported"
+  shutter_position:
+    description: "Move a shutter. 100 is open, 0 is closed."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/Shutter/{id}"
+    body: '{"RequestAction":{"Action":"LiftTo","Percentage":{position}}}'
+    auth: ["hub_secret"]
+    parameters:
+      id: {type: "string", source: "instance:id", description: "id of the item, from the domain reply."}
+      position: {type: "int", min: 0, max: 100, required: true, unit: "%", description: "Percent open."}
+    verification: "reported"
+  shutter_stop:
+    description: "Stop a moving shutter."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/Shutter/{id}"
+    body: '{"RequestAction":{"Action":"Stop"}}'
+    auth: ["hub_secret"]
+    parameters:
+      id: {type: "string", source: "instance:id", description: "id of the item, from the domain reply."}
+    verification: "reported"
+  set_device_lock:
+    description: "Lock or unlock the controls on one thermostat or valve."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/Device/{id}"
+    body: '{"DeviceLockEnabled":{state}}'
+    auth: ["hub_secret"]
+    parameters:
+      id: {type: "string", source: "instance:id", description: "id of the item, from the domain reply."}
+      state: {type: "boolean", required: true, description: "true or false."}
+    verification: "reported"
+  identify_device:
+    description: "Make one device flash or show that it is the one selected."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/Device/{id}"
+    body: '{"Identify":{state}}'
+    auth: ["hub_secret"]
+    parameters:
+      id: {type: "string", source: "instance:id", description: "id of the item, from the domain reply."}
+      state: {type: "boolean", required: true, description: "true or false."}
+    verification: "reported"
+  away_on:
+    description: "Turn Away on for the whole home."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/System"
+    body: '{"RequestOverride":{"Type":2}}'
+    auth: ["hub_secret"]
+    verification: "reported"
+  away_off:
+    description: "Turn Away off."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/System"
+    body: '{"RequestOverride":{"Type":0}}'
+    auth: ["hub_secret"]
+    verification: "reported"
+  boost_all_rooms:
+    description: "Boost every room for a while."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/System"
+    body: '{"RequestOverride":{"Type":"Boost","DurationMinutes":{minutes},"IncreaseSetPointBy":{increase}}}'
+    auth: ["hub_secret"]
+    parameters:
+      minutes: {type: "int", min: 1, max: 1440, required: true, unit: "min", description: "How long, in minutes. The upper bound here is ours; the hub's own limit is not recorded."}
+      increase: {type: "int", min: 0, max: 50, required: true, unit: "C", scale: 0.1, description: "Tenths of a degree to add."}
+    verification: "reported"
+  cancel_all_overrides:
+    description: "Cancel every override set by a person."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/System"
+    body: '{"RequestOverride":{"Type":"CancelUserOverrides"}}'
+    auth: ["hub_secret"]
+    verification: "reported"
+  set_away_affects_hot_water:
+    description: "Choose whether Away also turns hot water off. The value is the text true or false, in quotes."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/System"
+    body: '{"AwayModeAffectsHotWater":"{state}"}'
+    auth: ["hub_secret"]
+    parameters:
+      state: {type: "string", required: true, enum: ["true", "false"], description: "Sent as a JSON string."}
+    verification: "reported"
+  set_automatic_daylight_saving:
+    description: "Turn automatic daylight saving on or off. The value is text, in quotes."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/System"
+    body: '{"AutomaticDaylightSaving":"{state}"}'
+    auth: ["hub_secret"]
+    parameters:
+      state: {type: "string", required: true, enum: ["true", "false"], description: "Sent as a JSON string."}
+    verification: "reported"
+  set_away_temperature:
+    description: "Set the highest target used while Away."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/System"
+    body: '{"AwayModeSetPointLimit":{setpoint}}'
+    auth: ["hub_secret"]
+    parameters:
+      setpoint: {type: "int", min: 50, max: 300, required: true, unit: "C", scale: 0.1, description: "Tenths of a degree C, 5 to 30 C."}
+    verification: "reported"
+  set_degraded_temperature:
+    description: "Set the target used when a room loses its thermostat."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/System"
+    body: '{"DegradedModeSetpointThreshold":{setpoint}}'
+    auth: ["hub_secret"]
+    parameters:
+      setpoint: {type: "int", min: 50, max: 300, required: true, unit: "C", scale: 0.1, description: "Tenths of a degree C, 5 to 30 C."}
+    notes: "Probably the fallback target for a room whose sensor is lost. The field and its units are from the client library; the meaning is read from the name."
+    verification: "hypothesis"
+  set_comfort_mode:
+    description: "Turn Comfort mode (preheats to reach the target on time) on or off."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/System"
+    body: '{"ComfortModeEnabled":{state}}'
+    auth: ["hub_secret"]
+    parameters:
+      state: {type: "boolean", required: true, description: "true or false."}
+    verification: "reported"
+  set_eco_mode:
+    description: "Turn Eco mode on or off."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/System"
+    body: '{"EcoModeEnabled":{state}}'
+    auth: ["hub_secret"]
+    parameters:
+      state: {type: "boolean", required: true, description: "true or false."}
+    verification: "reported"
+  set_valve_protection:
+    description: "Turn Valve protection (moves valves now and then so they do not stick) on or off."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/System"
+    body: '{"ValveProtectionEnabled":{state}}'
+    auth: ["hub_secret"]
+    parameters:
+      state: {type: "boolean", required: true, description: "true or false."}
+    verification: "reported"
+  set_time_zone:
+    description: "Set the hub's offset from UTC."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/System"
+    body: '{"TimeZoneOffset":{minutes}}'
+    auth: ["hub_secret"]
+    parameters:
+      minutes: {type: "int", min: -720, max: 840, required: true, unit: "min", description: "Minutes from UTC."}
+    verification: "reported"
+  allow_joining:
+    description: "Let new devices join for 120 seconds. The body is a bare number, not an object."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/domain/System/RequestPermitJoin"
+    body: '120'
+    auth: ["hub_secret"]
+    advanced: true
+    advanced_reason: "While it is open, any nearby Zigbee device in pairing mode can join the home's network."
+    verification: "reported"
+  change_wifi:
+    description: "Probably moves the hub to another Wi-Fi network. The client library builds a broken address for this call, so this path is our reading of what it meant."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/network/Station"
+    body: '{"Enabled":true,"SSID":"{ssid}","SecurityKey":"{password}","Channel":{channel},"SecurityMode":"{security}"}'
+    auth: ["hub_secret"]
+    parameters:
+      ssid: {type: "string", required: true, description: "Network name."}
+      password: {type: "string", required: true, description: "Wi-Fi password."}
+      channel: {type: "int", required: true, description: "Wi-Fi channel."}
+      security: {type: "string", required: true, description: "Security mode as the network read spells it."}
+    advanced: true
+    advanced_reason: "A wrong value takes the hub off the network until it is set up again at the hub."
+    verification: "hypothesis"
+  update_schedule:
+    description: "Replace one schedule's contents. Read it first and send the same shape back."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/schedules/{type}/{schedule_id}"
+    body: '{schedule}'
+    auth: ["hub_secret"]
+    parameters:
+      type: {type: "string", required: true, enum: ["Heating", "OnOff", "Level"], description: "Schedule group, as the schedules reply names it."}
+      schedule_id: {type: "int", required: true, description: "Schedule id."}
+      schedule: {type: "string", required: true, description: "The whole schedule as JSON."}
+    notes: "Probably right for the path. The day layout inside is not reproduced here; take it from a read."
+    verification: "hypothesis"
+  assign_heating_schedule:
+    description: "Assign a heating schedule to rooms."
+    transport: "http"
+    method: "PATCH"
+    path: "/data/v2/schedules/Assign"
+    body: '{"Assignments":[{rooms}],"Heating":{"id":{schedule_id},"Name":"{name}"}}'
+    auth: ["hub_secret"]
+    parameters:
+      rooms: {type: "string", required: true, description: "Room ids separated by commas."}
+      schedule_id: {type: "int", required: true, description: "Schedule id."}
+      name: {type: "string", required: true, description: "Schedule name."}
+    verification: "reported"
+  delete_schedule:
+    description: "Delete one schedule."
+    transport: "http"
+    method: "DELETE"
+    path: "/data/v2/schedules/{type}/{schedule_id}"
+    auth: ["hub_secret"]
+    parameters:
+      type: {type: "string", required: true, enum: ["Heating", "OnOff", "Level"], description: "Schedule group."}
+      schedule_id: {type: "int", required: true, description: "Schedule id."}
+    advanced: true
+    advanced_reason: "Removes the schedule for every room that uses it. There is no undo."
+    verification: "reported"
+
+entities:
+  - platform: "climate"
+    name: "Room"
+    instances: {keyed_by: "id", children_path: "Room", id_field: "id", label_path: "Name"}
+    state_command: "get_domain"
+    state_mapping:
+      current_temperature: "CalculatedTemperature"
+      target_temperature: "DisplayedSetPoint"
+      hvac_mode: "Mode"
+      scale: 0.1
+    commands:
+      set_temperature: "set_room_temperature"
+      turn_off: "turn_room_off"
+    min_temp: 5
+    max_temp: 30
+    temp_step: 0.5
+    notes: "A target of -200 is off. A temperature of 2000 or more is a sensor error."
+  - platform: "switch"
+    name: "Hot Water"
+    instances: {keyed_by: "id", children_path: "HotWater", id_field: "id"}
+    state_command: "get_domain"
+    state_mapping: {is_on: "WaterHeatingState", on_when: "On"}
+    commands:
+      turn_on: "hot_water_on"
+      turn_off: "hot_water_off"
+  - platform: "switch"
+    name: "Smart Plug"
+    key: "power"
+    device_class: "outlet"
+    instances: {keyed_by: "id", children_path: "SmartPlug", id_field: "id", label_path: "Name"}
+    state_command: "get_domain"
+    state_mapping: {is_on: "OutputState", on_when: "On"}
+    commands:
+      turn_on: "plug_on"
+      turn_off: "plug_off"
+  - platform: "light"
+    name: "Light"
+    instances: {keyed_by: "id", children_path: "Light", id_field: "id", label_path: "Name"}
+    state_command: "get_domain"
+    state_mapping: {is_on: "CurrentState", on_when: "On", brightness: "CurrentPercentage"}
+    commands:
+      turn_on: "light_on"
+      turn_off: "light_off"
+      set_brightness: "set_light_level"
+    notes: "Only dimmable lights take a level."
+  - platform: "cover"
+    name: "Shutter"
+    instances: {keyed_by: "id", children_path: "Shutter", id_field: "id", label_path: "Name"}
+    state_command: "get_domain"
+    state_mapping: {value: "CurrentLift"}
+    commands:
+      open_cover: "shutter_open"
+      close_cover: "shutter_close"
+      stop_cover: "shutter_stop"
+      set_cover_position: "shutter_position"
+    notes: "100 is open."
+  - platform: "button"
+    name: "Away On"
+    commands: {press: "away_on"}
+  - platform: "button"
+    name: "Away Off"
+    commands: {press: "away_off"}
+  - platform: "button"
+    name: "Cancel All Overrides"
+    commands: {press: "cancel_all_overrides"}
+
+protocol_details:
+  request_rules:
+    headers: "SECRET (the older client spells it Secret), Content-Type: application/json, Connection: close."
+    status_codes: "401 wrong secret. 404 unknown path, and normal for OpenTherm on hubs without it."
+    timeout: "10 seconds."
+  special_values: "Setpoint -200 is off. Hot-water setpoint 1100 is on. A temperature of 2000 or more is an error."
+  battery:
+    voltage: "BatteryVoltage is tenths of a volt."
+    room_thermostat: "Percent = (volts - 1.7) * 100, held between 0 and 100. An estimate by the client."
+    radiator_thermostat: "3.0 V 100, 2.9 80, 2.8 60, 2.7 40, 2.6 30, 2.5 20, 2.4 10, 2.3 0. An estimate by the client."
+  other_system_fields: "The client also writes TriggerMoment to System. What a moment does depends on the moments the hub lists in its domain reply."
+
+evidence:
+  documentation_review: >
+    Two MIT clients were read. They were written separately and agree on the
+    secret, the header and the domain read. The vendor's system guide is the
+    source for the factory reset. Nothing was sent to a hub.
+  static_analysis: "The vendor app was not analysed: its logic is in compiled .NET code."
+  open_questions: >
+    The Wi-Fi change call; whether lights and shutters work the same on a
+    first-generation hub; how the app passes Wi-Fi details at first set-up.
+  artifacts:
+    - type: "public_implementation"
+      name: "msp1974/wiserHeatAPIv2 at a809d15"
+    - type: "public_implementation"
+      name: "connor9/python-draytonwiser-api at db90222"
+    - type: "vendor_documentation"
+      name: "Wiser Home System User Guide DD00620149, 05/2026"
+
+remaining_unknowns:
+  - "change_wifi is a reconstruction. The client builds a broken address for it, so nobody is known to have used it."
+  - "create_room has the same kind of broken address in the client."
+  - "The fallback-temperature setting's meaning is read from its name."
+  - "How first Wi-Fi set-up works between the app and the hub."
+  - "Limits for override and boost lengths."
+  - "The day layout inside a schedule is not written out here."
+
+helpful_urls:
+  - title: "msp1974/wiserHeatAPIv2"
+    url: "https://github.com/msp1974/wiserHeatAPIv2"
+    description: "The maintained Python client and the main source for this spec."
+  - title: "connor9/python-draytonwiser-api"
+    url: "https://github.com/connor9/python-draytonwiser-api"
+    description: "An older, separate client for the same hub."
+  - title: "Wiser HubR LED guide"
+    url: "https://schneider-electric.zendesk.com/hc/en-gb/articles/29038824499357-2nd-Generation-Wiser-HubR-LED-Behaviour-Guide"
+    description: "What the lights on a second-generation hub mean."
+  - title: "How to identify your Wiser HubR model"
+    url: "https://schneider-electric.zendesk.com/hc/en-gb/articles/38288332159389-How-to-identify-your-wiser-hubr-model"
+    description: "Model numbers for both generations."
+  - title: "Wiser Home System User Guide (UK)"
+    url: "https://productinfo.se.com/wiser_home/wiser-home-sug-uk/English/"
+    kind: "manual"
+    description: "The vendor's guide for first and second generation HubR systems, including the factory reset."

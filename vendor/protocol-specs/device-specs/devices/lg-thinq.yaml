@@ -1,0 +1,312 @@
+# LG ThinQ appliances — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only, no vendor app code):
+#   - Static analysis of the LG ThinQ Android app 5.2.12420
+#   - LG's own ThinQ Connect Python SDK (cloud)
+#   - anszom/rethink and arrudagates/ponder (local stand-ins for LG's cloud)
+#   - LG support pages
+#
+# NEVER COMMIT a real token, device id, Wi-Fi password or MAC.
+
+device:
+  name: "LG ThinQ Appliances"
+  manufacturer: "LG"
+  manufacturer_status: "active"
+  integration: "identify_only"
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. The local facts are names,
+      ports and identifiers read from the vendor's app. No capture or
+      independent client backs them.
+  protocol: "wifi"
+  transport: "tcp"
+  category: "appliance"
+  type: "thinq-appliance"
+  aliases: ["LG washer", "LG dryer", "LG refrigerator", "LG air conditioner", "LG dishwasher", "LG oven", "LG PuriCare", "LG Hom-Bot"]
+  companion_apps:
+    - name: "LG ThinQ"
+      package: "com.lgeha.nuts"
+      role: "primary"
+      platform: "android"
+  notes: >
+    Most ThinQ appliances talk only to LG's cloud. There is no known general
+    way to control one directly on the LAN. Use LG's official cloud API, a
+    local stand-in for LG's servers, or Matter on the models that have it.
+
+    What follows lets you recognise some LG devices, and records the local
+    protocols seen in the app for older robot vacuums, refrigerators and air
+    conditioners. LG TVs have their own specs.
+  openness:
+    status: "documented_api"
+    reverse_engineered: true
+    notes: "Only the cloud API is documented. It needs a personal access token from an LG account."
+
+  identification:
+    service_uuids: ["0000feb9-0000-1000-8000-00805f9b34fb"]
+    manufacturer_data:
+      company_id: 196
+      company_id_hex: "0x00C4"
+      description: "LG Electronics. TVs, speakers and phones use it too, so this says LG, not appliance."
+    ssid_prefix: "LG_Smart_"
+    notes: >
+      Low confidence. The Bluetooth service shows an LG device of some kind.
+      Two Bluetooth advertisements say more. See
+      protocol_details.bluetooth.advertisements.
+      An appliance in setup mode makes its own Wi-Fi network. The name says
+      what it is. See protocol_details.setup_access_point.networks.
+  discovery:
+    none: "No LAN search for appliances on the home network was found. In setup mode the Wi-Fi network name gives the kind of appliance. Only the ThinQ Hub answers a search: see protocol_details.thinq_hub."
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Setup is in the LG ThinQ app with an LG account. 2.4 GHz Wi-Fi for most models."
+    methods:
+      - type: "cloud_account"
+        name: "LG ThinQ app"
+        role: "primary"
+        verified: false
+        description: "Scan the code on the appliance, or turn on its Wi-Fi mode, and follow the app."
+        cloud:
+          provider: "LG"
+          local_alternative: "None known."
+        steps:
+          - action: "Sign in to the LG ThinQ app and add a device."
+            actor: "user"
+          - action: "Turn on Wi-Fi mode on the appliance as the app shows, and choose the home network."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Differs by appliance. Look in its manual."
+    rejoin:
+      requires_factory_reset: false
+      in_place_supported: true
+      notes: "Add the appliance again in the app. Not confirmed."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      notes: "Over Bluetooth the app hides the Wi-Fi name and password with XOR and a key agreed in the session. How the key is agreed is not known. Setup over Wi-Fi uses TLS on most models. Hom-Bot setup sends them as plain JSON."
+
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode: {required: "unknown"}
+    notes: "Appliances are tied to an LG account."
+
+protocol_details:
+  setup_access_point:
+    description: >
+      Setup over the appliance's own Wi-Fi network. JSON over TCP, usually
+      inside TLS 1.2. The app trusts one certificate that it carries, so an
+      ordinary TLS check fails. Seen in the app only.
+    verification: "reported"
+    address: "192.168.120.254"
+    port: 5500
+    other_addresses: "Air conditioners may use 192.168.1.1 port 9000. Hom-Bot uses 192.168.0.1 port 4001."
+    network_password: >
+      Names end in an underscore and four characters. A name with no 2 before
+      that ending is the older kind. Its password is those four characters
+      twice. Newer names end in 2_ and the four characters. Names with open in
+      them have no password.
+    request: '{"type":"request","cmd":"getDeviceInfo","data":{"constantConnect":"Y"}}'
+    reply: "type is response. Result 000 is success. data.protocolVer gives the version. From 3.1 the connection stays open."
+    keep_alive: "The appliance may send cmd ping. Answer with type request, cmd pong, data constantConnect Y."
+    commands_read_only: ["getDeviceInfo", "apScanList"]
+    commands_setup: ["setCertInfo", "setApInfo", "setConfirm", "setDeviceInit", "releaseDev", "cancelSetup"]
+    commands_dangerous:
+      resetDevice: "Restarts or resets the appliance. Which one is not known."
+      formatDev: "Probably erases its network setup. It may need setup in the app again."
+      modemFotaStart: "Writes new firmware to the Wi-Fi module. A wrong file can leave it dead."
+    unknown: "The data fields of setCertInfo and setApInfo. setCertInfo carries a one-time code from LG's cloud."
+    networks:
+      LG_Smart_Fridge: "refrigerator"
+      LG_Smart_KimChi: "kimchi refrigerator"
+      LG_Smart_Water: "water purifier"
+      LG_Smart_Wine: "wine cellar"
+      LG_Smart_Grower: "indoor garden"
+      LG_Smart_Laundry: "washer"
+      LG_Smart_Dryer: "dryer"
+      LG_Smart_Styler: "clothes care cabinet"
+      LG_Smart_DishWasher: "dishwasher"
+      LG_Smart_WashTower: "washer and dryer tower"
+      LG_WashTower: "washer and dryer tower"
+      LG_Smart_Oven: "oven"
+      LG_Smart_Range: "range"
+      LG_Smart_CookTop: "cooktop"
+      LG_Smart_Hood: "hood"
+      LG_Smart_HandStick: "stick vacuum"
+      LG_Smart_Light2: "light"
+      LGEwhisen: "air conditioner"
+      LGE_AC: "air conditioner"
+      LGE_AIR: "air purifier"
+      LGE_DHUM: "dehumidifier"
+      LGE_FAN: "fan"
+      LGE_WHT: "water heater, probably"
+      LG_HOMBOT_REG: "robot vacuum"
+      SENSORHUB_: "sensor hub"
+  hombot:
+    description: "Hom-Bot robot vacuums (model names starting HITN and HITL). Seen in the app only. Nobody we can cite has tried it on current units."
+    verification: "hypothesis"
+    setup_network: "LG_HOMBOT_REG"
+    setup_address: "192.168.0.1"
+    tcp_ports: {4000: "JSON", 4001: "registration", 4002: "connection", 4005: "data"}
+    header:
+      length: 12
+      byte_order: "little"
+      fields:
+        - {offset: 0, length: 1, name: "version, 13"}
+        - {offset: 1, length: 1, name: "type: 0 none, 1 black box, 2 update, 3 abstract, 4 JSON, 5 md check, 6 dry, 7 JPEG"}
+        - {offset: 2, length: 1, name: "id"}
+        - {offset: 3, length: 1, name: "length of the file name when a file is sent, 0 for JSON"}
+        - {offset: 4, length: 2, name: "probably packet number, from 0"}
+        - {offset: 6, length: 2, name: "probably packet count, 1 for JSON"}
+        - {offset: 8, length: 2, name: "payload length"}
+        - {offset: 10, length: 2, name: "not set by the app"}
+    registration_frame:
+      description: "Messages to the registration port 4001 have a different frame. AA, then the JSON length (2 bytes, big-endian), the JSON, a CRC-16 (big-endian), then BB."
+      crc: "CRC-16/XMODEM, polynomial 0x1021, start 0, over everything before it including AA."
+      example: "aa00167b225245474953544552223a2252455155455354227d66c6bb"
+      example_message: '{"REGISTER":"REQUEST"}'
+    connection:
+      - "Open port 4002 and send connect."
+      - "If the value of the answer is ENABLE, open 4000 and 4005 and keep 4002 open. DISABLE means another client is using the robot."
+      - "Send commands to 4000. Send keep_alive on 4000 and 4005."
+    messages:
+      connect: '{"CONNECT":"REQUEST"}'
+      start: '{"COMMAND":"CLEAN_START"}'
+      pause: '{"COMMAND":"PAUSE"}'
+      go_home: '{"COMMAND":"HOMING"}'
+      mode: '{"COMMAND":{"CLEAN_MODE":"CLEAN_ZZ"}}, or CLEAN_SB, CLEAN_SPOT. Probably zigzag, cell by cell and spot.'
+      joystick: '{"JOY":"FORWARD"}, or BACKWARD, LEFT, RIGHT. {"JOY":"RELEASE"} stops it.'
+      register: '{"REGISTER":"REQUEST"}'
+      join_wifi: '{"REGISTER":{"REQUEST_SOFTAP":{"SSID":"<name>","PWD":"<password>"}}}'
+      turbo: '{"COMMAND":{"TURBO":"true"}}'
+      repeat: '{"COMMAND":{"REPEAT":"true"}}'
+      voice: '{"COMMAND":{"VOICE":"FEMALE"}}'
+      drive: '{"COMMAND":{"SMART_VOICE":"FORWARD"}}, or BACKWARD, TURN_LEFT, TURN_RIGHT, TURN_AROUND'
+      get_schedule: '{"RESERVATION":"REQ_RSVSTATE"}'
+      get_cleaning_time: '{"CLEANING_TIME":"REQUEST"}'
+      keep_alive: '{"SESSION":"ALIVE"}'
+      close: '{"SESSION":"BYE"}'
+    safety: "start, go_home, joystick and drive move the robot. Keep it away from stairs and people."
+  thinq_hub:
+    description: "The ThinQ Hub speaker answers a search like SSDP, but on UDP port 5500 and not 1900. Send M-SEARCH with ST ssdp:all to 239.255.255.255 port 5500. Keep answers whose ST contains ThinQHub. Seen in the app only."
+    verification: "reported"
+  refrigerator_rti:
+    description: >
+      Older refrigerators. TCP, sometimes with TLS. Each message is a 4-byte
+      big-endian length, then JSON with a Header (session, user and device
+      ids) and a Body (CmdWId, Cmd, CmdOpt, Value, Format, Data, ReturnCode).
+      The port and the Cmd values are not known.
+    verification: "hypothesis"
+  air_conditioner_rti:
+    description: "Older air conditioners with a camera. Same 4-byte length. A picture comes as JSON with Size and Time, then the JPEG."
+    verification: "hypothesis"
+  bluetooth:
+    verification: "reported"
+    notes: "Names of roles come from the app. Message contents are not known unless stated."
+    advertisements:
+      appliance:
+        description: >
+          LG manufacturer data, company 00C4. After the company number: 1 byte
+          not explained, the 6-byte address, then a text name. The part of the
+          name before the first underscore is the kind number. The app checks
+          that the 6 bytes match the address it sees.
+        kinds: {101: "refrigerator", 102: "kimchi refrigerator", 103: "water purifier", 104: "beer maker", 105: "wine cellar", 201: "washer", 202: "dryer", 203: "clothes care cabinet", 204: "dishwasher", 206: "shoe cabinet", 221: "washer", 222: "dryer", 301: "oven", 302: "range", 303: "cooktop", 304: "hood", 401: "air conditioner", 402: "air purifier", 403: "dehumidifier", 404: "humidifier", 405: "ceiling fan", 501: "robot vacuum", 504: "stick vacuum"}
+      setup_service:
+        description: >
+          Data of service FEB9, as the app describes it. The high four bits of byte 1 are the
+          kind: 0 phone, 1 tablet, 2 watch, 3 TV, 4 monitor, 5 headset, 7
+          computer, 9 home appliance. The low four bits count the module bytes
+          that follow.
+        verification: "hypothesis"
+    services:
+      lg_setup:
+        service: "0000feb9-0000-1000-8000-00805f9b34fb"
+        control: "0000feba-0000-1000-8000-00805f9b34fb"
+        wifi_ap: "00002ab4-0000-1000-8000-00805f9b34fb"
+        upnp_uuid: "00002ab5-0000-1000-8000-00805f9b34fb"
+        action: "00002ab8-0000-1000-8000-00805f9b34fb"
+        wifi_ap_info: "00002aba-0000-1000-8000-00805f9b34fb"
+        pair_codes: "00002abd-0000-1000-8000-00805f9b34fb"
+        pair_key_data: "00002abe-0000-1000-8000-00805f9b34fb"
+        mode: "00002abf-0000-1000-8000-00805f9b34fb"
+        actions: {0: "register", 1: "pair", 2: "send", 3: "ask for a popup", 4: "cancel", 10: "Wi-Fi sync", 11: "wake up", 12: "pairing"}
+        results: {1: "ok", 2: "error", 3: "not found", 4: "login failed", 5: "no address", 6: "no server", 7: "timed out", 8: "too many connections"}
+        wifi_payload: "Name, password, security type, hidden and a fifth flag, with two zero bytes between each. XOR with the session key."
+        long_values: "Cut into pieces of up to 500 bytes, each starting LBSLV_<index>_<last index>_."
+      product_data:
+        service: "6a400001-b5a3-f393-e0a9-e50e24dcca9e"
+        write: "6a400002-b5a3-f393-e0a9-e50e24dcca9e"
+        notify: "6a400003-b5a3-f393-e0a9-e50e24dcca9e"
+        notes: "Looks like Nordic UART but starts 6a40, not 6e40."
+      remote_control:
+        service: "0000fd31-0000-1000-8000-00805f9b34fb"
+        registration: {write: "0000c001-0000-1000-8000-00805f9b34fb", key_read: "0000c002-0000-1000-8000-00805f9b34fb", notify: "0000c003-0000-1000-8000-00805f9b34fb", info_read: "0000c004-0000-1000-8000-00805f9b34fb"}
+        product: {write: "0000c011-0000-1000-8000-00805f9b34fb", read: "0000c012-0000-1000-8000-00805f9b34fb", notify: "0000c013-0000-1000-8000-00805f9b34fb"}
+      air_products:
+        service: "00007f30-0000-1000-8000-00805f9b34fb"
+        features: "00007f31-0000-1000-8000-00805f9b34fb"
+        control: "00007f32-0000-1000-8000-00805f9b34fb"
+      door_lock:
+        login_service: "0000ffa0-0000-1000-8000-00805f9b34fb"
+        service: "0000ff60-2333-5b1e-9d7c-c687fd2f04f2"
+        command: "0000ff61-2333-5b1e-9d7c-c687fd2f04f2"
+        notify: "0000ff62-2333-5b1e-9d7c-c687fd2f04f2"
+        update_write: "0000ff63-2333-5b1e-9d7c-c687fd2f04f2"
+        update_notify: "0000ff64-2333-5b1e-9d7c-c687fd2f04f2"
+        notes: "The login needs a key from LG's cloud. Control is not known."
+  cloud_api:
+    official: "ThinQ Connect. A personal access token, device list, profile, status and control, and events over MQTT. LG's Python SDK covers 27 kinds of appliance."
+    app_gateway: "https://route.lgthinq.com:46030/v1/service/application/gateway-uri"
+    notes: "The app's own cloud API is private. Use ThinQ Connect."
+  wifi_modules: ["Realtek RTL8711AM", "Realtek RTL8720CM", "Qualcomm QCA4010"]
+
+cloud:
+  required: true
+  vendor_service: "LG ThinQ"
+  failure_mode: "App control, schedules made in the app and notices stop. The buttons on the appliance keep working. A local stand-in server can take over on some models."
+
+local_access:
+  status: "bridge_hardware"
+  summary: "No direct control is known. Two projects answer the appliance in place of LG's cloud, on your own computer."
+  software:
+    - name: "rethink"
+      url: "https://github.com/anszom/rethink"
+      role: "bridge_daemon"
+      notes: "Stands in for LG's cloud and passes the appliance to MQTT. Model support varies. Not tried by this project."
+      verification: "reported"
+    - name: "ponder"
+      url: "https://github.com/arrudagates/ponder"
+      role: "bridge_daemon"
+      notes: "A local copy of LG's server. Not tried by this project."
+      verification: "reported"
+
+helpful_urls:
+  - title: "LG ThinQ Connect Python SDK"
+    url: "https://github.com/thinq-connect/pythinqconnect"
+    kind: "implementation"
+  - title: "rethink, a local ThinQ server"
+    url: "https://github.com/anszom/rethink"
+    kind: "implementation"
+  - title: "LG: getting started with ThinQ"
+    url: "https://www.lg.com/us/support/getting-started-with-lg-thinq"
+    kind: "vendor_support"
+    description: "For all LG ThinQ appliances."
+
+evidence:
+  sources:
+    - "LG ThinQ Android app 5.2.12420, static analysis"
+    - "LG ThinQ Connect SDK README"
+  open_questions:
+    - "Does any Hom-Bot still accept the local port 4000 messages?"
+    - "How is the Bluetooth setup key agreed?"
+    - "Which products use which Bluetooth service?"
+remaining_unknowns:
+  - "Refrigerator and air conditioner command values and ports."
+  - "The handshake rethink and ponder use. It was not studied here."

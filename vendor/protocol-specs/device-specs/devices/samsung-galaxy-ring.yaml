@@ -347,6 +347,14 @@ features:
         validated. No update commands or executable upload flow is supplied.
 
 protocol_details:
+  watch_manager_service:
+    verification: "reported"
+    service_uuid: "79d34772-bc93-4360-8244-42b50a4a2b27"
+    write_characteristic: "2fb6a5aa-1219-4129-bc97-dd4df70613cd"
+    notes: >
+      A second service on the ring. The Galaxy Wearable Android app uses it, and
+      SamsungOpenRing lists it among the services of a real ring. It is probably used during official setup. The message
+      layout was not read, so do not write to it.
   evidence_scope:
     validated_model: "SM-Q509"
     validated_firmware: "Q50XWWU2AZA4"

@@ -1,0 +1,276 @@
+# Sony PlayStation 4 Second Screen — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only, no vendor app code):
+#   - Static analysis of the PS4 Second Screen Android app 26.4.0
+#   - ktnrg45/pyps4-2ndscreen and dhleong/ps4-waker (open source)
+#   - streetpea/chiaki-ng (open source, Remote Play facts only)
+#   - Sony PS4 User's Guide
+#
+# NEVER COMMIT a real user credential, PIN, host id, regist key or PSN id.
+
+device:
+  name: "Sony PlayStation 4 (Second Screen)"
+  manufacturer: "Sony"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. Sony's own app and two
+      open-source clients agree on the message numbers, sizes, encryption and
+      public key. The Remote Play facts come from chiaki-ng alone.
+  protocol: "wifi"
+  transport: "tcp"
+  category: "hub"
+  type: "game-console"
+  aliases: ["PlayStation 4", "PS4", "PS4 Slim", "PS4 Pro"]
+  companion_apps:
+    - name: "PS4 Second Screen"
+      package: "com.playstation.mobile2ndscreen"
+      role: "primary"
+      platform: "android"
+    - name: "PS Remote Play"
+      package: "com.playstation.remoteplay"
+      role: "alternative"
+      platform: "android"
+      notes: "Streams games. It uses another protocol."
+  notes: >
+    Find, wake, put to rest, press menu keys, start a game and type text on a
+    PS4. The keys work in the system menus, not in games. The PS5 does not
+    support Second Screen.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+
+  identification:
+    default_port: 987
+    lan_protocols: ["ps4-second-screen-udp"]
+    notes: "The reply gives host-id, host-name, host-request-port, system-version and the running game. A status of 200 is on, 620 is rest mode."
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 987
+          broadcast_address: "255.255.255.255"
+          probe_hex: "53524348202a20485454502f312e310a6465766963652d646973636f766572792d70726f746f636f6c2d76657273696f6e3a30303032303032300a"
+          passive_ok: false
+          response_format: "http"
+          identity_mapping:
+            stable_keys:
+              - {source: "header:host-id", key: "host_id"}
+            display: {source: "header:host-name"}
+        notes: "The probe is two text lines, each ending in a line feed. The reply is a status line and key:value lines."
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Network setup on the console. Then add the phone in the console's settings."
+    methods:
+      - type: "device_ui"
+        name: "Console menu"
+        role: "primary"
+        verified: false
+        description: "Connect the PS4 to the home network in Settings, Network."
+        steps:
+          - action: "On the PS4, open Settings, Network, Set Up Internet Connection."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not needed here. A full reset erases games and saves."
+    rejoin:
+      requires_factory_reset: false
+      in_place_supported: true
+      notes: "Change the network in Settings, Network."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      issued_to_client: ["A user credential that comes from a PSN account"]
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    pin:
+      source: "device_screen"
+      notes: "Eight digits in Settings, Mobile App Connection Settings, Add Device. Sent once in login."
+    exclusivity:
+      single_connection: false
+      single_bond: false
+      notes: "A console remembers up to 16 devices."
+    enter_pairing_mode:
+      required: true
+      procedures:
+        - name: "Console menu"
+          verified: false
+          basis: "PS4 User's Guide"
+          steps:
+            - action: "On the PS4, open Settings, Mobile App Connection Settings, Add Device."
+              actor: "user"
+    unpair:
+      supported: true
+      notes: "Remove the device in the same menu."
+
+protocol_handler: "ps4_second_screen"
+
+protocol_details:
+  credential:
+    description: >
+      Every wake and login carries a user credential, 64 characters, that
+      belongs to a PSN account and never changes. Treat it as a secret. With
+      it anyone on the network can wake the console.
+    how_to_get: >
+      pyps4-2ndscreen can pretend to be a PS4. You connect Sony's app to it
+      once and it catches the credential. It can also sign in to PSN and work
+      it out.
+    derivation: "Probably the SHA-256, in hex, of the numeric PSN user id. Only pyps4-2ndscreen says so."
+    verification: "reported"
+
+  udp:
+    port: 987
+    search: "Broadcast once a second from any port."
+    wake: "Send to the console every 2 seconds, up to 15 times, until it answers 200. Needs Enable Turning On PS4 from Network in the rest mode settings."
+    launch: "LAUNCH * HTTP/1.1 and the version line. Send every 2 seconds while the TCP connection opens. Probably makes the console listen. pyps4-2ndscreen adds the credential. Sony's app does not."
+
+  tcp:
+    port: "Read host-request-port from the search reply. It is 997 on the consoles people report."
+    header: "Two little-endian 4-byte numbers: length with the header but without padding, then type."
+    strings: "Fixed width, UTF-8, filled with zeros. Keyboard text is UTF-16LE."
+    encryption: >
+      AES-128-CBC from the login message on. The client picks the key. The
+      console's 16-byte seed is the IV. Fill each message with zeros to a
+      multiple of 16. The chain never restarts, in each direction. Decrypt the
+      first block to learn the length.
+    key_wrap: "RSA-OAEP with SHA-1, using this public key. It is the same for every PS4."
+    public_key_spki_base64: "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxfAO/MDk5ovZpp7xlG9JJKc4Sg4ztAz+BbOt6Gbhub02tF9bryklpTIyzM0v817pwQ3TCoigpxEcWdTykhDLcGhAbcp6E7Xh8aHEsqgtQ/c+wY1zIl3fU//uddlB1XuipXthDv6emXsyyU/tJWqczy9HCJncLJeYo7MJvf2TE9nnlVm1x4flmD0k1zrvb3MONqoZbKb/TQVuVhBv7SM+U5PSi3diXIx1Nnj4vQ8clRNUJ5X1tT9XfVmKQS1J513XNZ0uYHYRDzQYujpLWucuob7v50wCpUm3iKP1fYCixMP6xFm0jPYz1YQaMV35VkYwc40qgk3av0PDS+1G0dCmswIDAQAB"
+    steps:
+      - "Send hello. The console answers with result 0 and a seed."
+      - "Send handshake: the wrapped key and the seed."
+      - "Send login. On result 20 ask for the PIN and send login again. On result 22 ask for the four-digit user passcode."
+      - "On result 0 send client info."
+      - "Send client status every 10 seconds. Sony's app gives up after 60 seconds without a server status."
+      - "Send bye to close."
+    verification: "reported"
+
+  messages:
+    - {type: 1868784496, name: "hello", from: "client", size: 28, fields: "@8 version 0x00020000, @12 16 zero bytes"}
+    - {type: 1868784496, name: "hello reply", from: "console", size: 36, fields: "@12 result, @20 seed 16 bytes"}
+    - {type: 32, name: "handshake", from: "client", size: 280, fields: "@8 wrapped key 256 bytes, @264 seed 16 bytes"}
+    - {type: 30, name: "login", from: "client", size: 384, fields: "@8 passcode 4, @12 flags 0x1020, @16 credential 64, @80 app label 256, @336 OS version 16, @352 phone model 16, @368 PIN 16"}
+    - {type: 7, name: "login result", from: "console", size: 16, fields: "@8 result, @12 options, not known"}
+    - {type: 38, name: "client info", from: "client", size: 168, fields: "@8 package name 128, @136 app version 32"}
+    - {type: 20, name: "client status", from: "client", size: 12, fields: "@8 flags, meaning not known"}
+    - {type: 18, name: "server status", from: "console", size: 12, fields: "@8 flags, meaning not known"}
+    - {type: 28, name: "remote control", from: "client", size: 16, fields: "@8 key, @12 hold time in ms"}
+    - {type: 26, name: "standby", from: "client", size: 8, fields: "none. Puts the console in rest mode and may close the running game"}
+    - {type: 27, name: "standby result", from: "console", size: 12, fields: "@8 result"}
+    - {type: 10, name: "start title", from: "client", size: 24, fields: "@8 title id 16, for example CUSA00000. Closes the running game, and unsaved progress is lost"}
+    - {type: 11, name: "start title result", from: "console", size: 12, fields: "@8 result"}
+    - {type: 12, name: "keyboard start", from: "client", size: 8, fields: "none"}
+    - {type: 13, name: "keyboard start result", from: "console", fields: "@8 number, @12 options, @16 probably longest text, @20 text"}
+    - {type: 14, name: "keyboard text", from: "both", fields: "@8 pre-edit start, pre-edit length, caret, edit start, edit length (4 bytes each), then text"}
+    - {type: 16, name: "keyboard control", from: "both", size: 12, fields: "@8 0 submit, 1 close"}
+    - {type: 22, name: "web page status", from: "console", size: 20, fields: "@8 state, low two bits 3 when a page is up, @12 TCP port"}
+    - {type: 24, name: "screen status", from: "console", size: 12, fields: "@8 status"}
+    - {type: 34, name: "log out", from: "client", size: 8, fields: "none"}
+    - {type: 35, name: "log out result", from: "console", size: 12, fields: "@8 result"}
+    - {type: 4, name: "bye", from: "client", size: 8, fields: "none"}
+  remote_keys: {up: 1, down: 2, right: 4, left: 8, enter: 16, back: 32, option: 64, ps: 128, key_off: 256, cancel: 512, open_remote: 1024, close_remote: 2048}
+  remote_keys_note: "Send open_remote first. Then a key, then key_off. For ps, pyps4-2ndscreen sends ps twice, the second time with the hold time, and no key_off. Send close_remote at the end."
+  login_flags_conflict: "Two sources disagree: Sony's app sends 0x1020, pyps4-2ndscreen sends 0x0201. Both are said to work."
+  plaintext_examples:
+    hello: "1c0000007063636f0000020000000000000000000000000000000000"
+    press_up: "100000001c0000000100000000000000"
+    open_remote: "100000001c0000000004000000000000"
+    client_status: "0c0000001400000000000000"
+    standby: "080000001a000000"
+    start_title_CUSA00000: "180000000a00000043555341303030303000000000000000"
+  login_results: {0: "ok", 2: "companion app required", 3: "console needs an update", 6: "log in on the console first", 7: "four users are logged in", 8: "companion closed", 14: "log in on the console first", 17: "game companion closed", 20: "PIN needed", 21: "console user not signed in to PSN", 22: "passcode needed", 23: "wrong PIN", 24: "wrong passcode", 26: "too many devices", 30: "log in on the console first", 33: "play time is over"}
+
+  remote_play:
+    description: >
+      A different protocol, for PS4 and PS5, that streams games. Known from
+      chiaki-ng only. The encryption is not described here. Use chiaki-ng.
+    verification: "reported"
+    discovery_ports: {ps4: 987, ps5: 9302}
+    discovery_versions: {ps4: "00020020", ps5: "00030010"}
+    registration: "SRC2 (PS4) or SRC3 (PS5) to UDP 9295. Then HTTP POST to TCP 9295, /sie/ps4/rp/sess/rgst or /sie/ps5/rp/sess/rgst, with the 8-byte PSN account id and a PIN from the console."
+    wake: "WAKEUP with client-type:vr, auth-type:R, model:w, app-type:r, and the registration key as a decimal number in user-credential. This also wakes a PS5."
+    stream_ports: {stream: 9296, network_test: 9297}
+
+commands:
+  wake:
+    description: "Wake the console from rest mode. Repeat every 2 seconds until the search says 200."
+    transport: "udp"
+    body: "WAKEUP * HTTP/1.1\nclient-type:a\nauth-type:C\nmodel:a\napp-type:c\nuser-credential:{user_credential}\ndevice-discovery-protocol-version:00020020\n"
+    body_encoding: "text"
+    parameters:
+      user_credential:
+        type: "string"
+        source: "credential:user_credential"
+        description: "64 characters. Get it once with pyps4-2ndscreen, which catches it from Sony's app. Keep it secret."
+    verification: "reported"
+
+entities:
+  - platform: "button"
+    name: "Wake"
+    key: "power_on"
+    icon: "mdi:power"
+    commands: {press: "wake"}
+
+cloud:
+  required: false
+  vendor_service: "PlayStation Network"
+  failure_mode: "The credential comes from a PSN account once. After that Second Screen is local. It is not known if login works when the console cannot reach PSN."
+
+local_access:
+  status: "native"
+  summary: "Wake, rest mode, menu keys, text and starting games on the LAN, after getting a credential once."
+  covers: ["State and running game", "Wake", "Rest mode", "Menu keys", "Start a game", "Text"]
+  not_covered: ["Keys inside games", "Streaming"]
+  software:
+    - name: "pyps4-2ndscreen"
+      url: "https://github.com/ktnrg45/pyps4-2ndscreen"
+      role: "controller"
+      language: "Python"
+      verification: "reported"
+    - name: "ps4-waker"
+      url: "https://github.com/dhleong/ps4-waker"
+      role: "controller"
+      language: "JavaScript"
+      verification: "reported"
+    - name: "chiaki-ng"
+      url: "https://github.com/streetpea/chiaki-ng"
+      role: "controller"
+      notes: "Remote Play for PS4 and PS5."
+      verification: "reported"
+
+helpful_urls:
+  - title: "pyps4-2ndscreen"
+    url: "https://github.com/ktnrg45/pyps4-2ndscreen"
+    kind: "implementation"
+  - title: "Sony PS4 CUH-1115A quick start guide (PDF)"
+    url: "https://www.playstation.com/content/dam/global_pdc/en/corporate/support/manuals/ps4-docs/cuh-1000-series/CUH-1115A-A20-1.7_1.pdf"
+    kind: "manual"
+    description: "For the first PS4, model CUH-1115A."
+  - title: "PS4 User's Guide: turning the console on and off"
+    url: "https://manuals.playstation.net/document/en/ps4/basic/power.html"
+    kind: "vendor_support"
+    description: "For every PS4 model."
+
+evidence:
+  sources:
+    - "PS4 Second Screen 26.4.0, static analysis"
+    - "pyps4-2ndscreen connection.py and ddp.py"
+    - "ps4-waker lib/packets.js"
+    - "chiaki-ng discovery.c, regist.c, session.c"
+  conflicts:
+    - "Login flags: 0x1020 or 0x0201."
+    - "LAUNCH with or without the credential."
+  open_questions:
+    - "Does the console accept TCP without LAUNCH first?"
+    - "Is the credential always the SHA-256 of the PSN user id?"
+remaining_unknowns:
+  - "Meaning of the status flags."
+  - "Whether login works with the console cut off from the internet."

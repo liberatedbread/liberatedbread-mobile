@@ -1,0 +1,420 @@
+# Wallbox Pulsar Plus and Pulsar MAX — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: two open projects, botts7/esp32-wallbox and jagheterfredrik/wallbox-ble,
+# and Wallbox's Bluetooth PIN article and installation guides.
+# Nothing here was run by this project against a charger.
+
+device:
+  name: "Wallbox Pulsar Plus / Pulsar MAX"
+  manufacturer: "Wallbox"
+  manufacturer_status: "active"
+  aliases: ["Pulsar Plus", "Pulsar MAX"]
+  type: "ev-charger"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+    notes: >
+      Two open clients agree on the frame, the Bluetooth UUIDs and the main
+      commands, and their users report that they work. Scales come mostly from
+      one of them. This project has not connected to a charger.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "energy"
+  pictogram: "ev-charger"
+  notes: >
+    Wall chargers for electric cars. They take short JSON requests over
+    Bluetooth. The Pulsar Plus and Pulsar MAX use different Bluetooth services,
+    and a Pulsar MAX on firmware 6.11.26 or later is reported to use the Plus one.
+
+    Not covered: the first Pulsar without Wi-Fi, which has another Bluetooth
+    module, and Copper, Commander and Quasar, which were not checked.
+
+  safety_advisory:
+    severity: "caution"
+    summary: "A wrong current limit can overload the house wiring."
+    detail: "Never set more than the installer's limit or what the charger reports. If the limit is not known, do not set it. Stop and lock are not emergency switches: use the breaker."
+
+  identification:
+    local_name_prefixes: ["WB0", "WB1", "WB2", "WB3", "WB4", "WB5", "WB6", "WB7", "WB8", "WB9"]
+    service_uuids: ["331a36f5-2459-45ea-9d95-6142f0c4b307", "2456e1b9-26e2-8f83-e744-f34f01e9d701"]
+    require_name_and_service: true
+    notes: >
+      The name is WB and digits. 331a36f5 is the stock service of a Silicon Labs
+      module that other products also use, such as BlueDriver and Gocycle. That is
+      why both a name and a service are needed. Whether the Pulsar MAX puts its
+      service in the advertisement is not recorded; check after connecting.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "regex", value: "^WB[0-9]+"}
+          service_uuids: ["331a36f5-2459-45ea-9d95-6142f0c4b307", "2456e1b9-26e2-8f83-e744-f34f01e9d701"]
+          require_name_and_service: true
+        notes: "If a charger named WB and digits shows no service, connect and look for one of the two."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+      notes: "read_serial also gives the serial number. Keep it private."
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Bluetooth control needs no account. The PIN is shown in the maker's app, which does."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect, pair with the PIN if asked, and send read_status."
+    factory_reset:
+      applicable: false
+      confidence: "low"
+      effect: "No reset procedure was found in the installation guides."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Bluetooth control does not use the home network."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Bluetooth PIN"]
+      issued_to_client: []
+      notes: "Wi-Fi setup is not covered."
+
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "passkey_entry"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: >
+      It depends on the unit. A fixed six-digit PIN is on by default on Pulsar MAX
+      and Pro made after 1 August 2025 with software 6.11 or later. It is optional
+      on other units from 6.7.17. Older units may take commands with no pairing.
+      The owner finds the PIN in the Wallbox app. Five wrong tries in a minute
+      block connections for five minutes, so never guess. Some older sources say
+      eight digits.
+
+protocol_handler: "wallbox_bapi"
+
+services:
+  - uuid: "331a36f5-2459-45ea-9d95-6142f0c4b307"
+    name: "Serial link, Pulsar Plus and newer MAX firmware"
+    characteristics:
+      - uuid: "a9da6040-0823-4995-94ec-9ce41ca28833"
+        name: "Requests"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        notes: "Takes the frames in protocol_details.frame. A frame may be split over several writes."
+      - uuid: "a73e9a10-628f-4494-a099-12efaf72258f"
+        name: "Replies"
+        properties: ["notify"]
+        role: "notify"
+        notes: "Plain JSON with no frame, cut into pieces at any point."
+      - uuid: "75a9f022-af03-4e41-b4bc-9de90a47d50b"
+        name: "Link mode"
+        properties: ["read", "write"]
+        notes: "If present, write 01 after connecting so that requests reach the charger."
+        commands:
+          select_stream_mode:
+            description: "Pass requests through to the charger. Send once after connecting."
+            value: [0x01]
+            verification: "reported"
+  - uuid: "2456e1b9-26e2-8f83-e744-f34f01e9d701"
+    name: "Serial link, Pulsar MAX"
+    characteristics:
+      - uuid: "2456e1b9-26e2-8f83-e744-f34f01e9d703"
+        name: "Requests and replies"
+        properties: ["write", "write_without_response", "notify"]
+        role: "command"
+        notes: "Same frames and replies as on the Plus. There is no link mode."
+
+commands:
+  read_status:
+    description: "State, current limit, power, phase currents and session energy. See protocol_details.status."
+    body: '{"met":"r_dat","par":null,"id":{id}}'
+    body_encoding: "text"
+    parameters:
+      id: {type: "integer", auto: "sequence", description: "The reply repeats it."}
+    example_body: '{"met":"r_dat","par":null,"id":1}'
+    example_notes: "This is the JSON part. The whole frame is in protocol_details.frame.test_vector."
+    verification: "reported"
+  read_live_status:
+    body_encoding: "text"
+    parameters:
+      id: {type: "integer", auto: "sequence", description: "The reply repeats it."}
+    example_notes: "This is the JSON part. The whole frame is in protocol_details.frame.test_vector."
+    verification: "reported"
+    description: "Lock state (lock_status) and, on some firmware, the highest current allowed (max_available_current)."
+    body: '{"met":"r_sta","par":null,"id":{id}}'
+    example_body: '{"met":"r_sta","par":null,"id":1}'
+  read_meter:
+    body_encoding: "text"
+    parameters:
+      id: {type: "integer", auto: "sequence", description: "The reply repeats it."}
+    example_notes: "This is the JSON part. The whole frame is in protocol_details.frame.test_vector."
+    verification: "reported"
+    description: "House meter, if one is fitted. Without one the charger may answer with error 4."
+    body: '{"met":"r_dca","par":null,"id":{id}}'
+    example_body: '{"met":"r_dca","par":null,"id":1}'
+  read_session:
+    body_encoding: "text"
+    parameters:
+      id: {type: "integer", auto: "sequence", description: "The reply repeats it."}
+    example_notes: "This is the JSON part. The whole frame is in protocol_details.frame.test_vector."
+    verification: "reported"
+    description: "Energy of this session, split into green_energy and grid_energy in kWh. The reply can hold an account number (user_id); drop it."
+    body: '{"met":"r_lse","par":null,"id":{id}}'
+    example_body: '{"met":"r_lse","par":null,"id":1}'
+  read_max_current:
+    body_encoding: "text"
+    parameters:
+      id: {type: "integer", auto: "sequence", description: "The reply repeats it."}
+    example_notes: "This is the JSON part. The whole frame is in protocol_details.frame.test_vector."
+    verification: "reported"
+    description: "Highest current available, in A, as a plain number."
+    body: '{"met":"r_fsI","par":null,"id":{id}}'
+    example_body: '{"met":"r_fsI","par":null,"id":1}'
+  read_version:
+    body_encoding: "text"
+    parameters:
+      id: {type: "integer", auto: "sequence", description: "The reply repeats it."}
+    example_notes: "This is the JSON part. The whole frame is in protocol_details.frame.test_vector."
+    verification: "reported"
+    description: "Software version (s) and product (p). The product decides how to stop charging."
+    body: '{"met":"fw_v_","par":null,"id":{id}}'
+    example_body: '{"met":"fw_v_","par":null,"id":1}'
+  read_lock:
+    body_encoding: "text"
+    parameters:
+      id: {type: "integer", auto: "sequence", description: "The reply repeats it."}
+    example_notes: "This is the JSON part. The whole frame is in protocol_details.frame.test_vector."
+    verification: "reported"
+    description: "0 unlocked, 1 locked."
+    body: '{"met":"r_lck","par":null,"id":{id}}'
+    example_body: '{"met":"r_lck","par":null,"id":1}'
+  read_serial:
+    body_encoding: "text"
+    parameters:
+      id: {type: "integer", auto: "sequence", description: "The reply repeats it."}
+    example_notes: "This is the JSON part. The whole frame is in protocol_details.frame.test_vector."
+    verification: "reported"
+    description: "Serial number. Do not log it."
+    body: '{"met":"r_sn_","par":null,"id":{id}}'
+    example_body: '{"met":"r_sn_","par":null,"id":1}'
+  read_schedules:
+    body_encoding: "text"
+    parameters:
+      id: {type: "integer", auto: "sequence", description: "The reply repeats it."}
+    example_notes: "This is the JSON part. The whole frame is in protocol_details.frame.test_vector."
+    verification: "reported"
+    description: "All charging schedules. The format depends on the firmware."
+    body: '{"met":"r_schs","par":null,"id":{id}}'
+    example_body: '{"met":"r_schs","par":null,"id":1}'
+  lock:
+    description: "Lock the charger. Read the lock afterwards: a Pulsar Plus before 6.11 can answer without locking."
+    body: '{"met":"w_lck","par":1,"id":{id}}'
+    body_encoding: "text"
+    parameters:
+      id: {type: "integer", auto: "sequence"}
+    example_body: '{"met":"w_lck","par":1,"id":1}'
+    verification: "reported"
+  unlock:
+    body_encoding: "text"
+    parameters:
+      id: {type: "integer", auto: "sequence"}
+    verification: "reported"
+    description: "Unlock the charger. Read the lock afterwards, as for lock."
+    body: '{"met":"w_lck","par":0,"id":{id}}'
+    example_body: '{"met":"w_lck","par":0,"id":1}'
+    advanced: true
+    advanced_reason: "Lets anyone with a car use the charger."
+  start_charging:
+    description: "Start charging. Read the state first: some Pulsar Plus firmware treats a repeated start as a stop."
+    body: '{"met":"w_cha","par":1,"id":{id}}'
+    body_encoding: "text"
+    parameters:
+      id: {type: "integer", auto: "sequence"}
+    example_body: '{"met":"w_cha","par":1,"id":1}'
+    advanced: true
+    advanced_reason: "Puts power on the cable. Check the cable and the car first."
+    verification: "reported"
+  pause_charging_plus:
+    body_encoding: "text"
+    parameters:
+      id: {type: "integer", auto: "sequence"}
+    advanced: true
+    verification: "reported"
+    description: "Pulsar Plus: pause charging. Send only while it is charging."
+    body: '{"met":"w_cha","par":0,"id":{id}}'
+    example_body: '{"met":"w_cha","par":0,"id":1}'
+    advanced_reason: "A repeated pause may start charging again on some firmware. It is not an emergency stop."
+  stop_charging_max:
+    body_encoding: "text"
+    parameters:
+      id: {type: "integer", auto: "sequence"}
+    advanced: true
+    verification: "reported"
+    description: "Pulsar MAX: stop charging. A Pulsar Plus accepts this and ignores it."
+    body: '{"met":"w_cha","par":2,"id":{id}}'
+    example_body: '{"met":"w_cha","par":2,"id":1}'
+    advanced_reason: "It is not an emergency stop. Read the state afterwards."
+  set_current_limit:
+    description: "Highest charging current in whole amperes."
+    body: '{"met":"w_mxI","par":{amps},"id":{id}}'
+    body_encoding: "text"
+    parameters:
+      id: {type: "integer", auto: "sequence"}
+      amps: {type: "uint8", min: 6, max: 48, unit: "A", description: "Never above read_max_current or the installer's limit, whichever is lower. 48 is the largest Pulsar Plus; most units allow 32 or less."}
+    example_body: '{"met":"w_mxI","par":16,"id":1}'
+    advanced: true
+    advanced_reason: "Too high a value can overheat the wiring."
+    verification: "reported"
+  set_clock:
+    description: "Set the clock. The open client sends UTC."
+    body: '{"met":"Wtime","par":"{time}","id":{id}}'
+    body_encoding: "text"
+    parameters:
+      id: {type: "integer", auto: "sequence"}
+      time: {type: "string", description: "14 digits: seconds, minutes, hours, day, weekday (Sunday 00), month, year."}
+    example_body: '{"met":"Wtime","par":"00301215040126","id":1}'
+    example_notes: "15 January 2026, a Thursday, 12:30:00."
+    advanced: true
+    advanced_reason: "A wrong time moves the charging schedules."
+    verification: "reported"
+  restart:
+    description: "Restart the charger."
+    body: '{"met":"rebot","par":null,"id":{id}}'
+    body_encoding: "text"
+    parameters:
+      id: {type: "integer", auto: "sequence"}
+    example_body: '{"met":"rebot","par":null,"id":1}'
+    advanced: true
+    advanced_reason: "Charging stops while it restarts."
+    verification: "reported"
+  sign_in:
+    description: "Give the owner's PIN to the charger itself. This is separate from Bluetooth pairing. Whether it must come before other commands is not known."
+    body: '{"met":"set_pin","par":{"pin":"{pin}","version":{version}},"id":{id}}'
+    body_encoding: "text"
+    parameters:
+      id: {type: "integer", auto: "sequence"}
+      pin: {type: "string", source: "credential:pin", description: "From the Wallbox app."}
+      version: {type: "integer", default: 1, description: "The version that read_pin answers with."}
+    notes: "If this fails, later settings may be ignored with no error."
+    advanced: true
+    advanced_reason: "The name of this request means set PIN. The open client uses it to sign in, but with a wrong value it may fail or change the PIN."
+    verification: "hypothesis"
+
+entities:
+  - platform: "sensor"
+    name: "Charger State"
+    state_command: "read_status"
+    notes: "st. Values are in protocol_details.status_codes."
+  - platform: "sensor"
+    name: "Charging Power"
+    device_class: "power"
+    unit: "kW"
+    state_command: "read_status"
+    notes: "cp."
+  - platform: "sensor"
+    name: "Session Energy"
+    device_class: "energy"
+    unit: "kWh"
+    state_command: "read_status"
+    notes: "en divided by 100."
+  - platform: "sensor"
+    name: "Current Limit"
+    device_class: "current"
+    unit: "A"
+    state_command: "read_status"
+    notes: "cur. This is the setting, not a measurement."
+
+local_access:
+  status: "native"
+  summary: "Bluetooth with no cloud. The PIN, where one is needed, comes from the maker's app."
+
+protocol_details:
+  frame:
+    request: "The letters EaE, length of the JSON in bytes (1 byte), the JSON, checksum (1 byte)."
+    checksum: "Sum of all bytes before it, including EaE and the length. Keep the lowest 8 bits."
+    long_request: "For 256 bytes or more: EaE, a zero byte, the length as decimal digits, a zero byte, the JSON, checksum. One client does this; no charger is recorded as accepting it."
+    reply: "JSON with no frame and no checksum. Collect pieces until the outer bracket closes, then compare id."
+    reply_shape: 'Success is {"id":1,"r":...}. Failure is {"id":1,"error":{...}}. Error 4 means the feature is not there. A reply of null does not prove that a setting was applied; read it back.'
+    one_at_a_time: "Wait for each reply before the next request."
+    test_vector:
+      json: '{"met":"r_dat","par":null,"id":1}'
+      frame: "45 61 45 21 7B 22 6D 65 74 22 3A 22 72 5F 64 61 74 22 2C 22 70 61 72 22 3A 6E 75 6C 6C 2C 22 69 64 22 3A 31 7D 66"
+      note: "An example in the esp32-wallbox README shows length 20 and checksum 09 for this request. That is wrong."
+  status:
+    st: "State code"
+    cp: "Charging power, kW"
+    cur: "Current limit, A"
+    L1_L2_L3: "Phase currents, tenths of A"
+    en: "Session energy, hundredths of kWh"
+    grid: "Energy from the grid. Two notes disagree: the client's code divides by 1000 for kWh, its older document by 100"
+    gen: "Meaning depends on the model. Leave it raw"
+  status_codes:
+    "0": "Ready"
+    "1": "Charging"
+    "2": "Connected, waiting for the car"
+    "3": "Waiting for the schedule"
+    "4": "Paused"
+    "5": "Charge complete or schedule ended"
+    "6": "Locked"
+    "7": "Error"
+    "8": "Waiting for current"
+    "9": "Power sharing not set up"
+    "10": "Queued by Power Boost"
+    "11": "Discharging"
+    "12": "Waiting for meter approval"
+    "13": "Meter safety margin exceeded"
+    "14": "OCPP not available"
+    "15": "OCPP charge finishing"
+    "16": "OCPP reserved"
+    "17": "Updating"
+    "18": "Queued by Eco-Smart"
+    "19": "Connected, no current"
+  meter:
+    c1_c2_c3: "Phase currents, tenths of A"
+    v1_v2_v3: "Phase voltages, V"
+    p1_p2_p3: "Phase power, W"
+    e: "Energy in total, Wh"
+  history_energy: "In r_ses and r_log the energy is in Wh, not hundredths of kWh."
+  schedules_and_solar:
+    resume: "When a schedule or Eco-Smart is paused, the open client sends start_charging and then s_cmode with {\"mode\":0}."
+    eco_smart: "s_ecos takes {\"esm\":0 or 1,\"ese\":1,\"esp\":percent}. esm 0 is solar and grid, 1 is solar only. Turning it off was not checked."
+  other_requests:
+    note: "Names listed by the open client. Not offered as commands, because many replace whole settings or were not studied."
+    read: ["r_ses", "r_log", "r_sch", "gwsta", "gwnet", "g_tzn", "r_hsh", "g_psh", "g_alo", "g_ocpp", "g_phsw", "r_wel", "r_not", "gmsta", "gnsta", "g_mac", "g_ecos", "g_halocfg", "read_pin"]
+    write: ["s_alo", "w_sch", "s_sch", "clr_sch", "sulck", "s_tzn", "swcon", "w_hsh", "s_psh", "s_cmode", "s_phsw", "s_ecos", "s_halocfg", "s_ocpp"]
+    installer_only: ["w_gcd", "set_grid_conf", "update_gc_params", "w_wel", "supds"]
+    read_pin_warning: "read_pin can answer with the owner's PIN. Never log or show it."
+
+evidence:
+  documentation_review: "Frame and UUIDs agree between two open clients. Pairing rules come from the maker's article."
+  open_questions:
+    - "Does read_pin answer before pairing?"
+    - "Must sign_in come before settings on each firmware?"
+    - "Is grid divided by 1000 or by 100?"
+
+remaining_unknowns:
+  - "Full list of error codes."
+  - "Whether the Pulsar MAX advertises its service."
+  - "The first Pulsar: the open client finds a Zentri module there, with link mode 20b9794f-da1a-4d14-8014-a0fb9cefb2f7. One user reported it."
+  - "Whether every firmware reports its highest current."
+
+helpful_urls:
+  - title: "esp32-wallbox"
+    url: "https://github.com/botts7/esp32-wallbox"
+    kind: "implementation"
+    description: "Maintained gateway from Bluetooth to MQTT. Main source."
+  - title: "wallbox-ble"
+    url: "https://github.com/jagheterfredrik/wallbox-ble"
+    kind: "implementation"
+    description: "Older Home Assistant integration for the Pulsar Plus."
+  - title: "Using the Bluetooth PIN"
+    url: "https://support.wallbox.com/na/knowledge-base/how-to-use-the-bluetooth-pin-for-secure-wallbox-charger-connections/"
+    kind: "vendor_support"
+    description: "The maker's rules for the six-digit PIN. Covers Pulsar MAX, Pulsar Pro and others by software version."

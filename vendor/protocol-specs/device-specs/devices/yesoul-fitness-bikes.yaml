@@ -1,0 +1,222 @@
+# YESOUL exercise bikes — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - YESOUL FITNESS for Android 2.10.50, static analysis.
+#   - qdomyos-zwift at afd4f90d, and the capture in its issue 2185.
+
+device:
+  name: "YESOUL exercise bikes"
+  manufacturer: "YESOUL"
+  manufacturer_status: "active"
+  aliases: ["YESOUL G1M Plus", "YESOUL G1M Max", "YESOUL S3", "YESOUL J1 Plus", "YESOUL C1M Plus",
+    "YESOUL V5"]
+  testing:
+    status: "untested"
+    notes: >-
+      An open app uses this data, and a public capture of a G1M Plus matches it, checksum included.
+      Other models were not checked.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "fitness"
+  type: "exercise-bike"
+  companion_apps:
+    - name: "YESOUL FITNESS"
+      package: "com.yesoulchina.international.bicycle"
+      role: "primary"
+      platform: "android"
+      notes: "2.10.50 was read."
+  notes: >-
+    Indoor bikes that report cadence, power and resistance over Bluetooth LE. The older private service
+    and the standard fitness machine service are both present on a G1M Plus. YESOUL also makes treadmills
+    and rowers with names that start YS_; they are not covered here.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - {url: "https://github.com/cagnulein/qdomyos-zwift", title: "qdomyos-zwift", covers: "The private\
+          \ data frame."}
+    notes: "No vendor document."
+  identification:
+    local_name_prefixes: ["YESOUL", "YS_G1", "YS_C1", "YS_J1", "YS_S3", "YS_V5"]
+    notes: >-
+      The name ends in digits that are particular to the bike. The private service fff0 is used by
+      many products, so it is no proof by itself.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "prefix", values: ["YESOUL", "YS_G1", "YS_C1", "YS_J1", "YS_S3", "YS_V5"]}
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    confidence: "medium"
+    notes: "None needed for live data."
+    methods:
+      - type: "ble_direct"
+        description: "Connect over Bluetooth."
+        verified: false
+        basis: "qdomyos-zwift, and a capture of a G1M Plus."
+        steps:
+          - {action: "Pedal to wake the bike. Close the vendor's app.", actor: "user"}
+          - {action: "Connect, read fff1, write hello, then subscribe to the live data characteristic.", actor: "client"}
+    credentials: {wifi_passphrase_protection: "unknown", stored_on_device: ["Wi-Fi details, on models\
+          \ with a screen"], issued_to_client: []}
+    required: false
+    factory_reset: {applicable: "unknown", confidence: "low", effect: "Not recorded."}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Nothing to rejoin: there\
+        \ is no network setup."}
+  pairing:
+    enter_pairing_mode: {required: false}
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+
+services:
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: "YESOUL private service"
+    characteristics:
+      - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
+        name: "Commands"
+        properties: ["read", "write"]
+        role: "command"
+        commands:
+          hello:
+            description: "Opens the session. Send it before subscribing."
+            value: [0xF5, 0x20, 0x20, 0x40, 0xF6]
+            verification: "reported"
+            notes: >-
+              The vendor app reads this characteristic first. The bike answers f5 10 10 20 f6, and then the
+              app writes hello. A bike that already answers f5 20 20 40 f6 needs no hello. The public
+              capture shows the same exchange, and an open app writes the same bytes.
+      - uuid: "0000fff4-0000-1000-8000-00805f9b34fb"
+        name: "Live data"
+        properties: ["notify"]
+        role: "stream"
+        notes: >-
+          12 bytes, about once a second. The checksum rule was worked out from a capture and fits
+          all 299 frames in it.
+        format_match: {offset: 0, value: 0x51}
+        format:
+          - {offset: 0, length: 2, name: "header", type: "bytes", role: "framing", notes: "51 1c."}
+          - offset: 2
+            length: 2
+            name: "distance_raw"
+            type: "uint16"
+            endianness: "big"
+            notes: >-
+              An open app divides it by 100 and calls it distance, but in the capture it went up and
+              down. Do not use it as distance.
+          - {offset: 4, length: 1, name: "resistance", type: "uint8", notes: "A level on the bike's\
+              \ own scale."}
+          - {offset: 5, length: 1, name: "unknown_5", type: "uint8", role: "framing", notes: "0 in\
+              \ the capture."}
+          - {offset: 6, length: 1, name: "cadence", type: "uint8", unit: "rpm"}
+          - {offset: 7, length: 2, name: "power", type: "uint16", endianness: "big", unit: "W", device_class: "power"}
+          - offset: 9
+            length: 2
+            name: "checksum"
+            type: "uint16"
+            endianness: "big"
+            role: "framing"
+            notes: "Sum of distance_raw, resistance, cadence and power."
+          - {offset: 11, length: 1, name: "end", type: "uint8", role: "framing", notes: "ff."}
+      - uuid: "0000fff2-0000-1000-8000-00805f9b34fb"
+        name: "Display settings"
+        properties: ["notify", "write"]
+        notes: "For newer models with a display or a light. See protocol_details.display_settings."
+      - {uuid: "0000fff3-0000-1000-8000-00805f9b34fb", name: "Unknown", properties: ["read", "write"]}
+      - {uuid: "0000fff5-0000-1000-8000-00805f9b34fb", name: "Unknown", properties: ["read"]}
+      - uuid: "0000fff9-0000-1000-8000-00805f9b34fb"
+        name: "Wi-Fi support"
+        properties: ["read"]
+        notes: "Text. The app looks for has WiFi. Not on the captured bike."
+  - uuid: "00001826-0000-1000-8000-00805f9b34fb"
+    name: "Fitness machine"
+    notes: "The standard service. The captured G1M Plus has it. Use the standard layouts."
+    characteristics:
+      - {uuid: "00002ad2-0000-1000-8000-00805f9b34fb", name: "Indoor bike data", properties: ["notify"]}
+      - uuid: "00002ad9-0000-1000-8000-00805f9b34fb"
+        name: "Control point"
+        properties: ["write", "indicate"]
+        notes: "Only some models change resistance from here. The app names the V5."
+      - {uuid: "00002ada-0000-1000-8000-00805f9b34fb", name: "Machine status", properties: ["notify"]}
+      - uuid: "d18d2c10-c44c-11e8-a355-529269fb1459"
+        name: "Vendor extension"
+        properties: ["write", "notify"]
+        notes: "Newer models. The app writes running totals here. See protocol_details.running_totals."
+
+entities:
+  - platform: "sensor"
+    name: "Cadence"
+    unit: "rpm"
+    state_characteristic: "0000fff4-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "cadence"}
+  - platform: "sensor"
+    name: "Power"
+    device_class: "power"
+    unit: "W"
+    state_characteristic: "0000fff4-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "power"}
+  - platform: "sensor"
+    name: "Resistance"
+    state_characteristic: "0000fff4-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "resistance"}
+
+local_access: {status: "native", internet_block_safe: true, summary: "Live data needs no account."}
+
+protocol_details:
+  display_settings:
+    verification: "reported"
+    frame: "f5 f1, item, value, CRC, f6."
+    crc: "CRC-16/MCRF4XX over f1, item and value, low byte first."
+    items:
+      "20": "light colour, three bytes: red, green, blue"
+      "24": "01 shows power"
+      "25": "01 shows heart rate"
+      "26": "01 shows cadence"
+      "28": "01 lets a touch switch to heart rate"
+      "32": "highest heart rate of the rider, one byte"
+      "36": "highest power of the rider, uint16 low byte first"
+      "37": "01 turns on the power light"
+      "38": "01, then how long the light stays on after training, uint16 low byte first"
+    example: "f5 f1 24 01 01 ba f6"
+    notes: "Which bike has which item was not read. The unit setting of treadmills uses the same characteristic."
+  running_totals:
+    verification: "reported"
+    layout: >-
+      Flags uint16, then only the fields whose bit is set: bit 1 heart rate uint8, bit 2 calories uint16,
+      bit 5 seconds uint16, bit 7 distance uint24. Low byte first.
+  training_control: "On the standard control point the app sends 07 to start or go on and 08 01 to stop."
+  speed: {verification: "reported", notes: "The bike does not send speed. An open app estimates it\
+      \ as 0.375 km/h for each rpm."}
+  test_vectors: {notes: "From a public capture of a G1M Plus.", frames: ["511c0188000033001201cdff",
+      "511c02201c002500140275ff", "511c02e3420025002c0376ff"]}
+
+evidence:
+  artifacts:
+    - {type: "android_app", artifact: "com.yesoulchina.international.bicycle 2.10.50", description: "UUID\
+        \ roles and advertised names."}
+    - type: "public_capture"
+      artifact: "qdomyos-zwift issue 2185"
+      url: "https://github.com/cagnulein/qdomyos-zwift/issues/2185"
+      description: "G1M Plus. 299 live frames, the hello exchange and the service list."
+    - type: "public_implementation"
+      artifact: "qdomyos-zwift at afd4f90d, src/devices/yesoulbike/yesoulbike.cpp"
+      url: "https://github.com/cagnulein/qdomyos-zwift"
+      description: "Field meanings."
+  open_questions: ["What bytes 2 and 3 mean.", "How newer models set resistance."]
+
+helpful_urls:
+  - title: "qdomyos-zwift"
+    url: "https://github.com/cagnulein/qdomyos-zwift"
+    kind: "implementation"
+    description: "Open app that reads the bike."
+  - title: "G1M Plus user manual"
+    url: "https://support.yesoulfitness.com/hc/article_attachments/52472422914203"
+    kind: "manual"
+    description: "User manual of the G1M Plus bike."
+
+remaining_unknowns: ["What bytes 2 and 3 of the live frame mean.", "How to change resistance.", "Any\
+    \ factory reset."]

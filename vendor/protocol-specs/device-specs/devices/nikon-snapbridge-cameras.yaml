@@ -1,0 +1,389 @@
+# Nikon SnapBridge cameras — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - SnapBridge Android app, read statically
+#   - Nikon SnapBridge connection guides
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "Nikon SnapBridge cameras"
+  aliases: ["Nikon Z series", "Nikon D-SLR with SnapBridge", "COOLPIX with SnapBridge"]
+  manufacturer: "Nikon"
+  manufacturer_status: "active"
+  companion_apps:
+  - {name: "SnapBridge", package: "com.nikon.snapbridge.cmru", platform: "android", role: "primary"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "Services and layouts were read from the vendor app. No camera was used."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "camera"
+  type: "camera"
+  notes: >-
+    Nikon cameras with SnapBridge keep a Bluetooth link to the phone for time, place, remote shutter and
+    for switching on Wi-Fi. Pictures go over Wi-Fi with PTP/IP. The link starts with a four-step login
+    whose maths is in a native library and was not decoded here. Open-source projects have solved it.
+  identification:
+    service_uuids: ["0000de00-3dd4-4255-8d62-6dc7b9bd5561"]
+    notes: >-
+      The app filters on this service. Manufacturer data holds four client bytes at offset 0 and a flag
+      byte at offset 4, after the company number.
+  discovery:
+    methods:
+    - type: "ble_scan"
+      ble:
+        service_uuids: ["0000de00-3dd4-4255-8d62-6dc7b9bd5561"]
+      verification: "reported"
+      notes: "Flag byte of the manufacturer data: 2 automatic transfer, 8 quick wake-up."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "ble_direct"
+      name: "Pair from the camera menu"
+      verified: false
+      description: "The camera must be in pairing mode the first time."
+      ble:
+        pairing_required: true
+      steps:
+      - action: "On the camera open the setup menu, choose Connect to smart device and start pairing."
+        actor: "user"
+      - action: "Connect and do the four-step login on 00002000-3dd4-4255-8d62-6dc7b9bd5561."
+        actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not found in our sources."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: true
+      procedures:
+      - name: "Camera menu"
+        verified: false
+        basis: "Notes of the cited open-source client."
+        steps:
+        - action: "Start pairing from Connect to smart device in the setup menu."
+          actor: "user"
+    notes: >-
+      Login packets are 17 bytes: a step number from 1 to 4, eight random bytes and an eight-byte device
+      number. Client and camera take turns. How steps 3 and 4 are worked out is in the native library.
+
+services:
+- uuid: "0000de00-3dd4-4255-8d62-6dc7b9bd5561"
+  name: "SnapBridge"
+  characteristics:
+  - uuid: "00002000-3dd4-4255-8d62-6dc7b9bd5561"
+    name: "Login"
+    properties: ["read", "write", "notify"]
+    format:
+    - {offset: 0, length: 1, name: "step", type: "uint8"}
+    - {offset: 1, length: 8, name: "nonce", type: "bytes", role: "key_material"}
+    - {offset: 9, length: 8, name: "device_number", type: "bytes", role: "identity"}
+    notes: "17 bytes."
+  - uuid: "00002001-3dd4-4255-8d62-6dc7b9bd5561"
+    name: "Power"
+    properties: ["read", "write"]
+    format:
+    - {offset: 0, length: 1, name: "power_state", type: "uint8"}
+    notes: "0 stop, 1 waiting to wake, 2 cannot wake, 3 can wake. What writing does is inferred from these\
+      \ names."
+  - uuid: "00002002-3dd4-4255-8d62-6dc7b9bd5561"
+    name: "Client name"
+    properties: ["write"]
+    notes: "Text shown on the camera."
+  - uuid: "00002003-3dd4-4255-8d62-6dc7b9bd5561"
+    name: "Camera name"
+    properties: ["read"]
+  - uuid: "00002004-3dd4-4255-8d62-6dc7b9bd5561"
+    name: "Wi-Fi and Classic settings"
+    properties: ["read"]
+    notes: "Network name, password and security, encrypted with the login key."
+  - uuid: "00002005-3dd4-4255-8d62-6dc7b9bd5561"
+    name: "Start a fast link"
+    properties: ["read", "write"]
+    commands:
+      start_wifi:
+        description: "Ask the camera to start its Wi-Fi network."
+        encoding: "bytes"
+        value: [0x01]
+        verification: "reported"
+      start_classic:
+        description: "Ask the camera to start Classic Bluetooth."
+        encoding: "bytes"
+        value: [0x02]
+        verification: "reported"
+    notes: "Flags: bit 0 Wi-Fi, bit 1 Bluetooth Classic, bit 7 no fast link needed."
+  - uuid: "00002006-3dd4-4255-8d62-6dc7b9bd5561"
+    name: "Clock"
+    properties: ["read", "write"]
+    format:
+    - {offset: 0, length: 2, name: "year", type: "uint16", endianness: "little"}
+    - {offset: 2, length: 1, name: "month", type: "uint8"}
+    - {offset: 3, length: 1, name: "day", type: "uint8"}
+    - {offset: 4, length: 1, name: "hour", type: "uint8"}
+    - {offset: 5, length: 1, name: "minute", type: "uint8"}
+    - {offset: 6, length: 1, name: "second", type: "uint8"}
+    - {offset: 7, length: 1, name: "dst_offset", type: "uint8", notes: "Steps of 15 minutes: 0 none, 4 one hour, 255 not known."}
+    - {offset: 8, length: 1, name: "timezone_hours", type: "int8"}
+    - {offset: 9, length: 1, name: "timezone_minutes", type: "int8"}
+    notes: >-
+      Year as little-endian 16-bit, then month, day, hour, minute, second, daylight saving, time zone
+      hours and minutes.
+  - uuid: "00002007-3dd4-4255-8d62-6dc7b9bd5561"
+    name: "Location"
+    properties: ["read", "write"]
+    format:
+    - {offset: 0, length: 2, name: "valid_parts", type: "uint16", endianness: "little", notes: "Bits:\
+        \ 1 latitude, 2 longitude, 4 satellites, 8 altitude, 16 time, 32 fix, 64 map name."}
+    - {offset: 2, length: 1, name: "latitude_side", type: "string", notes: "N or S."}
+    - {offset: 3, length: 1, name: "latitude_degrees", type: "uint8", unit: "°"}
+    - {offset: 4, length: 1, name: "latitude_minutes", type: "uint8"}
+    - {offset: 5, length: 1, name: "latitude_minutes_hundredths", type: "uint8"}
+    - {offset: 6, length: 1, name: "latitude_minutes_ten_thousandths", type: "uint8"}
+    - {offset: 7, length: 1, name: "longitude_side", type: "string", notes: "E or W."}
+    - {offset: 8, length: 1, name: "longitude_degrees", type: "uint8", unit: "°"}
+    - {offset: 9, length: 1, name: "longitude_minutes", type: "uint8"}
+    - {offset: 10, length: 1, name: "longitude_minutes_hundredths", type: "uint8"}
+    - {offset: 11, length: 1, name: "longitude_minutes_ten_thousandths", type: "uint8"}
+    - {offset: 12, length: 1, name: "satellites", type: "uint8"}
+    - {offset: 13, length: 1, name: "altitude_side", type: "uint8", notes: "50 above sea level, 4d below."}
+    - {offset: 14, length: 2, name: "altitude", type: "uint16", endianness: "little", unit: "m"}
+    - {offset: 16, length: 2, name: "year", type: "uint16", endianness: "little"}
+    - {offset: 18, length: 1, name: "month", type: "uint8"}
+    - {offset: 19, length: 1, name: "day", type: "uint8"}
+    - {offset: 20, length: 1, name: "hour", type: "uint8"}
+    - {offset: 21, length: 1, name: "minute", type: "uint8"}
+    - {offset: 22, length: 1, name: "second", type: "uint8"}
+    - {offset: 23, length: 1, name: "hundredths", type: "uint8"}
+    - {offset: 24, length: 1, name: "fix_valid", type: "uint8"}
+    - {offset: 25, length: 16, name: "map_name", type: "string"}
+    notes: "41 bytes."
+  - uuid: "00002008-3dd4-4255-8d62-6dc7b9bd5561"
+    name: "What the camera wants"
+    properties: ["read", "notify"]
+    format:
+    - {offset: 0, length: 1, name: "time_request", type: "uint8", mask: 15}
+    - {offset: 0, length: 1, name: "location_request", type: "uint8", mask: 240}
+    - {offset: 1, length: 1, name: "connection_request", type: "uint8", mask: 15}
+    notes: >-
+      Little-endian 16-bit: low four bits time wanted, next four location wanted (2 means GPS only), next
+      four connection wanted.
+  - uuid: "00002009-3dd4-4255-8d62-6dc7b9bd5561"
+    name: "Features"
+    properties: ["read"]
+    format:
+    - {offset: 0, length: 1, name: "names", type: "bool", mask: 1}
+    - {offset: 0, length: 1, name: "power_support", type: "uint8", mask: 6}
+    - {offset: 0, length: 1, name: "classic_settings", type: "bool", mask: 8}
+    - {offset: 0, length: 1, name: "wifi_settings", type: "bool", mask: 16}
+    - {offset: 0, length: 1, name: "image_transfer", type: "bool", mask: 32}
+    - {offset: 0, length: 1, name: "time", type: "bool", mask: 64}
+    - {offset: 0, length: 1, name: "location", type: "bool", mask: 128}
+    - {offset: 1, length: 1, name: "battery", type: "bool", mask: 1}
+    - {offset: 1, length: 1, name: "cable_state", type: "bool", mask: 2}
+    - {offset: 1, length: 1, name: "remote_control", type: "bool", mask: 8}
+    notes: "Little-endian 32-bit flags."
+  - uuid: "0000200a-3dd4-4255-8d62-6dc7b9bd5561"
+    name: "Cable connected"
+    properties: ["read", "notify"]
+  - uuid: "0000200b-3dd4-4255-8d62-6dc7b9bd5561"
+    name: "Serial number"
+    properties: ["read"]
+    notes: "Treat it as private."
+  - uuid: "00002a19-3dd4-4255-8d62-6dc7b9bd5561"
+    name: "Battery level"
+    properties: ["read", "notify"]
+    format:
+    - {offset: 0, length: 1, name: "battery", type: "uint8", unit: "%", device_class: "battery"}
+    notes: "Uses the Nikon base, not the standard one."
+  - uuid: "00002020-3dd4-4255-8d62-6dc7b9bd5561"
+    name: "Remote control status"
+    properties: ["read", "notify"]
+    format:
+    - {offset: 0, length: 1, name: "mode", type: "uint8", values: {"0": "not controlled", "1": "photo",
+        "2": "playback", "3": "menu"}}
+    - {offset: 1, length: 1, name: "activity", type: "uint8", notes: "In photo mode: 0 idle, 1 recording\
+        \ a movie, 2 interval, 3 interval paused, 4 time lapse, 5 focus shift."}
+    - {offset: 2, length: 1, name: "still_capture", type: "uint8", values: {"0": "none", "1": "shooting",
+        "2": "bulb", "3": "time"}}
+    - {offset: 3, length: 1, name: "restrictions", type: "uint8", notes: "Flags, not decoded."}
+    - {offset: 4, length: 1, name: "in_focus", type: "bool", mask: 1}
+  - uuid: "00002021-3dd4-4255-8d62-6dc7b9bd5561"
+    name: "Remote control"
+    properties: ["write", "notify"]
+    commands:
+      get_features:
+        description: "Ask what the remote control can do."
+        encoding: "bytes"
+        value: [0x04, 0x00, 0x01, 0x00]
+        verification: "reported"
+      remote_control_on:
+        description: "Enter remote control mode."
+        encoding: "bytes"
+        value: [0x05, 0x00, 0x11, 0x00, 0x01]
+        verification: "reported"
+      remote_control_off:
+        description: "Leave remote control mode."
+        encoding: "bytes"
+        value: [0x05, 0x00, 0x11, 0x00, 0x00]
+        verification: "reported"
+      shutter:
+        description: "Press or release the shutter button."
+        encoding: "bytes"
+        template: [0x06, 0x00, 0x12, 0x00, 0x03, "{state}"]
+        parameters:
+          state: {type: "uint8", min: 0, max: 1, description: "1 press, 0 release."}
+        verification: "reported"
+      shutter_half:
+        description: "Press or release the shutter button half-way."
+        encoding: "bytes"
+        template: [0x06, 0x00, 0x12, 0x00, 0x02, "{state}"]
+        parameters:
+          state: {type: "uint8", min: 0, max: 1, description: "1 press, 0 release."}
+        verification: "reported"
+      movie_record:
+        description: "Press or release the movie button."
+        encoding: "bytes"
+        template: [0x06, 0x00, 0x12, 0x00, 0x04, "{state}"]
+        parameters:
+          state: {type: "uint8", min: 0, max: 1, description: "1 press, 0 release."}
+        verification: "reported"
+      playback_key:
+        description: "Press or release the playback button."
+        encoding: "bytes"
+        template: [0x06, 0x00, 0x12, 0x00, 0x06, "{state}"]
+        parameters:
+          state: {type: "uint8", min: 0, max: 1, description: "1 press, 0 release."}
+        verification: "reported"
+      menu_key:
+        description: "Press or release the menu button."
+        encoding: "bytes"
+        template: [0x06, 0x00, 0x12, 0x00, 0x05, "{state}"]
+        parameters:
+          state: {type: "uint8", min: 0, max: 1, description: "1 press, 0 release."}
+        verification: "reported"
+      power_key:
+        description: "Press or release the power button."
+        encoding: "bytes"
+        template: [0x06, 0x00, 0x12, 0x00, 0x01, "{state}"]
+        parameters:
+          state: {type: "uint8", min: 0, max: 1, description: "1 press, 0 release."}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "May turn the camera off."
+      press_key:
+        description: "Press or release any button by number."
+        encoding: "bytes"
+        template: [0x06, 0x00, 0x12, 0x00, "{key}", "{state}"]
+        parameters:
+          key: {type: "uint8", min: 1, max: 15, description: "See payload_formats.RemoteKeys."}
+          state: {type: "uint8", min: 0, max: 1}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Includes the power button."
+      get_shooting_info:
+        description: "Ask for shooting information."
+        encoding: "bytes"
+        value: [0x04, 0x00, 0x13, 0x00]
+        verification: "reported"
+    notes: >-
+      Little-endian length, request number, zero, then values. Answers have the same start and a result
+      byte: 1 success, 2 not supported, 3 bad value, 4 failed, 5 busy.
+  - uuid: "00002080-3dd4-4255-8d62-6dc7b9bd5561"
+    name: "Category"
+    properties: ["read"]
+  - uuid: "00002081-3dd4-4255-8d62-6dc7b9bd5561"
+    name: "Why it cannot shoot"
+    properties: ["read", "notify"]
+    notes: "Flags, by bit number. Bit 14 is no card, bit 19 a card error, bit 8 a low battery."
+
+payload_formats:
+  RemoteKeys:
+    description: "Button numbers for the remote control request."
+    parse_rules:
+    - "1: power"
+    - "2: shutter half-way"
+    - "3: shutter"
+    - "4: movie record"
+    - "5: menu"
+    - "6: playback"
+    - "7: ok"
+    - "8: up"
+    - "9: down"
+    - "10: right"
+    - "11: left"
+    - "12: zoom in"
+    - "13: zoom out"
+    - "14: volume up"
+    - "15: volume down"
+
+entities:
+- platform: "sensor"
+  name: "Battery"
+  device_class: "battery"
+  unit: "%"
+  state_characteristic: "00002a19-3dd4-4255-8d62-6dc7b9bd5561"
+  state_mapping: {value: "battery"}
+
+protocol_details:
+  ptp_ip:
+    verification: "hypothesis"
+    description: "After the Wi-Fi link starts, pictures are probably served over PTP/IP on port 15740,\
+      \ as on other cameras."
+  shooting_events:
+    interval_timer: "06 00 14 00 01, then 1 start, 2 stop or 3 pause"
+    time_lapse: "06 00 14 00 02, then the same"
+    focus_shift: "06 00 14 00 03, then the same"
+  playback_events: "06 00 15 00 00, then 1 start, 2 stop or 3 pause."
+
+evidence:
+  artifacts:
+  - type: "android_app"
+    artifact: "com.nikon.snapbridge.cmru"
+    description: "Services, layouts and remote control requests. The login is in a native library."
+  open_questions:
+  - "Does the remote control work on all models with the service, or only on newer ones?"
+
+remaining_unknowns:
+- "The login maths."
+- "The key for the Wi-Fi settings."
+
+helpful_urls:
+- title: "furble"
+  url: "https://github.com/gkoh/furble"
+  kind: "implementation"
+  description: "ESP32 remote shutter that pairs with Nikon cameras."
+- title: "nsg"
+  url: "https://github.com/hurui200320/nsg"
+  kind: "implementation"
+  description: "Sends GPS positions to Nikon Z cameras."
+- title: "aero-shutter"
+  url: "https://github.com/subhashraveendran/aero-shutter"
+  kind: "implementation"
+  description: "Picture transfer over Wi-Fi."
+- title: "SnapBridge guide for COOLPIX (PDF)"
+  url: "https://download.nikonimglib.com/archive3/nRIfo00wseJT032HpCS88wWkM226/SnapBridgeCG_CPX_v25_(En)04.pdf"
+  kind: "manual"
+  description: "COOLPIX cameras: pairing with app version 2.5."

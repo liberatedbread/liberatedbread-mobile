@@ -1,0 +1,382 @@
+# MOGA controllers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: our own static reading of the maker's Android app 1.25 (facts only),
+# the open MogaSerial Windows client, and the FCC Hero Power manual. No
+# controller was connected.
+
+device:
+  name: "MOGA Controllers (Bluetooth Classic)"
+  manufacturer: "PowerA (BD&A)"
+  manufacturer_status: "unsupported"
+  aliases: ["MOGA", "MOGA Pro", "MOGA Pocket", "MOGA Hero Power", "MOGA Pro Power"]
+  integration: "identify_only"
+  companion_apps:
+    - {platform: "android", name: "MOGA Pivot", package: "com.bda.pivot.mogapgp"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/Zel-os/MogaSerial"
+    notes: "The maker published no serial protocol. MogaSerial worked it out, and the maker's app agrees with it."
+  testing:
+    status: untested
+    notes: "The maker's app and MogaSerial agree on packets, buttons and sticks. MogaSerial's author tested only a Pro Power. Nothing was run here."
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  category: "other"
+  type: "gamepad"
+  notes: >
+    MOGA gamepads have a switch with two modes. A mode is a private serial link
+    that the MOGA app used. B mode is a standard Bluetooth HID gamepad. Use B
+    mode if the controller has it, because every system supports it. A mode
+    matters for the first MOGA, which has no HID mode, and for the app's
+    features.
+
+    In A mode the host asks for the state, or asks once to be told of changes.
+    The link is silent until the host speaks.
+
+    MOGA Rebel (iOS, MFi) and MOGA Ace Power are not covered.
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name: {match: "regex", value: "^([Mm][Oo][Gg][Aa]|[Bb][Dd]&[Aa])"}
+          service_uuids: ["00001101-0000-1000-8000-00805f9b34fb"]
+          requires_discoverable_mode: true
+        verification: "reported"
+        notes: "A mode. The maker's app accepts names that start with moga, bda or bd&a, in any case. bda is left out because it is short."
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name: {match: "regex", value: "^MOGA.* HID"}
+          requires_discoverable_mode: true
+        verification: "reported"
+        notes: "B mode. For example MOGA PRO HID and MOGA 2 HID."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From the Hero Power manual. Other models may differ."
+    methods:
+      - type: "bt_classic_pairing"
+        name: "A mode, serial"
+        role: "primary"
+        verified: false
+        description: "Set the switch to A, pair, open SPP, set the player number, then ask for the state."
+        steps:
+          - action: "Slide the switch from Off to A. On the Hero Power it is under the phone arm."
+            actor: "user"
+            expect: "The blue lights flash for up to 180 seconds."
+          - action: "Pick the MOGA in the host's Bluetooth settings. Enter 1234 if asked."
+            actor: "user"
+          - action: "Open SPP by its service number. Send set_controller_id, then poll_state."
+            actor: "client"
+            expect: "A 12-byte message that starts 7a 0c 61."
+        troubleshooting:
+          - symptom: "No answer."
+            causes: ["The player number is 0. Use 1 to 4.", "A listen request was lost. MogaSerial sends it again after 1 second."]
+      - type: "bt_classic_pairing"
+        name: "B mode, standard gamepad"
+        role: "alternative"
+        verified: false
+        description: "Set the switch to B and pair as a normal gamepad."
+        steps:
+          - action: "Slide the switch to B, then pair in the host's Bluetooth settings."
+            actor: "user"
+            expect: "The host shows a gamepad. The power light is orange."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known."
+      description: "The manual has no factory reset. Pairing with a new device needs the old pairing removed first."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Remove the pairing on the old device before you pair with a new one."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Bluetooth link key"]
+      issued_to_client: []
+      notes: "No account."
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "legacy_pin"
+    bonding: "required"
+    pin: {source: "fixed_default", value: "1234", length: 4, notes: "From MogaSerial's guide. Many hosts do not ask."}
+    exclusivity:
+      single_connection: true
+      single_bond: "unknown"
+      recovery: "Remove the pairing on the old host, then switch the controller off and to A or B again."
+    enter_pairing_mode:
+      required: true
+      window_seconds: 180
+      indicator: "Blue lights flash."
+      procedures:
+        - name: "Slide the switch to A or B"
+          verified: false
+          basis: "MOGA Hero Power manual, FCC YFK-00035301."
+          power_state: "off"
+          steps:
+            - action: "Slide the switch from Off to A or B."
+              actor: "user"
+              expect: "Blue lights flash for up to 180 seconds."
+  host_compatibility:
+    - {stack: "android", status: "compatible", verification: "reported", basis: "The maker's app uses SPP. B mode uses the system's HID support."}
+    - {stack: "windows", status: "compatible", verification: "reported", basis: "MogaSerial drives A mode over SPP."}
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause: {missing_api: "rfcomm"}
+      workaround: "none_known"
+      verification: "reported"
+      basis: "CoreBluetooth has no RFCOMM."
+  variants:
+    - {model: "MOGA and MOGA Pocket", notes: "First model. A mode only. No analog triggers."}
+    - {model: "MOGA Pro", notes: "Names MOGA PRO and MOGA PRO HID."}
+    - {model: "MOGA Hero Power", notes: "FCC YFK-00035301. Shows as MOGA 2. Green light in A mode, orange in B."}
+    - {model: "MOGA Pro Power", notes: "Names MOGA PRO 2 and MOGA PRO 2 HID. The one model MogaSerial's author tested."}
+
+bluetooth_classic:
+  dual_mode: false
+  ble_role: "none"
+  profiles:
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      role: "control"
+      secure: false
+      verification: "reported"
+      notes: "A mode. The maker's app first opens an insecure socket on channel 1, then tries by service number. Find the channel by SDP."
+    - profile: "hid"
+      uuid: "00001124-0000-1000-8000-00805f9b34fb"
+      psm: 17
+      role: "input"
+      secure: true
+      verification: "reported"
+      notes: "B mode. Android reports the triggers as gas and brake."
+  serial:
+    profile_uuid: "00001101-0000-1000-8000-00805f9b34fb"
+    encoding: "binary"
+    correlation: "none"
+    framing:
+      length_prefix: true
+      length_offset: 1
+      length_size: 1
+      length_adjust: 0
+      max_frame_bytes: 14
+      checksum: "xor"
+      rx_start_bytes: ["7A"]
+      tx_start_bytes: "5A"
+      resync: "scan_to_start_bytes"
+      notes: "The length byte counts the whole frame. The last byte is the XOR of every byte before it. Commands are always 5 bytes. Replies are 12 or 14."
+    unsolicited:
+      - name: "state_changed"
+        prefix: "7A 0C 64"
+        length: 12
+        format:
+          - {offset: 2, length: 1, name: "report", type: "uint8", role: "framing"}
+          - {offset: 3, length: 1, name: "controller_id", type: "uint8", role: "framing"}
+          - {offset: 4, length: 1, name: "y", type: "uint8", mask: 1}
+          - {offset: 4, length: 1, name: "b", type: "uint8", mask: 2}
+          - {offset: 4, length: 1, name: "a", type: "uint8", mask: 4}
+          - {offset: 4, length: 1, name: "x", type: "uint8", mask: 8}
+          - {offset: 4, length: 1, name: "start", type: "uint8", mask: 16}
+          - {offset: 4, length: 1, name: "select", type: "uint8", mask: 32}
+          - {offset: 4, length: 1, name: "left_shoulder", type: "uint8", mask: 64}
+          - {offset: 4, length: 1, name: "right_shoulder", type: "uint8", mask: 128}
+          - {offset: 5, length: 1, name: "dpad_up", type: "uint8", mask: 1}
+          - {offset: 5, length: 1, name: "dpad_down", type: "uint8", mask: 2}
+          - {offset: 5, length: 1, name: "dpad_left", type: "uint8", mask: 4}
+          - {offset: 5, length: 1, name: "dpad_right", type: "uint8", mask: 8}
+          - {offset: 5, length: 1, name: "left_trigger_click", type: "uint8", mask: 16}
+          - {offset: 5, length: 1, name: "right_trigger_click", type: "uint8", mask: 32}
+          - {offset: 5, length: 1, name: "left_stick_click", type: "uint8", mask: 64}
+          - {offset: 5, length: 1, name: "right_stick_click", type: "uint8", mask: 128}
+          - {offset: 6, length: 1, name: "left_x", type: "int8", notes: "Raw. 0 is centre. Positive is right."}
+          - {offset: 7, length: 1, name: "left_y", type: "int8", notes: "Raw. 0 is centre. Positive is up."}
+          - {offset: 8, length: 1, name: "right_x", type: "int8", notes: "Raw. 0 is centre. Positive is right."}
+          - {offset: 9, length: 1, name: "right_y", type: "int8", notes: "Raw. 0 is centre. Positive is up."}
+          - {offset: 10, length: 1, name: "battery_low", type: "uint8", mask: 1, notes: "Two sources disagree: the maker's app reads this bit as low battery, the MogaSerial author found no battery report. Do not rely on it."}
+          - {offset: 10, length: 1, name: "version", type: "uint8", mask: 240, notes: "0 or 2 means no analog triggers. 1 means analog triggers."}
+        verification: "reported"
+        notes: "Sent after listen_state when something changes."
+      - name: "analog_state_changed"
+        prefix: "7A 0E 66"
+        length: 14
+        format:
+          - {offset: 2, length: 1, name: "report", type: "uint8", role: "framing"}
+          - {offset: 3, length: 1, name: "controller_id", type: "uint8", role: "framing"}
+          - {offset: 4, length: 1, name: "y", type: "uint8", mask: 1}
+          - {offset: 4, length: 1, name: "b", type: "uint8", mask: 2}
+          - {offset: 4, length: 1, name: "a", type: "uint8", mask: 4}
+          - {offset: 4, length: 1, name: "x", type: "uint8", mask: 8}
+          - {offset: 4, length: 1, name: "start", type: "uint8", mask: 16}
+          - {offset: 4, length: 1, name: "select", type: "uint8", mask: 32}
+          - {offset: 4, length: 1, name: "left_shoulder", type: "uint8", mask: 64}
+          - {offset: 4, length: 1, name: "right_shoulder", type: "uint8", mask: 128}
+          - {offset: 5, length: 1, name: "dpad_up", type: "uint8", mask: 1}
+          - {offset: 5, length: 1, name: "dpad_down", type: "uint8", mask: 2}
+          - {offset: 5, length: 1, name: "dpad_left", type: "uint8", mask: 4}
+          - {offset: 5, length: 1, name: "dpad_right", type: "uint8", mask: 8}
+          - {offset: 5, length: 1, name: "left_trigger_click", type: "uint8", mask: 16}
+          - {offset: 5, length: 1, name: "right_trigger_click", type: "uint8", mask: 32}
+          - {offset: 5, length: 1, name: "left_stick_click", type: "uint8", mask: 64}
+          - {offset: 5, length: 1, name: "right_stick_click", type: "uint8", mask: 128}
+          - {offset: 6, length: 1, name: "left_x", type: "int8", notes: "Raw. 0 is centre. Positive is right."}
+          - {offset: 7, length: 1, name: "left_y", type: "int8", notes: "Raw. 0 is centre. Positive is up."}
+          - {offset: 8, length: 1, name: "right_x", type: "int8", notes: "Raw. 0 is centre. Positive is right."}
+          - {offset: 9, length: 1, name: "right_y", type: "int8", notes: "Raw. 0 is centre. Positive is up."}
+          - {offset: 10, length: 1, name: "left_trigger", type: "uint8", notes: "Raw. 0 is released."}
+          - {offset: 11, length: 1, name: "right_trigger", type: "uint8", notes: "Raw. 0 is released."}
+          - {offset: 12, length: 1, name: "battery_low", type: "uint8", mask: 1, notes: "Two sources disagree: the maker's app reads this bit as low battery, the MogaSerial author found no battery report. Do not rely on it."}
+          - {offset: 12, length: 1, name: "version", type: "uint8", mask: 240, notes: "0 or 2 means no analog triggers. 1 means analog triggers."}
+        verification: "reported"
+        notes: "Sent after listen_analog_state when something changes."
+  verification: "reported"
+
+commands:
+  set_controller_id:
+    description: "Set the player number. It lights that number's light."
+    transport: "rfcomm"
+    template: [0x5a, 0x05, 0x43, "{controller_id}", "{check}"]
+    parameters:
+      controller_id: {type: "uint8", min: 1, max: 4, default: 1, description: "Player number. The maker's app allows 1 to 8, but there are four lights."}
+      check: {type: "uint8", auto: "xor_checksum", checksum_start: 0, description: "XOR of the bytes before it."}
+    response:
+      expected: false
+    verification: "reported"
+    notes: "MogaSerial's author found that 0 stops all answers, and 5 turns the lights off but still works."
+  poll_state:
+    description: "Ask for the state once. Works on every model."
+    transport: "rfcomm"
+    template: [0x5a, 0x05, 0x41, "{controller_id}", "{check}"]
+    parameters:
+      controller_id: {type: "uint8", min: 1, max: 4, default: 1, description: "Player number. The maker's app allows 1 to 8, but there are four lights."}
+      check: {type: "uint8", auto: "xor_checksum", checksum_start: 0, description: "XOR of the bytes before it."}
+    response:
+      expected: true
+      prefix: "7A 0C 61"
+      length: 12
+      format:
+        - {offset: 2, length: 1, name: "report", type: "uint8", role: "framing"}
+        - {offset: 3, length: 1, name: "controller_id", type: "uint8", role: "framing"}
+        - {offset: 4, length: 1, name: "y", type: "uint8", mask: 1}
+        - {offset: 4, length: 1, name: "b", type: "uint8", mask: 2}
+        - {offset: 4, length: 1, name: "a", type: "uint8", mask: 4}
+        - {offset: 4, length: 1, name: "x", type: "uint8", mask: 8}
+        - {offset: 4, length: 1, name: "start", type: "uint8", mask: 16}
+        - {offset: 4, length: 1, name: "select", type: "uint8", mask: 32}
+        - {offset: 4, length: 1, name: "left_shoulder", type: "uint8", mask: 64}
+        - {offset: 4, length: 1, name: "right_shoulder", type: "uint8", mask: 128}
+        - {offset: 5, length: 1, name: "dpad_up", type: "uint8", mask: 1}
+        - {offset: 5, length: 1, name: "dpad_down", type: "uint8", mask: 2}
+        - {offset: 5, length: 1, name: "dpad_left", type: "uint8", mask: 4}
+        - {offset: 5, length: 1, name: "dpad_right", type: "uint8", mask: 8}
+        - {offset: 5, length: 1, name: "left_trigger_click", type: "uint8", mask: 16}
+        - {offset: 5, length: 1, name: "right_trigger_click", type: "uint8", mask: 32}
+        - {offset: 5, length: 1, name: "left_stick_click", type: "uint8", mask: 64}
+        - {offset: 5, length: 1, name: "right_stick_click", type: "uint8", mask: 128}
+        - {offset: 6, length: 1, name: "left_x", type: "int8", notes: "Raw. 0 is centre. Positive is right."}
+        - {offset: 7, length: 1, name: "left_y", type: "int8", notes: "Raw. 0 is centre. Positive is up."}
+        - {offset: 8, length: 1, name: "right_x", type: "int8", notes: "Raw. 0 is centre. Positive is right."}
+        - {offset: 9, length: 1, name: "right_y", type: "int8", notes: "Raw. 0 is centre. Positive is up."}
+        - {offset: 10, length: 1, name: "battery_low", type: "uint8", mask: 1, notes: "Two sources disagree: the maker's app reads this bit as low battery, the MogaSerial author found no battery report. Do not rely on it."}
+        - {offset: 10, length: 1, name: "version", type: "uint8", mask: 240, notes: "0 or 2 means no analog triggers. 1 means analog triggers."}
+    verification: "reported"
+  listen_state:
+    description: "Ask to be told of changes. Also send it again every 500 ms, as the maker's app does."
+    transport: "rfcomm"
+    template: [0x5a, 0x05, 0x44, "{controller_id}", "{check}"]
+    parameters:
+      controller_id: {type: "uint8", min: 1, max: 4, default: 1, description: "Player number. The maker's app allows 1 to 8, but there are four lights."}
+      check: {type: "uint8", auto: "xor_checksum", checksum_start: 0, description: "XOR of the bytes before it."}
+    response:
+      expected: unknown
+      notes: "The answer is the state_changed message, when something changes. MogaSerial saw some requests ignored."
+    verification: "reported"
+  poll_analog_state:
+    description: "Ask for the state with analog triggers. Only for controllers with version 1."
+    transport: "rfcomm"
+    template: [0x5a, 0x05, 0x45, "{controller_id}", "{check}"]
+    parameters:
+      controller_id: {type: "uint8", min: 1, max: 4, default: 1, description: "Player number. The maker's app allows 1 to 8, but there are four lights."}
+      check: {type: "uint8", auto: "xor_checksum", checksum_start: 0, description: "XOR of the bytes before it."}
+    response:
+      expected: true
+      prefix: "7A 0E 65"
+      length: 14
+      format:
+        - {offset: 2, length: 1, name: "report", type: "uint8", role: "framing"}
+        - {offset: 3, length: 1, name: "controller_id", type: "uint8", role: "framing"}
+        - {offset: 4, length: 1, name: "y", type: "uint8", mask: 1}
+        - {offset: 4, length: 1, name: "b", type: "uint8", mask: 2}
+        - {offset: 4, length: 1, name: "a", type: "uint8", mask: 4}
+        - {offset: 4, length: 1, name: "x", type: "uint8", mask: 8}
+        - {offset: 4, length: 1, name: "start", type: "uint8", mask: 16}
+        - {offset: 4, length: 1, name: "select", type: "uint8", mask: 32}
+        - {offset: 4, length: 1, name: "left_shoulder", type: "uint8", mask: 64}
+        - {offset: 4, length: 1, name: "right_shoulder", type: "uint8", mask: 128}
+        - {offset: 5, length: 1, name: "dpad_up", type: "uint8", mask: 1}
+        - {offset: 5, length: 1, name: "dpad_down", type: "uint8", mask: 2}
+        - {offset: 5, length: 1, name: "dpad_left", type: "uint8", mask: 4}
+        - {offset: 5, length: 1, name: "dpad_right", type: "uint8", mask: 8}
+        - {offset: 5, length: 1, name: "left_trigger_click", type: "uint8", mask: 16}
+        - {offset: 5, length: 1, name: "right_trigger_click", type: "uint8", mask: 32}
+        - {offset: 5, length: 1, name: "left_stick_click", type: "uint8", mask: 64}
+        - {offset: 5, length: 1, name: "right_stick_click", type: "uint8", mask: 128}
+        - {offset: 6, length: 1, name: "left_x", type: "int8", notes: "Raw. 0 is centre. Positive is right."}
+        - {offset: 7, length: 1, name: "left_y", type: "int8", notes: "Raw. 0 is centre. Positive is up."}
+        - {offset: 8, length: 1, name: "right_x", type: "int8", notes: "Raw. 0 is centre. Positive is right."}
+        - {offset: 9, length: 1, name: "right_y", type: "int8", notes: "Raw. 0 is centre. Positive is up."}
+        - {offset: 10, length: 1, name: "left_trigger", type: "uint8", notes: "Raw. 0 is released."}
+        - {offset: 11, length: 1, name: "right_trigger", type: "uint8", notes: "Raw. 0 is released."}
+        - {offset: 12, length: 1, name: "battery_low", type: "uint8", mask: 1, notes: "Two sources disagree: the maker's app reads this bit as low battery, the MogaSerial author found no battery report. Do not rely on it."}
+        - {offset: 12, length: 1, name: "version", type: "uint8", mask: 240, notes: "0 or 2 means no analog triggers. 1 means analog triggers."}
+    verification: "reported"
+  listen_analog_state:
+    description: "Ask to be told of changes, with analog triggers."
+    transport: "rfcomm"
+    template: [0x5a, 0x05, 0x46, "{controller_id}", "{check}"]
+    parameters:
+      controller_id: {type: "uint8", min: 1, max: 4, default: 1, description: "Player number. The maker's app allows 1 to 8, but there are four lights."}
+      check: {type: "uint8", auto: "xor_checksum", checksum_start: 0, description: "XOR of the bytes before it."}
+    response:
+      expected: unknown
+      notes: "The answer is the analog_state_changed message. MogaSerial uses this. The maker's app does not."
+    verification: "reported"
+
+protocol_details:
+  timing:
+    makers_app: "Send set_controller_id and poll_state until 7a 0c 61 arrives. Read the version. For 0 or 2, send poll_state and listen_state every 500 ms. Otherwise send poll_analog_state every 83 ms. Drop the link after 2 seconds of silence."
+    mogaserial: "Set the number, poll once, then listen. Send listen again after 1 second with no answer. About 100 updates a second on a Pro Power."
+  stick_note: "Stick values are signed. MogaSerial shifts them to 0-255 and the maker's app divides them by 127. Both read the same bytes. The app also flips Y, so up is negative in its own output."
+  button_note: "1 means pressed on the wire. The maker's app then reports 0 for pressed to games. That is the app's choice and not the protocol."
+  examples:
+    set_controller_1: "5a 05 43 01 1d"
+    poll_state_1: "5a 05 41 01 1f"
+    state_a_pressed: {frame: "7a 0c 61 01 04 00 00 7f 00 00 20 4d", meaning: "A pressed, left stick fully up, version 2"}
+  examples_origin: "Made from the rules, not captured."
+  hero_power_lights: "Charging: yellow when off, green in A mode, orange in B mode. The Wake/Battery button shows the charge in steps of 25 %."
+
+evidence:
+  app: "MOGA Pivot 1.25: commands, lengths, buttons, sticks, timing and names."
+  client: "MogaSerial: the same packets, tested by its author on a Pro Power."
+  corrected: "Our earlier notes said the buttons are 0 when pressed and that the two sources read the sticks differently. Both are wrong. The sources agree."
+  open_questions: "Is the low battery bit real, and do the older models answer in the same way?"
+  artifacts:
+    - {type: "android_app", artifact: "com.bda.pivot.mogapgp 1.25", sha256: "5bd90a3be0b8d813711499a1c63fefd4abe7af61d6242e719ce573e5bead3ca0", description: "Serial protocol and device names."}
+    - {type: "public_implementation", artifact: "Zel-os/MogaSerial", url: "https://github.com/Zel-os/MogaSerial", description: "Windows client."}
+    - {type: "fcc_filing", artifact: "YFK-00035301 user manual", url: "https://fccid.io/YFK-00035301/User-Manual/User-Manual-2069854.pdf", description: "Hero Power manual."}
+
+remaining_unknowns:
+  - "Whether the low battery bit works."
+  - "Player numbers above 5."
+  - "The HID report layout in B mode."
+  - "Serial behaviour of every model but the Pro Power."
+
+helpful_urls:
+  - {title: "MogaSerial", url: "https://github.com/Zel-os/MogaSerial", kind: "implementation", description: "Open Windows client with protocol notes."}
+  - {title: "MOGA Hero Power manual", url: "https://fccid.io/YFK-00035301/User-Manual/User-Manual-2069854.pdf", kind: "manual", description: "Hero Power: switch, pairing and lights."}

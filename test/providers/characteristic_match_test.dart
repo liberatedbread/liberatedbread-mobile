@@ -2,6 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // What a connected device's characteristics say about which type it is.
+//
+// This suite matches every fixture against the whole vendored catalogue, so its
+// running time grows with the catalogue. Give it a generous ceiling rather than
+// the 30-second default, which the catalogue had nearly reached.
+@Timeout(Duration(minutes: 2))
+library;
+
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';

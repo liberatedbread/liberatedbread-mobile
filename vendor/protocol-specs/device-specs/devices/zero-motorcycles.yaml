@@ -1,0 +1,275 @@
+# Zero electric motorcycles — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Zero Motorcycles NextGen for Android 2.15.0, static analysis.
+#   - Owner's manuals for 2014 and 2024 models.
+
+device:
+  name: "Zero electric motorcycles"
+  manufacturer: "Zero Motorcycles"
+  manufacturer_status: "active"
+  aliases: ["Zero S", "Zero SR", "Zero DS", "Zero DSR", "Zero FX", "Zero FXS", "Zero FXE", "Zero SR/F",
+    "Zero SR/S", "Zero DSR/X", "Cypher II", "Cypher III"]
+  integration: "identify_only"
+  testing:
+    status: "untested"
+    notes: >-
+      Packet layout read from the vendor app; pairing from owner's manuals. No motorcycle was tried
+      and no capture was seen.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "vehicle"
+  type: "electric-motorcycle"
+  companion_apps:
+    - {name: "Zero Motorcycles NextGen", package: "com.zeromotorcycles.nextgen", role: "primary",
+      platform: "android", notes: "2.15.0 was read."}
+  notes: >-
+    Motorcycles from 2013 on have a Bluetooth link for the vendor's app. Older ones (Cypher II) use
+    a Bluetooth Classic serial port. Newer ones (Cypher III) use a serial service over Bluetooth LE.
+    Both carry the same kind of packet. It reports charge level, charging state and motor data. Recent
+    models also have a mobile data link that is not covered here.
+  safety_advisory:
+    severity: "danger"
+    summary: "This is a vehicle. Only read from it, and only while it is parked."
+    detail: >-
+      The same link carries ride mode, charging and firmware packets. None of those is described as
+      a command here. The bike information packet holds the frame number and a passcode, so do not
+      log or share it.
+    acknowledge_required: true
+  openness: {status: "undocumented", reverse_engineered: true, notes: "No maintained open client was\
+      \ found."}
+  identification:
+    local_name_prefixes: ["Zero_", "ZeroMotorcycles"]
+    service_uuids: ["0000fefb-0000-1000-8000-00805f9b34fb"]
+    notes: >-
+      The digits after the name are the last five of the frame number, so treat the name as private.
+      fefb belongs to the radio module's maker and is in other products. ZeroMotorcycles is the name
+      of the 2014 models.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "prefix", value: "Zero_"}
+        notes: "Newer models."
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name: {match: "prefix", value: "ZeroMotorcycles"}
+          service_uuids: ["00001101-0000-1000-8000-00805f9b34fb"]
+          requires_discoverable_mode: true
+        notes: "Older models."
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Pair once from the dash."
+    methods:
+      - type: "ble_direct"
+        name: "Newer models"
+        role: "primary"
+        description: "Put the motorcycle in pairing mode and connect over Bluetooth LE."
+        verified: false
+        basis: "2024 owner's manual."
+        ble: {pairing_required: true}
+        steps:
+          - {action: "Key on, motor stop switch off, kickstand down.", actor: "user"}
+          - {action: "On the dash open Preferences, then Bluetooth Pairing, and choose ENABLED.",
+            actor: "user"}
+          - {action: "Connect to the motorcycle and accept the pairing request on the phone.", actor: "user"}
+      - type: "bt_classic_pairing"
+        name: "Older models"
+        role: "alternative"
+        description: "Put the motorcycle in pairing mode and pair in the phone's settings."
+        verified: false
+        basis: "2014 owner's manual."
+        steps:
+          - {action: "Key on, kickstand down, motorcycle not armed.", actor: "user"}
+          - {action: "Hold the MODE button for at least 5 seconds until the Bluetooth symbol blinks.",
+            actor: "user"}
+          - {action: "Pick the motorcycle in the phone's Bluetooth settings.", actor: "user"}
+    credentials: {stored_on_device: ["Bluetooth bond"], wifi_passphrase_protection: "not_applicable",
+      issued_to_client: []}
+    factory_reset: {applicable: "unknown", confidence: "low", effect: "Not recorded."}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Nothing to rejoin: there\
+        \ is no network setup."}
+  pairing:
+    required: true
+    confidence: "medium"
+    bonding: "required"
+    notes: >-
+      The motorcycle only takes a new phone while it is in pairing mode, which you start on the motorcycle.
+    enter_pairing_mode:
+      required: true
+      procedures:
+        - name: "From the dash menu"
+          verified: false
+          basis: "2024 owner's manual."
+          steps:
+            - {action: "Key on, motor stop switch off, kickstand down.", actor: "user"}
+            - {action: "On the dash open Preferences, then Bluetooth Pairing, and choose ENABLED.",
+              actor: "user"}
+            - {action: "Connect to the motorcycle and accept the pairing request on the phone.", actor: "user"}
+        - name: "MODE button"
+          verified: false
+          basis: "2014 owner's manual."
+          steps:
+            - {action: "Key on, kickstand down, motorcycle not armed.", actor: "user"}
+            - {action: "Hold the MODE button for at least 5 seconds until the Bluetooth symbol blinks.",
+              actor: "user"}
+            - {action: "Pick the motorcycle in the phone's Bluetooth settings.", actor: "user"}
+    security_mode: "unknown"
+
+services:
+  - uuid: "0000fefb-0000-1000-8000-00805f9b34fb"
+    name: "Telit serial port"
+    notes: >-
+      A serial port with flow control. Each side may only send as many messages as the other has given
+      it credits for. Carry the packets in protocol_details over it.
+    characteristics:
+      - {uuid: "00000001-0000-1000-8000-008025000000", name: "Data to the motorcycle", properties: [
+          "write_without_response"], role: "bulk"}
+      - {uuid: "00000002-0000-1000-8000-008025000000", name: "Data from the motorcycle", properties: [
+          "notify"], role: "stream"}
+      - uuid: "00000003-0000-1000-8000-008025000000"
+        name: "Credits to the motorcycle"
+        properties: ["write"]
+        notes: "One byte: how many more messages it may send."
+      - {uuid: "00000004-0000-1000-8000-008025000000", name: "Credits from the motorcycle", properties: [
+          "indicate"]}
+      - {uuid: "00000009-0000-1000-8000-008025000000", name: "Message size to the motorcycle", properties: [
+          "write"], notes: "Newer radio modules."}
+      - uuid: "0000000a-0000-1000-8000-008025000000"
+        name: "Message size from the motorcycle"
+        properties: ["indicate"]
+        notes: "Newer radio modules."
+
+bluetooth_classic:
+  profiles:
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      role: "control"
+      secure: true
+      verification: "reported"
+      notes: "Older models only."
+  notes: "Older models. The packets have another layout at the end, see protocol_details."
+  pairing: {required: true, notes: "Pair from the dash first."}
+
+local_access: {status: "native", internet_block_safe: true, summary: "Charge level and motor data\
+    \ come over Bluetooth. Offline use was not tried."}
+
+protocol_details:
+  packet:
+    verification: "reported"
+    numbers: "Low byte first, unless it says otherwise."
+    newer: "f1 f2 f4 f8 | length (4) | tag (2) | sequence (2) | body | CRC-32 (4) | f8 f4 f2 f1"
+    older: "f1 f2 f4 f8 | length (4) | tag, four letters in reverse order | body | f8 f4 f2 f1 | CRC-32\
+      \ (4)"
+    length: >-
+      Counts the body in groups of four bytes. The body is filled up with zeros. At most 148 bytes
+      on newer models, 1028 on older ones.
+    crc: >-
+      The ordinary CRC-32. On newer models it covers everything before it. On older models it covers
+      everything before it too, and that includes the end mark.
+    request: "To ask for data, send the tag with an empty body. The app waits 3 seconds for an answer."
+    older_tag_order: >-
+      Two parts of the app disagree. It sends the letters reversed, but compares received letters
+      in reading order.
+  tags_newer:
+    verification: "reported"
+    table:
+      "1": "protocol version"
+      "2": "send again"
+      "3": "motorcycle information"
+      "4": "power pack"
+      "5": "battery state"
+      "6": "motor controller data"
+      "10": "dash statistics"
+      "11": "control units"
+      "12": "error codes"
+      "16": "dash gauges"
+      "17": "charging schedule"
+      "18": "custom ride modes"
+      "19": "acknowledge"
+      "20": "clock"
+      "21": "charge target"
+      "22": "ride sharing"
+      "23": "range estimate"
+      "24": "log start"
+      "25": "log block"
+      "26": "log end"
+      "28": "firmware start"
+      "29": "firmware install"
+      "31": "navigation"
+      "32": "configuration state"
+      "33": "configuration change"
+    warning: "Do not send 28, 29 or 33."
+  tags_older:
+    verification: "reported"
+    table:
+      PrVr: "protocol version"
+      ReSd: "send again"
+      Gbki: "motorcycle information"
+      PwPk: "power pack"
+      BtSt: "battery state"
+      MbbR: "motor controller data"
+      DSt1: "dash state 1"
+      DSt2: "dash state 2"
+      DSt3: "dash state 3"
+      Ecus: "control units"
+      Errs: "error codes"
+      Upld: "upload"
+      Hash: "upload check"
+  motorcycle_information:
+    verification: "reported"
+    notes: "Tag 3, newer models. Offsets in the body."
+    fields:
+      "0-17": "frame number, private"
+      "18-34": "make"
+      "35-50": "model"
+      "51": "language"
+      "52": "colour"
+      "53": "plugged in"
+      "54": "charging state"
+      "55": "charge level in percent"
+      "56": "clock set by phone"
+      "57": "armed"
+      "58-65": "passcode, private"
+      "66-67": "charging rate, divide by 10, unit not confirmed"
+      "68-69": "charging time, probably minutes"
+  motor_controller_data:
+    verification: "hypothesis"
+    notes: >-
+      Probably. Tag 6. The app reads these with the high byte first, unlike everything else. That
+      may be a fault in the app. Units are not given.
+    fields:
+      "0-1": "torque"
+      "2-3": "motor speed"
+      "4-5": "motor temperature"
+      "6-7": "controller temperature"
+      "8-9": "battery current"
+      "10-11": "motor current"
+      "12": "road speed"
+
+evidence:
+  artifacts:
+    - type: "android_app"
+      artifact: "com.zeromotorcycles.nextgen 2.15.0"
+      description: "Serial service, packet layout, tags and two packet bodies."
+    - type: "vendor_documentation"
+      artifact: "S/SR/SR/F/SR/S 2024 and S/SR/DS 2014 owner's manuals"
+      description: "Pairing steps and advertised names."
+  open_questions: ["A capture from a parked motorcycle of each generation.", "Byte order of the motor\
+      \ controller data."]
+
+helpful_urls:
+  - title: "Owners page"
+    url: "https://zeromotorcycles.com/owners"
+    kind: "vendor_support"
+    description: "Links to the owner's manual of each model and year."
+
+remaining_unknowns:
+  - "Byte order and units of the motor controller data."
+  - "Which order the four-letter tags have on the wire."
+  - "Bodies of most packets."
+  - "How to remove a paired phone."

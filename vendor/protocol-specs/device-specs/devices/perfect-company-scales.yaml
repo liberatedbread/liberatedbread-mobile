@@ -1,0 +1,173 @@
+# Perfect Bake, Drink and Blend scales — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - Perfect Bake Android app and the library inside it, read statically
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "Perfect Bake, Drink and Blend scales"
+  aliases: ["Perfect Bake", "Perfect Drink", "Perfect Blend", "Bake Scale 2.0", "Drink Scale PRO", "Perfect\
+      \ Blender"]
+  manufacturer: "Perfect Company"
+  manufacturer_status: "shutdown"
+  companion_apps:
+  - {name: "Perfect Bake", package: "com.pureimagination.perfectbake", platform: "android", role: "primary"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "UUIDs, sizes and the weight scale were read from the vendor library. Nothing was run on a\
+      \ scale."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "scale"
+  type: "kitchen-scale"
+  notes: >-
+    Kitchen scales that guided recipes in an app. The company is gone. The weight comes over Bluetooth
+    with no account. Older models use the headphone jack instead and are not covered.
+  identification:
+    service_uuids: ["1bc50001-0200-0aa5-e311-24cb004a98c5", "18470001-b230-11e4-aea0-0002a5d5c51b"]
+  discovery:
+    methods:
+    - type: "ble_scan"
+      ble:
+        service_uuids: ["1bc50001-0200-0aa5-e311-24cb004a98c5", "18470001-b230-11e4-aea0-0002a5d5c51b"]
+      verification: "reported"
+      notes: "The first is the scale service. The second belongs to the blender."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "ble_direct"
+      name: "Connect directly"
+      verified: false
+      description: "Connect over Bluetooth LE. No network or account step is known to be needed."
+      ble:
+        pairing_required: false
+      steps:
+      - action: "Wake the device and bring it close."
+        actor: "user"
+      - action: "Connect and discover services."
+        actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not found in our sources."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The sources do not show whether the device asks for a bond."
+
+services:
+- uuid: "1bc50001-0200-0aa5-e311-24cb004a98c5"
+  name: "Scale"
+  notes: "Property lists are inferred from what the app does."
+  characteristics:
+  - uuid: "1bc50002-0200-0aa5-e311-24cb004a98c5"
+    name: "Weight"
+    properties: ["read", "notify"]
+    format:
+    - {offset: 0, length: 4, name: "weight", type: "int32", endianness: "little", scale: 0.001, notes: "Probably\
+        \ grams after scaling."}
+    notes: "Signed 32-bit. The app divides it by 1000. The unit after that is probably grams."
+  - uuid: "1bc50006-0200-0aa5-e311-24cb004a98c5"
+    name: "Tare"
+    properties: ["write"]
+    notes: "Named for tare in the app, but the app never writes to it. It does the tare itself, by subtracting a weight."
+  - uuid: "1bc50007-0200-0aa5-e311-24cb004a98c5"
+    name: "Weight state"
+    properties: ["read", "notify"]
+    format:
+    - {offset: 0, length: 1, name: "state", type: "uint8"}
+    notes: "One byte. The meaning of the values is not known."
+- uuid: "18470001-b230-11e4-aea0-0002a5d5c51b"
+  name: "Blender"
+  notes: >-
+    The blender also has characteristics 18470002, 18470003, 18470004, 18470008 and 18470009. They cover
+    power, speed, stop and programs, but which is which is not known. Do not write to them.
+- uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+  name: "Battery"
+  characteristics:
+  - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+    name: "Battery level"
+    properties: ["read", "notify"]
+    format:
+    - {offset: 0, length: 1, name: "battery", type: "uint8", unit: "%"}
+    notes: "The app warns below 10."
+
+entities:
+- platform: "sensor"
+  name: "Weight"
+  device_class: "weight"
+  unit: "g"
+  state_characteristic: "1bc50002-0200-0aa5-e311-24cb004a98c5"
+  state_mapping: {value: "weight"}
+  notes: "The unit is probably grams."
+- platform: "sensor"
+  name: "Battery"
+  device_class: "battery"
+  unit: "%"
+  state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+  state_mapping: {value: "battery"}
+
+protocol_details:
+  other_services:
+    verification: "reported"
+    notes: "In the app's library, by role. Value layouts were not worked out. Do not write to the calibration ones."
+    pro_scale: >-
+      Service b5600001-a0f8-16af-bb42-1d3b642ec2e1. The same number with the first part changed: b5600003 raw
+      sensor, b5600004 touch, b5600005 calibration, b5600007 raw touch, b5600008 connected, b5600009 radio power,
+      b560000a lights, b560000b buzzer, b560000c display, b560000d filter.
+    second_scale: >-
+      Service 7abd8d02-ef7c-4cd1-a330-d847cc2261e1, with 7abd3a9a raw sensor, 7abdf56b calibration, 7abd0009
+      radio power and 7abd000a lights.
+    button: "Service ccf20000-4db0-4eb0-b2df-dea9300a946d, with ccf20001 for the button."
+  weight_example: "Bytes 48 e8 01 00 are 125000, so 125.0 after scaling."
+  warning: "The blender has a motor and a blade. Nothing that starts it is listed here."
+
+evidence:
+  artifacts:
+  - type: "android_app"
+    artifact: "com.pureimagination.perfectbake"
+    description: "UUIDs and value sizes, from its native library."
+  open_questions:
+  - "Is the scaled weight in grams?"
+
+remaining_unknowns:
+- "What the tare characteristic accepts."
+- "The weight state values."
+- "The blender characteristics."
+
+helpful_urls:
+- title: "FCC user manual"
+  url: "https://fccid.io/2AE3ABTM023PC/User-Manual/User-Manual-2787099.pdf"
+  kind: "manual"
+  description: "Manual filed for FCC ID 2AE3ABTM023PC."
+- title: "BTS015PC manual"
+  url: "https://usermanual.wiki/Perfect/BTS015PC"
+  kind: "manual"
+  description: "Manual for model BTS015PC."
+- title: "Perfect Bake 2.0 manual"
+  url: "https://www.manualslib.com/manual/1349633/Perfect-Company-Perfect-Bake-2-0.html"
+  kind: "manual"
+  description: "Manual for Perfect Bake 2.0."

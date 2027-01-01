@@ -1,0 +1,304 @@
+# Mertik Maxitrol Wi-Fi Fireplace Modules — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The protocol document of the open mertik-fireplace-wifi-ha project, which merges measurements on Bellfires, Gazco and Valor fires
+
+device:
+  name: "Mertik Maxitrol Wi-Fi Fireplace Modules"
+  manufacturer: "Mertik Maxitrol"
+  manufacturer_status: "active"
+  aliases: ["MyFire", "B6R-WME", "B6R-WWN", "B6R-W2BE-0", "B6R-W2ZV-0", "mmWiFiBoxV2"]
+  protocol: "wifi"
+  type: "gas-fireplace"
+  category: "appliance"
+  notes: >-
+    Wi-Fi modules inside gas fires sold as Valor, Gazco, Bellfires and others. They obey simple text frames on the
+    home network with no password.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "From measurements that open projects made on real fires. Not tried by this project."
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: "These commands light a gas fire, and anyone on the network can send them."
+    detail: >-
+      Only light it when somebody is in the room and nothing is in front of the glass. Keep the module off guest
+      networks. Keep the handset and the gas valve within reach.
+  identification:
+    default_port: 2000
+    lan_protocols: ["mertik-udp"]
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 30718
+          listen_port: 30719
+          probe_hex: "000100f6"
+          passive_ok: false
+          response_format: "binary"
+        verification: "reported"
+        notes: >-
+          The reply is 30 bytes: a 24-byte name with ff in front, for example mmWiFiBoxV2, then the 6-byte MAC address.
+          Lantronix serial adapters use the same question, so check the name.
+    identity:
+      stable_keys: ["ip"]
+      display: "ip"
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "cloud_account"
+        name: "Vendor app"
+        verified: false
+        basis: "The open project notes."
+        cloud:
+          provider: "Maker app"
+          local_alternative: "None known."
+        description: >-
+          The MyFire, Valor or Gazco app puts the module on Wi-Fi. No local way to do that was written down. Control
+          afterwards is fully local.
+        steps:
+          - action: "Add the fire in the maker's app."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably through the same app. Not confirmed."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi details"]
+      issued_to_client: []
+      notes: "No password guards the control port."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing button was found in the sources."
+
+commands:
+  get_status:
+    description: "Ask for the status."
+    body: "02 33 30 33 30 33 30 33 30 38 30 30 33 03"
+    body_encoding: "hex"
+    verification: "reported"
+  get_info:
+    description: "Ask for device details."
+    body: "02 33 30 33 30 33 30 33 30 38 30 30 31 03"
+    body_encoding: "hex"
+    verification: "reported"
+  ignite:
+    description: "Light the pilot and burner."
+    body: "02 33 30 33 30 33 30 33 30 38 30 31 41 03"
+    body_encoding: "hex"
+    advanced: true
+    advanced_reason: "It lights or changes a gas fire that somebody may not be watching."
+    verification: "reported"
+  fire_off:
+    description: "Everything off, pilot too."
+    body: "02 33 30 33 30 33 30 33 30 38 30 31 30 03"
+    body_encoding: "hex"
+    verification: "reported"
+  standby:
+    description: "Burner off, pilot stays lit."
+    body: "02 33 30 33 30 33 30 33 30 38 30 31 36 30 30 03"
+    body_encoding: "hex"
+    verification: "reported"
+  flame_low:
+    description: "Lowest flame."
+    body: "02 33 30 33 30 33 30 33 30 38 30 31 36 38 30 03"
+    body_encoding: "hex"
+    advanced: true
+    advanced_reason: "It lights or changes a gas fire that somebody may not be watching."
+    verification: "reported"
+  flame_medium:
+    description: "Middle flame."
+    body: "02 33 30 33 30 33 30 33 30 38 30 31 36 43 30 03"
+    body_encoding: "hex"
+    advanced: true
+    advanced_reason: "It lights or changes a gas fire that somebody may not be watching."
+    verification: "reported"
+  flame_high:
+    description: "Highest flame."
+    body: "02 33 30 33 30 33 30 33 30 38 30 31 36 46 46 03"
+    body_encoding: "hex"
+    advanced: true
+    advanced_reason: "It lights or changes a gas fire that somebody may not be watching."
+    verification: "reported"
+  aux_on:
+    description: "Second burner on."
+    body: "02 33 30 33 30 33 30 33 30 38 30 32 30 30 31 03 0a"
+    body_encoding: "hex"
+    advanced: true
+    advanced_reason: "It lights or changes a gas fire that somebody may not be watching."
+    verification: "reported"
+  aux_off:
+    description: "Second burner off."
+    body: "02 33 30 33 30 33 30 33 30 38 30 32 30 30 30 03 0a"
+    body_encoding: "hex"
+    verification: "reported"
+  light_on:
+    description: "Light on."
+    body: "02 33 30 33 30 33 30 33 30 38 30 33 30 30 31 03"
+    body_encoding: "hex"
+    verification: "reported"
+  light_off:
+    description: "Light off."
+    body: "02 33 30 33 30 33 30 33 30 38 30 33 30 30 30 03"
+    body_encoding: "hex"
+    verification: "reported"
+  manual_mode:
+    description: "Manual mode."
+    body: "02 33 30 33 30 33 30 33 30 38 30 42 30 03"
+    body_encoding: "hex"
+    verification: "reported"
+  eco_mode:
+    description: "Eco mode."
+    body: "02 33 30 33 30 33 30 33 30 38 30 42 33 30 31 03"
+    body_encoding: "hex"
+    advanced: true
+    advanced_reason: "It lights or changes a gas fire that somebody may not be watching."
+    verification: "reported"
+  thermostat_mode:
+    description: "Thermostat mode. The fire then lights and dims by itself."
+    body: "02 33 30 33 30 33 30 33 30 38 30 42 32 30 31 03"
+    body_encoding: "hex"
+    advanced: true
+    advanced_reason: "It lights or changes a gas fire that somebody may not be watching."
+    verification: "reported"
+  target_18:
+    description: "Thermostat target 18 °C."
+    body: "02 33 30 33 30 33 30 33 30 38 30 42 32 46 44 30 30 42 34 03"
+    body_encoding: "hex"
+    advanced: true
+    advanced_reason: "It lights or changes a gas fire that somebody may not be watching."
+    verification: "reported"
+  target_20:
+    description: "Thermostat target 20 °C."
+    body: "02 33 30 33 30 33 30 33 30 38 30 42 32 46 44 30 30 43 38 03"
+    body_encoding: "hex"
+    advanced: true
+    advanced_reason: "It lights or changes a gas fire that somebody may not be watching."
+    verification: "reported"
+  target_22:
+    description: "Thermostat target 22 °C."
+    body: "02 33 30 33 30 33 30 33 30 38 30 42 32 46 44 30 30 44 43 03"
+    body_encoding: "hex"
+    advanced: true
+    advanced_reason: "It lights or changes a gas fire that somebody may not be watching."
+    verification: "reported"
+cloud:
+  required: false
+  vendor_service: "Maker app services"
+  notes: "Setup and remote access only. The local port works without it."
+
+entities:
+  - platform: "switch"
+    name: "Light"
+    device_class: "switch"
+    commands:
+      turn_on: "light_on"
+      turn_off: "light_off"
+  - platform: "button"
+    name: "Fire off"
+    commands:
+      press: "fire_off"
+  - platform: "button"
+    name: "Ignite"
+    commands:
+      press: "ignite"
+
+payload_formats:
+  Status:
+    description: >-
+      Reply to 03, and sent by some modules on their own. Positions are characters after the 02, starting at 0.
+      Values are hex text.
+    fields:
+      - index: 14
+        length: 2
+        name: "burner"
+        description: "80 lowest, FF highest. Only valid with the pilot bit set: a cold fire can read FF."
+      - index: 16
+        length: 4
+        name: "state"
+        description: >-
+          Bits: 8000 receiver, 0200 handset seen, 0100 shutting down, 0080 pilot, 0040 fan, 0010 lighting, 0008
+          second burner, 0004 light, 0002 fault, 0001 module.
+      - index: 20
+        length: 2
+        name: "light_level"
+        description: "Light level."
+      - index: 22
+        length: 2
+        name: "fan_level"
+        description: "Fan level."
+      - index: 24
+        length: 1
+        name: "mode"
+        description: "0 manual, 1 thermostat, 2 eco."
+      - index: 28
+        length: 4
+        name: "room_temperature"
+        unit: "C"
+        scale: 0.1
+        description: "0666 means no sensor."
+      - index: 32
+        length: 4
+        name: "target_temperature"
+        unit: "C"
+        scale: 0.1
+        description: "Thermostat target."
+      - index: 36
+        name: "name"
+        description: "Name, as hex text."
+
+protocol_details:
+  frame:
+    transport: "TCP port 2000. Plain text between 02 and 03."
+    request: "3030303080, command, value"
+    reply: "3030303000 or 0303000000, command, value"
+    burner: "16 and two hex digits, 80 to FF. 00 is standby."
+    light_level: "30FE and two hex digits."
+    target: "B2FD and four hex digits, tenths of a °C."
+    line_feed: "The second-burner commands need 0a after the 03."
+  timing: >-
+    Wait for the answer and 2 more seconds before the next command. Send nothing but fire_off for a minute after
+    ignite. Commands sent too early were refused with E101, and once the radio link stayed lost for 90 minutes.
+  is_it_burning: >-
+    Without the pilot bit 0080 the fire is off, even if the burner reads FF. Ignore a status without the receiver
+    bit 8000.
+  polling: "Ask every 5 seconds. Some modules serve one client at a time."
+  fault: "A reply of E101 means the module lost the radio link to the fire (F43 in the app)."
+  newer_modules: "Some newer modules are set up over Bluetooth with the Espressif service ffff. Not traced."
+
+helpful_urls:
+  - title: "jkfran/mertik-fireplace-wifi-ha"
+    url: "https://github.com/jkfran/mertik-fireplace-wifi-ha"
+    description: "Protocol notes and client."
+
+evidence:
+  documentation_review: >-
+    The protocol document of the open mertik-fireplace-wifi-ha project, which merges measurements on Bellfires,
+    Gazco and Valor fires
+  open_questions:
+    - "What the remaining flag characters mean."
+    - "How to put a module on Wi-Fi without the app."
+    - "Whether all brands obey the second-burner and light commands."
+
+remaining_unknowns:
+  - "What the remaining flag characters mean."
+  - "How to put a module on Wi-Fi without the app."
+  - "Whether all brands obey the second-burner and light commands."

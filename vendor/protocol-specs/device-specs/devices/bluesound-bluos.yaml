@@ -1,0 +1,459 @@
+# Bluesound and BluOS players — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - BluOS Custom Integration API 1.7, the maker's PDF.
+#   - pyblu, blucli and blushell: open clients.
+
+device:
+  name: "Bluesound and BluOS players"
+  manufacturer: "Bluesound (Lenbrook)"
+  manufacturer_status: "active"
+  aliases: ["BluOS", "NAD with BluOS", "Bluesound Node", "Bluesound Pulse"]
+  testing:
+    status: "untested"
+    notes: "Written from the maker's own document, version 1.7, and compared with open clients. Not tried on a\
+      \ player by this project."
+  protocol: "wifi"
+  type: "speaker"
+  category: "speaker"
+  notes: "Streaming speakers, amplifiers and players that run BluOS: Bluesound Node, Powernode, Pulse, NAD and\
+    \ DALI models and others. They answer plain HTTP requests on the home network, with no password and no account.\
+    \ The maker publishes the interface."
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    notes: "The maker publishes the Custom Integration API as a PDF."
+  transport: "http"
+  identification:
+    mdns_service_type: "_musc._tcp.local."
+    default_port: 11000
+    default_scheme: "http"
+    notes: "A CI580 holds four players, on ports 11000, 11010, 11020 and 11030. Use the port that mDNS gives."
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_musc._tcp.local."
+          port: 11000
+          identity_mapping:
+            stable_keys:
+              - source: "http:/SyncStatus#mac"
+                key: "mac"
+            display:
+              source: "http:/SyncStatus#name"
+        notes: "Other names: _musp._tcp for a second player in the same box, _musz._tcp for the second speaker\
+          \ of a pair, _mush._tcp for a hub, _muss._tcp for a music server."
+        verification: "reported"
+    identity:
+      stable_keys: ["mac"]
+      display: "name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "The app puts the player on Wi-Fi. After that the local interface needs nothing from the cloud."
+    methods:
+      - type: "cloud_account"
+        name: "Join the network with the BluOS app"
+        verified: false
+        basis: "The maker's setup pages. Ethernet models are found as soon as the cable is in."
+        description: "The app puts the player on Wi-Fi. After that the local interface needs nothing from the\
+          \ cloud."
+        cloud:
+          local_alternative: "Ethernet models need no app to get on the network."
+        steps:
+          - action: "Plug in an Ethernet cable, or add the player to Wi-Fi with the BluOS app."
+            actor: "user"
+          - action: "Look for _musc._tcp and read /SyncStatus."
+            actor: "client"
+            expect: "The name, model and MAC address."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: >-
+        Wi-Fi details, music shares and playlists are erased. The player then makes its own hotspot again, or joins
+        by cable if one is plugged in.
+      procedures:
+        - name: "Play/Pause button"
+          verified: false
+          basis: "Bluesound support page. Written for players with a Play/Pause button."
+          hold_seconds: 30
+          indicator: "The light blinks red, then ends solid green (hotspot) or blue (cable)."
+          steps:
+            - {action: "Unplug the player and wait 30 seconds.", actor: "user"}
+            - {action: "Plug it in. When the light turns red, press and hold Play/Pause.", actor: "user", expect: "The light goes green and then red."}
+            - {action: "Keep holding for about 30 seconds until the light blinks red, then let go.", actor: "user", expect: "The player restarts. If you let go too early it stays in upgrade mode, so start again."}
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Find the player with mDNS again."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "The interface has no password. Anyone on the network can control the player."
+
+http_endpoints:
+  - method: "GET"
+    path: "/Status"
+    name: "PlayerStatus"
+    description: "XML with the play state, volume and what is playing. Add timeout and etag to wait for a change:\
+      \ the reply comes when something changes or the time is over."
+    response_body:
+      content_type: "application/xml"
+      fields:
+        - name: "state"
+          type: "string"
+          description: "play, pause, stop, stream or connecting. Both play and stream mean sound."
+        - name: "volume"
+          type: "integer"
+          description: "0 to 100. -1 means a fixed volume."
+        - name: "mute"
+          type: "integer"
+          description: "1 when muted."
+        - name: "db"
+          type: "number"
+          description: "Volume in dB."
+        - name: "title1"
+          type: "string"
+          description: "First line to show."
+        - name: "title2"
+          type: "string"
+          description: "Second line to show."
+        - name: "title3"
+          type: "string"
+          description: "Third line to show."
+        - name: "artist"
+          type: "string"
+          description: "May be missing."
+        - name: "album"
+          type: "string"
+          description: "May be missing."
+        - name: "secs"
+          type: "integer"
+          description: "Position in the track, in seconds."
+        - name: "totlen"
+          type: "integer"
+          description: "Track length, in seconds."
+        - name: "repeat"
+          type: "integer"
+          description: "0 queue, 1 track, 2 off."
+        - name: "shuffle"
+          type: "integer"
+          description: "1 when on."
+        - name: "service"
+          type: "string"
+          description: "Source of the music."
+        - name: "sleep"
+          type: "integer"
+          description: "Minutes left on the sleep timer."
+        - name: "battery"
+          type: "object"
+          description: "Level and charging state, on battery models."
+  - method: "GET"
+    path: "/SyncStatus"
+    name: "PlayerIdentity"
+    description: "XML. Attributes: name, modelName, model, brand, mac, id (address and port), group, volume, initialized.\
+      \ Child elements master and slave show the group."
+  - method: "GET"
+    path: "/Presets"
+    name: "PresetList"
+    description: "XML list of presets, with id, name and picture."
+  - method: "GET"
+    path: "/Playlist"
+    name: "PlayQueue"
+    description: "XML list of the queue. Ask for a part with start and end."
+  - method: "GET"
+    path: "/RadioBrowse?service=Capture"
+    name: "InputList"
+    description: "XML list of the inputs. Each has a URL to give to play_url."
+
+commands:
+  play:
+    description: "Play or resume."
+    transport: "http"
+    method: "GET"
+    path: "/Play"
+    verification: "reported"
+  pause:
+    description: "Pause."
+    transport: "http"
+    method: "GET"
+    path: "/Pause"
+    verification: "reported"
+  stop:
+    description: "Stop."
+    transport: "http"
+    method: "GET"
+    path: "/Stop"
+    verification: "reported"
+  next_track:
+    description: "Next track."
+    transport: "http"
+    method: "GET"
+    path: "/Skip"
+    verification: "reported"
+  previous_track:
+    description: "Previous track, or the start of this one."
+    transport: "http"
+    method: "GET"
+    path: "/Back"
+    verification: "reported"
+  seek:
+    description: "Jump to a place in the track."
+    transport: "http"
+    method: "GET"
+    path: "/Play?seek={seconds}"
+    parameters:
+      seconds: {"type": "integer", "min": 0, "max": 86400, "unit": "s", "description": "Only where the source\
+          \ allows it."}
+    verification: "reported"
+  play_queue_item:
+    description: "Play one track of the queue."
+    transport: "http"
+    method: "GET"
+    path: "/Play?id={position}"
+    parameters:
+      position: {"type": "integer", "min": 0, "max": 65535, "description": "Place in the queue, from 0."}
+    verification: "reported"
+  play_url:
+    description: "Play a stream, or an input from the input list."
+    transport: "http"
+    method: "GET"
+    path: "/Play?url={url}"
+    parameters:
+      url: {"type": "string", "description": "Percent-encoded."}
+    verification: "reported"
+  set_volume:
+    description: "Set the volume."
+    transport: "http"
+    method: "GET"
+    path: "/Volume?level={level}"
+    parameters:
+      level: {"type": "integer", "min": 0, "max": 100, "unit": "%", "description": "Add tell_slaves=0 to leave\
+          \ grouped players alone."}
+    verification: "reported"
+  volume_step:
+    description: "Change the volume by some dB."
+    transport: "http"
+    method: "GET"
+    path: "/Volume?db={step}"
+    parameters:
+      step: {"type": "integer", "min": -10, "max": 10, "unit": "dB", "description": "2 and -2 are usual."}
+    verification: "reported"
+  mute:
+    description: "Mute."
+    transport: "http"
+    method: "GET"
+    path: "/Volume?mute=1"
+    verification: "reported"
+  unmute:
+    description: "Unmute."
+    transport: "http"
+    method: "GET"
+    path: "/Volume?mute=0"
+    verification: "reported"
+  set_shuffle:
+    description: "Shuffle on or off."
+    transport: "http"
+    method: "GET"
+    path: "/Shuffle?state={on}"
+    parameters:
+      "on": {"type": "integer", "min": 0, "max": 1, "description": "1 is on."}
+    verification: "reported"
+  set_repeat:
+    description: "Repeat."
+    transport: "http"
+    method: "GET"
+    path: "/Repeat?state={mode}"
+    parameters:
+      mode: {"type": "integer", "min": 0, "max": 2, "description": "0 queue, 1 track, 2 off."}
+    verification: "reported"
+  load_preset:
+    description: "Start a preset."
+    transport: "http"
+    method: "GET"
+    path: "/Preset?id={preset}"
+    parameters:
+      preset: {"type": "integer", "min": 1, "max": 99, "description": "From /Presets. The words +1 and -1 step\
+          \ through them."}
+    verification: "reported"
+  next_preset:
+    description: "Next preset."
+    transport: "http"
+    method: "GET"
+    path: "/Preset?id=+1"
+    verification: "reported"
+  remove_queue_item:
+    description: "Take one track out of the queue."
+    transport: "http"
+    method: "GET"
+    path: "/Delete?id={position}"
+    parameters:
+      position: {"type": "integer", "min": 0, "max": 65535, "description": "From 0."}
+    verification: "reported"
+  clear_queue:
+    description: "Empty the queue."
+    advanced: true
+    advanced_reason: "Empties the play queue and there is no undo. Save it first with /Save?name=NAME if it matters."
+    transport: "http"
+    method: "GET"
+    path: "/Clear"
+    verification: "reported"
+  add_to_group:
+    description: "Group another player with this one."
+    transport: "http"
+    method: "GET"
+    path: "/AddSlave?slave={address}&port={port}"
+    parameters:
+      address: {"type": "string", "description": "Address of the other player, such as 192.168.1.51."}
+      port: {"type": "integer", "default": 11000, "description": "Its port."}
+    verification: "reported"
+  remove_from_group:
+    description: "Take a player out of the group."
+    transport: "http"
+    method: "GET"
+    path: "/RemoveSlave?slave={address}&port={port}"
+    parameters:
+      address: {"type": "string", "description": "Address of the other player."}
+      port: {"type": "integer", "default": 11000, "description": "Its port."}
+    verification: "reported"
+  ring_doorbell:
+    description: "Play the doorbell chime."
+    transport: "http"
+    method: "GET"
+    path: "/Doorbell?play=1"
+    verification: "reported"
+  set_bluetooth_mode:
+    description: "How Bluetooth takes over."
+    transport: "http"
+    method: "GET"
+    path: "/audiomodes?bluetoothAutoplay={mode}"
+    parameters:
+      mode: {"type": "integer", "min": 0, "max": 3, "description": "0 manual, 1 automatic, 2 guest, 3 off."}
+    verification: "reported"
+  reboot:
+    description: "Restart the player. This one goes to port 80."
+    advanced: true
+    advanced_reason: "Restarts the player, so the music stops for about a minute. It comes back by itself."
+    transport: "http"
+    method: "POST"
+    path: "/reboot"
+    body: "yes=1"
+    headers:
+      "Content-Type": "application/x-www-form-urlencoded"
+    notes: "Port 80, not 11000."
+    verification: "reported"
+
+entities:
+  - platform: "number"
+    name: "Volume"
+    min: 0
+    max: 100
+    step: 1
+    state_endpoint: "/Status"
+    notes: "volume. -1 means the volume is fixed."
+  - platform: "button"
+    name: "Play"
+    commands:
+      press: "play"
+  - platform: "button"
+    name: "Pause"
+    commands:
+      press: "pause"
+  - platform: "button"
+    name: "Stop"
+    commands:
+      press: "stop"
+  - platform: "button"
+    name: "Next Track"
+    commands:
+      press: "next_track"
+  - platform: "button"
+    name: "Previous Track"
+    commands:
+      press: "previous_track"
+  - platform: "button"
+    name: "Mute"
+    commands:
+      press: "mute"
+  - platform: "button"
+    name: "Unmute"
+    commands:
+      press: "unmute"
+  - platform: "button"
+    name: "Next Preset"
+    commands:
+      press: "next_preset"
+  - platform: "button"
+    name: "Doorbell Chime"
+    commands:
+      press: "ring_doorbell"
+  - platform: "sensor"
+    name: "Playback State"
+    state_endpoint: "/Status"
+    notes: "state."
+  - platform: "sensor"
+    name: "Now Playing"
+    state_endpoint: "/Status"
+    notes: "title1."
+  - platform: "sensor"
+    name: "Artist"
+    state_endpoint: "/Status"
+    notes: "artist."
+
+protocol_details:
+  verification: "reported"
+  polling: "Add timeout=100 and the etag of the last reply to /Status or /SyncStatus. Wait at least 1 second between\
+    \ two such requests. Without them, ask no more than once in 30 seconds."
+  groups: "The first player leads and the others follow. Send play commands to the leader."
+  inputs: "Firmware 3.8 to 4.2 also takes /Play?inputIndex=N. Newer firmware uses names in place of numbers."
+  lsdp:
+    verification: "reported"
+    description: "The maker's own search method, for networks where mDNS does not get through."
+    transport: "UDP broadcast, port 11430, in both directions."
+    header: "06, the letters LSDP, 01."
+    query: "05 51 01 00 01: length, letter Q, number of classes, class (high byte first). Use R (52) to ask for\
+      \ a direct reply."
+    query_packet_hex: "064c534450010551010001"
+    announce: "length, letter A (41), length and node ID, length and IP address, number of records. Each record:\
+      \ class (2 bytes), number of texts, then for each text a length and key, and a length and value."
+    goodbye: "length, letter D (44), length and node ID, number of classes, classes."
+    classes: "1 player, 2 server, 3 second player in a box, 4 factory use, 5 keypad, 6 second speaker of a pair,\
+      \ 7 remote web page, 8 hub, ffff all."
+
+remaining_unknowns:
+  - "How the BluOS app puts a player on Wi-Fi."
+  - "Whether pressing play on a grouped follower is always passed on."
+  - "Firmware updates and the sound settings pages are not covered by the document."
+
+helpful_urls:
+  - title: "BluOS Custom Integration API 1.7"
+    url: "https://bluos.io/wp-content/uploads/2025/06/BluOS-Custom-Integration-API_v1.7.pdf"
+    kind: "protocol_writeup"
+    description: "The maker's own description."
+  - title: "Home Assistant Bluesound integration"
+    url: "https://www.home-assistant.io/integrations/bluesound/"
+    kind: "implementation"
+    description: "Local control."
+  - title: "pyblu"
+    url: "https://github.com/LouisChrist/pyblu"
+    kind: "implementation"
+    description: "Python client."
+  - title: "blucli"
+    url: "https://github.com/steipete/blucli"
+    kind: "implementation"
+    description: "Command line client."
+
+evidence:
+  documentation_review: "Requests, replies, limits and the LSDP packet come from the maker's PDF, version 1.7.\
+    \ pyblu uses the same paths."

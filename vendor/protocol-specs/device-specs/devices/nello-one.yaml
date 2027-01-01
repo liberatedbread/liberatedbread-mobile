@@ -1,0 +1,160 @@
+# Nello One Door Opener — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - open-nello, an open project that took the device apart
+#   - the maker's wiring manual and the old Nello app for Android (setup light code)
+
+device:
+  name: "Nello One Door Opener"
+  manufacturer: "Nello (Locumi Labs)"
+  manufacturer_status: "shutdown"
+  protocol: "wifi"
+  type: "intercom-opener"
+  category: "lock"
+  integration: "identify_only"
+  notes: >-
+    A door opener that wires into an apartment intercom. The maker closed and its server is gone. The device still
+    asks for that server by name without encryption on the link, but each unit encrypts its messages with its own
+    key.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "From an open project's notes. Not tried by this project."
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: "This opens the door of a building."
+    detail: "Whoever runs the server it connects to can open the door. Do not put one on an open network."
+  identification:
+    notes: "It opens no port. Look for a device that asks DNS for live-mqtt.nello.io."
+  discovery:
+    none: "It only makes an outgoing connection to live-mqtt.nello.io on port 1883."
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "device_ui"
+        name: "Light flashes"
+        verified: false
+        basis: "The open-nello notes."
+        description: "A phone screen flashes the Wi-Fi details into the light sensor."
+        steps:
+          - action: "Hold the phone screen on the device while it flashes."
+            actor: "user"
+          - action: "Flash bright for 3 seconds, then ten changes of 300 ms."
+            actor: "client"
+          - action: >-
+              Send four fields: network name, password, short location id, power level. Dark for 100 ms comes before
+              each bit. Bright for 100 ms is 0, 200 ms is 1. Each field ends with a CRC-16 and a 400 ms gap.
+            actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Clears the setup. The device then waits for the light code again."
+      procedures:
+        - name: "Reset hole"
+          verified: false
+          basis: "The maker's wiring manual and the open-nello notes."
+          steps:
+            - action: "Push a thin pin into the hole on the left side."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably by running setup again. Not confirmed."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Wi-Fi details", "Message key"]
+      issued_to_client: []
+      notes: "The key sits in the device memory. Reading it needs the board opened."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing button was found in the sources."
+
+mqtt:
+  transport_security: "plaintext"
+
+mqtt_topics:
+  - topic: "/nello_one/<client-id>/map/"
+    name: "Location"
+    direction: "publish"
+    description: "The device sends its short location id."
+  - topic: "/nello_one/<client-id>/n_online/"
+    name: "Online"
+    direction: "publish"
+    description: "Supply voltage times 10, a comma and signal strength. Sent every 5 minutes."
+  - topic: "/nello_one/<client-id>/n_ACK/"
+    name: "Answer"
+    direction: "publish"
+    description: >-
+      1 door opened in a test, 2 back to normal, 3 and the command id after opening the door, 4 near-home on, 5 time
+      window on, 6 near-home off, 7 time window off.
+  - topic: "/nello_one/<client-id>/ring/"
+    name: "Ring"
+    direction: "publish"
+    description: "1 near home, 2 time window, 3 normal ring."
+  - topic: "/nello_one/<client-id>/door/"
+    name: "Open the door"
+    direction: "subscribe"
+    description: "Advanced: it opens the door."
+  - topic: "/nello_one/<client-id>/BE_ACK/"
+    name: "Server answer"
+    direction: "subscribe"
+    description: >-
+      Near-home and time window, each 0 or 1, like 0;0; . The device restarts if this does not follow its online
+      message within 15 seconds.
+  - topic: "/nello_one/<client-id>/geo/"
+    name: "Near-home opening"
+    direction: "subscribe"
+    description: "Advanced: 1 makes the next ring open the door, 0 stops that."
+  - topic: "/nello_one/<client-id>/tw/"
+    name: "Time-window opening"
+    direction: "subscribe"
+    description: "Advanced: 1 makes a ring open the door, 0 stops that."
+  - topic: "/nello_one/<client-id>/BEn/"
+    name: "Learning steps"
+    direction: "subscribe"
+    description: "3 start the door test, 4 open the door for the test, 5 store what was learned."
+  - topic: "/nello_one/<client-id>/n_to_BE/"
+    name: "Learning messages"
+    direction: "publish"
+    description: "Sent while it learns the intercom."
+  - topic: "/nello_one/<client-id>/test/"
+    name: "Test"
+    direction: "subscribe"
+    description: "Eight intercom settings, each followed by a semicolon. The reply to the location message."
+cloud:
+  required: true
+  vendor_service: "Nello"
+  notes: "Shut down."
+
+protocol_details:
+  payload: >-
+    Base64 of AES-256-CBC of the text, an @, the time and another @, then a line feed. Key and start value differ
+    per unit.
+  own_server: >-
+    A home DNS server can point live-mqtt.nello.io at a local broker. That shows the topics but not the contents
+    without the key.
+  light_code: >-
+    Text goes out highest bit first. The power level is one byte. The CRC-16 starts at 0 and uses the reflected
+    polynomial a001. It follows its field, highest bit first.
+  bluetooth: "None was found."
+
+evidence:
+  documentation_review: "open-nello, an open project that took the device apart"
+  open_questions:
+    - "A way to get the key without opening the device."
+
+remaining_unknowns:
+  - "A way to get the key without opening the device."

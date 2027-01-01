@@ -1,0 +1,203 @@
+# SkyBell Chime: local discovery and light — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static reading of the SkyBell Android apps. We decrypted the three fixed messages in
+#     them with the app's own fixed key.
+# No chime was used by this project, and no traffic was captured.
+
+device:
+  name: "SkyBell Chime"
+  manufacturer: "SkyBell Technologies"
+  manufacturer_status: "active"
+  companion_apps:
+    - {name: "SkyBell", package: "com.skybell.gen5", role: "primary", platform: "android"}
+  type: "door-chime"
+  protocol: "wifi"
+  transport: "http"
+  category: "speaker"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+    notes: "From the app's code. The three search messages decrypt to sensible text with the key given here. This project used no chime and has no capture."
+  notes: >
+    A plug-in chime for SkyBell doorbells. It answers on the home network: a search over UDP,
+    and plain web requests on port 80 for its version and the colour of its light. Set-up is
+    local too.
+
+    Two fixed UDP messages play its doorbell and motion sounds. The older app sends them from its
+    test buttons.
+
+  identification:
+    default_port: 80
+    lan_protocols: ["skybell-chime-udp"]
+    notes: "The search below is the only sure way. During set-up it makes a network whose name starts with SkyBellChime_ or Skybell_Chime_."
+
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 5000
+          broadcast_address: "255.255.255.255"
+          probe_hex: "2d000000553246736447566b5831386c7962777a6a484f6b6b6c494f5a706c5061624d4a4a6f436667614665742f773d0a"
+          passive_ok: false
+        verification: "reported"
+        notes: "The app sends it to the address of your network that ends in 255. The answer is not UDP: the chime opens a connection to TCP port 5001 on your machine, so listen there first. See protocol_details.search."
+    identity:
+      stable_keys: ["serial", "mac"]
+      display: "serial"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: "2.4 GHz Wi-Fi, probably."
+    methods:
+      - type: "softap_http"
+        name: "The chime's own network"
+        role: "primary"
+        verified: false
+        basis: "The app's code. Nobody has tried it from another program."
+        description: "A single web request gives it the Wi-Fi settings. No cloud number is in it."
+        softap:
+          ssid_prefix: "SkyBellChime_"
+          port: 443
+        steps:
+          - action: "Plug in the chime and join its network. The name starts with SkyBellChime_ or Skybell_Chime_."
+            actor: "user"
+          - action: "Send the set-up request from protocol_details.join_network."
+            actor: "client"
+            expect: "The chime joins your network."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known."
+      description: "Not in our sources."
+    rejoin:
+      requires_factory_reset: false
+      notes: "A guess: start its own network again. Not in our sources."
+    credentials:
+      wifi_passphrase_protection: "tls"
+      stored_on_device: ["Name and password of the home network"]
+      issued_to_client: []
+      notes: "The password is part of the web address. The app uses HTTPS; whether it checks the certificate is not known."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+
+  security_advisory:
+    severity: "reported"
+    summary: "The user name and password are the same on every chime: admin and admin123."
+    detail: "From the app's code. Anyone on your network can use the chime's requests."
+    mitigation: {summary: "Keep it on a network for smart devices only."}
+
+commands:
+  test_doorbell:
+    description: "Play the doorbell sound. Sent once to the broadcast address, UDP port 5000."
+    transport: "udp"
+    body: "2d 00 00 00 55 32 46 73 64 47 56 6b 58 31 39 44 35 4d 6b 49 6b 6f 4d 64 4e 61 61 52 4c 39 6e 64 43 46 59 6e 4d 56 4b 70 69 2f 79 6c 42 71 38 3d 0a"
+    body_encoding: "hex"
+    verification: "reported"
+    notes: "From the button Test Doorbell Event in the older app. Its message on the screen then says motion, so this one and test_motion may be the other way round. Wait 2 seconds between two."
+  test_motion:
+    description: "Play the motion sound. Sent once to the broadcast address, UDP port 5000."
+    transport: "udp"
+    body: "2d 00 00 00 55 32 46 73 64 47 56 6b 58 31 39 49 32 71 62 66 59 56 6a 45 78 35 35 64 45 30 49 77 54 31 4d 47 4a 51 4f 37 2b 31 30 75 59 73 51 3d 0a"
+    body_encoding: "hex"
+    verification: "reported"
+    notes: "From the button Test Motion Event in the older app. See test_doorbell."
+  get_version:
+    description: "Ask for firmware, hardware and serial number."
+    transport: "http"
+    method: "GET"
+    path: "/SecurityCloud/v5/device/notification?cmd=raise_event&device_name=Chime&serial_no=000000000&uid=88888888&event_type=CHIME:INFO:VERSION:GET&event_time={time}"
+    headers: {Authorization: "Basic YWRtaW46YWRtaW4xMjM="}
+    parameters:
+      time: {type: "integer", description: "Unix time in seconds"}
+    returns:
+      - {name: "firmware", type: "string", description: "Between <FW_VERSION> tags"}
+      - {name: "hardware", type: "string", description: "Between <HW_VERSION> tags"}
+      - {name: "serial", type: "string", description: "Between <SN> tags"}
+    verification: "reported"
+  get_light:
+    description: "Ask for the colour of the light when idle."
+    transport: "http"
+    method: "GET"
+    path: "/SecurityCloud/v5/device/notification?cmd=raise_event&device_name=Chime&serial_no=000000000&uid=88888888&event_type=CHIME:LED:STANDBY:GET&event_time={time}"
+    headers: {Authorization: "Basic YWRtaW46YWRtaW4xMjM="}
+    parameters:
+      time: {type: "integer", description: "Unix time in seconds"}
+    returns:
+      - {name: "red", type: "integer", description: "Between <R> tags"}
+      - {name: "green", type: "integer", description: "Between <G> tags"}
+      - {name: "blue", type: "integer", description: "Between <B> tags"}
+    verification: "reported"
+  set_light:
+    description: "Set the colour of the light when idle."
+    transport: "http"
+    method: "GET"
+    path: "/SecurityCloud/v5/device/notification?cmd=raise_event&device_name=Chime&serial_no=000000000&uid=88888888&event_type=CHIME:LED:STANDBY:R:{red}:G:{green}:B:{blue}&event_time={time}"
+    headers: {Authorization: "Basic YWRtaW46YWRtaW4xMjM="}
+    parameters:
+      red: {type: "integer", min: 0, max: 255}
+      green: {type: "integer", min: 0, max: 255}
+      blue: {type: "integer", min: 0, max: 255}
+      time: {type: "integer", description: "Unix time in seconds"}
+    verification: "reported"
+    notes: "The app takes the three numbers from an ordinary 24-bit colour. All three at 0 probably turns the light off."
+
+cloud:
+  required: false
+  vendor_service: "SkyBell"
+  failure_mode: "The requests here stay on the home network. How the doorbell itself tells the chime to ring is not known."
+
+local_access:
+  status: "native"
+  summary: "Search, version and light colour over the home network."
+  covers: ["search", "version", "light colour", "set-up", "doorbell and motion sounds"]
+  not_covered: ["volume and choice of sounds"]
+  notes: "Nobody has shown that the chime works with the internet blocked."
+
+protocol_details:
+  search:
+    verification: "reported"
+    request: "UDP to the broadcast address, port 5000: the length of the text plus 1 as 4 bytes, low byte first (45), then 44 characters of base64, then a line feed (0a). The app repeats it every 6 seconds, up to 50 times."
+    answer: "The chime connects to TCP port 5001 of the sender. It sends base64 text, encrypted the same way, with the tags IP, SN, MAC and SSID."
+    encryption:
+      cipher: "AES-256-CBC with PKCS7 padding, in OpenSSL's form: the text Salted__, 8 bytes of salt, then the data"
+      passphrase: "c34ewotbe0dgf41ffd3"
+      key: "OpenSSL's old method with MD5, one round. 32 bytes of key, then 16 bytes of start vector."
+      notes: "The same in every app and every chime, so it protects nothing."
+    events:
+      verification: "reported"
+      text: "The app holds two more messages of the same form. They are the events of test_doorbell and test_motion. Every chime on the network probably plays them."
+  join_network:
+    verification: "hypothesis"
+    text: "Probably right, and never tried. On the chime's network, the same web address with HTTPS and the host localchime.myskybell.com. device_name is SkyBellChime_ and a random number from 1111 to 9999. event_type is CHIME:PEER:SSID:NAME:PWD:PASSWORD:ENCRYPTION:KIND. KIND is OPEN, WEP, WPA or WPA2."
+    repeater: "With REPEATER instead of PEER, the chime also extends your Wi-Fi."
+    unsure: "The address of the chime on its own network is not known. The host name probably only works there. An earlier request may be needed that gives the chime the name of the phone."
+  test_vectors:
+    - {name: "search", encrypted: "U2FsdGVkX18lybwzjHOkklIOZplPabMJJoCfgaFet/w=", plain: "0d 0a 00 ff 02 00", source: "The app. Decrypted by this project"}
+    - {name: "test_motion", encrypted: "U2FsdGVkX19I2qbfYVjEx55dE0IwT1MGJQO7+10uYsQ=", plain: "0d 0a 00 ff 01 00", source: "The app. Decrypted by this project"}
+    - {name: "test_doorbell", encrypted: "U2FsdGVkX19D5MkIkoMdNaaRL9ndCFYnMVKpi/ylBq8=", plain: "0d 0a 00 ff 04 00", source: "The app. Decrypted by this project"}
+
+evidence:
+  artifacts:
+    - {type: "app", artifact: "com.skybell.gen5 and com.skybell.app", obtained_via: "APK mirror"}
+  open_questions:
+    - "Which of the two test messages is the doorbell and which the motion sound?"
+    - "Does set-up work without the app?"
+
+remaining_unknowns:
+  - "How to set volume and sound."
+  - "Reset."
+
+helpful_urls:
+  - {title: "SkyBell devices and features", url: "https://support.skybell.com/hc/en-us/articles/34172253721613-SkyBell-Device-and-Feature-Chart", kind: "vendor_support", description: "All SkyBell products."}

@@ -1,0 +1,218 @@
+# ION iCade controllers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: ION's iCade quick start guide v1.2, the Bluez-IME project, and
+# public key-map write-ups. No controller was paired or captured.
+
+device:
+  name: "ION iCade Controllers"
+  manufacturer: "ION Audio"
+  manufacturer_status: "unsupported"
+  aliases: ["iCade", "iCade Core", "iCade 8-Bitty", "iCade Jr", "iCade Mobile"]
+  openness:
+    status: "open_by_design"
+    reverse_engineered: false
+    source_code: "https://github.com/kenkendk/android-bluez-ime"
+    notes: "A standard Bluetooth keyboard. The letters it types were shared with game developers and are in many open projects."
+  testing:
+    status: untested
+    notes: >
+      The letter map agrees across several independent sources. The cabinet's
+      pairing steps are from ION's own guide. The Jr, Mobile and 8-Bitty
+      details are weaker. No hardware was used.
+  protocol: "bluetooth_classic"
+  transport: "hid"
+  category: "other"
+  type: "arcade-controller"
+  integration: "identify_only"
+  notes: >
+    An iCade types letters as a Bluetooth keyboard. Each button types one
+    letter when pressed and another when released. Nothing is held down, so
+    the host has to remember which buttons are down. Ignore key repeat.
+
+    Pair it in the system's Bluetooth settings. An app then reads ordinary key
+    events. There are no commands and no analog values.
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name:
+            match: "prefix"
+            value: "ION iCade"
+          requires_discoverable_mode: true
+        verification: "reported"
+        notes: "The cabinet shows \"ION iCade Game Controller\" and the Core \"ION iCade CORE Game Controller\". Names of the 8-Bitty, Jr and Mobile are unknown, so they may not match."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From ION's guide for the cabinet. The Core uses the same hold. The others are not confirmed."
+    methods:
+      - type: "bt_classic_pairing"
+        name: "Cabinet: hold five buttons, then enter the passcode"
+        role: "primary"
+        verified: false
+        description: "The host shows a passcode, and the user enters it on the iCade's own buttons."
+        steps:
+          - action: "Hold the four bottom-row buttons and the white button in the top row for 4 seconds."
+            actor: "user"
+            expect: "The coin slot light flashes."
+          - action: "Pick ION iCade Game Controller in the host's Bluetooth settings."
+            actor: "user"
+            expect: "The host shows a numeric passcode."
+          - action: "Enter the passcode on the iCade, then press a white button for Enter. See protocol_details.pairing_digits."
+            actor: "user"
+            expect: "The coin slot light stays on."
+      - type: "bt_classic_pairing"
+        name: "8-Bitty: hold the two centre buttons"
+        role: "variant"
+        verified: false
+        description: "Probably a 4-second hold of the two centre buttons. This comes from one source and is not confirmed. One owner's host showed 0000."
+        steps:
+          - action: "Turn the 8-Bitty on and hold the two centre buttons for about 4 seconds."
+            actor: "user"
+          - action: "Pick it in the host's Bluetooth settings and follow the prompt."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known."
+      description: "No reset is described. Starting pairing again is the documented way to change host."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "It reconnects by itself when a button is pressed. Hold the pairing buttons again for a new host."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Bluetooth link key"]
+      issued_to_client: []
+      notes: "No account or Wi-Fi."
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "passkey_entry"
+    bonding: "required"
+    exclusivity:
+      single_connection: true
+      single_bond: "unknown"
+      recovery: "Turn Bluetooth off on the old host, then hold the pairing buttons again."
+    enter_pairing_mode:
+      required: true
+      indicator: "Cabinet: the coin slot light flashes."
+      procedures:
+        - name: "Hold five buttons (cabinet and Core)"
+          verified: false
+          basis: "ION quick start guide v1.2 for the cabinet; the Core manual gives the same hold."
+          hold_seconds: 4
+          steps:
+            - action: "Hold the four bottom-row buttons and the white button in the top row for 4 seconds."
+              actor: "user"
+              expect: "The coin slot light flashes."
+    notes: "Passkey entry applies to the cabinet. The Core works the same way, and its guide calls the held buttons 6, 8, 0 and Enter, as on the cabinet."
+  host_compatibility:
+    - stack: "android"
+      status: "compatible"
+      verification: "reported"
+      basis: "A standard Bluetooth keyboard. Bluez-IME also has an iCade driver."
+    - stack: "corebluetooth"
+      status: "degraded"
+      verification: "reported"
+      basis: "The iCade was made for the iPad and pairs in iOS Settings as a keyboard."
+      notes: "CoreBluetooth itself cannot reach it. An app sees only the typed letters."
+  variants:
+    - model: "iCade cabinet"
+      notes: "Takes two AA cells. No power switch; it wakes on a button press. The coin slot light flashes when the battery is low."
+    - model: "iCade Core"
+      notes: "The same controls without the cabinet. Same pairing hold."
+    - model: "iCade 8-Bitty"
+      notes: "Small gamepad with two AAA cells and a power switch. Uses a subset of the letters. Pairing is not confirmed."
+    - model: "iCade Jr and iCade Mobile"
+      notes: "Said to type iCade letters too. Names, pairing and button layout are not confirmed."
+
+bluetooth_classic:
+  dual_mode: false
+  ble_role: "none"
+  profiles:
+    - profile: "hid"
+      uuid: "00001124-0000-1000-8000-00805f9b34fb"
+      psm: 17
+      role: "input"
+      secure: true
+      verification: "reported"
+      notes: "Control is PSM 17 (0x11). Reports come on the interrupt channel, PSM 19 (0x13)."
+  verification: "reported"
+  notes: "The system's HID support opens both channels. An app does not."
+
+protocol_details:
+  key_map:
+    verification: "reported"
+    notes: "HID usages are on the keyboard page (0x07), in hex. All letters are lower case."
+    controls:
+      - {control: "joystick up", press: "w", press_usage: "1a", release: "e", release_usage: "08"}
+      - {control: "joystick down", press: "x", press_usage: "1b", release: "z", release_usage: "1d"}
+      - {control: "joystick left", press: "a", press_usage: "04", release: "q", release_usage: "14"}
+      - {control: "joystick right", press: "d", press_usage: "07", release: "c", release_usage: "06"}
+      - {control: "button 1", press: "y", press_usage: "1c", release: "t", release_usage: "17"}
+      - {control: "button 2", press: "u", press_usage: "18", release: "f", release_usage: "09"}
+      - {control: "button 3", press: "i", press_usage: "0c", release: "m", release_usage: "10"}
+      - {control: "button 4", press: "o", press_usage: "12", release: "g", release_usage: "0a"}
+      - {control: "button 5", press: "h", press_usage: "0b", release: "r", release_usage: "15"}
+      - {control: "button 6", press: "j", press_usage: "0d", release: "n", release_usage: "11"}
+      - {control: "button 7", press: "k", press_usage: "0e", release: "p", release_usage: "13"}
+      - {control: "button 8", press: "l", press_usage: "0f", release: "v", release_usage: "19"}
+    button_numbers: "Counted in the order Bluez-IME lists them (it calls them A, B, C, START, X, Y, Z, SELECT). Numbers 1 to 8 here are not printed on the iCade, and the physical position of each is not confirmed."
+  reports:
+    verification: "reported"
+    header: "a1 or b1, then a report ID."
+    keyboard: "Report ID 1, then 8 bytes: modifiers, reserved, six key usages."
+    other: "Report ID 2 carries 3 bytes. Meaning unknown."
+    examples:
+      up_pressed: "a1 01 00 00 1a 00 00 00 00 00"
+      up_released: "a1 01 00 00 08 00 00 00 00 00"
+    examples_origin: "Made from the rules, not captured."
+  pairing_digits:
+    applies_to: "iCade cabinet. The Core guide uses the same numbers for its bottom row."
+    verification: "reported"
+    notes: "For typing the passcode only."
+    joystick: {up: 1, down: 2, left: 3, right: 4}
+    first_column: {top: 5, bottom: 6, notes: "The red buttons."}
+    second_column: {top: 7, bottom: 8}
+    third_column: {top: 9, bottom: 0}
+    white_buttons: "Enter"
+
+evidence:
+  key_map: "Bluez-IME's iCade driver, a developer tutorial and other public lists agree on every letter."
+  pairing: "ION's quick start guide v1.2, read directly."
+  corrected: "Our older notes gave the interrupt PSM as 0x19. Bluez-IME's code and the HID standard both say 0x13, which is 19 in decimal."
+  open_questions: "How do the 8-Bitty, Jr and Mobile pair, and what names do they show?"
+
+remaining_unknowns:
+  - "Bluetooth names of the 8-Bitty, Jr and Mobile."
+  - "Pairing steps of the 8-Bitty, Jr and Mobile."
+  - "What report ID 2 carries."
+  - "Which physical button types which letter on each model."
+
+helpful_urls:
+  - title: "iCade quick start guide v1.2"
+    url: "https://archive.org/download/IonIcadeManuals/IcadeQuickstarGuidev1.2.pdf"
+    kind: "manual"
+    description: "iCade cabinet: pairing hold and passcode buttons."
+  - title: "iCade Core manual"
+    url: "https://www.manua.ls/ion/icade-core/manual"
+    kind: "manual"
+    description: "iCade Core: pairing and batteries."
+  - title: "Bluez-IME"
+    url: "https://github.com/kenkendk/android-bluez-ime"
+    kind: "implementation"
+    description: "Open Android driver with the iCade letter map."
+  - title: "Adding iCade support to your game"
+    url: "https://www.kodeco.com/2958-adding-icade-support-to-your-game"
+    kind: "protocol_writeup"
+    description: "Developer tutorial with the press and release letters."
+  - title: "CNET: iCade 8-Bitty review"
+    url: "https://www.cnet.com/reviews/icade-8-bitty-retro-wireless-game-controller-ios-android-review/"
+    kind: "other"
+    description: "Hardware details of the 8-Bitty."

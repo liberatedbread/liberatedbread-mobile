@@ -1,0 +1,376 @@
+# Flywheel Home Bike ("FLY Anywhere") — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no vendor code reproduced):
+#   - Static analysis of the Flywheel Sports Android app com.flywheelsports 1.6.0
+#     (unobfuscated). The framing, checksum, live-stream layout and the four
+#     calibration commands are read from an embedded Indoor Cycling Group (ICG,
+#     Life Fitness) SDK.
+#   - Two community clients read as cross-checks: ptx2/gymnasticon and
+#     benwithjamin/Derailleur. The checksum was verified by hand against a
+#     gymnasticon test frame.
+#   - No hardware and no packet capture were available.
+
+device:
+  name: "Flywheel Home Bike (FLY Anywhere)"
+  manufacturer: "Flywheel Sports"
+  manufacturer_status: "shutdown"
+  aliases:
+    - "Flywheel FLY Anywhere Bike"
+    - "Flywheel Home Bike"
+    - "Fly On Demand Bike"
+    - "Life Fitness ICG IC5"
+  testing:
+    status: untested
+    notes: >
+      Nobody here has run this against a bike, and no capture was found. The
+      framing, checksum, live-stream field layout and the four calibration
+      commands are read from the unobfuscated vendor app's embedded ICG SDK and
+      cross-checked against two independent community clients. The example
+      frame is a community test vector, not a recording. Treat it as a guide to
+      confirm.
+  companion_apps:
+    - name: "Flywheel Sports"
+      package: "com.flywheelsports"
+      role: "historical"
+      platform: "android"
+      notes: "Version 1.6.0 was studied. Delisted from the Play Store; the cloud returns HTTP 503."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "fitness"
+  type: "indoor-cycle"
+  notes: >
+    A screenless indoor cycle with a manual magnetic-brake resistance knob. The
+    BLE board runs on batteries in the pedal area and only advertises once the
+    pedals are turning. The phone is the central; there is no bonding, PIN or
+    app-level authentication.
+
+    All framing and decoding are done by an embedded Indoor Cycling Group (ICG,
+    part of Life Fitness) SDK, not by Flywheel code, so this protocol probably
+    also covers the Life Fitness / ICG IC5 and other ICG bikes of the same era
+    (unverified). Telemetry (the live stream) flows unprompted once notifications
+    are enabled; no start command is needed.
+
+    The transport is the Nordic UART Service (NUS). Because that service UUID is
+    shared by many unrelated products, a scanner must combine it with the name.
+  safety_advisory:
+    severity: "caution"
+    summary: "The calibration commands rewrite the resistance zero/span, which rescales every later power reading."
+    detail: >
+      An inRide-style spindown is not involved, but storing a wrong brake
+      minimum or maximum scales the bike's reported power until it is
+      recalibrated. Read the current calibration (message 0x20) before changing
+      it, and keep the rider off the pedals while calibrating.
+    acknowledge_required: false
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "ICG/Life Fitness has not published the protocol. The vendor is shut down."
+
+  identification:
+    local_name_prefix: "Flywheel"
+    local_name_advisory: false
+    notes: >
+      The transport is the generic Nordic UART Service, which is shared by
+      thousands of unrelated products and is therefore NOT used as an identity
+      signal (it lives only in `services`). Identify the bike by its advertised
+      name: the app accepts a name containing "flywheel" (case-insensitive) and
+      gymnasticon hard-codes "Flywheel 1". Confirm by connecting and reading a
+      valid live-stream frame (FF..0x55 with a valid XOR checksum) before
+      trusting the match.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "contains"
+            value: "flywheel"
+        verification: "reported"
+        notes: >
+          The vendor app scans unfiltered and accepts a result whose name
+          contains "flywheel". Match on the name, then connect to the NUS
+          characteristics (in `services`) and confirm with a valid live-stream
+          frame — do not match the NUS service UUID as identity. The bike only
+          advertises while the pedals are turning.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No account or pairing on the wire. The app's cloud is gone but the BLE path needs none of it."
+    methods:
+      - type: "ble_direct"
+        name: "Connect and read telemetry"
+        role: "primary"
+        verified: false
+        basis: "The vendor app and two community clients."
+        description: "Pedal to wake the bike, connect, enable notifications on the NUS TX characteristic, and read the live stream."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Pedal until the roller turns. That wakes the BLE board; with flat batteries it does not advertise even on mains power."
+            actor: "user"
+          - action: "Connect with autoConnect off and discover services."
+            actor: "client"
+          - action: "Subscribe to 6e400003-b5a3-f393-e0a9-e50e24dcca9e (NUS TX). Telemetry (message id 0x0c) then arrives unprompted at about 1 Hz; no write is needed to start it."
+            actor: "client"
+            expect: "34-byte frames beginning 0xff, often split as a 20-byte and a 14-byte notification."
+          - action: "Optionally send the read-calibration command FF 02 20 22 55 to the NUS RX characteristic to read the stored brake min/max."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: >
+        No factory reset is known. The bike keeps no network or account state; the
+        only persistent device settings are the brake calibration min/max, which
+        the calibration commands overwrite.
+      procedures:
+        - name: "Reset brake calibration (clears stored min/max)"
+          verified: false
+          basis: "The vendor app sends FF 02 1D 1F 55 only when a forced-recalibration flag is set."
+          steps:
+            - action: "Send the brake-calibration-reset command (message 0x1d) to the NUS RX characteristic, then recalibrate. This clears the stored brake zero/span, not any network state."
+              actor: "client"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again. There is no network to rejoin."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "Pedalling wakes the bike. No button sequence; the app never bonds."
+    notes: >
+      No pairing, PIN or authentication. The app makes only three kinds of
+      write: the two CCCDs and the NUS RX characteristic. Connection-parameter
+      note: the bike requests a 20-75 ms interval and a 4 s supervision timeout,
+      and drops the link after ~30 s if the request is rejected (BlueZ rejects
+      it; gymnasticon re-issues it with hcitool). Android and iOS accept it by
+      default.
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["vendor_ble"]
+      transport: "ble"
+      image:
+        signing: "unknown"
+        source: "unknown"
+        notes: >
+          The ICG SDK names a page-based bootloader vocabulary (message ids
+          0x11-0x1a: enter program mode, page count, page data/request/received,
+          jump to application). The vendor app has no encoder, decoder or UI for
+          any of it and bundles no firmware. Updates were presumably done with
+          ICG/Life Fitness tooling.
+      enter:
+        how: "unknown"
+      recovery:
+        interrupted: "unknown"
+      verification: "hypothesis"
+
+services:
+  - uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "Nordic UART Service (carries the ICG protocol)"
+    characteristics:
+      - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "NUS RX (commands, phone to bike)"
+        properties: ["write"]
+        role: "command"
+        notes: >
+          The app writes ICG-framed messages here, split into 20-byte chunks
+          with a 10 ms pause between chunks. It only ever sends the four
+          calibration commands below, each a 5-byte frame with no payload.
+        commands:
+          read_calibration:
+            description: "Read the stored brake calibration (min, max, status). The reply is message 0x20 on the TX characteristic."
+            encoding: "bytes"
+            value: [0xFF, 0x02, 0x20, 0x22, 0x55]
+            verification: "reported"
+            notes: >
+              Frame = FF 02 <id> <checksum> 55, checksum = 0x02 XOR id. The
+              reply's 5-byte payload is min position u16, max position u16, and
+              a status byte (0 = not calibrated), all big-endian. The app treats
+              the bike as calibrated when min is 320..550 and max is 40..300 (the
+              raw sensor reads higher at minimum resistance, so the scale is
+              inverted).
+          calibrate_set_min:
+            description: "Store the current brake position as the minimum (knob fully counter-clockwise, least resistance)."
+            encoding: "bytes"
+            value: [0xFF, 0x02, 0x1E, 0x1C, 0x55]
+            advanced: true
+            advanced_reason: >
+              Overwrites the stored brake zero. A wrong value rescales every
+              later power reading. Read message 0x20 first and note the current
+              min/max so they can be restored. The app ignores any reply and
+              re-reads 0x20 after 2 s.
+            verification: "reported"
+          calibrate_set_max:
+            description: "Store the current brake position as the maximum (knob fully clockwise, most resistance)."
+            encoding: "bytes"
+            value: [0xFF, 0x02, 0x1F, 0x1D, 0x55]
+            advanced: true
+            advanced_reason: >
+              Overwrites the stored brake span. A wrong value rescales every
+              later power reading. Read message 0x20 first so the previous value
+              can be restored.
+            verification: "reported"
+          reset_calibration:
+            description: "Clear the stored brake calibration so it can be set again."
+            encoding: "bytes"
+            value: [0xFF, 0x02, 0x1D, 0x1F, 0x55]
+            advanced: true
+            advanced_reason: >
+              Erases the stored brake zero/span. Power readings are meaningless
+              until a new min and max are stored. The app sends this only when a
+              forced-recalibration flag is set.
+            verification: "reported"
+      - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "NUS TX (telemetry and replies, bike to phone)"
+        properties: ["notify"]
+        role: "notify"
+        format_match: {offset: 2, value: 0x0c}
+        notes: >
+          ICG frames: FF, then length L (= id + payload + checksum count), then
+          message id, payload (big-endian), a 1-byte XOR checksum over bytes
+          1..L, and end marker 0x55. The live stream is message id 0x0c, a
+          29-byte payload; its full layout is in protocol_details.live_stream_full.
+          The format below decodes only the fields bound to entities. Other
+          message ids (0x0d aggregate summary, 0x20 calibration, 0x21 firmware
+          versions) are described in protocol_details.
+        format:
+          - {offset: 0, length: 1, name: "sync", type: "uint8", role: "framing", notes: "0xff"}
+          - {offset: 1, length: 1, name: "frame_length", type: "uint8", role: "framing", notes: "L = payload length + 2"}
+          - {offset: 2, length: 1, name: "message_id", type: "uint8", role: "framing", notes: "0x0c for the live stream"}
+          - {offset: 3, length: 2, name: "power", type: "uint16", endianness: "big", unit: "W", device_class: "power"}
+          - {offset: 12, length: 1, name: "cadence", type: "uint8", unit: "rpm"}
+          - {offset: 13, length: 2, name: "speed", type: "uint16", endianness: "big", scale: 0.1, unit: "km/h", device_class: "speed"}
+          - {offset: 15, length: 1, name: "brake_level", type: "uint8", unit: "%", notes: "0-100 resistance; range inferred from the app, not confirmed."}
+          - {offset: 8, length: 1, name: "heart_rate", type: "uint8", unit: "bpm", notes: "From a belt paired to the bike, not the phone strap."}
+
+entities:
+  - platform: "sensor"
+    name: "Power"
+    device_class: "power"
+    unit: "W"
+    state_characteristic: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+    state_mapping: {value: "power"}
+  - platform: "sensor"
+    name: "Cadence"
+    unit: "rpm"
+    state_characteristic: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+    state_mapping: {value: "cadence"}
+  - platform: "sensor"
+    name: "Speed"
+    device_class: "speed"
+    unit: "km/h"
+    state_characteristic: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+    state_mapping: {value: "speed"}
+  - platform: "sensor"
+    name: "Brake level"
+    unit: "%"
+    state_characteristic: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+    state_mapping: {value: "brake_level"}
+
+payload_formats:
+  LiveStream:
+    description: >
+      Message id 0x0c, 29-byte payload. Offsets below are into the whole
+      notification frame (payload byte 0 is at frame offset 3). All multi-byte
+      integers are big-endian. The vendor app uses only power, cadence and brake
+      level; the rest is decoded by the SDK.
+    parse_rules:
+      - "Walk the frame: FF, length L, id, payload, XOR checksum, 0x55. Do not assume a fixed total length; bound L and reject L >= 0x80 (the SDK mis-reads it as negative)."
+      - "The checksum is the XOR of bytes 1..L (length, id and payload), starting from 0; the 0xff sync byte is excluded."
+    example: "ff 1f 0c 01 22 00 00 00 00 00 00 00 5a 00 00 00 00 00 00 00 00 00 00 00 00 00 00 0a 00 00 00 01 61 55"
+
+protocol_details:
+  framing:
+    verification: "reported"
+    layout: >
+      FF | L (1 byte, = message-id + payload + checksum count, i.e. payload
+      length + 2) | message id (0-127) | payload (big-endian) | checksum (1
+      byte) | 0x55. Total frame length = L + 3. There are no sequence numbers,
+      acks or encryption, and the frame is the same in both directions.
+    checksum: >
+      XOR, starting from 0, of bytes 1..L inclusive (the length byte, the
+      message id and the payload). The 0xff sync byte is NOT included. Verified
+      arithmetically against a community test frame.
+    requests: "Every command the app sends is FF 02 <id> <0x02 XOR id> 55."
+  live_stream_full:
+    verification: "reported"
+    note: "Full 29-byte payload of message 0x0c, by offset into the frame."
+    fields:
+      - "3-4 power (W), u16"
+      - "5-6 power as % of FTP"
+      - "7 training zone: 0-4 = white/blue/green/yellow/red"
+      - "8 heart rate (bpm)"
+      - "9 HR as % of max"
+      - "10 watts per bpm, /10"
+      - "11 watts per kg, /10"
+      - "12 cadence (rpm)"
+      - "13-14 speed, /10 km/h"
+      - "15 brake level ('resistance'), 0-100% (range inferred)"
+      - "16 current lap"
+      - "17-20 current lap time (s), u32"
+      - "21-22 current lap distance, /10"
+      - "23 total laps"
+      - "24-27 workout time (s), u32 (the app truncates it to 16 bits; a client should read the full u32)"
+      - "28-29 distance, /10 km"
+      - "30-31 calories (kcal, inferred)"
+  other_messages:
+    verification: "reported"
+    note: "ICG message ids the app decodes or names. id = ordinal in the SDK's id list."
+    "0x0d": "Aggregated stream summary, 59-byte payload (average/max power, W/HR, W/kg, kcal, HR and cadence, distance, zones). When the bike sends it is unknown; the app ignores it."
+    "0x20": "Brake calibration data: min position u16, max position u16, status u8 (0 = not calibrated), big-endian."
+    "0x21": "Firmware versions: main app, gear module, BLE module, bootloader, dev flag. May arrive unprompted on connect."
+    "0x10": "Bike requests disconnect; the app closes the link."
+    "0x11-0x1a": "Bootloader/firmware-update vocabulary. No encoder, decoder or UI in the app; see the firmware_update feature."
+  defects:
+    - "Single-frame zero dropouts occur; hold the last non-zero value. gymnasticon filters them and the vendor app substitutes an estimate."
+    - "The SDK truncates 32-bit fields (lap time, workout time) to 16 bits; read the full u32."
+    - "A robust client should bound L, reject unknown ids, and verify the XOR checksum (Derailleur skips the check)."
+
+remaining_unknowns:
+  - "Whether every unit advertises exactly 'Flywheel 1'."
+  - "The exact brake-level range (0-100 is inferred)."
+  - "The frame rate (about 1 Hz) and the 20+14 notification split, unconfirmed by capture."
+  - "Whether calibration writes (0x1e/0x1f) are acked."
+  - "The write-side payloads for user data, FTP and bike id (the app never builds them)."
+
+evidence:
+  artifacts:
+    - type: "android_app"
+      artifact: "com.flywheelsports 1.6.0 (2058)"
+      sha256: "7dc5b023b8faba13911d13d4f897c879a85dea8f94abec2a4a8ee948767842cd"
+      obtained_via: "apkpure"
+      description: "Unobfuscated; the ICG SDK framing, checksum, live-stream layout and calibration commands."
+    - type: "source_code"
+      artifact: "ptx2/gymnasticon"
+      url: "https://github.com/ptx2/gymnasticon"
+      description: "Community client; independent cross-check of the live-stream fields and the test frame."
+  open_questions:
+    - "A btsnoop or nRF Connect capture confirming the advertised name(s), frame rate, the 0x20 reply and real min/max values."
+
+helpful_urls:
+  - title: "gymnasticon (re-exposes Flywheel bikes as standard CPS/CSC)"
+    url: "https://github.com/ptx2/gymnasticon"
+    kind: "implementation"
+    description: "Node client that reads this protocol and bridges it; source of the checksum test frame."
+  - title: "ptx2: unbricking a Flywheel bike"
+    url: "https://ptx2.net/posts/unbricking-a-connected-exercise-bike-with-a-raspberry-pi/"
+    kind: "protocol_writeup"
+    description: "Write-up identifying the bike as a rebadged Life Fitness ICG IC5 and documenting the live stream."

@@ -1,0 +1,144 @@
+# Generac Mobile Link generators — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - Mobile Link Android app, static reading
+
+device:
+  name: "Generac Mobile Link generators"
+  manufacturer: "Generac"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: >-
+      Read in the Mobile Link app. Nothing was sent to a device.
+  protocol: "wifi"
+  transport: "http"
+  category: "energy"
+  type: "standby-generator"
+  integration: "identify_only"
+  notes: >-
+    Home standby generators with Mobile Link. After setup they report to the Generac cloud. During setup
+    the Wi-Fi module answers web requests at 192.168.51.1. Newer generators also have Bluetooth, and there
+    the app can read data, set up Wi-Fi and start or stop the engine. It has to be authorised first and we
+    did not work out how, so this spec only identifies the device.
+  openness: {status: "undocumented", reverse_engineered: true}
+  identification:
+    service_uuids: ["02040000-d3a7-4b20-b612-1c53ef06ab71"]
+    notes: >-
+      Newer models advertise the Bluetooth service above. Others can only be seen in setup mode: their
+      Wi-Fi name starts with MLG and the module is the gateway at 192.168.51.1.
+  companion_apps:
+    - {name: "Mobile Link", package: "com.generac.standbystatus", platform: "android"}
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuid: "02040000-d3a7-4b20-b612-1c53ef06ab71"}
+        verification: "reported"
+        notes: "Newer models with Bluetooth. No way to find the others on the home network is known."
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "cloud_account"
+        cloud: {local_alternative: "None known for setup."}
+        name: "Mobile Link app"
+        verified: false
+        basis: "Mobile Link app text"
+        description: "The normal way for models with a Wi-Fi module and a text display."
+        steps:
+          - {action: "Press OFF, then ESCAPE on the generator.", actor: "user"}
+          - {action: "Press the down arrow until WIFI or SETUP WIFI flashes, then press ENTER.", actor: "user"}
+          - action: "If asked, press the up arrow until YES or REDO WIFI-NOW appears, then press ENTER."
+            actor: "user"
+          - action: "Wait up to 2 minutes until the display shows a countdown and a network name starting with MLG."
+            actor: "user"
+          - {action: "Let the Mobile Link app join that network and send the home Wi-Fi details.", actor: "user"}
+          - {action: "Set the generator back to AUTO. The display should say READY TO RUN.", actor: "user"}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded in our research. Follow the manual."
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi password"]
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode: {required: false}
+    notes: "Not read."
+
+local_access:
+  status: "none_known"
+  internet_block_safe: false
+  summary: "Setup is local. Newer models also have a Bluetooth service, but how to get authorised is not known."
+
+protocol_details:
+  setup_wifi:
+    ssid_prefix: "MLG"
+    gateway: "192.168.51.1"
+  older_module:
+    base_url: "http://192.168.51.1/gainspan/system/"
+    note: "GainSpan Wi-Fi chip. Network lists and settings are XML, sent as text/plain."
+    get: ["prov/ap_list", "prov/scan_params", "config/network", "config/id", "config/otafu", "api/version",
+      "firmware/version", "capabilities", "certs", "time", "getConfig", "GeneracConfig", "GeneracTimeZone",
+      "GeneracTimeServerJWT"]
+    post: ["config/network", "GeneracTimeZone"]
+    network_settings: >-
+      A network record with mode "client" and a client part. The client part holds wireless (ssid, password,
+      channel, security) and ip (ip_type "dhcp").
+  newer_module:
+    base_url: "http://192.168.51.1/Generac/api/"
+    note: "JSON."
+    get: ["networks", "connect", "status"]
+    post: ["getConfig", "setConfig", "complete"]
+    network_settings: >-
+      setConfig takes an interface record. For Wi-Fi it holds ssid, bssid, channel, security, passphrase and
+      dhcp_enable. wifi_enable and eth_enable turn each connection on.
+    order: "Probably setConfig, connect, then poll status, then complete."
+  bluetooth:
+    uuid_pattern: "XXXXXXXX-d3a7-4b20-b612-1c53ef06ab71"
+    uuid_note: >-
+      Only the full form of 02040000 is in the app. The other numbers are given there as the first eight
+      digits. That they share the same ending is probable, not proven.
+    services:
+      authorization: {prefix: "0201", characteristics: {"02010001": "authorise", "02010002": "status", "02010003": "error", "02010004": "expiry"}}
+      snmp_data: {prefix: "0202"}
+      wifi: {prefix: "0203", characteristics: {"02030001": "network scan", "02030002": "set network (ssid, passphrase)", "02030003": "configured network", "02030004": "connection info", "02030006": "status"}}
+      system: {prefix: "0204", characteristics: {"02040001": "version", "02040002": "time", "02040003": "system", "02040004": "profile", "02040005": "device id"}}
+      generator: {prefix: "0205", characteristics: {"02050001": "panel", "02050002": "version", "02050003": "supported warnings", "02050004": "active warnings", "02050005": "supported alarms", "02050006": "active alarms", "02050007": "date and time"}}
+      registers: {prefix: "0206", characteristics: {"02060001": "register read", "02060002": "register write"}}
+      commands:
+        prefix: "0207"
+        warning: "These start and stop an engine. Do not write to them to try them out."
+        characteristics: {"02070001": "activate", "02070002": "clear alarm", "02070003": "clear maintenance", "02070004": "exercise now", "02070005": "reset", "02070006": "restart", "02070007": "send data", "02070008": "send status", "02070009": "exercise schedule", "0207000a": "set operating mode", "0207000b": "start", "0207000c": "stop"}
+      network_diagnostics: {prefix: "0208"}
+      firmware: {prefix: "020a"}
+      logs: {prefix: "020b", characteristics: {"020b0001": "run log", "020b0002": "alarm log", "020b0003": "maintenance log", "020b0004": "alarm snapshot"}}
+    advertisement: >-
+      Manufacturer data carries the controller serial number (10 characters) and then a short device id (9
+      characters). Treat both as private.
+
+evidence:
+  artifacts:
+    - type: "apk"
+      artifact: "com.generac.standbystatus"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. Not redistributed."
+  open_questions: ["How does a client get authorised over Bluetooth?", "Do all Bluetooth services share one UUID ending?"]
+
+remaining_unknowns: ["Bluetooth authorisation and the layout of its values.", "Whether the setup Wi-Fi has a password.", "Exact XML of the older module."]
+
+helpful_urls:
+  - title: "Mobile Link Wi-Fi and Ethernet manual"
+    url: >-
+      https://www.generac.com/generaccorporate/media/library/content/parts-accessories/mobile-link-wi-fi-ethernet-installation-manual.pdf
+    kind: "manual"
+    description: "Installation manual of the Generac Mobile Link accessory."

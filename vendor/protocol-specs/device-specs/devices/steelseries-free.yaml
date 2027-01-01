@@ -1,0 +1,168 @@
+# SteelSeries Free Mobile Wireless Controller — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: the vendor's user guide, Android's own key map for this controller,
+# and the open-source BluezIME driver. No controller was paired or captured.
+
+device:
+  name: "SteelSeries Free"
+  manufacturer: "SteelSeries"
+  manufacturer_status: "abandoned"
+  aliases: ["Zeemote: SteelSeries Free", "SteelSeries Free Mobile Wireless Controller"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: false
+    notes: "An ordinary Bluetooth gamepad or keyboard. No protocol document was published."
+  testing:
+    status: untested
+    notes: >
+      Modes, name, code and lights come from the vendor's guide. The button
+      numbers come from Android's key map. Nobody here used a controller, and
+      no raw report was captured.
+  protocol: "bluetooth_classic"
+  transport: "hid"
+  category: "other"
+  type: "gamepad"
+  integration: "identify_only"
+  companion_apps:
+    - {platform: "android", name: "SteelSeries Engine", package: "com.steelseries.engine.free"}
+  notes: >
+    A small gamepad from 2012 with two sticks, a d-pad, four numbered buttons
+    and two shoulder buttons. It needs no app and no account.
+
+    Gamepad Mode is for Android, Windows and macOS. The host sees a normal
+    gamepad. Arcade Mode is for iOS. The controller then acts as an iCade
+    keyboard, which types letters. See the icade-controllers spec.
+
+    The old phone app only helped with setup and showed the buttons. It is
+    lost, and you do not need it.
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name: {match: "exact", value: "Zeemote: SteelSeries Free"}
+          requires_discoverable_mode: true
+        verification: "reported"
+        notes: "The name is in the vendor's guide, for both modes."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+      notes: "Android's key map is for USB-style id 1038:1412. That these are the ids the controller sends was not checked on one."
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "The steps are from the vendor's guide. Nobody here has run them."
+    methods:
+      - type: "bt_classic_pairing"
+        name: "Pair in Gamepad Mode"
+        role: "primary"
+        verified: false
+        description: "For Android, Windows and macOS. Gamepad Mode is the default."
+        steps:
+          - {action: "Hold A for three seconds to turn the controller on.", actor: "user", expect: "The white light blinks once every second."}
+          - {action: "Pick Zeemote: SteelSeries Free in the Bluetooth settings. Enter 0000 if asked.", actor: "user", expect: "The light blinks once every three seconds."}
+      - type: "bt_classic_pairing"
+        name: "Pair in Arcade Mode"
+        role: "variant"
+        verified: false
+        description: "For iOS games that support iCade."
+        steps:
+          - {action: "With the controller off, hold A and B for three seconds.", actor: "user", expect: "The white light blinks twice every second."}
+          - {action: "Pick the controller in the Bluetooth settings.", actor: "user", notes: "If iOS shows a number to type, type it on the controller. See protocol_details.ios_code_keys."}
+        troubleshooting:
+          - symptom: "The on-screen keyboard is gone."
+            causes: ["iOS hides it while a keyboard is connected. Turn the controller off to type."]
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known."
+      description: "The guide has no reset and no way to clear the pairing. Changing the mode is not a reset."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably: pair it with the new host in the same way. The guide does not say how many hosts it remembers."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Bluetooth link keys"]
+      issued_to_client: []
+      notes: "No account or Wi-Fi."
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "legacy_pin"
+    bonding: "required"
+    pin: {source: "fixed_default", value: "0000", length: 4, notes: "From the guide. The host may not ask."}
+    enter_pairing_mode:
+      required: false
+      indicator: "White light, one or two blinks every second."
+  host_compatibility:
+    - stack: "android"
+      status: "compatible"
+      verification: "reported"
+      basis: "The vendor's guide, and a key map for this controller inside Android."
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause: {missing_api: "hid"}
+      workaround: "none_known"
+      verification: "reported"
+      basis: "An iOS app cannot open a Bluetooth keyboard or gamepad itself. iOS handles it."
+      notes: "iOS can use the controller in Arcade Mode as a keyboard."
+
+bluetooth_classic:
+  dual_mode: false
+  ble_role: "none"
+  profiles:
+    - profile: "hid"
+      uuid: "00001124-0000-1000-8000-00805f9b34fb"
+      psm: 17
+      role: "input"
+      secure: true
+      verification: "reported"
+      notes: "Gamepad in Gamepad Mode, keyboard in Arcade Mode. The host's own support handles it."
+  verification: "reported"
+
+protocol_details:
+  modes:
+    gamepad: "Default. Android, Windows and macOS."
+    arcade: "iCade keyboard, for iOS."
+    switch: "Controller off. Hold A and B for three seconds. It remembers the mode."
+  light:
+    gamepad_waiting: "One blink every second"
+    gamepad_connected: "One blink every three seconds"
+    arcade_waiting: "Two blinks every second"
+    arcade_connected: "Two blinks every three seconds"
+    low_battery: "Fast white blinks"
+    charging: "Red. It goes off when full."
+  host_events:
+    note: "Linux event numbers from Android's key map. They are not places in the Bluetooth report. Which printed number belongs to which letter is not known."
+    buttons: {304: "A", 305: "B", 307: "X", 308: "Y", 310: "left shoulder", 311: "right shoulder", 315: "Start", 316: "Select"}
+    axes: {"0x00": "left stick X", "0x01": "left stick Y", "0x02": "right stick X", "0x05": "right stick Y", "0x10": "d-pad left and right", "0x11": "d-pad up and down"}
+    verification: "reported"
+  ios_code_keys:
+    note: "Only for typing the pairing number on iOS. These are not the game keys."
+    keys: {"0": "right shoulder", "1 to 4": "the button with that number", "5": "left shoulder", "6": "d-pad left", "7": "d-pad up", "8": "d-pad right", "9": "d-pad down", "Enter": "the A button in the middle"}
+    verification: "reported"
+  arcade_letters:
+    note: "Probably the usual iCade letters, one for press and one for release. The guide does not list them. Which control types which letter is not known."
+    verification: "hypothesis"
+  serial_report:
+    note: "Possibly the controller also has a private serial service. The BluezIME driver accepts a report of type 0x1c for SteelSeries: a list of the buttons that are pressed now. Nobody has shown that a Free sends it. See the zeemote-js1 spec."
+    verification: "hypothesis"
+
+evidence:
+  manual: "The vendor's guide gives the modes, the name, the code, the lights and the iOS keys."
+  software: "Android's key map Vendor_1038_Product_1412 gives the host events."
+  open_questions: "The raw reports, the letters of Arcade Mode, and if there is a serial service."
+
+remaining_unknowns:
+  - "The HID report layout."
+  - "The letters that each control types in Arcade Mode."
+  - "Whether there is an RFCOMM service."
+  - "How to clear the pairing."
+
+helpful_urls:
+  - {title: "SteelSeries Free user guide", url: "https://downloads.steelseriescdn.com/drivers/userguides/steelseries-free-controller-user-guide_en_win-xp-win-vista-win-7_3264-bit.pdf", kind: "manual", description: "SteelSeries Free. Modes, pairing, lights and charging."}
+  - {title: "Android key map for the controller", url: "https://github.com/aosp-mirror/platform_frameworks_base/blob/f9c2ada62f328fac9747983185463e4e67ef4f6b/data/keyboards/Vendor_1038_Product_1412.kl", kind: "implementation", description: "Button and axis numbers on Android."}

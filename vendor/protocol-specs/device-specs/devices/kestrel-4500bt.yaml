@@ -1,0 +1,265 @@
+# Kestrel 4000-series Bluetooth weather meters (4500 BT and relatives) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static reading of the serial library in Kestrel Communicator 2.1.1, the maker's Windows program.
+#   - The maker's 4000-series manual and its Bluetooth guide for Windows 8.
+# No meter was used.
+
+device:
+  name: "Kestrel 4500 BT (4000-series Bluetooth)"
+  manufacturer: "Nielsen-Kellerman (Kestrel)"
+  manufacturer_status: "unsupported"
+  aliases: ["Kestrel 4000 BT", "Kestrel 4200 BT", "Kestrel 4250 BT", "Kestrel 4300 BT", "Kestrel 4500 BT"]
+  type: "weather-meter"
+  protocol: "bluetooth_classic"
+  category: "sensor"
+  category_hierarchy: ["measurement", "environmental"]
+  pictogram: "air-quality"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The maker once had a page for a protocol document. It was not available to us."
+  testing:
+    status: untested
+    notes: "From static reading of the maker's Windows software and its manuals. No meter was used."
+  host_compatibility:
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "none_known"
+      verification: "reported"
+      basis: "The maker's guide says that hosts with Bluetooth Low Energy only, such as the iPhone 5s, may not work. iOS has no serial port over Bluetooth Classic."
+  notes: >
+    A hand-held weather meter for wind, temperature, humidity and pressure, with its own
+    data log. The link is a serial port over Bluetooth Classic. Models without Bluetooth
+    use a cable from the maker, and the same Windows program handles both.
+
+    Not for the newer 5-series with LiNK. Those use Bluetooth Low Energy and another
+    protocol.
+
+    The fields depend on the model and the firmware. Keep each answer as text until you
+    have seen one from the meter at hand.
+
+  identification:
+    notes: >
+      The name the meter shows over Bluetooth is not recorded. The manual says each meter
+      has its own ID, shown next to its code. Let the owner pick it from the paired devices,
+      then ask for its identity.
+
+  discovery:
+    none: "The Bluetooth name and class of device are not recorded, and the serial-port UUID alone matches too many things. The owner pairs the meter and picks it."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Pair once. No account."
+    methods:
+      - type: "bt_classic_pairing"
+        name: "Pair with the code on the meter's screen"
+        verified: false
+        basis: "The maker's manual and Bluetooth guide."
+        description: "Each meter has its own code."
+        steps:
+          - action: "In the meter's menu, open Bluetooth and turn it on. Set the range to high if the host is more than a step away."
+            actor: "user"
+          - action: "Open Bluetooth, then Info, and note the four-digit PIN."
+            actor: "user"
+          - action: "Pair in the host's Bluetooth settings with that code."
+            actor: "user"
+          - action: "Open the serial port. On Windows, use the outgoing COM port."
+            actor: "client"
+            expect: "The identify command is answered."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No Bluetooth reset is described."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Pair another host with the same code."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Its own code", "Bluetooth link keys"]
+      issued_to_client: []
+      notes: "No other login."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "legacy_pin"
+    bonding: "required"
+    pin:
+      source: "device_screen"
+      length: 4
+      notes: "Bluetooth, then Info, on the meter. It differs from meter to meter. 1234 and 0000 are not defaults here."
+    enter_pairing_mode:
+      required: true
+      notes: "Turn Bluetooth on in the meter's menu."
+
+bluetooth_classic:
+  dual_mode: "unknown"
+  wake_required: true
+  profiles:
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      role: "control"
+      secure: "unknown"
+      verification: "hypothesis"
+      notes: "Probably the standard serial-port UUID. The manuals only say that Windows gives it a COM port. Look the service up rather than assume a channel."
+  serial:
+    profile_uuid: "00001101-0000-1000-8000-00805f9b34fb"
+    encoding: "ascii_lines"
+    command_terminator: "0d"
+    line_terminator: "0d 0a"
+    prompt: "3e"
+    correlation: "in_order"
+    max_in_flight: 1
+    response_timeout_ms: 3000
+    framing:
+      length_prefix: false
+      checksum: "none"
+      notes: "The meter repeats the command, answers in lines and ends with the prompt >. The data log ends with *** instead."
+    verification: "reported"
+  notes: >
+    Over the cable, the maker's program uses 9600 baud, no flow control, DTR on and RTS off.
+    It does not set the word format, so 8 data bits, no parity and 1 stop bit are its
+    framework's defaults. Over Bluetooth the speed means nothing.
+
+commands:
+  identify:
+    description: "Ask for the model and identity."
+    transport: "rfcomm"
+    value: [0x49, 0x3F]
+    notes: "ASCII I and ?, then CR. The maker's program waits 100 ms after the I and 100 ms after the ?. Send them apart too."
+    response:
+      expected: "unknown"
+      timeout_ms: 3000
+      notes: "LF, then text up to CR LF and the prompt >. The layout of the text is not known. It may hold the meter's own ID: do not publish it."
+    verification: "reported"
+  read_line:
+    description: "Read the present values as one line."
+    transport: "rfcomm"
+    value: [0x4F]
+    notes: "ASCII O, then CR."
+    response:
+      expected: "unknown"
+      timeout_ms: 3000
+      notes: "O, CR LF, one line of text, CR LF, then >. The order of the fields is not known."
+    verification: "reported"
+  read_block:
+    description: "Read the present values as three lines."
+    transport: "rfcomm"
+    value: [0x53]
+    notes: "ASCII S, then CR."
+    response:
+      expected: "unknown"
+      timeout_ms: 3000
+      notes: "S, CR LF, > and a space, then three lines, each ending with CR LF, then >. Probably names, units and values, as in the log, but no answer was seen."
+    verification: "reported"
+  download_log:
+    description: "Download the data log."
+    transport: "rfcomm"
+    value: [0x62]
+    notes: "ASCII b. Send it alone, wait until the meter repeats the b, and then send CR."
+    response:
+      expected: "unknown"
+      timeout_ms: 3000
+      notes: "b, CR LF, > and a space, then lines with commas until a line with ***. Nothing suggests that it clears the log."
+    verification: "reported"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Bluetooth or cable only. The meter has no internet connection."
+  covers: ["present values", "data log"]
+  not_covered: ["settings", "calibration"]
+
+protocol_details:
+  text:
+    missing: "*, --- and --.- mean no value. Never show 0."
+    characters: "The maker's program repairs w/m? to w/m², so the meter's degree and square signs are not plain ASCII. Read bytes as Latin-1 and expect odd characters."
+    log_times: "The program writes times as YYYY-MM-DD HH:MM:SS in its exports. The form on the wire is not known."
+  codes:
+    verification: "reported"
+    notes: "Two-to-four-letter names of the fields. No meter has them all. Units follow the meter's settings."
+    weather:
+      DT: "date and time"
+      WS: "wind speed"
+      TP: "temperature"
+      WC: "wind chill"
+      RH: "relative humidity"
+      HI: "heat index"
+      DP: "dew point"
+      WB: "wet bulb"
+      BP: "barometric pressure"
+      AL: "altitude"
+      DA: "density altitude"
+      AP: "absolute pressure"
+    direction:
+      MG: "magnetic direction"
+      TR: "true direction"
+      VA: "variation"
+      HD: "heading"
+      CW: "crosswind"
+      HW: "headwind"
+    air_flow:
+      AV: "air velocity"
+      AF: "air flow"
+      SH: "shape of the duct"
+      D1: "first dimension"
+      D2: "second dimension"
+      HR: "humidity ratio"
+      MO: "moisture"
+      AD: "air density"
+      RA: "relative air density"
+      rA: "reference altitude"
+      rP: "reference pressure"
+    concrete_and_heat:
+      EV: "evaporation rate"
+      CT: "concrete temperature"
+      GT: "globe temperature"
+      MRT: "mean radiant temperature"
+      NWB: "natural wet bulb"
+      WBGT: "wet-bulb globe temperature"
+      TWL: "not explained; probably thermal work limit"
+      SC: "not explained"
+  log_size: "About 2900 points on the 4500, from the maker's page."
+  not_analysed: "The program can also clear the log and restore defaults. Those commands were not recovered."
+
+evidence:
+  artifacts:
+    - type: "app_analysis"
+      artifact: "Kestrel Communicator 2.1.1 for Windows"
+      sha256: "f23a8ef7c5a87cda0b272c4857c87198bf8d8604fa210135dabe92b1071d9bfa"
+      description: "Commands, waits, prompts, end markers, field codes. Static reading only."
+    - type: "vendor_documentation"
+      artifact: "Kestrel 4000 Series Instruction Manual and the Bluetooth guide for Windows 8"
+      url: "https://kestrelmeters.com/pages/kestrel-downloads-and-manuals"
+      description: "Turning Bluetooth on, its range, the code on the screen, the COM port."
+  open_questions: "One captured answer to each command would settle the field order and the Bluetooth name."
+
+remaining_unknowns:
+  - "The Bluetooth name, class of device and service record."
+  - "The order of fields in each answer, and how it differs between models."
+  - "What TWL and SC stand for."
+  - "Commands that clear the log or change settings."
+  - "Whether the cable and Bluetooth answer alike."
+
+helpful_urls:
+  - title: "Kestrel downloads and manuals"
+    url: "https://kestrelmeters.com/pages/kestrel-downloads-and-manuals"
+    kind: "vendor_support"
+    description: "Communicator 2.1.1 for the 4000 series, with manuals."
+  - title: "Automatic logging"
+    url: "https://kestrelmeters.com/pages/auto-log-kestrel-4000-5000-series"
+    kind: "vendor_support"
+    description: "How many points each model stores."

@@ -1,0 +1,150 @@
+# Holy Stone camera drones — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - HS GPS V5 and HS GPS V1 Android apps, static reading
+#   - zturner1/h120d-protocol, for the Wi-Fi name and port 8088
+
+device:
+  name: "Holy Stone camera drones"
+  manufacturer: "Holy Stone"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: "Read in two Holy Stone apps. Nothing was sent to a device."
+  protocol: "wifi"
+  transport: "rtsp"
+  category: "camera"
+  type: "camera-drone"
+  notes: >-
+    Camera drones with their own Wi-Fi. The phone app shows the picture and sends flight commands over
+    UDP. There are several electronics platforms under one brand. This spec covers how to find the drone
+    and where the picture is. For flight control only the ports and the frame of the messages are known
+    (see remaining_unknowns).
+  openness: {status: "undocumented", reverse_engineered: true}
+  identification:
+    ssid_prefix: "HolyStone"
+    notes: >-
+      The drone is the access point. 192.168.100.1 and 172.16.10.1 are the addresses in the two apps.
+      The name HolyStoneFPV- is known for the HS120D only.
+  companion_apps:
+    - {name: "HS GPS V5", package: "com.hy.hs_fly2", platform: "android"}
+    - name: "HS GPS V1"
+      package: "com.vison.macrochip.sj.hs.gps.v1"
+      platform: "android"
+  discovery:
+    none: "Look for the drone's Wi-Fi name. The drone is then the gateway."
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "none"
+        name: "Join the drone's Wi-Fi"
+        verified: false
+        description: "No account is needed."
+        steps:
+          - action: "Take the propellers off. Turn the drone on and join its Wi-Fi."
+            actor: "user"
+          - {action: "Open the RTSP address of its platform.", actor: "client"}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded in our research. Follow the manual."
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode: {required: false}
+    notes: "Most of these Wi-Fi networks are open."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "The drone makes its own Wi-Fi. No internet is needed."
+
+camera:
+  streams:
+    - name: "HS GPS V5, H.264"
+      transport: "rtsp"
+      url_template: "rtsp://hy_syma:ls155633@{address}:19200/HYSymaH264VideoSMS"
+      default_port: 19200
+      served_by: "device"
+      notes: "The name and password are in the app and the same for all drones."
+    - name: "HS GPS V5, H.265"
+      transport: "rtsp"
+      url_template: "rtsp://hy_syma:ls155633@{address}:19200/HYSymaH265VideoSMS"
+      default_port: 19200
+      served_by: "device"
+      notes: "Same login."
+    - name: "HS GPS V5, other camera"
+      transport: "rtsp"
+      url_template: "rtsp://{address}/encavc0-stream"
+      default_port: 554
+      served_by: "device"
+      notes: "For another camera chip."
+    - name: "HS GPS V1"
+      transport: "rtsp"
+      url_template: "rtsp://{address}:554/livestream/12"
+      default_port: 554
+      served_by: "device"
+      notes: "The app uses 172.16.10.1 here."
+
+protocol_details:
+  v5:
+    address: "192.168.100.1"
+    flight_data: "UDP port 19798, both ways. The phone uses its own port 9961. A compiled library packs the fields; we did not read it."
+    second_port: "UDP 19799, both ways, same port on the phone. Messages from the app here start with aa."
+  v1:
+    address: "172.16.10.1"
+    messages: "UDP 8080 and TCP 8888. The app sends to the gateway of the Wi-Fi network."
+    files: "FTP"
+    family_a:
+      verification: "reported"
+      frame: "5a 5f, number of payload bytes, type, payload, check byte. The check is the XOR of all bytes from the third to the last payload byte."
+      type_00: "Battery of the drone, then of the controller. With four bytes, each is two bytes, low byte first, in 1/100 V. With fewer, each is one byte on another scale."
+      type_01: "Position: longitude, then latitude, each a signed 4-byte number, low byte first, divided by 10000000. Then one byte of GPS state, two bytes of heading with the high byte first, and two bytes of tilt."
+    family_b:
+      verification: "reported"
+      frame: "Start byte, type, number of payload bytes, payload, check byte. In messages from the app the check is the XOR of all bytes after the start byte. The start byte is 68 from the app and 58 from the drone."
+      types_from_drone: "83 circle, 84 waypoints, 8a settings, 8b state, 8c GPS. A compiled library unpacks the fields; we did not read it."
+  hs120d: "UDP 8088 for camera commands. See h120d-protocol."
+  flight: >-
+    Flight control runs over the UDP ports listed above. A compiled library packs the bits and we did
+    not read it. A drone can hurt people; treat any flight message as advanced. See remaining_unknowns.
+
+evidence:
+  artifacts:
+    - type: "apk"
+      artifact: "com.hy.hs_fly2"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. Not redistributed."
+    - type: "apk"
+      artifact: "com.vison.macrochip.sj.hs.gps.v1"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. Not redistributed."
+  open_questions: ["Which model uses which platform?"]
+
+remaining_unknowns: ["Telemetry fields, except the position in one family.", "Flight-control bits (only the ports and the frame are known).", "Wi-Fi names of most models."]
+
+helpful_urls:
+  - title: "zturner1/h120d-protocol"
+    url: "https://github.com/zturner1/h120d-protocol"
+    kind: "protocol_writeup"
+    description: "Protocol of the HS120D, from the vendor app and captures."
+  - title: "yuiseki/re-hs156"
+    url: "https://github.com/yuiseki/re-hs156"
+    kind: "protocol_writeup"
+    description: "GPS data and photos of the HS156."
+  - title: "Holy Stone manuals"
+    url: "https://www.holystone.com/en/supports/Drivers.html"
+    kind: "vendor_support"
+    description: "Manuals for each model."

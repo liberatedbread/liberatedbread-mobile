@@ -1,0 +1,160 @@
+# Sena smart cycling helmets (BLE) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static analysis of the vendor Sena app's BLE layer (the vendor GATT service UUIDs and the
+#     Airoha and SPP references).
+# Nothing here was run on a Sena device by this project.
+
+device:
+  name: "Sena smart cycling helmets"
+  manufacturer: "Sena Technologies"
+  manufacturer_status: "active"
+  aliases: ["Sena R1", "Sena R2", "Sena R2 EVO", "Sena C1", "Sena M1", "Sena X1"]
+  protocol: "ble"
+  integration: "identify_only"
+  category: "wearable"
+  type: "helmet-intercom"
+  companion_apps:
+    - name: "Sena Cycling"
+      package: "com.sena.cyclingutilplus"
+      role: "primary"
+      platform: "android"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: >
+      Sena's configuration protocol is undocumented. Audio uses classic Bluetooth (hands-free/A2DP)
+      and an Airoha chipset; the app configures the unit over a vendor BLE service. The
+      services and the outer shape of the messages are known, not what the messages say.
+  testing:
+    status: untested
+    notes: "Vendor service UUIDs read from the app. No device used."
+  notes: >
+    Identifies a Sena headset that is waiting for the app. Identify-only. Some services with
+    Sena numbers are served by the phone, not by the headset; see client_hosted_services.
+  identification:
+    service_uuids:
+      - "5052494d-2dab-0341-6972-53454e41424c"
+    manufacturer_data:
+      company_id: 2400
+      company_id_hex: "0x0960"
+      description: "The app reads the product number and the end of the serial number from it. See protocol_details.advertisement."
+    notes: >
+      The app scans for this service to find a headset it is not yet connected to. After
+      connecting, the service is a different one; see protocol_details. The app is built from the
+      maker's motorcycle app, so the same service probably also finds motorcycle headsets, and
+      which helmets have it is not known. Older helmets may use Bluetooth Classic only.
+  discovery:
+    none: "Standard BLE scanning; match on the advertised service above."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Paired/added with the vendor app; this spec recognises the device and does not reimplement setup."
+    methods:
+      - type: "ble_provisioning"
+        name: "Vendor app"
+        role: "primary"
+        verified: false
+        basis: "Sena R2 guide, sections 3.1 and 4.1. Other models differ."
+        description: "Configured over Bluetooth with the vendor app; the messages were not decoded."
+        steps:
+          - action: "With the helmet on, hold the centre button and the plus button for 1 second. From off, hold them for 5 seconds."
+            actor: "user"
+          - action: "Choose R2 in the list of Bluetooth devices on the phone. If asked for a PIN, enter 0000."
+            actor: "user"
+          - action: "Open the Sena Cycling app."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Erases all settings. The helmet then starts in phone pairing mode."
+      procedures:
+        - name: "Configuration menu, Sena R2"
+          verified: false
+          basis: "Sena R2 guide, section 12.2. Which buttons to use is shown there as pictures, so follow the guide."
+          steps:
+            - action: "Hold for 15 seconds, until the helmet says Configuration menu."
+              actor: "user"
+            - action: "Tap twice. It says Factory Reset."
+              actor: "user"
+            - action: "Tap once to confirm. It says Headset reset, good-bye."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Not recorded; reconnect or re-add with the app."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "unknown"
+    pin: {source: "fixed_default", value: "0000", notes: "For Bluetooth Classic, if the phone asks."}
+    notes: "This is the phone pairing in the R2 guide. Whether the Bluetooth LE link also pairs is not known."
+    enter_pairing_mode:
+      required: true
+      window_seconds: 180
+      notes: "On the R2, hold the centre and plus buttons for 1 second when on, or 5 seconds when off. It also pairs by itself when first turned on."
+protocol_details:
+  services:
+    verification: "reported"
+    advertised: "5052494d-2dab-0341-6972-53454e41424c. A test mode of the app looks for ...41424d."
+    after_connecting: "5052494d-2dab-0341-6972-6f6861424c45, from the audio chip maker and shared with other brands"
+    from_headset: "43484152-2dab-3141-6972-6f6861424c45, notifications"
+    to_headset: "43484152-2dab-3241-6972-6f6861424c45, written by the app"
+    mtu: 512
+    wifi_accessory: "The app scans for 4dab8e36-a7d9-f102-a9b7-c2f8a7d1e0b9 when a Wi-Fi name must be set and ...e0ba otherwise. Probably for a Wi-Fi charger or adapter, not a helmet."
+    classic: "Serial port over Bluetooth Classic"
+  advertisement:
+    verification: "reported"
+    manufacturer_data: "Company number 2400, then 8 to 10 bytes: product number (2 bytes, low byte first), then the last 6 characters of the serial number."
+    other_layout: "One product type sends 3 bytes of its address (reversed) first. Its product number is then at byte 3 and the serial number at byte 5."
+  message:
+    verification: "reported"
+    layout: "ff, version, flags, payload length, 2 more bytes, payload. The whole message is the payload length plus 6."
+    notes: "What the messages mean was not decoded."
+
+client_hosted_services:
+  - uuid: "27aec9b2-658c-4170-3382-000000000001"
+    name: "Sending to the headset (on the phone)"
+    requirement: "unknown"
+    link: "device_connects"
+    characteristics:
+      - uuid: "27aec9b2-658c-4170-3382-000000000101"
+        name: "To the headset"
+        properties: ["write"]
+        notes: "The app declares it as write, but uses it to send notifications to the headset."
+    verification: "reported"
+    notes: >
+      The phone advertises 27aec9b2-658c-4170-3382- followed by the headset's own address, so the
+      headset can find it and connect.
+  - uuid: "27aec9b2-658c-4170-3382-000000000002"
+    name: "Receiving from the headset (on the phone)"
+    requirement: "unknown"
+    link: "device_connects"
+    characteristics:
+      - uuid: "27aec9b2-658c-4170-3382-000000000102"
+        name: "From the headset"
+        properties: ["notify"]
+        notes: "The app declares it as notify, but receives the headset's writes here."
+    verification: "reported"
+
+helpful_urls:
+  - title: "Sena support"
+    url: "https://www.sena.com/support/"
+    kind: "vendor_support"
+    description: "Sena support — vendor page for this product."
+  - title: "Sena R2 guide"
+    url: "https://firmware.sena.com/senabluetoothmanager/UsersGuide_R2_1.1.1_en_240524.pdf"
+    kind: "manual"
+    description: "Pairing and factory reset of the R2 helmet."

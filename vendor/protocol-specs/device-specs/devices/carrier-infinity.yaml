@@ -1,0 +1,377 @@
+# Carrier Infinity / Bryant Evolution - the ABCD bus, the SAM and the old HTTP path
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: the Infinitude wiki and code, InfinitESP, Carrier's release notes and
+# manuals, and static reading of the vendor app for the cloud. No system was used.
+
+device:
+  name: "Carrier Infinity / Bryant Evolution System Control"
+  manufacturer: "Carrier"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not run against a system by this project. Everything local comes from
+      two related community projects. Their register list was built from live
+      systems, and many entries were seen on one model only.
+  protocol: "uart"
+  category: "climate"
+  type: "hvac-system-control"
+  aliases: ["Carrier Infinity Touch", "Bryant Evolution Connex", "Ion System Control", "CarBus", "ABCD bus", "SYSTXCCITC01", "SYSTXBBECC01"]
+  notes: >
+    The wall control, furnace, outdoor unit, zone dampers and add-ons share one
+    RS-485 bus on four terminals marked A, B, C and D. There are three local
+    ways in. Listen on the bus, and optionally write to it. Use Carrier's own
+    SAM module, which takes text commands on a serial port. Or, on old
+    firmware only, be the HTTP proxy between the wall control and the cloud.
+  safety_advisory:
+    severity: "danger"
+    summary: "This bus runs the heating and cooling. Terminal D carries 24 V AC."
+    detail: >
+      Never connect D to an adapter. Listen first. A write that hides a real
+      device, or that leaves the system without its zone controller, can stop
+      heating in winter or run equipment outside its limits. Two devices must
+      never use the same address.
+    acknowledge_required: true
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/nebulous/infinitude"
+    notes: "Carrier documents the SAM text commands for installers (SAM01-04XA). The bus is not documented."
+  variants:
+    - {model: "Series A (Infinity Touch)", notes: "SYSTXCCITC01, ITW01, ITN01. Firmware 12 and 14. The HTTP proxy works up to 14.02."}
+    - {model: "Series B", notes: "SYSTXCCITC01-B and related. Firmware 4. The HTTP proxy works up to 4.05 and not on 4.79."}
+    - {model: "Series C", notes: "SYSTXCCITC01-C, SYSTXCCWIC01-C. Firmware 2. No report of the HTTP proxy."}
+    - {model: "Bryant Evolution Connex", notes: "SYSTXBBECC01. The same system."}
+    - {model: "SAM", notes: "SYSTXCCSAM01, SYSTXCCRCT01, SYSTXNNRCT01, SYSTXCCRWF01. RS-232 module."}
+  discovery:
+    none: "A wired bus. Listen at 38400 baud: the thermostat broadcasts the time to address F1F1 about once a minute."
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Needs an RS-485 adapter, or a SAM and a serial cable."
+    methods:
+      - type: "wired"
+        name: "RS-485 adapter"
+        role: "primary"
+        verified: false
+        description: "From the community wiki."
+        steps:
+          - action: "Turn the system off. Connect A to D+, B to D- and C to ground. Leave D alone."
+            actor: "user"
+          - action: "Listen at 38400 baud, 8N1, and check the CRC."
+            actor: "client"
+            expect: "Frames from address 20 at least once a minute."
+      - type: "wired"
+        name: "SAM module"
+        role: "variant"
+        verified: false
+        description: "Carrier's own module. Connect it with a straight DB-9 cable, 9600 baud, 8N1."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Nothing on the bus to clear: a listener stores nothing in the equipment."
+      description: "Not relevant to the bus."
+    rejoin:
+      requires_factory_reset: false
+      notes: "The bus has no network to join again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "The bus has no password."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "The bus and the SAM port have no password."
+
+local_access:
+  status: "bridge_hardware"
+  notes: "An RS-485 adapter, an ESP32 with an RS-485 chip, or a SAM. Current wall controls offer nothing on Wi-Fi."
+
+cloud:
+  required: false
+  vendor_service: "Carrier, Bryant and Ion app services"
+  failure_mode: "The phone app stops. The wall control keeps running the system."
+  notes: "Current firmware and the app use a cloud service. It is not described here."
+
+bus:
+  link:
+    type: "uart"
+    baud: 38400
+    framing: "8N1"
+    logic_level: "RS-485"
+    wiring:
+      - {signal: "D+ (A)", wire_colour: "green", connector: "ABCD terminals"}
+      - {signal: "D- (B)", wire_colour: "yellow", connector: "ABCD terminals"}
+      - {signal: "Common (C)", wire_colour: "white", connector: "ABCD terminals", notes: "Also the 24 V AC neutral."}
+      - {signal: "24 V AC (D)", wire_colour: "red", connector: "ABCD terminals", notes: "Never connect this to an adapter."}
+    verification: "reported"
+  style: "request_response"
+  checksum:
+    algorithm: "crc16"
+    scope: "Header and data. Sent low byte first."
+    notes: "CRC-16/ARC: start 0, reflected polynomial 0xA001, no final change."
+  messages:
+    - name: "read_register"
+      description: "Ask a device for one register. Anything on the bus may ask, but the thermostat and the SAM are the only ones that normally do. The answer has function 06 and holds 00, table, row and then the register. Function 15 refuses: 04 no such register, 0a not allowed."
+      verification: "reported"
+      direction: "to_device"
+      request: "?? 01 ?? 01 03 00 00 0b 00 ?? ?? ?? ??"
+    - name: "write_register"
+      description: "Write one register. The data and the CRC follow the table and row. Answer: function 06 with one zero byte."
+      verification: "reported"
+      direction: "to_device"
+      request: "?? 01 ?? 01 ?? 00 00 0c 00 ?? ??"
+      advanced: true
+      advanced_reason: "Writes to the system that heats and cools the house. A wrong value can stop heating or make two controllers fight. Write the old values back to undo it."
+    - name: "0104_device_info"
+      description: "Any device. 120 bytes of text."
+      verification: "reported"
+      direction: "from_device"
+      fields:
+        - {offset: 0, name: "device (24)"}
+        - {offset: 24, name: "location (24)"}
+        - {offset: 48, name: "software (16)"}
+        - {offset: 64, name: "model (20)"}
+        - {offset: 84, name: "reference (12)"}
+        - {offset: 96, name: "serial (24), do not log"}
+    - name: "0202_time"
+      description: "Broadcast by the thermostat about once a minute."
+      verification: "reported"
+      direction: "from_device"
+      fields:
+        - {offset: 0, name: "hour"}
+        - {offset: 1, name: "minute"}
+        - {offset: 2, name: "second"}
+    - name: "0203_date"
+      description: "Broadcast by the thermostat."
+      verification: "reported"
+      direction: "from_device"
+      fields:
+        - {offset: 0, name: "day"}
+        - {offset: 1, name: "month"}
+        - {offset: 2, name: "year since 2000"}
+    - name: "0302_outdoor_temperatures"
+      description: "Variable-speed outdoor unit (52). Each is uint16 big-endian, in sixteenths of a degree F, whatever the display unit."
+      verification: "reported"
+      direction: "from_device"
+      fields:
+        - {offset: 2, name: "outdoor air"}
+        - {offset: 6, name: "outdoor coil"}
+        - {offset: 10, name: "suction"}
+        - {offset: 14, name: "superheat"}
+        - {offset: 18, name: "not known"}
+        - {offset: 22, name: "discharge"}
+    - name: "0303_suction_pressure"
+      description: "Variable-speed outdoor unit. uint16 big-endian, in sixteenths of a psi."
+      verification: "reported"
+      direction: "from_device"
+      fields:
+        - {offset: 2, name: "suction pressure"}
+    - name: "0306_blower"
+      description: "Indoor unit (40 to 42). uint16 big-endian."
+      verification: "reported"
+      direction: "from_device"
+      fields:
+        - {offset: 1, name: "blower speed, rpm"}
+        - {offset: 3, name: "airflow, CFM"}
+    - name: "0308_set_dampers"
+      description: "Zone controller. One byte for each of 8 zones. It ignores the four zones it does not have."
+      verification: "reported"
+      direction: "to_device"
+      fields:
+        - {offset: 0, name: "damper position, 8 zones"}
+      advanced: true
+      advanced_reason: "Writes to the system that heats and cools the house. A wrong value can stop heating or make two controllers fight. Write the old values back to undo it."
+    - name: "0316_indoor_state"
+      description: "Indoor unit. State 0 no heat, 1 low, 2 medium, 3 high."
+      verification: "reported"
+      direction: "from_device"
+      fields:
+        - {offset: 0, name: "state"}
+        - {offset: 4, name: "airflow, CFM, uint16 big-endian"}
+        - {offset: 7, name: "static pressure, uint16 big-endian, divided by 65536 for inches of water"}
+    - name: "0319_read_dampers"
+      description: "Zone controller. ff means no such zone."
+      verification: "reported"
+      direction: "from_device"
+      fields:
+        - {offset: 0, name: "damper position, 8 zones"}
+    - name: "0402_gas_valve"
+      description: "Seen on a 987M furnace. It does not go to 0 when the valve closes. Use the state in 0316."
+      verification: "reported"
+      direction: "from_device"
+      fields:
+        - {offset: 31, name: "gas valve, percent, 40 to 100"}
+    - name: "0604_compressor"
+      description: "Outdoor unit. Two sources disagree on the place of the speed: bytes 2 and 3 on a cooling-only unit, the first pair on a heat pump."
+      verification: "hypothesis"
+      direction: "from_device"
+      fields:
+        - {offset: 2, name: "compressor speed, rpm, uint16 big-endian"}
+    - name: "3e01_coil_temperatures"
+      description: "Some heat pumps (50). uint16 big-endian, sixteenths of a degree F."
+      verification: "reported"
+      direction: "from_device"
+      fields:
+        - {offset: 0, name: "outdoor air"}
+        - {offset: 2, name: "outdoor coil"}
+    - name: "3e02_stage"
+      description: "Some outdoor units. Shift right by one bit for the stage."
+      verification: "reported"
+      direction: "from_device"
+      fields:
+        - {offset: 0, name: "stage x 2"}
+    - name: "3b02_system_state"
+      description: "Thermostat and SAM. 29 bytes. Temperatures are whole degrees in the display unit."
+      verification: "reported"
+      direction: "bidirectional"
+      fields:
+        - {offset: 0, name: "zones that exist, one bit each"}
+        - {offset: 1, name: "0 Fahrenheit, 1 Celsius"}
+        - {offset: 3, name: "temperature, 8 zones"}
+        - {offset: 11, name: "humidity %, 8 zones"}
+        - {offset: 20, name: "outdoor temperature"}
+        - {offset: 21, name: "unoccupied zones, one bit each"}
+        - {offset: 22, name: "mode: 0 heat, 1 cool, 2 auto, 3 electric, 4 heat pump only, 5 off; the high bits hold the running stage"}
+        - {offset: 23, name: "schedule period"}
+        - {offset: 25, name: "day, Sunday 0"}
+        - {offset: 26, name: "minutes since midnight, uint16 big-endian"}
+        - {offset: 28, name: "zone on the display"}
+    - name: "3b03_zones"
+      description: "Thermostat and SAM. 150 bytes. On a write, bytes 0 to 2 say which zones and fields count. Everything else is ignored and may be rubbish."
+      verification: "reported"
+      direction: "bidirectional"
+      fields:
+        - {offset: 0, name: "zone bits"}
+        - {offset: 1, name: "field bits, uint16: 1 fan, 2 hold, 4 heat, 8 cool, 10 humidity, 20 fan auto setting, 40 override, 80 override time, 100 name (hex)"}
+        - {offset: 3, name: "fan, 8 zones: 0 auto, 1 low, 2 medium, 3 high"}
+        - {offset: 11, name: "permanent hold, one bit each"}
+        - {offset: 12, name: "heat set point, 8 zones"}
+        - {offset: 20, name: "cool set point, 8 zones"}
+        - {offset: 28, name: "humidity target %, 8 zones"}
+        - {offset: 36, name: "fan auto setting"}
+        - {offset: 37, name: "timed hold, one bit each"}
+        - {offset: 38, name: "minutes left, 8 x uint16 big-endian"}
+        - {offset: 54, name: "names, 8 x 12 characters"}
+      advanced: true
+      advanced_reason: "Writes to the system that heats and cools the house. A wrong value can stop heating or make two controllers fight. Write the old values back to undo it."
+    - name: "3b04_vacation"
+      description: "Thermostat and SAM. 11 bytes. Bytes 0 to 2 are the same flags as in 3b03. Offsets here count from byte 3."
+      verification: "hypothesis"
+      direction: "bidirectional"
+      fields:
+        - {offset: 3, name: "vacation on"}
+        - {offset: 4, name: "days times 7, uint16"}
+        - {offset: 6, name: "lowest temperature"}
+        - {offset: 7, name: "highest temperature"}
+        - {offset: 8, name: "lowest humidity"}
+        - {offset: 9, name: "highest humidity"}
+        - {offset: 10, name: "fan"}
+      advanced: true
+      advanced_reason: "Writes to the system that heats and cools the house. A wrong value can stop heating or make two controllers fight. Write the old values back to undo it."
+    - name: "3b05_accessories"
+      description: "Thermostat and SAM. 11 bytes: life left of filter, UV lamp and humidifier pad, in percent. Exact places not copied."
+      verification: "hypothesis"
+      direction: "from_device"
+
+protocol_details:
+  frame:
+    verification: "reported"
+    layout: "Destination, its bus, source, its bus, data length, two zero bytes, function, data (0 to 255 bytes), CRC (2). Both bus bytes are 01 in homes."
+    functions: {"02": "ACK, rare", "06": "ACK or answer", "0b": "read", "0c": "write", "10": "rename table", "15": "refused", "1e": "alarm", "22": "read object", "62": "read variable", "63": "force variable", "64": "release variable", "75": "read list"}
+    collisions: "Several devices may start a message. If no answer comes, wait and send again."
+    register_number: "Three bytes: 00, table, row. In an answer it comes before the data. Offsets in bus.messages start after it."
+    test_vectors:
+      - {name: "thermostat reads 0306 from the indoor unit", hex: "400120010300000b000306eddf"}
+      - {name: "answer: 800 rpm, 900 CFM", hex: "200140010d00000600030600032003840000000000ed35"}
+    test_vector_notes: "Made for this spec from the rules above. Not captured."
+  addresses:
+    verification: "reported"
+    "1f": "thermostat while it looks for devices"
+    "20": "thermostat"
+    "21 to 28": "zone sensors"
+    "34": "smart sensor"
+    "40": "furnace or air handler"
+    "42": "fan coil"
+    "50": "outdoor unit"
+    "52": "variable-speed outdoor unit"
+    "60, 61": "zone controllers"
+    "80": "NIM"
+    "92": "SAM"
+    "f1 f1": "everyone"
+  table_directory: "Row 1 of a table describes it: type (2 bytes), name (8 characters), size (uint16 big-endian), number of rows, then size and flags for each row. Flag 1 is readable, 2 is writable."
+  less_certain_registers:
+    verification: "hypothesis"
+    "0304": "Probably line voltage at byte 7."
+    "0307": "Humidifier state at byte 0: 0 off, 1 on. One furnace model."
+    "0608": "Probably demand in percent at byte 4, stage at byte 7 and modulation at byte 8."
+    "060b": "Probably a target temperature in F at byte 5, written by the thermostat."
+    "061f": "Probably six 32-bit big-endian floats from byte 4. Meaning unknown."
+    "3b06": "Dealer name and phone."
+    "3b07 to 3b0d": "Seven daily schedules, 163 bytes each, for older wall controls."
+    "3b0e": "The thermostat writes 01 here on the SAM to confirm a change."
+  acting_as_a_sam:
+    verification: "reported"
+    notes: >
+      InfinitESP answers at address 92 as a SAM. The thermostat then keeps the
+      registers 3b02 to 3b06 up to date in it, and accepts 3b03 writes from it.
+      Do not do this if a real SAM is fitted. Emulating a zone controller at 60
+      is also possible and is riskier: if it stops, the system may stop
+      conditioning the house.
+  sam_serial:
+    verification: "reported"
+    link: "RS-232, 9600 baud, 8N1, female DB-9, straight cable. Lines end CR LF, 64 characters at most. The answer comes within 5 seconds."
+    query: "S<system>[Z<zone>]<name>? for example S1Z1HTSP? gives S1Z1HTSP: 68F"
+    set: "S<system>[Z<zone>]<name>!<value> for example S1Z1HTSP!68 gives S1Z1HTSP: ACK"
+    errors: "NAK CMD wrong command, NAK VAL wrong value, NAK no answer from the bus."
+    zone_names: {RT: "room temperature", RH: "humidity", FAN: "fan", HOLD: "hold", UNOCC: "unoccupied", HTSP: "heat set point", CLSP: "cool set point", RHTG: "humidity target", OVR: "timed hold", OTMR: "time left, HH:MM", NAME: "zone name"}
+    system_names: {MODE: "mode, with the running stage in an answer", OAT: "outdoor temperature", HUMID: "humidifier", DAY: "day", TIME: "time", ZONE: "zone on the display", PER: "schedule period, refused by touch controls", BLIGHT: "backlight"}
+    timed_hold: "S1Z1HTSP!68,01:30 holds 68 for one and a half hours."
+    caution: "MODE and the set points start or stop real equipment."
+  http_proxy:
+    verification: "reported"
+    works_on: "Series A up to firmware 14.02 and Series B up to 4.05. Firmware 4.79 does not use it."
+    how: >
+      Set a proxy server in the wall control's Wi-Fi settings. It then sends
+      plain HTTP with XML bodies to the proxy. GET /Alive and GET /time keep it
+      happy. It posts the whole setup to /systems/<serial> and its state to
+      /systems/<serial>/status. The answer to the status post says whether the
+      server has changes. If it does, the wall control fetches
+      /systems/<serial>/config and applies it.
+    infinitude_api: "Infinitude turns this into a small API: GET or POST /api/config, GET /api/status, /api/<zone>/hold and /api/<zone>/activity/<activity>."
+
+evidence:
+  documentation_review: "Frames, addresses, registers and SAM text are from the Infinitude wiki. Firmware limits combine its compatibility list with Carrier's release notes."
+  open_source_code: "InfinitESP has working code for the frame, the CRC and the SAM role."
+  open_questions: "Registers seen on one model only, and vacation offsets."
+
+remaining_unknowns:
+  - "Most registers of variable-speed outdoor units."
+  - "Which firmware after 4.05 ended the HTTP proxy."
+  - "Exact places in 3b04 and 3b05."
+  - "How the system reacts when a made-up zone controller stops."
+
+helpful_urls:
+  - title: "nebulous/infinitude"
+    url: "https://github.com/nebulous/infinitude"
+    kind: "implementation"
+    description: "HTTP proxy and bus reader. Its wiki holds the register list."
+  - title: "nebulous/infinitesp"
+    url: "https://github.com/nebulous/infinitesp"
+    kind: "implementation"
+    description: "ESP32 version that acts as a SAM."
+  - title: "Series B/C installation manual"
+    url: "https://my.carrier.com/profile/help/download-latest-firmware/bc_infinity_installation_manual.pdf"
+    kind: "manual"
+    description: "For SYSTXCCITC01-B and -C and related controls. Shows the ABCD wiring."
+  - title: "Series B release notes, firmware 4.79"
+    url: "https://my.carrier.com/profile/help/download-latest-firmware/series_B_software_release_notes.pdf"
+    kind: "vendor_support"
+    description: "Firmware history."

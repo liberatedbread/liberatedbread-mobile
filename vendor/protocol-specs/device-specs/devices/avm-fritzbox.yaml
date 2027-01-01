@@ -1,0 +1,481 @@
+# AVM FRITZ!Box and its smart home devices — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Vendor documents: HTTP Session-ID, AHA-HTTP-Interface, Smart Home REST
+#     API 0.9.5 for FRITZ!OS 8.2, TR-064 First Steps and service papers
+#   - Static analysis of MyFRITZ!App 2.29.0 and FRITZ!App Smart Home 1.26.1
+#
+# NEVER COMMIT a real user name, password, SID, AIN, serial or MAC.
+
+device:
+  name: "FRITZ!Box"
+  manufacturer: "AVM (FRITZ! GmbH)"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. The login, both smart home
+      APIs and TR-064 come from the vendor's own published documents. The
+      login examples in those documents are checked by this project's tests.
+  protocol: "wifi"
+  transport: "http"
+  category: "network"
+  type: "router"
+  pictogram: "router"
+  admin_url: "http://{address}/"
+  aliases: ["FRITZ!Box 7590", "FRITZ!Box 7590 AX", "FRITZ!Box 7530 AX", "FRITZ!Smart Gateway", "FRITZ!DECT 200", "FRITZ!DECT 301", "FRITZ!DECT 500", "FRITZ!Smart Energy 200", "FRITZ!Smart Thermo 302"]
+  companion_apps:
+    - name: "FRITZ!App Smart Home"
+      package: "de.avm.android.smarthome"
+      role: "primary"
+      platform: "android"
+    - name: "MyFRITZ!App"
+      package: "de.avm.android.myfritz2"
+      role: "alternative"
+      platform: "android"
+  notes: >
+    The FRITZ!Box is a router and a smart home hub. Its plugs, thermostats,
+    lamps and blinds talk DECT or Zigbee to the box. A phone talks only to the
+    box.
+
+    There are three local interfaces. AHA is the old smart home one, plain web
+    addresses with XML or text answers. REST is the new one, JSON, from
+    FRITZ!OS 8.20. TR-064 covers the router itself.
+
+    The user needs the Smart Home right on the box.
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    notes: "AVM publishes all three interfaces. AHA is frozen since August 2025. AVM points new work at REST."
+
+  identification:
+    default_port: 80
+    default_scheme: "http"
+    ssdp_search_targets: ["urn:schemas-upnp-org:device:fritzbox:1"]
+    tls:
+      self_signed: true
+      verification: "trust_on_first_use"
+      notes: "HTTPS is on a port the owner can change. TR-064 GetSecurityPort gives the TR-064 TLS port, usually 49443."
+    notes: >
+      Names fritz.box and 192.168.178.1 by default. /jason_boxinfo.xml answers
+      without a login and gives the model and version. So does
+      http://<address>:49000/tr64desc.xml. Repeaters and gateways answer at
+      fritz.repeater and fritz.smartgateway.
+  discovery:
+    methods:
+      - type: "ssdp"
+        ssdp:
+          search_targets: ["urn:schemas-upnp-org:device:fritzbox:1"]
+          query_path: "/tr64desc.xml"
+          response_mapping:
+            location:
+              url: "LOCATION"
+              action: "fetch_xml"
+              parse:
+                device_identity:
+                  stable_keys:
+                    - {source: "xml://device/UDN", key: "udn"}
+                  display: {source: "xml://device/friendlyName"}
+        notes: "The apps also search for InternetGatewayDevice. Every router answers that, so check the description."
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Everything is done on the web page. No account."
+    methods:
+      - type: "device_ui"
+        name: "Web page"
+        role: "primary"
+        verified: false
+        description: "Open http://fritz.box and sign in with the password on the label."
+        steps:
+          - action: "Connect by cable or with the Wi-Fi key on the label."
+            actor: "user"
+          - action: "Open http://fritz.box and follow the wizard."
+            actor: "user"
+          - action: "Under System, FRITZ!Box Users, add a user for this client and give it the Smart Home right."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Erases every setting, call list, message and file in the box's own memory. The label password and Wi-Fi key work again."
+      procedures:
+        - name: "Phone keypad"
+          verified: false
+          basis: "FRITZ!Box 7590 AX manual"
+          steps:
+            - action: "On a phone plugged into the box, dial #991*15901590* and wait for the tone."
+              actor: "user"
+              notes: "On a phone with a call button, press it after the code."
+        - name: "Web page"
+          verified: false
+          basis: "FRITZ!Box 7590 AX manual"
+          steps:
+            - action: "On the web page, choose System, Backup, Factory Settings."
+              actor: "user"
+    rejoin:
+      requires_factory_reset: false
+      in_place_supported: true
+      notes: "The box is the router."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["User names and passwords", "Wi-Fi key", "Internet login"]
+      issued_to_client: ["SID, good for 20 minutes after last use"]
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    pin:
+      source: "user_chosen"
+      notes: "A FRITZ!Box user and password. The first password is on the label."
+    exclusivity:
+      single_connection: false
+      single_bond: false
+      notes: "The number of sessions is limited. Keep one SID per box and reuse it."
+    enter_pairing_mode: {required: false}
+    unpair: {supported: true, notes: "Log out, or delete the user on the web page."}
+
+protocol_handler: "fritzbox"
+
+protocol_details:
+  login:
+    steps:
+      - "GET /login_sid.lua?version=2. Read Challenge and BlockTime from the XML."
+      - "If BlockTime is above 0, wait that many seconds."
+      - "Work out the response as below and POST it with the user name."
+      - "SID is 16 hex digits. All zeros means refused. It lasts 20 minutes and each use renews it."
+    pbkdf2:
+      when: "FRITZ!OS 7.24 and later. The challenge starts with 2$."
+      challenge: "2$<iter1>$<salt1 hex>$<iter2>$<salt2 hex>"
+      response: "hash1 = PBKDF2-HMAC-SHA256(password as UTF-8, salt1, iter1). response = salt2 hex + $ + hex of PBKDF2-HMAC-SHA256(hash1, salt2, iter2)."
+      test_vector:
+        challenge: "2$10000$5A1711$2000$5A1722"
+        password: "1example!"
+        response: "5A1722$1798a1672bca7c6463d6b245f82b53703b0f50813401b03e4045a5861e689adb"
+    md5:
+      when: "Older FRITZ!OS, or a request without version=2."
+      response: "challenge + - + lowercase hex MD5 of challenge-password as UTF-16LE. Replace each character above code 255 with a full stop first."
+      test_vector:
+        challenge: "1234567z"
+        password: "äbc"
+        response: "1234567z-9e224a41eeefa284df7bb0f26c2913e2"
+  aha_xml:
+    description: "Parts of the getdevicelistinfos answer. Which parts a device has depends on functionbitmask. Empty means not known."
+    device_attributes: "identifier (the AIN), id, functionbitmask, fwversion, manufacturer, productname"
+    function_bits: {6: "thermostat", 7: "energy meter", 8: "temperature sensor", 9: "plug", 15: "on and off", 16: "level", 17: "colour lamp", 18: "blind", 20: "humidity sensor"}
+    fields:
+      present: "1 when connected. Takes some minutes to turn 0."
+      switch/state: "0 off, 1 on"
+      switch/mode: "auto or manuell"
+      switch/lock: "1 when the API may not switch it"
+      powermeter/power: "mW"
+      powermeter/energy: "Wh"
+      powermeter/voltage: "mV"
+      temperature/celsius: "0.1 degrees C"
+      humidity/rel_humidity: "percent, -9999 when not known"
+      alert/state: "0 or 1. For a blind, bit 0 is an obstacle and bit 1 an overheated motor."
+      simpleonoff/state: "0 or 1"
+      levelcontrol/levelpercentage: "0 to 100"
+      hkr/tist: "Measured, 0.5 degrees C"
+      hkr/tsoll: "Target, 0.5 degrees C. 16 to 56, 254 on, 253 off."
+      hkr/battery: "percent"
+      hkr/windowopenactiv: "1 when it thinks a window is open"
+      hkr/boostactive: "0 or 1"
+      hkr/errorcode: "0 none, 1 cannot adapt, 2 stroke too short or weak battery, 3 valve stuck, 4 preparing, 5 ready to mount, 6 adapting"
+    units: "Lamps, sensors and blinds from other makers show twice: the device and its unit. Send commands to the unit. Its identifier ends in -1 (DECT) or has two more characters (Zigbee)."
+    other_commands: ["getswitchlist", "getswitchpresent", "getswitchname", "gethkrkomfort", "gethkrabsenk", "getbasicdevicestats", "getdeviceinfos", "gettemplatelistinfos", "gettriggerlistinfos", "settriggeractive (active=0 or 1)", "getcolordefaults", "setunmappedcolor", "setlevel (0 to 255)", "sethkrboost (endtimestamp, up to 24 hours ahead, 0 stops)", "sethkrwindowopen (endtimestamp)", "addcolorleveltemplate", "setname", "setmetadata", "startulesubscription", "getsubscriptionstate"]
+  rest:
+    base: "/api/v0"
+    header: "Authorization: AVM-SID <sid>"
+    units_note: "Power is mW, voltage mV, current mA, energy Wh, temperature in whole degrees C with a decimal part, level 0 to 100."
+    paths:
+      /smarthome/overview: "GET"
+      /smarthome/overview/devices: "GET"
+      /smarthome/overview/groups: "GET"
+      /smarthome/overview/units: "GET"
+      "/smarthome/overview/units/{UID}": "GET, PUT. Writable: onOffInterface, levelControlInterface, blindInterface, thermostat and colour interfaces."
+      "/smarthome/overview/templates/{UID}": "GET. POST with {\"triggerEvent\": true} runs it."
+      "/smarthome/overview/triggers/{UID}": "GET, PUT"
+      /smarthome/overview/globals: "GET"
+      "/smarthome/configuration/devices/{UID}": "GET, PUT, DELETE"
+      "/smarthome/configuration/units/{UID}": "GET, PUT"
+      "/smarthome/configuration/groups/{UID}": "GET, PUT, DELETE. POST without the UID."
+      "/smarthome/configuration/templates/{UID}": "GET, PUT, DELETE. POST without the UID."
+      /smarthome/connect/radioBases: "GET"
+      "/smarthome/connect/startSubscription/{serial}": "POST. Opens the box for a new device."
+      "/smarthome/connect/installCode/{serial}": "POST. Zigbee install code."
+    app_only_paths: ["/geofence/zones", "/geofence/registrations"]
+    app_only_note: "Seen in the vendor's app, not in its document."
+  tr064:
+    description_url: "http://<address>:49000/tr64desc.xml"
+    auth: "HTTP digest with a FRITZ!Box user. Too many tries without a login bring HTTP 503."
+    switch_example:
+      service: "urn:dslforum-org:service:X_AVM-DE_Homeauto:1"
+      action: "SetSwitch"
+      arguments: {NewAIN: "the AIN", NewSwitchState: "ON, OFF or TOGGLE"}
+    services: ["DeviceInfo", "DeviceConfig", "LANConfigSecurity", "Time", "UserInterface", "Hosts", "WANCommonInterfaceConfig", "WANIPConnection", "WANPPPConnection", "WLANConfiguration", "X_VoIP", "X_AVM-DE_OnTel", "X_AVM-DE_TAM", "X_AVM-DE_Homeauto", "X_AVM-DE_Dect", "X_AVM-DE_RemoteAccess", "X_AVM-DE_Auth", "X_AVM-DE_HostFilter", "X_AVM-DE_Speedtest", "X_AVM-DE_Storage"]
+    notes: "Read each service's control address and action list from the description. Some changes also ask the person to confirm on the box or a phone."
+
+http_endpoints:
+  - method: "GET"
+    path: "/jason_boxinfo.xml"
+    name: "Box Info"
+    description: "No login. XML with model, version and serial. Do not log the serial."
+  - method: "GET"
+    path: "/login_sid.lua?version=2"
+    name: "Login State"
+    description: "No login. XML: SID, Challenge, BlockTime, Users, Rights."
+
+commands:
+  get_login_state:
+    description: "Ask for a challenge, or check a session. Answers XML."
+    transport: "http"
+    method: "GET"
+    path: "/login_sid.lua?version=2"
+    verification: "reported"
+  login:
+    description: "Send the answer to the challenge. A SID of sixteen zeros means it was refused."
+    transport: "http"
+    method: "POST"
+    path: "/login_sid.lua?version=2"
+    headers: {Content-Type: "application/x-www-form-urlencoded"}
+    body: "username={username}&response={response}"
+    parameters:
+      username: {type: "string", source: "credential:username", description: "A FRITZ!Box user name. See System, FRITZ!Box Users on the web page."}
+      response: {type: "string", required: true, description: "Computed as in protocol_details.login."}
+    notes: "Wait BlockTime seconds before another try."
+    verification: "reported"
+  logout:
+    description: "End the session."
+    transport: "http"
+    method: "POST"
+    path: "/login_sid.lua?version=2"
+    headers: {Content-Type: "application/x-www-form-urlencoded"}
+    body: "logout=1&sid={sid}"
+    parameters:
+      sid: {type: "string", source: "credential:sid", description: "Session id from the login. The person types a FRITZ!Box user name and password."}
+    verification: "reported"
+  get_devices:
+    description: "Every smart home device and group, with its state. Answers XML."
+    transport: "http"
+    method: "GET"
+    path: "/webservices/homeautoswitch.lua?switchcmd=getdevicelistinfos&sid={sid}"
+    parameters:
+      sid: {type: "string", source: "credential:sid", description: "Session id from the login. The person types a FRITZ!Box user name and password."}
+    verification: "reported"
+  switch_on:
+    description: "Turn a smart plug on. Answers 1."
+    transport: "http"
+    method: "GET"
+    path: "/webservices/homeautoswitch.lua?switchcmd=setswitchon&ain={ain}&sid={sid}"
+    parameters:
+      sid: {type: "string", source: "credential:sid", description: "Session id from the login. The person types a FRITZ!Box user name and password."}
+      ain: {type: "string", required: true, description: "The device's identifier from get_devices, such as 087610000434. Keep the space if it has one, as %20."}
+    verification: "reported"
+  switch_off:
+    description: "Turn a smart plug off. Answers 0."
+    transport: "http"
+    method: "GET"
+    path: "/webservices/homeautoswitch.lua?switchcmd=setswitchoff&ain={ain}&sid={sid}"
+    parameters:
+      sid: {type: "string", source: "credential:sid", description: "Session id from the login. The person types a FRITZ!Box user name and password."}
+      ain: {type: "string", required: true, description: "The device's identifier from get_devices, such as 087610000434. Keep the space if it has one, as %20."}
+    verification: "reported"
+  switch_toggle:
+    description: "Flip a smart plug. Answers the new state."
+    transport: "http"
+    method: "GET"
+    path: "/webservices/homeautoswitch.lua?switchcmd=setswitchtoggle&ain={ain}&sid={sid}"
+    parameters:
+      sid: {type: "string", source: "credential:sid", description: "Session id from the login. The person types a FRITZ!Box user name and password."}
+      ain: {type: "string", required: true, description: "The device's identifier from get_devices, such as 087610000434. Keep the space if it has one, as %20."}
+    verification: "reported"
+  get_switch:
+    description: "Plug state: 0, 1 or inval."
+    transport: "http"
+    method: "GET"
+    path: "/webservices/homeautoswitch.lua?switchcmd=getswitchstate&ain={ain}&sid={sid}"
+    parameters:
+      sid: {type: "string", source: "credential:sid", description: "Session id from the login. The person types a FRITZ!Box user name and password."}
+      ain: {type: "string", required: true, description: "The device's identifier from get_devices, such as 087610000434. Keep the space if it has one, as %20."}
+    verification: "reported"
+  get_power:
+    description: "Power now, in mW, or inval. Renewed about every 2 minutes."
+    transport: "http"
+    method: "GET"
+    path: "/webservices/homeautoswitch.lua?switchcmd=getswitchpower&ain={ain}&sid={sid}"
+    parameters:
+      sid: {type: "string", source: "credential:sid", description: "Session id from the login. The person types a FRITZ!Box user name and password."}
+      ain: {type: "string", required: true, description: "The device's identifier from get_devices, such as 087610000434. Keep the space if it has one, as %20."}
+    verification: "reported"
+  get_energy:
+    description: "Energy since the counter was reset, in Wh."
+    transport: "http"
+    method: "GET"
+    path: "/webservices/homeautoswitch.lua?switchcmd=getswitchenergy&ain={ain}&sid={sid}"
+    parameters:
+      sid: {type: "string", source: "credential:sid", description: "Session id from the login. The person types a FRITZ!Box user name and password."}
+      ain: {type: "string", required: true, description: "The device's identifier from get_devices, such as 087610000434. Keep the space if it has one, as %20."}
+    verification: "reported"
+  get_temperature:
+    description: "Temperature in 0.1 degrees C. May be negative. 200 is 20.0."
+    transport: "http"
+    method: "GET"
+    path: "/webservices/homeautoswitch.lua?switchcmd=gettemperature&ain={ain}&sid={sid}"
+    parameters:
+      sid: {type: "string", source: "credential:sid", description: "Session id from the login. The person types a FRITZ!Box user name and password."}
+      ain: {type: "string", required: true, description: "The device's identifier from get_devices, such as 087610000434. Keep the space if it has one, as %20."}
+    verification: "reported"
+  get_thermostat:
+    description: "Thermostat target in 0.5 degree C steps. 254 is on, 253 is off."
+    transport: "http"
+    method: "GET"
+    path: "/webservices/homeautoswitch.lua?switchcmd=gethkrtsoll&ain={ain}&sid={sid}"
+    parameters:
+      sid: {type: "string", source: "credential:sid", description: "Session id from the login. The person types a FRITZ!Box user name and password."}
+      ain: {type: "string", required: true, description: "The device's identifier from get_devices, such as 087610000434. Keep the space if it has one, as %20."}
+    verification: "reported"
+  set_thermostat:
+    description: "Set the thermostat target."
+    advanced: true
+    advanced_reason: "Changes the heating. A high value warms a room with nobody there. Off leaves only frost protection. Recover by sending the old value."
+    transport: "http"
+    method: "GET"
+    path: "/webservices/homeautoswitch.lua?switchcmd=sethkrtsoll&ain={ain}&param={value}&sid={sid}"
+    parameters:
+      sid: {type: "string", source: "credential:sid", description: "Session id from the login. The person types a FRITZ!Box user name and password."}
+      ain: {type: "string", required: true, description: "The device's identifier from get_devices, such as 087610000434. Keep the space if it has one, as %20."}
+      value: {type: "integer", required: true, min: 16, max: 254, description: "Degrees C times 2, from 16 (8 C) to 56 (28 C). 254 is fully on, 253 is off. Nothing between 56 and 253."}
+    verification: "reported"
+  set_on_off:
+    description: "Turn a lamp or other on and off device on or off."
+    transport: "http"
+    method: "GET"
+    path: "/webservices/homeautoswitch.lua?switchcmd=setsimpleonoff&ain={ain}&onoff={value}&sid={sid}"
+    parameters:
+      sid: {type: "string", source: "credential:sid", description: "Session id from the login. The person types a FRITZ!Box user name and password."}
+      ain: {type: "string", required: true, description: "The device's identifier from get_devices, such as 087610000434. Keep the space if it has one, as %20."}
+      value: {type: "integer", required: true, values: {"0": "off", "1": "on"}}
+    verification: "reported"
+  set_level:
+    description: "Brightness of a lamp, or height of a blind, in percent."
+    transport: "http"
+    method: "GET"
+    path: "/webservices/homeautoswitch.lua?switchcmd=setlevelpercentage&ain={ain}&level={value}&sid={sid}"
+    parameters:
+      sid: {type: "string", source: "credential:sid", description: "Session id from the login. The person types a FRITZ!Box user name and password."}
+      ain: {type: "string", required: true, description: "The device's identifier from get_devices, such as 087610000434. Keep the space if it has one, as %20."}
+      value: {type: "integer", required: true, min: 0, max: 100, unit: "%"}
+    notes: "Moves the motor when the device is a blind."
+    verification: "reported"
+  set_color:
+    description: "Colour of a lamp. Use a pair that getcolordefaults lists."
+    transport: "http"
+    method: "GET"
+    path: "/webservices/homeautoswitch.lua?switchcmd=setcolor&ain={ain}&hue={hue}&saturation={saturation}&duration=0&sid={sid}"
+    parameters:
+      sid: {type: "string", source: "credential:sid", description: "Session id from the login. The person types a FRITZ!Box user name and password."}
+      ain: {type: "string", required: true, description: "The device's identifier from get_devices, such as 087610000434. Keep the space if it has one, as %20."}
+      hue: {type: "integer", required: true, min: 0, max: 359}
+      saturation: {type: "integer", required: true, min: 0, max: 255}
+    verification: "reported"
+  set_color_temperature:
+    description: "White tone of a lamp."
+    transport: "http"
+    method: "GET"
+    path: "/webservices/homeautoswitch.lua?switchcmd=setcolortemperature&ain={ain}&temperature={kelvin}&duration=0&sid={sid}"
+    parameters:
+      sid: {type: "string", source: "credential:sid", description: "Session id from the login. The person types a FRITZ!Box user name and password."}
+      ain: {type: "string", required: true, description: "The device's identifier from get_devices, such as 087610000434. Keep the space if it has one, as %20."}
+      kelvin: {type: "integer", required: true, min: 2700, max: 6500, unit: "K"}
+    verification: "reported"
+  move_blind:
+    description: "Open, close or stop a blind."
+    advanced: true
+    advanced_reason: "Starts the blind's motor. Something in the way can be caught. Send stop to halt it."
+    transport: "http"
+    method: "GET"
+    path: "/webservices/homeautoswitch.lua?switchcmd=setblind&ain={ain}&target={target}&sid={sid}"
+    parameters:
+      sid: {type: "string", source: "credential:sid", description: "Session id from the login. The person types a FRITZ!Box user name and password."}
+      ain: {type: "string", required: true, description: "The device's identifier from get_devices, such as 087610000434. Keep the space if it has one, as %20."}
+      target: {type: "string", required: true, values: {open: "open", close: "close", stop: "stop"}}
+    verification: "reported"
+  apply_template:
+    description: "Run a template or scenario saved on the box."
+    transport: "http"
+    method: "GET"
+    path: "/webservices/homeautoswitch.lua?switchcmd=applytemplate&ain={ain}&sid={sid}"
+    parameters:
+      sid: {type: "string", source: "credential:sid", description: "Session id from the login. The person types a FRITZ!Box user name and password."}
+      ain: {type: "string", required: true, description: "The device's identifier from get_devices, such as 087610000434. Keep the space if it has one, as %20."}
+    notes: "ain is the template identifier from gettemplatelistinfos. A template can do anything its owner saved, heating included."
+    verification: "reported"
+  rest_get_overview:
+    description: "Everything in the smart home, as JSON. Needs FRITZ!OS 8.20 or later."
+    transport: "http"
+    method: "GET"
+    path: "/api/v0/smarthome/overview"
+    headers: {Authorization: "AVM-SID {sid}"}
+    parameters:
+      sid: {type: "string", source: "credential:sid", description: "Session id from the login. The person types a FRITZ!Box user name and password."}
+    verification: "reported"
+  rest_set_on_off:
+    description: "Turn one unit on or off. Needs FRITZ!OS 8.20 or later. Answers an empty body."
+    transport: "http"
+    method: "PUT"
+    path: "/api/v0/smarthome/overview/units/{uid}"
+    headers: {Authorization: "AVM-SID {sid}", Content-Type: "application/json"}
+    body: '{"interfaces":{"onOffInterface":{"active":{active}}}}'
+    parameters:
+      sid: {type: "string", source: "credential:sid", description: "Session id from the login. The person types a FRITZ!Box user name and password."}
+      uid: {type: "string", required: true, description: "The unit's UID from rest_get_overview."}
+      active: {type: "boolean", required: true}
+    verification: "reported"
+
+cloud:
+  required: false
+  vendor_service: "MyFRITZ!"
+  failure_mode: "Everything here keeps working. Only push messages and MyFRITZ! remote access stop."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "All smart home control and most router settings, by documented local interfaces."
+  covers: ["Plugs", "Thermostats", "Lamps", "Blinds", "Sensors", "Templates", "Router status"]
+
+helpful_urls:
+  - title: "AVM: interfaces for developers"
+    url: "https://fritz.com/pages/schnittstellen"
+    kind: "vendor_support"
+    description: "For every FRITZ!Box with FRITZ!OS."
+  - title: "AHA-HTTP-Interface (PDF, German)"
+    url: "https://fritz.support/resources/AHA-HTTP-Interface.pdf"
+    kind: "protocol_writeup"
+  - title: "Session-ID login (PDF, German)"
+    url: "https://fritz.support/resources/HTTP_Session-ID_DE.pdf"
+    kind: "protocol_writeup"
+  - title: "Smart Home REST API"
+    url: "https://fritz.support/resources/SmarthomeRestApiFRITZOS82.html"
+    kind: "protocol_writeup"
+  - title: "TR-064 First Steps (PDF)"
+    url: "https://fritz.support/resources/TR-064_First_Steps.pdf"
+    kind: "protocol_writeup"
+  - title: "FRITZ!Box 7590 AX manual (PDF)"
+    url: "https://assets.avm.de/files/docs/fritzbox/fritzbox-7590-ax/fritzbox-7590-ax_man_en_GB.pdf"
+    kind: "manual"
+    description: "FRITZ!Box 7590 AX. The keypad codes are in the last chapters."
+
+evidence:
+  sources:
+    - "AVM documents listed under helpful_urls"
+    - "MyFRITZ!App 2.29.0 and FRITZ!App Smart Home 1.26.1, static analysis"
+  open_questions:
+    - "Which FRITZ!OS version first has the REST API on each model."
+remaining_unknowns:
+  - "The geofence calls."
+  - "How the app picks between AHA and REST."

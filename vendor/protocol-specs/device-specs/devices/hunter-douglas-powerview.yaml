@@ -1,0 +1,357 @@
+# Hunter Douglas PowerView Gen 3 shades (Bluetooth) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - PowerView Android app, static reading
+#   - patman15/hdpv_ble (referenced, not copied)
+
+device:
+  name: "Hunter Douglas PowerView Gen 3 shades (Bluetooth)"
+  manufacturer: "Hunter Douglas"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: >-
+      Read in the PowerView app. An open Home Assistant integration uses the same link. We have not moved
+      a shade.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "motor"
+  type: "window-shade"
+  notes: >-
+    PowerView Generation 3 shades talk Bluetooth directly. Each shade advertises its position, battery
+    and motion, so reading needs no connection. Control goes through one characteristic. Once the shade
+    belongs to a home, commands are encrypted with that home's 16-byte key, which only the PowerView app,
+    the account or the gateway holds. Hubs and gateways have their own spec, hunter-douglas-powerview-hub.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/patman15/hdpv_ble"
+  identification:
+    service_uuids: ["0000fdc1-0000-1000-8000-00805f9b34fb"]
+    notes: >-
+      fdc0 is a remote or scene controller and fdc2 is a gateway. Position and battery are in the manufacturer
+      data. See payload_formats.
+  companion_apps:
+    - {name: "PowerView", package: "com.hunterdouglas.powerview", platform: "android"}
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["0000fdc1-0000-1000-8000-00805f9b34fb"]}
+        notes: "This number is registered to Hunter Douglas."
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        description: "For a shade that has no home key yet, or whose key you know."
+        ble: {pairing_required: false}
+        steps:
+          - action: >-
+              Read the key number in the advertisement. 0 means commands are sent in the clear.
+            actor: "client"
+          - action: >-
+              Connect, subscribe to cafe1001-c0ff-ee01-8000-a110ca7ab1e0 and write a command, encrypted
+              if there is a key.
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded in our research. Follow the manual."
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Home key", "Scenes", "Automations"]
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    enter_pairing_mode: {required: false}
+    notes: >-
+      The home key is the protection. Setting a key on a shade is how the app takes ownership.
+
+services:
+  - uuid: "0000fdc1-0000-1000-8000-00805f9b34fb"
+    name: "Shade control"
+    characteristics:
+      - uuid: "cafe1001-c0ff-ee01-8000-a110ca7ab1e0"
+        name: "Control"
+        properties: ["write", "notify"]
+        role: "command"
+        notes: "See protocol_details.frame and protocol_details.encryption."
+        commands:
+          set_position:
+            description: >-
+              Move the shade. Rail positions run from 0 to 10000 and tilt from 0 to 100. 32768 means leave
+              that part alone.
+            encoding: "bytes"
+            template: [0xf7, 0x01, "{seq}", 0x09, "{position1}", "{position2}", "{position3}", "{tilt}",
+              "{velocity}"]
+            parameters:
+              seq:
+                type: "uint8"
+                min: 0
+                max: 255
+                default: 1
+                notes: "Counts up. The reply repeats it."
+              position1:
+                type: "uint16"
+                default: 32768
+                notes: "Main rail. 10000 is probably fully open."
+              position2: {type: "uint16", default: 32768, notes: "Second rail."}
+              position3: {type: "uint16", default: 32768, notes: "Built-in light, not a rail. See protocol_details.light."}
+              tilt: {type: "uint16", default: 32768, notes: "Vane tilt, 0 to 100. Not 0 to 10000. When position3 is set, it is the fade time in seconds."}
+              velocity: {type: "uint8", default: 0, notes: "The app sends 0 for a plain move, and 50 or 100 in scenes."}
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves the blind. Check that nothing is in the way."
+          stop:
+            description: "Stop moving."
+            encoding: "bytes"
+            template: [0xf7, 0xb8, "{seq}", 0x00]
+            parameters:
+              seq:
+                type: "uint8"
+                min: 0
+                max: 255
+                default: 1
+                notes: "Counts up. The reply repeats it."
+            verification: "reported"
+          identify:
+            description: "Jog the shade so that you can see which one it is."
+            encoding: "bytes"
+            template: [0xf7, 0x11, "{seq}", 0x01, 0x03]
+            parameters:
+              seq:
+                type: "uint8"
+                min: 0
+                max: 255
+                default: 1
+                notes: "Counts up. The reply repeats it."
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves the blind. Check that nothing is in the way."
+            notes: "The last byte is the number of jogs."
+          activate_scene:
+            description: "Run a scene stored in the shade."
+            encoding: "bytes"
+            template: [0xf7, 0xba, "{seq}", 0x02, "{scene}"]
+            parameters:
+              seq:
+                type: "uint8"
+                min: 0
+                max: 255
+                default: 1
+                notes: "Counts up. The reply repeats it."
+              scene: {type: "uint16"}
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves the blind. Check that nothing is in the way."
+          get_power_status:
+            description: "Read the power source and battery."
+            encoding: "bytes"
+            template: [0xff, 0xde, "{seq}", 0x00]
+            parameters:
+              seq:
+                type: "uint8"
+                min: 0
+                max: 255
+                default: 1
+                notes: "Counts up. The reply repeats it."
+            verification: "reported"
+          get_state:
+            description: "Read the state byte."
+            encoding: "bytes"
+            template: [0xff, 0x56, "{seq}", 0x00]
+            parameters:
+              seq:
+                type: "uint8"
+                min: 0
+                max: 255
+                default: 1
+                notes: "Counts up. The reply repeats it."
+            verification: "reported"
+          get_time:
+            description: "Read the clock."
+            encoding: "bytes"
+            template: [0xff, 0x67, "{seq}", 0x00]
+            parameters:
+              seq:
+                type: "uint8"
+                min: 0
+                max: 255
+                default: 1
+                notes: "Counts up. The reply repeats it."
+            verification: "reported"
+          get_firmware:
+            description: "Read the version record."
+            encoding: "bytes"
+            template: [0xf1, 0xdd, "{seq}", 0x01, 0x04]
+            parameters:
+              seq:
+                type: "uint8"
+                min: 0
+                max: 255
+                default: 1
+                notes: "Counts up. The reply repeats it."
+            verification: "reported"
+            notes: >-
+              Group f1 is the first motor and f2 the second. 4 is the version record. The reply data is one byte and three u32 numbers: update count,
+              present version, last version.
+          reboot:
+            description: "Restart the shade."
+            encoding: "bytes"
+            template: [0xf7, 0x86, "{seq}", 0x00]
+            parameters:
+              seq:
+                type: "uint8"
+                min: 0
+                max: 255
+                default: 1
+                notes: "Counts up. The reply repeats it."
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Restarts the motor controller."
+
+entities:
+  - platform: "cover"
+    name: "Shade"
+    command_characteristic: "cafe1001-c0ff-ee01-8000-a110ca7ab1e0"
+    commands: {stop_cover: "stop", set_position: "set_position"}
+    notes: "Works only while the key number is 0, or with the home key."
+
+payload_formats:
+  Advertisement:
+    description: >-
+      Manufacturer data of 9 bytes, offsets after the company number. The company number is not checked
+      by the app.
+    fields:
+      - name: "key_id"
+        offset: 0
+        type: "uint16"
+        description: "0 means no home key. Little-endian."
+      - {name: "model", offset: 2, type: "uint8"}
+      - name: "position1"
+        description: >-
+          Bytes 3 and 4 as a little-endian number. Bits 2 to 11 are the main position in tenths of a percent.
+          Bits 0 and 1 are its motion: 1 or 2 means moving.
+      - name: "position2"
+        description: >-
+          Bytes 4 and 5 as a little-endian number. Bits 6 to 15 are the second position in tenths of a
+          percent. Bits 4 and 5 are its motion.
+      - {name: "light_colour", offset: 6, type: "uint8", description: "Lighted shades: colour temperature is (value / 4 + 10) x 100 kelvin, rounding down."}
+      - {name: "tilt", offset: 7, type: "uint8", description: "Vane tilt, 0 to 100. On a lighted shade it is twice the brightness percent."}
+      - name: "status"
+        offset: 8
+        type: "uint8"
+        description: >-
+          Bit 0 reset mode, bit 1 clock needs setting, bits 3 to 5 power source (0 none, 2 wired, 4 rechargeable,
+          5 charging, 7 charged), bits 6 and 7 battery level 0 to 3.
+  OlderAdvertisement:
+    description: >-
+      5 bytes: key number, then three position bytes. A position byte is a percent. 128 or more
+      is a tilt of the value less 128 instead.
+    fields:
+      - {name: "key_id", offset: 0, type: "uint8"}
+  GatewayAdvertisement:
+    description: "Manufacturer data of a gateway (service fdc2)."
+    fields:
+      - name: "home_id"
+        offset: 0
+        type: "uint16"
+        description: "ff ff means no home."
+      - name: "ip_address"
+        offset: 4
+        type: "bytes"
+        length: 4
+        description: "0 when it has none."
+      - name: "flags"
+        offset: 8
+        type: "uint8"
+        description: "Bit 0 Ethernet connected, bit 1 Wi-Fi connected, bit 7 reset mode."
+
+protocol_details:
+  frame: >-
+    Group, command, sequence number, data length, data. Numbers are little-endian.
+  reply: >-
+    Group, command, sequence number, length, error code (0 is good), data from byte 5.
+  encryption: >-
+    AES-128 in counter mode with a counter that starts at zero, over the whole frame, with the home key.
+    Used only when the key number is above 0 and the shade is not in reset mode.
+  light: >-
+    position3 is ((kelvin / 100 - 10) x 128) + brightness percent, for 2200 to 6500 kelvin.
+  states: {0: "start-up", 2: "finish", 5: "normal home use", 6: "shipping", 8: "fault", 9: "reset"}
+  power_status: >-
+    Data of get_power_status: two bytes, then two u16 values, then a flag. The app names them as power
+    source details. Meanings not settled.
+  time: >-
+    Data of get_time: year u16, month, day, hour, minute, second, weekday. Write the same data with group
+    255, command 119.
+  owner_commands:
+    note: "Not offered. They change who owns the shade or how it is set up."
+    set_or_clear_key: [251, 2]
+    read_key: [251, 18]
+    clear_reset_flag: [251, 1]
+    factory_reset: [255, 238]
+    find_limits: [247, 212]
+    change_scenes: [250, 90]
+    change_automations: [250, 170]
+  gateway_bluetooth:
+    note: "Setting up a gateway over Bluetooth. Text values."
+    wifi_service: "cafe9009-c0ff-ee0a-9000-a110ca7ab1e0"
+    ssid: "cafe9009-c0ff-ee0a-9000-a110ca7ab1e1"
+    password: "cafe9009-c0ff-ee0a-9000-a110ca7ab1e2"
+    ip_address: "cafe9009-c0ff-ee0a-9000-a110ca7ab1e3"
+    visible_networks: "cafe9009-c0ff-ee0a-9000-a110ca7ab1e6"
+    country: "cafe9009-c0ff-ee0a-9000-a110ca7ab1ea"
+    country_list: "cafe9009-c0ff-ee0a-9000-a110ca7ab1eb"
+    home_service: "cafe9009-c0ff-ee0b-9000-a110ca7ab1e0"
+    home_name: "cafe9009-c0ff-ee0b-9000-a110ca7ab1e1"
+    identify_service: "cafe9009-c0ff-ee0c-9000-a110ca7ab1e0"
+    identify: "cafe9009-c0ff-ee0c-9000-a110ca7ab1e1"
+  remote: >-
+    Remotes use service fdc0 and characteristic cafe8001-c0ff-ee01-8000-a110ca7ab1e0.
+  firmware_update: >-
+    The app uses the MCUmgr service 8d53dc1d-1db7-4cd3-868b-8a527460aa84. Not described.
+
+evidence:
+  artifacts:
+    - type: "apk"
+      artifact: "com.hunterdouglas.powerview"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. Not redistributed."
+  open_questions: ["Is 10000 open on every shade type?"]
+
+remaining_unknowns: ["How to get the home key without the app or a gateway.", "Meaning of each power status\
+    \ value."]
+
+helpful_urls:
+  - title: "patman15/hdpv_ble"
+    url: "https://github.com/patman15/hdpv_ble"
+    kind: "implementation"
+    description: "Home Assistant integration for the shades over Bluetooth."
+  - title: "sander76/aio-powerview-api"
+    url: "https://github.com/sander76/aio-powerview-api"
+    kind: "implementation"
+    description: "Python client for the hubs and gateways."
+  - title: "jlaur/hdpowerview-doc"
+    url: "https://github.com/jlaur/hdpowerview-doc"
+    kind: "protocol_writeup"
+    description: "Notes on the Generation 2 hub."
+  - title: "Home Assistant: Hunter Douglas PowerView"
+    url: "https://www.home-assistant.io/integrations/hunterdouglas_powerview/"
+    kind: "implementation"
+    description: "Integration for the hubs and gateways."
+  - title: "PowerView Gen 3 gateway guide"
+    url: >-
+      https://assets.hunterdouglas.com/content/dam/hd-catalog-product-docs/motorization/marketing-resources/MOTO_041322_PV%20Gen%203%20Automation%20Gateway%20Guide_Canada.pdf
+    kind: "manual"
+    description: "Guide for the Gen 3 Gateway and Gateway Pro."

@@ -1,0 +1,528 @@
+# Lennox iComfort S30 / E30 and S40 thermostats — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (all public; clean-room — derived facts only):
+#   - PeteRager/lennoxs30api (MIT) at 2d3b7fc: s30api_async.py
+#   - PeteRager/lennoxs30 (MIT) at 3837f85: the Home Assistant integration
+#   - Lennox installation and user guides for the S30, E30 and S40
+#
+# NEVER COMMIT a real LAN address, serial, network name or message log: the
+# messages hold the owner's address.
+
+device:
+  name: "Lennox iComfort S30, E30 and S40 Thermostat"
+  manufacturer: "Lennox Industries"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. Everything comes from one
+      open-source client family, which is in daily use in Home Assistant.
+      There is no second independent source for the local protocol.
+  protocol: "wifi"
+  transport: "https"
+  category: "climate"
+  type: "thermostat"
+  pictogram: "thermostat"
+  notes: >
+    A communicating thermostat and its controller. On an S30 or E30 the
+    controller is the Smart Hub by the furnace. It serves JSON messages over
+    HTTPS on the LAN, with no password.
+
+    A client connects with an id of its own choosing, asks for the data it
+    wants, then reads messages with a long poll. Each message holds only what
+    changed, so keep the last value of everything.
+
+    The S40 needs firmware 04.25.0070 or later. The M30 has no local access.
+    The older iComfort Wi-Fi thermostat is a different product and is not
+    covered.
+  safety_advisory:
+    severity: "caution"
+    summary: "These commands control heating and cooling equipment."
+    detail: >
+      Send only modes the zone says it supports. The equipment parameter and
+      zone test commands are for installers.
+  variants:
+    - model: "iComfort S30"
+    - model: "iComfort E30"
+    - model: "S40"
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/PeteRager/lennoxs30api"
+    license: "MIT"
+    notes: "Lennox publishes no local API."
+
+  identification:
+    default_port: 443
+    default_scheme: "https"
+    tls:
+      self_signed: true
+      verification: "trust_on_first_use"
+      notes: "The client turns checks off. Pinning the certificate on first use is safer."
+    notes: "Nothing on the network is known to name this thermostat. The owner gives its address."
+
+  discovery:
+    none: >
+      No broadcast, mDNS or SSDP announcement is recorded for these
+      thermostats. The open client asks the owner for the IP address.
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      The thermostat joins Wi-Fi on its own screen. A local client then needs
+      only the address. Give the thermostat a fixed address in the router.
+    methods:
+      - type: "device_ui"
+        name: "Join Wi-Fi on the thermostat"
+        verified: false
+        description: "Choose the home Wi-Fi on the thermostat's screen, then connect to its address. No account is needed for local access."
+        steps:
+          - action: "On the thermostat, open the Wi-Fi settings, pick the home network and enter its password."
+            actor: "user"
+          - action: "Note the IP address and reserve it in the router."
+            actor: "user"
+          - action: "POST /Endpoints/<app_id>/Connect, then send the two data requests."
+            actor: "client"
+            expect: "200 or 204, then messages from the long poll."
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: >
+        Reset thermostat returns the thermostat's settings to their defaults.
+        Reset Smart Hub erases the hub's settings and starts the installer
+        setup again. What happens to the Wi-Fi details is not stated.
+      description: >
+        From the S30 installation guide. Both are in the installer menus.
+        Holding the Smart Hub's button for more than five seconds only
+        restarts it. The E30 and S30 guide also has a HomeKit factory reset,
+        which affects HomeKit only.
+      procedures:
+        - name: "Installer menu"
+          verified: false
+          basis: "iComfort S30 installation and setup guide."
+          steps:
+            - action: "Open the installer (dealer) settings and choose Reset thermostat, or Reset Smart Hub."
+              actor: "user"
+              expect: "The hub reset leads back into installer setup, which needs someone who knows the equipment."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Choose another network on the thermostat's screen."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device:
+        - "Wi-Fi details"
+        - "Equipment settings and schedules"
+        - "The owner's name and address"
+      issued_to_client: []
+      notes: "Anyone on the LAN can read and control the thermostat."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    exclusivity:
+      single_connection: false
+      notes: "Each client needs its own id. Two clients with one id steal each other's messages."
+    enter_pairing_mode:
+      required: false
+    notes: "No login on the LAN. The id only names the message queue."
+
+# Wraps every command body below in the message envelope, with the client's own
+# id. See protocol_details.envelope.
+protocol_handler: "lennox_lcc_messages"
+
+http_endpoints:
+  - method: "POST"
+    path: "/Endpoints/{app_id}/Connect"
+    name: "Connect"
+    description: "Start a message queue for this client. Answers 200 or 204. Keep the same app_id across restarts."
+  - method: "POST"
+    path: "/Messages/RequestData"
+    name: "RequestData"
+    description: "Ask for data and for later changes to it. Send the two requests in protocol_details.subscriptions. The data comes through Retrieve."
+    request_body:
+      content_type: "application/json"
+      example: '{"MessageType":"RequestData","SenderID":"example-client","MessageID":"00000000-0000-4000-8000-000000000001","TargetID":"LCC","AdditionalParameters":{"JSONPath":"1;/zones;/schedules;/occupancy;/system"}}'
+  - method: "GET"
+    path: "/Messages/{app_id}/Retrieve?Direction=Oldest-to-Newest&MessageCount=10&StartTime=1&LongPollingTimeout=15"
+    name: "Retrieve"
+    description: "Long poll for messages. 204 or an empty list means nothing new. Each message holds only changed values."
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "messages[].SenderID", type: "string", description: "LCC for the thermostat's own messages."}
+        - {name: "messages[].Data.zones[].id", type: "int", description: "Zone number, from 0."}
+        - {name: "messages[].Data.zones[].status.temperature", type: "number", unit: "F", description: "Measured temperature."}
+        - {name: "messages[].Data.zones[].status.temperatureC", type: "number", unit: "C", description: "Measured temperature."}
+        - {name: "messages[].Data.zones[].status.humidity", type: "number", unit: "%", description: "Measured humidity."}
+        - {name: "messages[].Data.zones[].status.tempOperation", type: "string", description: "What the equipment is doing now: off, heating or cooling."}
+        - {name: "messages[].Data.zones[].status.humOperation", type: "string", description: "Humidifying, dehumidifying or off."}
+        - {name: "messages[].Data.zones[].status.fan", type: "boolean", description: "True while the fan runs."}
+        - {name: "messages[].Data.zones[].status.damper", type: "number", unit: "%", description: "Damper opening."}
+        - {name: "messages[].Data.zones[].status.demand", type: "number", unit: "%", description: "Share of the zone's highest airflow."}
+        - {name: "messages[].Data.zones[].status.period.systemMode", type: "string", description: "Chosen mode."}
+        - {name: "messages[].Data.zones[].status.period.fanMode", type: "string", description: "Chosen fan mode."}
+        - {name: "messages[].Data.zones[].status.period.humidityMode", type: "string", description: "Chosen humidity mode."}
+        - {name: "messages[].Data.zones[].status.period.hsp", type: "int", unit: "F", description: "Heating target. hspC is the same in C."}
+        - {name: "messages[].Data.zones[].status.period.csp", type: "int", unit: "F", description: "Cooling target. cspC is the same in C."}
+        - {name: "messages[].Data.zones[].status.period.sp", type: "int", unit: "F", description: "Target in single-setpoint mode. spC is the same in C."}
+        - {name: "messages[].Data.zones[].status.period.husp", type: "int", unit: "%", description: "Humidify target."}
+        - {name: "messages[].Data.zones[].status.period.desp", type: "int", unit: "%", description: "Dehumidify target."}
+        - {name: "messages[].Data.zones[].config.scheduleId", type: "int", description: "Schedule the zone follows."}
+        - {name: "messages[].Data.zones[].config.minHsp", type: "int", unit: "F", description: "Lowest heating target. maxHsp, minCsp and maxCsp sit beside it."}
+        - {name: "messages[].Data.system.status.outdoorTemperature", type: "number", unit: "F", description: "Outdoor temperature."}
+        - {name: "messages[].Data.occupancy.manualAway", type: "boolean", description: "True while Away is on."}
+        - {name: "messages[].Data.rgw.status.internetStatus", type: "string", description: "Whether the thermostat reaches the internet."}
+        - {name: "messages[].Data.indoorAirQuality", type: "object", description: "S40 with an air sensor: PM2.5, VOC and CO2 with validity flags."}
+        - {name: "messages[].Data.ble.devices", type: "array", description: "S40 room sensors: temperature, humidity, battery, signal, occupancy."}
+  - method: "POST"
+    path: "/Messages/Publish"
+    name: "Publish"
+    description: "Send a command. The answer is JSON with code 1 for success. See protocol_details.envelope."
+  - method: "POST"
+    path: "/Endpoints/{app_id}/Disconnect"
+    name: "Disconnect"
+    description: "End the queue. The client does not send this to an S40."
+
+commands:
+  set_hvac_mode:
+    description: "Set a zone's mode. Put the zone in manual mode first with select_schedule."
+    transport: "http"
+    method: "POST"
+    path: "/Messages/Publish"
+    body: '{"schedules":[{"schedule":{"periods":[{"id":0,"period":{"systemMode":"{mode}"}}]},"id":{schedule_id}}]}'
+    parameters:
+      mode: {type: "string", required: true, enum: ["off", "heat", "cool", "heat and cool", "emergency heat"], description: "Send only a mode the zone reports it supports."}
+      schedule_id: {type: "int", default: 16, description: "16 plus the zone number in manual mode, 24 plus it while Away, 32 plus it for a hold on a schedule."}
+    notes: "The client checks the zone's heating, cooling and emergency-heat options before sending, and warns that an unsupported mode could harm the controller."
+    verification: "reported"
+  set_fan_mode:
+    description: "Set a zone's fan mode."
+    transport: "http"
+    method: "POST"
+    path: "/Messages/Publish"
+    body: '{"schedules":[{"schedule":{"periods":[{"id":0,"period":{"fanMode":"{mode}"}}]},"id":{schedule_id}}]}'
+    parameters:
+      mode: {type: "string", required: true, enum: ["auto", "on", "circulate"], description: "Fan mode."}
+      schedule_id: {type: "int", default: 16, description: "16 plus the zone number in manual mode, 24 plus it while Away, 32 plus it for a hold on a schedule."}
+    verification: "reported"
+  set_humidity_mode:
+    description: "Set a zone's humidity mode."
+    transport: "http"
+    method: "POST"
+    path: "/Messages/Publish"
+    body: '{"schedules":[{"schedule":{"periods":[{"id":0,"period":{"humidityMode":"{mode}"}}]},"id":{schedule_id}}]}'
+    parameters:
+      mode: {type: "string", required: true, enum: ["off", "humidify", "dehumidify", "both"], description: "Send only a mode the zone reports it supports."}
+      schedule_id: {type: "int", default: 16, description: "16 plus the zone number in manual mode, 24 plus it while Away, 32 plus it for a hold on a schedule."}
+    verification: "reported"
+  set_setpoints:
+    description: "Set the heating and cooling targets. Send all four numbers."
+    transport: "http"
+    method: "POST"
+    path: "/Messages/Publish"
+    body: '{"schedules":[{"schedule":{"periods":[{"id":0,"period":{"hsp":{heat_f},"hspC":{heat_c},"csp":{cool_f},"cspC":{cool_c}}}]},"id":{schedule_id}}]}'
+    parameters:
+      heat_f: {type: "int", required: true, unit: "F", description: "Heating target, whole degrees F."}
+      heat_c: {type: "number", required: true, unit: "C", description: "The same heating target in degrees C, to the nearest 0.5."}
+      cool_f: {type: "int", required: true, unit: "F", description: "Cooling target, whole degrees F. At least 3 F above the heating one."}
+      cool_c: {type: "number", required: true, unit: "C", description: "The same cooling target in degrees C, to the nearest 0.5. At least 1.5 C above the heating one."}
+      schedule_id: {type: "int", default: 16, description: "16 plus the zone number in manual mode, 24 plus it while Away, 32 plus it for a hold on a schedule."}
+    notes: "The vendor app always sends all four. Keep inside the zone's minHsp, maxHsp, minCsp and maxCsp."
+    verification: "reported"
+  set_single_setpoint:
+    description: "Set the target when the system is in single-setpoint mode."
+    transport: "http"
+    method: "POST"
+    path: "/Messages/Publish"
+    body: '{"schedules":[{"schedule":{"periods":[{"id":0,"period":{"sp":{target_f},"spC":{target_c}}}]},"id":{schedule_id}}]}'
+    parameters:
+      target_f: {type: "int", required: true, unit: "F", description: "Target, whole degrees F."}
+      target_c: {type: "number", required: true, unit: "C", description: "The same target in degrees C, to the nearest 0.5."}
+      schedule_id: {type: "int", default: 16, description: "16 plus the zone number in manual mode, 24 plus it while Away, 32 plus it for a hold on a schedule."}
+    verification: "reported"
+  set_humidity_setpoints:
+    description: "Set the humidify and dehumidify targets."
+    transport: "http"
+    method: "POST"
+    path: "/Messages/Publish"
+    body: '{"schedules":[{"schedule":{"periods":[{"id":0,"period":{"husp":{humidify},"desp":{dehumidify}}}]},"id":{schedule_id}}]}'
+    parameters:
+      humidify: {type: "int", required: true, unit: "%", description: "Humidify below this. Stay inside the zone's own limits."}
+      dehumidify: {type: "int", required: true, unit: "%", description: "Dehumidify above this. Stay inside the zone's own limits."}
+      schedule_id: {type: "int", default: 16, description: "Always 16 plus the zone number, even when a schedule is running."}
+    verification: "reported"
+  select_schedule:
+    description: "Choose what a zone follows: one of its schedules, or 16 plus the zone number for manual mode."
+    transport: "http"
+    method: "POST"
+    path: "/Messages/Publish"
+    body: '{"zones":[{"config":{"scheduleId":{schedule_id}},"id":{zone}}]}'
+    parameters:
+      schedule_id: {type: "int", default: 16, description: "16 plus the zone number in manual mode, 24 plus it while Away, 32 plus it for a hold on a schedule."}
+      zone: {type: "int", default: 0, description: "Zone number. 0 is the first, or the only one."}
+    verification: "reported"
+  hold_schedule:
+    description: "Start or end a hold on the running schedule. Write the override period first. It ends at the next period."
+    transport: "http"
+    method: "POST"
+    path: "/Messages/Publish"
+    body: '{"zones":[{"config":{"scheduleHold":{"scheduleId":{override_id},"exceptionType":"hold","enabled":{state},"expiresOn":"0","expirationMode":"nextPeriod"}},"id":{zone}}]}'
+    parameters:
+      override_id: {type: "int", default: 32, description: "32 plus the zone number."}
+      state: {type: "boolean", required: true, description: "true or false."}
+      zone: {type: "int", default: 0, description: "Zone number. 0 is the first, or the only one."}
+    verification: "reported"
+  away_on:
+    description: "Turn Away on."
+    transport: "http"
+    method: "POST"
+    path: "/Messages/Publish"
+    body: '{"occupancy":{"manualAway":true}}'
+    verification: "reported"
+  away_off:
+    description: "Turn Away off."
+    transport: "http"
+    method: "POST"
+    path: "/Messages/Publish"
+    body: '{"occupancy":{"manualAway":false}}'
+    verification: "reported"
+  enable_smart_away:
+    description: "Turn the location-based Smart Away feature on or off."
+    transport: "http"
+    method: "POST"
+    path: "/Messages/Publish"
+    body: '{"occupancy":{"smartAway":{"config":{"enabled":{state}}}}}'
+    parameters:
+      state: {type: "boolean", required: true, description: "true or false."}
+    verification: "reported"
+  cancel_smart_away:
+    description: "End a running Smart Away."
+    transport: "http"
+    method: "POST"
+    path: "/Messages/Publish"
+    body: '{"occupancy":{"smartAway":{"config":{"cancel":true}}}}'
+    verification: "reported"
+  set_ventilation_mode:
+    description: "Set the fresh-air ventilator. Only for systems that have one."
+    transport: "http"
+    method: "POST"
+    path: "/Messages/Publish"
+    body: '{"system":{"config":{"ventilationMode":"{mode}"}}}'
+    parameters:
+      mode: {type: "string", required: true, enum: ["on", "off", "installer"], description: "installer follows the installer's setting."}
+    verification: "reported"
+  ventilate_for:
+    description: "Run the ventilator for a set time."
+    transport: "http"
+    method: "POST"
+    path: "/Messages/Publish"
+    body: '{"systemController":{"command":"ventilateNow {seconds}"}}'
+    parameters:
+      seconds: {type: "int", required: true, min: 0, unit: "s", description: "How long. 0 stops it."}
+    verification: "reported"
+  set_allergen_defender:
+    description: "Turn Allergen Defender on or off. It runs the fan to filter the air."
+    transport: "http"
+    method: "POST"
+    path: "/Messages/Publish"
+    body: '{"system":{"config":{"allergenDefender":{state}}}}'
+    parameters:
+      state: {type: "boolean", required: true, description: "true or false."}
+    verification: "reported"
+  set_central_mode:
+    description: "Turn zoning off (true) or on (false). Not for systems with one zone."
+    transport: "http"
+    method: "POST"
+    path: "/Messages/Publish"
+    body: '{"system":{"config":{"centralMode":{state}}}}'
+    parameters:
+      state: {type: "boolean", required: true, description: "true or false."}
+    verification: "reported"
+  set_circulate_time:
+    description: "Set how much of each hour the fan runs in circulate mode."
+    transport: "http"
+    method: "POST"
+    path: "/Messages/Publish"
+    body: '{"system":{"config":{"circulateTime":{percent}}}}'
+    parameters:
+      percent: {type: "int", required: true, min: 15, max: 45, unit: "%", description: "15 is 9 minutes an hour, 45 is 27."}
+    verification: "reported"
+  set_dehumidification_mode:
+    description: "Set how hard the system dehumidifies."
+    transport: "http"
+    method: "POST"
+    path: "/Messages/Publish"
+    body: '{"system":{"config":{"dehumidificationMode":"{mode}"}}}'
+    parameters:
+      mode: {type: "string", required: true, enum: ["medium", "high", "auto"], description: "The thermostat shows these as Normal, Max and Climate IQ."}
+    verification: "reported"
+  set_overcooling:
+    description: "Set how far below the target dehumidifying may cool."
+    transport: "http"
+    method: "POST"
+    path: "/Messages/Publish"
+    body: '{"system":{"config":{"enhancedDehumidificationOvercoolingF":{f},"enhancedDehumidificationOvercoolingC":{c}}}}'
+    parameters:
+      f: {type: "int", required: true, unit: "F", description: "Difference in degrees F. Stay inside the limits the system reports."}
+      c: {type: "number", required: true, unit: "C", description: "The same difference in degrees C."}
+    verification: "reported"
+  set_diagnostic_level:
+    description: "Choose how much equipment data the system reports: 0 none, 1 or 2 more."
+    transport: "http"
+    method: "POST"
+    path: "/Messages/Publish"
+    body: '{"systemControl":{"diagControl":{"level":{level}}}}'
+    parameters:
+      level: {type: "int", required: true, enum: [0, 1, 2], description: "0 is normal."}
+    advanced: true
+    advanced_reason: "Client authors report that levels 1 and 2 can make the controller unstable and restart."
+    verification: "reported"
+  restart_controller:
+    description: "Restart the Smart Hub or S40 controller."
+    transport: "http"
+    method: "POST"
+    path: "/Messages/Publish"
+    body: '{"resetLcc":{"state":"reset"}}'
+    advanced: true
+    advanced_reason: "Heating and cooling stop until the controller is back. The command is spelled reset; the client uses it as a restart, and that it never clears settings is not proven."
+    notes: "The envelope also needs AdditionalParameters /resetLcc."
+    verification: "reported"
+  set_equipment_parameter:
+    description: "Change an installer parameter of one piece of equipment."
+    transport: "http"
+    method: "POST"
+    path: "/Messages/Publish"
+    body: '{"systemControl":{"parameterUpdate":{"et":{equipment_type},"pid":{parameter},"value":"{value}"}}}'
+    parameters:
+      equipment_type: {type: "int", required: true, description: "equipType from the equipments message."}
+      parameter: {type: "int", required: true, description: "pid from the equipments message."}
+      value: {type: "string", required: true, description: "New value, inside the limits that message gives."}
+    advanced: true
+    advanced_reason: "These are installer settings such as airflow and staging. A wrong one can damage equipment or stop it heating."
+    notes: "The envelope also needs AdditionalParameters /systemControl."
+    verification: "reported"
+  zone_test:
+    description: "Force a zone test value."
+    transport: "http"
+    method: "POST"
+    path: "/Messages/Publish"
+    body: '{"systemControl":{"zoneTestControl":{"enable":{state},"parameterNumber":{parameter},"value":"{value}"}}}'
+    parameters:
+      state: {type: "boolean", required: true, description: "true or false."}
+      parameter: {type: "int", required: true, description: "Test parameter number."}
+      value: {type: "string", required: true, description: "Value to force."}
+    advanced: true
+    advanced_reason: "Drives dampers and airflow directly and ignores the thermostat's targets until it is turned off."
+    notes: "The envelope also needs AdditionalParameters /systemControl."
+    verification: "reported"
+
+entities:
+  - platform: "climate"
+    name: "Thermostat"
+    state_command: "Retrieve"
+    state_mapping:
+      current_temperature: "messages[0].Data.zones[0].status.temperature"
+      target_temperature: "messages[0].Data.zones[0].status.period.hsp"
+      hvac_mode: "messages[0].Data.zones[0].status.period.systemMode"
+      fan_mode: "messages[0].Data.zones[0].status.period.fanMode"
+    commands:
+      set_hvac_mode: "set_hvac_mode"
+      set_fan_mode: "set_fan_mode"
+    notes: >
+      First zone, in manual mode, degrees F. Messages are partial, so keep the
+      last value of each field and do not rely on a fixed message position.
+      The targets are not bound: set_setpoints needs four linked numbers.
+  - platform: "sensor"
+    name: "Humidity"
+    device_class: "humidity"
+    unit: "%"
+    state_command: "Retrieve"
+    state_mapping: {value: "messages[0].Data.zones[0].status.humidity"}
+  - platform: "sensor"
+    name: "Outdoor Temperature"
+    device_class: "temperature"
+    unit: "F"
+    state_command: "Retrieve"
+    state_mapping: {value: "messages[0].Data.system.status.outdoorTemperature"}
+  - platform: "switch"
+    name: "Away"
+    state_command: "Retrieve"
+    state_mapping: {is_on: "messages[0].Data.occupancy.manualAway"}
+    commands: {turn_on: "away_on", turn_off: "away_off"}
+
+protocol_details:
+  session:
+    - "Choose an app_id. Keep it for good, and do not share it."
+    - "POST /Endpoints/<app_id>/Connect."
+    - "POST both subscriptions to /Messages/RequestData."
+    - "Repeat the Retrieve long poll. Merge each message into what you hold."
+    - "Send commands to /Messages/Publish at any time."
+    - "POST /Endpoints/<app_id>/Disconnect at the end, except on an S40."
+  envelope:
+    shape: '{"MessageType":"Command","SenderID":"<app_id>","MessageID":"<new GUID>","TargetID":"LCC","Data":<command body>}'
+    additional_parameters: "A few commands also need AdditionalParameters, a path as plain text. Their notes say so."
+    answer: '{"code":1} is success.'
+  subscriptions:
+    first: "1;/systemControl;/systemController;/reminderSensors;/reminders;/alerts/active;/alerts/meta;/bleProvisionDB;/ble;/indoorAirQuality;/fwm;/rgw;/devices;/zones;/equipments;/schedules;/occupancy;/system"
+    second: "1;/automatedTest;/zoneTestControl;/homes;/reminders;/algorithm;/historyReportFileDetails;/interfaces;/logs"
+  schedule_ids:
+    manual: "16 + zone"
+    away: "24 + zone"
+    hold: "32 + zone"
+  choosing_the_schedule: >
+    While Away is on, write to the away schedule. In manual mode write to the
+    manual one. When a zone follows a schedule, write a full override period
+    to 32 + zone (all targets in both units, the three modes and startTime,
+    copied from the running period with your change), then send hold_schedule.
+  deadband: "In two-target modes keep cooling at least 3 F (1.5 C) above heating."
+  controller_identity: "In devices, the entry with deviceType 500: feature 9 is the serial number, feature 11 the software version."
+
+evidence:
+  documentation_review: >
+    The client library and the Home Assistant integration were read, with
+    the Lennox guides. The library has 208 passing tests of its own. Nothing
+    was sent to a thermostat.
+  open_questions: >
+    Whether restart_controller ever clears settings; whether any discovery
+    exists; whether newer firmware still accepts clients without a login.
+  artifacts:
+    - type: "public_implementation"
+      name: "PeteRager/lennoxs30api at 2d3b7fc, version 0.2.26"
+    - type: "public_implementation"
+      name: "PeteRager/lennoxs30 at 3837f85, version 2026.8.0"
+    - type: "vendor_documentation"
+      name: "iComfort S30 installation and setup guide"
+
+remaining_unknowns:
+  - "No way to find the thermostat on the network is known."
+  - "Everything here rests on one client family."
+  - "Whether the M40 and E40, filed with the FCC in 2026, speak this protocol."
+  - "Whether the controller reset message is only a restart."
+  - "The installer parameter numbers. Read them from the equipments message."
+
+helpful_urls:
+  - title: "PeteRager/lennoxs30api"
+    url: "https://github.com/PeteRager/lennoxs30api"
+    description: "The client library this spec is based on."
+  - title: "PeteRager/lennoxs30"
+    url: "https://github.com/PeteRager/lennoxs30"
+    description: "Home Assistant integration, with the model table and known problems."
+  - title: "Lennox E30 and S30 user guide (PDF)"
+    url: "https://www.lennox.com/literature/Lennox_iComfortS30_Homeowner_Manual.pdf"
+    kind: "manual"
+    description: "User guide for the iComfort E30 and S30, with Wi-Fi setup."
+  - title: "iComfort S30 installation and setup guide (PDF)"
+    url: "https://www.support.lennoxicomfort.com/help/images/S30-install.pdf"
+    kind: "manual"
+    description: "Installer guide for the iComfort S30, with the reset options."
+  - title: "Lennox S40 user guide (PDF)"
+    url: "https://www.lennox.com/dA/a49c502e3f/Lennox%20S40%20Smart%20Thermostat%20User%20Guide.pdf"
+    kind: "manual"
+    description: "User guide for the S40, January 2024."

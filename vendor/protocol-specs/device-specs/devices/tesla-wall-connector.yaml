@@ -1,0 +1,483 @@
+# Tesla Wall Connector Gen 3 — read-only local HTTP API, plus the RS485 meter input
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: einarhauks/tesla-wall-connector (MIT) at 1cd34af0 and its test bodies,
+# two other open clients, Home Assistant's integration, Tesla's manuals, and two
+# ESPHome projects that imitate a meter on the RS485 port. Tesla publishes none of
+# the JSON API. Nothing here was run by this project.
+
+device:
+  name: "Tesla Wall Connector Gen 3"
+  manufacturer: "Tesla"
+  manufacturer_status: "active"
+  aliases: ["Tesla Wall Connector 3", "TWC3", "Gen 3 Wall Connector"]
+  type: "ev-charger"
+  category: "energy"
+  protocol: "wifi"
+  transport: "http"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/einarhauks/tesla-wall-connector"
+    license: "MIT"
+  testing:
+    status: untested
+    notes: >
+      From three independent open-source clients that agree on paths and field
+      names, and from Home Assistant's integration. No charger was contacted.
+      The RS485 part comes from two ESPHome projects whose authors ran them on
+      their own chargers.
+  notes: >
+    The charger answers four GET requests on the home network, in JSON, with no
+    sign-in. They only read. No local request that starts, stops or limits
+    charging is known.
+
+    Gen 3 with Wi-Fi only. Gen 2 has no network connection. The Universal Wall
+    Connector was not studied.
+
+    A second local way in is the RS485 port meant for an energy meter. Imitating
+    that meter has been used to steer the charging current. It is described in
+    protocol_details.rs485_meter_input, and it changed with firmware 26.2.
+  companion_apps:
+    - name: "Tesla"
+      package: "com.teslamotors.tesla"
+      platform: "android"
+      role: "primary"
+      notes: "The owner's app. Not needed to read the charger locally."
+    - name: "Tesla One"
+      package: "com.tesla.teslapros"
+      platform: "android"
+      role: "alternative"
+      notes: "For installers. The 2026 manual uses it, with a partner account, for commissioning."
+  security_advisory:
+    severity: "reported"
+    summary: "Anyone on the home network can read the charger, including its serial number, Wi-Fi name and address."
+    detail: "The API has no sign-in and no encryption. Only reading is known to be possible."
+  safety_advisory:
+    severity: "danger"
+    summary: "The RS485 port is inside the charger, next to mains wiring."
+    detail: >
+      Connecting to it is work for an electrician. Never rely on an imitated
+      meter to protect a fuse: some firmware ignores it while a car is charging.
+      The breaker size set at installation must be right without it.
+
+  identification:
+    dhcp_hostnames:
+      - "teslawallconnector_*"   # Home Assistant's matcher; the unit asks as TeslaWallConnector_<6 hex digits>
+    mac_prefixes:
+      - prefix: "DC:44:27"
+        confidence: "low"
+        notes: "Tesla's block, used for cars and Powerwalls too. Home Assistant accepts it only together with the host name."
+      - prefix: "98:ED:5C"
+        confidence: "low"
+        notes: "As above."
+      - prefix: "4C:FC:AA"
+        confidence: "low"
+        notes: "As above."
+    default_port: 80
+    default_scheme: "http"
+    notes: "Confirm a candidate with GET /api/1/version, which returns a part number and a serial number."
+  discovery:
+    none: >
+      The charger is not known to announce itself. Find it by its DHCP host name
+      in the router's list, then read /api/1/version.
+    identity:
+      stable_keys: ["serial_number"]
+      display: "part_number"
+      notes: "Both come from /api/1/version."
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From Tesla's manuals. Two flows exist, and which one a unit offers depends on its firmware."
+    methods:
+      - type: "softap_http"
+        name: "Setup page on the charger's own Wi-Fi"
+        role: "primary"
+        verified: false
+        description: "The flow in the manuals up to 2024. The charger opens its own network for 15 minutes after it is switched on."
+        softap:
+          open_network: false
+          passphrase_source: "Printed on the quick-start guide and the label on the back. Different for every unit."
+          gateway_ip: "192.168.92.1"
+          port: 80
+        steps:
+          - action: "Hold the button on the charging handle for 5 seconds, or switch the breaker off and on, to open the charger's network."
+            actor: "user"
+            expect: "The network stays visible for 15 minutes."
+          - action: "Join it with the name and password from the quick-start guide."
+            actor: "user"
+          - action: "Open http://192.168.92.1 in a browser and choose the home Wi-Fi. Leave the breaker size as the installer set it."
+            actor: "user"
+            expect: "The charger joins the home network. It needs 2.4 GHz and WPA2; open networks are not offered."
+      - type: "cloud_account"
+        name: "Tesla One"
+        role: "alternative"
+        verified: false
+        description: "The flow in the October 2026 manual, for installers with a Tesla Partner Portal account."
+        cloud:
+          provider: "Tesla Partner Portal"
+          local_alternative: "The setup page, where the firmware still serves it."
+        steps:
+          - action: "In Tesla One, scan the QR code on the quick-start guide."
+            actor: "user"
+          - action: "Hold the button on the charging handle for 5 seconds, then follow the app."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No factory reset was found in the manuals."
+      description: "Switching the breaker off and on restarts the charger. The manuals do not say that it clears any setting."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Open the charger's own network again with the 5 second hold and choose the new Wi-Fi."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+        - "Home Wi-Fi name and passphrase"
+      issued_to_client: []
+      notes: "The passphrase is typed into a plain HTTP page on a WPA2 network."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "The four reads take no sign-in. The Wi-Fi password of the setup network does not protect them."
+
+commands:
+  read_vitals:
+    description: "State of the charger and of the running session."
+    transport: "http"
+    method: "GET"
+    path: "/api/1/vitals"
+    returns:
+      - {name: "contactor_closed", type: "boolean"}
+      - {name: "vehicle_connected", type: "boolean"}
+      - {name: "evse_state", type: "integer"}
+    notes: "See payload_formats.Vitals for every field and for two faults in the JSON that a client must tolerate."
+    verification: "reported"
+  read_lifetime:
+    description: "Counters over the life of the charger."
+    transport: "http"
+    method: "GET"
+    path: "/api/1/lifetime"
+    verification: "reported"
+  read_version:
+    description: "Firmware version, part number and serial number."
+    transport: "http"
+    method: "GET"
+    path: "/api/1/version"
+    verification: "reported"
+  read_wifi_status:
+    description: "Wi-Fi connection of the charger."
+    transport: "http"
+    method: "GET"
+    path: "/api/1/wifi_status"
+    verification: "reported"
+
+http_endpoints:
+  - method: "GET"
+    path: "/api/1/vitals"
+    name: "Vitals"
+    description: "Live readings. Fields in payload_formats.Vitals."
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "contactor_closed", type: "boolean"}
+        - {name: "vehicle_connected", type: "boolean"}
+        - {name: "session_s", type: "integer", unit: "s"}
+        - {name: "grid_v", type: "number", unit: "V"}
+        - {name: "grid_hz", type: "number", unit: "Hz"}
+        - {name: "vehicle_current_a", type: "number", unit: "A"}
+        - {name: "session_energy_wh", type: "number", unit: "Wh"}
+        - {name: "evse_state", type: "integer"}
+      example: '{"contactor_closed":false,"vehicle_connected":true,"session_s":0,"grid_v":230.1,"grid_hz":50.003,"vehicle_current_a":0.4,"currentA_a":0.4,"currentB_a":0.3,"currentC_a":0.3,"currentN_a":0.0,"voltageA_v":230.0,"voltageB_v":231.0,"voltageC_v":232.0,"relay_coil_v":11.9,"pcba_temp_c":13.8,"handle_temp_c":9.9,"mcu_temp_c":20.8,"uptime_s":35000,"input_thermopile_uv":-150,"prox_v":0.0,"pilot_high_v":11.9,"pilot_low_v":11.9,"session_energy_wh":22000.5,"config_status":5,"evse_state":1,"current_alerts":[]}'
+  - method: "GET"
+    path: "/api/1/lifetime"
+    name: "Lifetime"
+    description: "Counters. Fields in payload_formats.Lifetime."
+    response_body:
+      content_type: "application/json"
+      example: '{"contactor_cycles":175,"contactor_cycles_loaded":3,"alert_count":1600,"thermal_foldbacks":0,"avg_startup_temp":27.8,"charge_starts":175,"energy_wh":386000,"connector_cycles":23,"uptime_s":1945000,"charging_time_s":183000}'
+  - method: "GET"
+    path: "/api/1/version"
+    name: "Version"
+    description: "Identity and firmware. Fields in payload_formats.Version."
+    response_body:
+      content_type: "application/json"
+      example: '{"firmware_version":"21.29.1+g0000000000000","git_branch":"HEAD","part_number":"1529455-02-D","serial_number":"<serial>","web_service":"<vendor host>"}'
+  - method: "GET"
+    path: "/api/1/wifi_status"
+    name: "Wi-Fi status"
+    description: "Network state. Fields in payload_formats.WifiStatus."
+    response_body:
+      content_type: "application/json"
+      example: '{"wifi_ssid":"VGVzdE5ldHdvcms=","wifi_signal_strength":44,"wifi_rssi":-68,"wifi_snr":18,"wifi_connected":true,"wifi_infra_ip":"192.168.1.50","internet":true,"wifi_mac":"aa:bb:cc:dd:ee:ff"}'
+
+payload_formats:
+  Vitals:
+    description: "Reply to read_vitals, a JSON object. There is no power field; see protocol_details.total_power."
+    fields:
+      - {name: "contactor_closed", description: "Boolean. Power is connected to the car."}
+      - {name: "vehicle_connected", description: "Boolean."}
+      - {name: "session_s", unit: "s", description: "Length of this session."}
+      - {name: "grid_v", unit: "V"}
+      - {name: "grid_hz", unit: "Hz"}
+      - {name: "vehicle_current_a", unit: "A"}
+      - {name: "currentA_a", unit: "A", description: "Phase A. currentB_a and currentC_a are the other phases."}
+      - {name: "currentB_a", unit: "A"}
+      - {name: "currentC_a", unit: "A"}
+      - {name: "currentN_a", unit: "A", description: "Neutral."}
+      - {name: "voltageA_v", unit: "V"}
+      - {name: "voltageB_v", unit: "V"}
+      - {name: "voltageC_v", unit: "V"}
+      - {name: "relay_coil_v", unit: "V", description: "Older firmware only."}
+      - {name: "relay_k1_v", unit: "V", description: "Newer firmware, in place of relay_coil_v."}
+      - {name: "relay_k2_v", unit: "V", description: "Newer firmware."}
+      - {name: "pcba_temp_c", unit: "C", description: "Power board."}
+      - {name: "handle_temp_c", unit: "C", description: "Charging handle."}
+      - {name: "mcu_temp_c", unit: "C", description: "Processor."}
+      - {name: "uptime_s", unit: "s"}
+      - {name: "input_thermopile_uv", unit: "µV", description: "Signed."}
+      - {name: "prox_v", unit: "V", description: "Proximity pin."}
+      - {name: "pilot_high_v", unit: "V", description: "Control pilot, high level."}
+      - {name: "pilot_low_v", unit: "V", description: "Control pilot, low level."}
+      - {name: "session_energy_wh", unit: "Wh", description: "Energy given to the car in this session."}
+      - {name: "config_status", description: "Integer with unknown meaning. 5 in the one sample."}
+      - name: "evse_state"
+        description: "State of the charger. The names are Home Assistant's, not Tesla's. 3 and 5 are not known."
+        values: {0: "booting", 1: "not connected", 2: "connected", 4: "ready", 6: "negotiating", 7: "error", 8: "charging finished", 9: "waiting for the car", 10: "charging (reduced)", 11: "charging"}
+      - {name: "current_alerts", description: "List of alert texts. No list of possible alerts is known."}
+      - {name: "evse_not_ready_reasons", description: "List of integers with unknown meanings. Missing on older firmware."}
+    parse_rules:
+      - "The body can hold the bare word nan after a colon, which is not valid JSON. Replace it with null before parsing."
+      - "The last closing brace can be missing. If parsing fails, add one and try once more."
+      - "A missing field is unavailable, never zero."
+  Lifetime:
+    description: "Reply to read_lifetime, a JSON object."
+    fields:
+      - {name: "contactor_cycles", description: "Count."}
+      - {name: "contactor_cycles_loaded", description: "Count of switching under load."}
+      - {name: "alert_count", description: "Count."}
+      - {name: "thermal_foldbacks", description: "Times the current was reduced because of heat."}
+      - {name: "avg_startup_temp", unit: "C"}
+      - {name: "charge_starts", description: "Count."}
+      - {name: "energy_wh", unit: "Wh", description: "All energy given to cars."}
+      - {name: "connector_cycles", description: "Count."}
+      - {name: "uptime_s", unit: "s"}
+      - {name: "charging_time_s", unit: "s"}
+    parse_rules:
+      - "The same JSON faults as in Vitals can occur."
+  Version:
+    description: "Reply to read_version, a JSON object."
+    fields:
+      - {name: "firmware_version", description: "For example 21.29.1+g and a build hash."}
+      - {name: "git_branch"}
+      - {name: "part_number"}
+      - {name: "serial_number", description: "Identifies one unit. Do not publish it."}
+      - {name: "web_service", description: "Host name of Tesla's server. Not needed locally."}
+  WifiStatus:
+    description: "Reply to read_wifi_status, a JSON object."
+    fields:
+      - {name: "wifi_ssid", description: "Base64 of the name on most firmware, plain text on some. Try strict Base64 and UTF-8 first, and keep the text as it is when that fails."}
+      - {name: "wifi_signal_strength", description: "Unit unknown, maybe percent. 44 came with -68 in wifi_rssi."}
+      - {name: "wifi_rssi", unit: "dBm", description: "Signed. The unit is an assumption; the source gives none."}
+      - {name: "wifi_snr", description: "Signal to noise ratio. Unit not stated, probably dB."}
+      - {name: "wifi_connected", description: "Boolean."}
+      - {name: "wifi_infra_ip", description: "Address on the home network."}
+      - {name: "internet", description: "Boolean. Local reads work when it is false."}
+      - {name: "wifi_mac"}
+
+entities:
+  - platform: "sensor"
+    name: "Charger State"
+    state_command: "read_vitals"
+    state_mapping:
+      value: "evse_state"
+      0: "Booting"
+      1: "Not connected"
+      2: "Connected"
+      4: "Ready"
+      6: "Negotiating"
+      7: "Error"
+      8: "Charging finished"
+      9: "Waiting for car"
+      10: "Charging (reduced)"
+      11: "Charging"
+    notes: "Show any other number as unknown."
+  - platform: "binary_sensor"
+    name: "Car Connected"
+    device_class: "plug"
+    state_command: "read_vitals"
+    state_mapping: {is_on: "vehicle_connected", on_value: true}
+  - platform: "binary_sensor"
+    name: "Contactor Closed"
+    state_command: "read_vitals"
+    state_mapping: {is_on: "contactor_closed", on_value: true}
+  - platform: "sensor"
+    name: "Session Energy"
+    device_class: "energy"
+    unit: "Wh"
+    state_command: "read_vitals"
+    state_mapping: {value: "session_energy_wh"}
+  - platform: "sensor"
+    name: "Vehicle Current"
+    device_class: "current"
+    unit: "A"
+    state_command: "read_vitals"
+    state_mapping: {value: "vehicle_current_a"}
+  - platform: "sensor"
+    name: "Grid Voltage"
+    device_class: "voltage"
+    unit: "V"
+    state_command: "read_vitals"
+    state_mapping: {value: "grid_v"}
+  - platform: "sensor"
+    name: "Grid Frequency"
+    unit: "Hz"
+    state_command: "read_vitals"
+    state_mapping: {value: "grid_hz"}
+  - platform: "sensor"
+    name: "Handle Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_command: "read_vitals"
+    state_mapping: {value: "handle_temp_c"}
+  - platform: "sensor"
+    name: "Board Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_command: "read_vitals"
+    state_mapping: {value: "pcba_temp_c"}
+  - platform: "sensor"
+    name: "Lifetime Energy"
+    device_class: "energy"
+    unit: "Wh"
+    state_command: "read_lifetime"
+    state_mapping: {value: "energy_wh"}
+
+local_access:
+  status: "native"
+  summary: "Four unauthenticated JSON reads on the home network. No account and no internet needed."
+  covers:
+    - "Charger state, session, voltages, currents, temperatures, lifetime counters, Wi-Fi state"
+  not_covered:
+    - "Starting, stopping or limiting a charge. Tesla's cloud Fleet API can, and the RS485 input can on some firmware."
+    - "Breaker size, access control and power sharing"
+
+cloud:
+  required: false
+  vendor_service: "Tesla"
+  notes: "Brings firmware updates and the owner's app. Local reads do not use it."
+
+protocol_details:
+  timing:
+    connect_timeout_s: 5
+    read_timeout_s: 15
+    reason: "The charger can take several seconds to begin its reply after it accepts the connection."
+    poll_interval: "Home Assistant reads every 30 s. One client reads lifetime and Wi-Fi every 5 minutes and reports that vitals stopped answering after long polling. No limit is known for certain."
+  total_power:
+    three_phase: "voltageA_v x currentA_a + voltageB_v x currentB_a + voltageC_v x currentC_a, in W"
+    single_or_split_phase: "grid_v x vehicle_current_a, in W"
+    rule: "The reply does not say which wiring the charger has, so ask the owner. Two open clients use these formulas."
+    verification: "reported"
+  rs485_meter_input:
+    verification: "hypothesis"
+    summary: >
+      Not certain on current firmware. The charger has an RS485 port for an
+      energy meter made by Neurio (Generac). It asks the meter for the house
+      current and lowers its own current when the house nears the limit. A small
+      computer that answers in place of the meter can steer the charger.
+    roles: "The charger is the Modbus RTU client. The meter, real or imitated, is the server at address 1."
+    line: "115200 baud, 8 data bits, no parity, 1 stop bit. If nothing arrives, swap A and B."
+    number_format: "FP32 values take two registers, high word first. Addresses are the ones on the wire."
+    registers:
+      identity:
+        - {address: "1-10", type: "text", meaning: "Sensor id: 0x and 16 hexadecimal digits"}
+        - {address: "11-16", type: "text", meaning: "Firmware text 1.6.1-Tesla"}
+        - {address: "17-20", type: "fill", meaning: "0xFFFF"}
+        - {address: "21-27", type: "text", meaning: "Text 012.00020A.H"}
+        - {address: "28", type: "fill", meaning: "0xFFFF"}
+        - {address: "29-31", type: "text", meaning: "Meter number, 5 digits"}
+        - {address: "32-38", type: "text", meaning: "Meter serial or model, 13 characters beginning VAH"}
+        - {address: "39-46", type: "fill", meaning: "0xFFFF"}
+        - {address: "47-55", type: "text", meaning: "MAC address as text with colons. The sensor id ends in the same 12 digits."}
+        - {address: "40002-40003", type: "uint16", meaning: "0x0001 and 0x0042"}
+        - {address: "40004-40007", type: "text", meaning: "Generac"}
+      identity_notes: >
+        Both projects answer with the same fixed meter number, serial and MAC.
+        They are left out here because they look like one real meter. The values
+        are in the projects' configuration files. Whether the charger accepts
+        other values is not known.
+      readings:
+        - {address: "0x88", type: "FP32", unit: "W", meaning: "Power, phase 1"}
+        - {address: "0x8A", type: "FP32", unit: "W", meaning: "Power, phase 2"}
+        - {address: "0x8C", type: "FP32", unit: "W", meaning: "Power, phase 3"}
+        - {address: "0x8E", type: "FP32", unit: "W", meaning: "Power, fourth clamp"}
+        - {address: "0x90", type: "FP32", unit: "W", meaning: "Total power"}
+        - {address: "0x94", type: "FP32", unit: "V", meaning: "Voltage, phase 1. Only one of the two projects answers it. 0x96 and 0x98 are the other phases."}
+        - {address: "0x9A", type: "FP32", unit: "Hz", meaning: "Grid frequency. Only one of the two projects answers it."}
+        - {address: "0xF4", type: "FP32", unit: "A", meaning: "Current, phase 1. This is the value the charger acts on."}
+        - {address: "0xF6", type: "FP32", unit: "A", meaning: "Current, phase 2"}
+        - {address: "0xF8", type: "FP32", unit: "A", meaning: "Current, phase 3"}
+        - {address: "0xFA", type: "FP32", unit: "A", meaning: "Current, fourth clamp"}
+        - {address: "0xFC", type: "FP32", unit: "A", meaning: "Total current"}
+      other_addresses: "Answer them anyway. One project does so to keep the charger from reporting a meter fault."
+    behaviour:
+      before_26_2: "The charger follows the reported current up and down during a charge, according to one project."
+      from_26_2: >
+        Two sources disagree. One says limits are ignored once charging has
+        begun. The other, on 26.26.1, says the charger ignores values below its
+        own limit and backs off when the reported current is about 1.1 to 1.2 A
+        above it.
+    requirement: "The installer must have turned on the meter input in the charger's setup."
+
+evidence:
+  public_client_review: >
+    einarhauks/tesla-wall-connector at 1cd34af0 gives paths, fields, timeouts and
+    the repairs to broken JSON, with sample bodies in its tests.
+    PeterFausH/twc3_monitor and coolcaper777/tesla-wall-connector use the same
+    paths. Klangen82/tesla-wall-connector-control and a second ESPHome project
+    give the same RS485 registers, both from one earlier public write-up, so
+    they are not independent of each other.
+  documentation_review: "Tesla's manuals of 2020, 2024 and October 2026 give the setup flows. None mentions the JSON API."
+  open_questions: "See remaining_unknowns."
+
+remaining_unknowns:
+  - "Whether current firmware still serves /api/1 without a sign-in."
+  - "The meaning of evse_state 3 and 5, config_status, current_alerts and evse_not_ready_reasons."
+  - "Units of wifi_signal_strength and wifi_snr."
+  - "How often the charger can be read before it stops answering."
+  - "Whether the meter input still limits charging on firmware 26.2 and later, and which identity values it insists on."
+  - "A factory reset."
+
+helpful_urls:
+  - title: "Gen 3 Wall Connector Manual, North America (PDF, 2026)"
+    url: "https://energylibrary.tesla.com/docs/Public/Charging/WallConnector/Gen3/Install/1PNA/g3_wc_install_1pna.pdf"
+    kind: "manual"
+    description: "Current Gen 3 manual for single-phase North American units: installation, Tesla One setup, access control."
+  - title: "Gen 3 Wall Connector Manual, 48 A (PDF, 2024)"
+    url: "https://digitalassets.tesla.com/tesla-contents/image/upload/gen-3-wall-connector-installation-manual.pdf"
+    kind: "manual"
+    description: "Gen 3 manual that still describes the setup page at 192.168.92.1, with light codes."
+  - title: "Gen 3 commissioning sheet (PDF, archived)"
+    url: "https://web.archive.org/web/20211026003346/https://www.tesla.com/sites/default/files/support/charging/Gen3_WallConnector_Commissioning_Procedure-EN.pdf"
+    kind: "manual"
+    description: "One page on the setup network and its web page, for Gen 3."
+  - title: "einarhauks/tesla-wall-connector"
+    url: "https://github.com/einarhauks/tesla-wall-connector"
+    kind: "implementation"
+    description: "Python client for the four reads. Home Assistant uses it."
+  - title: "Home Assistant: Tesla Wall Connector"
+    url: "https://www.home-assistant.io/integrations/tesla_wall_connector/"
+    kind: "implementation"
+    description: "Readings, discovery and the wiring option."
+  - title: "Klangen82/tesla-wall-connector-control"
+    url: "https://github.com/Klangen82/tesla-wall-connector-control"
+    kind: "implementation"
+    description: "ESPHome meter imitation on the RS485 port, with a warning about firmware 26.2 and later."

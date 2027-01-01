@@ -1,0 +1,241 @@
+# PowerUp 3.0 paper airplane module — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - TailorToys' own Android app source and its SmartLink library.
+#   - The MicroPython PowerUp 3.0 example.
+#   - The PowerUp 3.0 user guide.
+
+device:
+  name: "PowerUp 3.0 Smartphone Controlled Paper Airplane"
+  manufacturer: "TailorToys (POWERUP Toys)"
+  manufacturer_status: "active"
+  aliases: ["PowerUp 3.0", "POWERUP 3.0", "PowerUp Smart Module", "TailorToys PowerUp", "SmartPlane"]
+  testing:
+    status: untested
+    notes: >
+      Not tried by this project. The protocol comes from the maker's own published app
+      source. A separate MicroPython example uses the same characteristics.
+  protocol: "ble"
+  transport: "ble-gatt"
+  type: "paper-airplane-module"
+  category: "vehicle"
+  notes: >
+    A motor, a rudder and a battery that clip onto a paper airplane. A client sets the
+    motor speed and the rudder, and reads the battery. The later POWERUP 4.0 is another
+    product with its own app, and nothing here is known to work with it.
+
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    source_code: "https://github.com/TailorToys/app-powerup-android"
+    upstream_docs:
+      - {url: "https://github.com/TailorToys/app-powerup-android", title: "TailorToys/app-powerup-android", covers: "Services and characteristics."}
+      - {url: "https://github.com/TobyRich/lib-smartlink-android", title: "TobyRich/lib-smartlink-android", covers: "Value ranges and start-up."}
+      - {url: "https://cdn.commercev3.net/cdn.teachersource.com/downloads/lesson_pdf/1-Hacker-Package-3.pdf", title: "PowerUp 3.0 hacker guide", covers: "Every service and value, first-use update, advertising."}
+      - {url: "https://www.poweruptoys.com/pages/documentation", title: "PowerUp documentation page", covers: "Links to the source, the user guide and the hacker guide."}
+
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: true
+    summary: "The motor command spins a propeller."
+    detail: >
+      Keep hair, fingers and eyes away. Set the motor to 0 before you pick the module up.
+      Do not fly near people, roads or power lines.
+
+  identification:
+    local_names: ["TailorToys PowerUp"]
+    service_uuids: ["86c3810e-f171-40d9-a117-26b300768cd6"]
+    notes: "The service number belongs to this product. The hacker guide says that the advertisement holds the name and the main service. A brand-new module does not have this service yet."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "exact", value: "TailorToys PowerUp"}
+        verification: "reported"
+        notes: "This is how the MicroPython example finds it."
+      - type: "ble_scan"
+        ble: {service_uuids: ["86c3810e-f171-40d9-a117-26b300768cd6"]}
+        verification: "hypothesis"
+        notes: "The hacker guide says the main service is advertised. Not seen in a capture. Misses a brand-new module."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Charge it, switch it on and connect."
+    methods:
+      - type: "ble_direct"
+        name: "Switch on and connect"
+        verified: false
+        basis: "The PowerUp 3.0 user guide and the app source."
+        description: "The module searches for a phone as soon as it is on."
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Charge the module until its light stops flashing fast, about 20 minutes.", actor: "user"}
+          - {action: "Switch the module on.", actor: "user", expect: "The light flashes slowly."}
+          - {action: "Connect, then set the motor and the rudder to 0.", actor: "client", expect: "The light flashes twice at a time."}
+        troubleshooting:
+          - {symptom: "The flight control service is missing.", fix: "The module is brand new. It has only a factory test service until PowerUp's app has updated it on the first connection. Do that once."}
+          - {symptom: "The light flashes fast right after the first connection with PowerUp's app.", fix: "The app is updating the firmware. The guide says this takes 3 minutes. Do not switch it off."}
+    factory_reset:
+      applicable: false
+      confidence: "medium"
+      effect: "The user guide has no reset. The module keeps no owner."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again at any time."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "None."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    notes: "The app source and the example connect without pairing."
+
+initialization:
+  - characteristic: "86c3810e-0010-40d9-a117-26b300768cd6"
+    write: [0x00]
+    when: "connect"
+    description: "Motor off. The maker's library does this on every connection."
+  - characteristic: "86c3810e-0021-40d9-a117-26b300768cd6"
+    write: [0x00]
+    when: "connect"
+    description: "Rudder straight."
+
+services:
+  - uuid: "86c3810e-f171-40d9-a117-26b300768cd6"
+    name: "Flight control"
+    characteristics:
+      - uuid: "86c3810e-0010-40d9-a117-26b300768cd6"
+        name: "Motor"
+        properties: ["read", "write_without_response"]
+        role: "command"
+        verification: "reported"
+        notes: "One byte. The maker's library sends 0 to 254. The MicroPython example stops at 200."
+        commands:
+          motor_off:
+            description: "Stop the propeller."
+            value: [0x00]
+            verification: "reported"
+          set_motor:
+            description: "Set the motor speed."
+            advanced: true
+            advanced_reason: "Spins the propeller. Attach the module to an airplane and keep hands and hair away first."
+            template: ["{speed}"]
+            parameters:
+              speed: {type: "uint8", min: 0, max: 254, description: "0 is off, 254 is full speed. 255 turns the motor off. Raw value."}
+            verification: "reported"
+      - uuid: "86c3810e-0021-40d9-a117-26b300768cd6"
+        name: "Rudder"
+        properties: ["read", "write_without_response"]
+        role: "command"
+        verification: "reported"
+        notes: "One signed byte. The hacker guide says negative is left, but the maker's app and the MicroPython example both send positive for left, so try it on the ground. Wait about 85 ms between two rudder writes, as the app does."
+        commands:
+          set_rudder:
+            description: "Move the rudder."
+            template: ["{angle}"]
+            parameters:
+              angle: {type: "int8", min: -126, max: 126, description: "0 is straight, see the notes for left and right. Raw value, not degrees."}
+            verification: "reported"
+          rudder_straight:
+            description: "Put the rudder straight."
+            value: [0x00]
+            verification: "reported"
+      - uuid: "86c3810e-0040-40d9-a117-26b300768cd6"
+        name: "Charging"
+        properties: ["read", "notify"]
+        verification: "reported"
+        notes: "The app reads it every 6 seconds. The hacker guide says it also notifies when it changes."
+        format:
+          - {offset: 0, length: 1, name: "charging", type: "uint8", notes: "0 is not charging. Any other value is charging."}
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery level"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 1, name: "battery", type: "uint8", unit: "%"}
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device information"
+    characteristics:
+      - uuid: "00002a25-0000-1000-8000-00805f9b34fb"
+        name: "Serial number"
+        properties: ["read"]
+
+entities:
+  - platform: "number"
+    name: "Rudder"
+    min: -126
+    max: 126
+    step: 1
+    command_characteristic: "86c3810e-0021-40d9-a117-26b300768cd6"
+    commands: {set_value: "set_rudder"}
+  - platform: "number"
+    name: "Motor Speed"
+    min: 0
+    max: 254
+    step: 1
+    command_characteristic: "86c3810e-0010-40d9-a117-26b300768cd6"
+    commands: {set_value: "set_motor"}
+  - platform: "button"
+    name: "Motor Off"
+    command_characteristic: "86c3810e-0010-40d9-a117-26b300768cd6"
+    commands: {press: "motor_off"}
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "battery"}
+
+protocol_details:
+  link_loss: "The user guide says that the motor stops and the rudder goes straight when the connection is lost."
+  older_profile:
+    verification: "hypothesis"
+    notes: "Probably the factory test service of a new module: the hacker guide gives that service the same short number, f181. It may also be an early SmartPlane. The app source lists it next to the PowerUp service and drives it in the same way."
+    service: "75b64e51-f181-4ed1-921a-476090d80ba7"
+    motor: "75b64e51-f184-4ed1-921a-476090d80ba7"
+    rudder: "75b64e51-f185-4ed1-921a-476090d80ba7"
+  firmware_update:
+    verification: "hypothesis"
+    notes: >
+      Probably Texas Instruments' over-the-air update, with service
+      f000ffc0-0451-4000-b000-000000000000, f000ffc1 to name the image and f000ffc2 for
+      16-byte blocks. The library has the code, but this version of the app does not use
+      it. Images come as A and B, and the module takes only the one it is not running. A
+      wrong image can break the module, so this is not offered as a command.
+  indicator_light:
+    slow: "Looking for a phone."
+    fast: "Charging, or updating the firmware after the first connection."
+    double: "Connected."
+    "off": "Battery empty."
+
+remaining_unknowns:
+  - "A capture of the advertisement."
+  - "How the POWERUP 4.0 works. PowerUp says Bluetooth 4.0 and nothing more."
+  - "Which sign turns the rudder left. The hacker guide and the app disagree."
+
+helpful_urls:
+  - {title: "PowerUp documentation", url: "https://www.poweruptoys.com/pages/documentation", description: "Source code and guides from the maker."}
+  - {title: "PowerUp 3.0 user guide", url: "https://cdn.shopify.com/s/files/1/0165/4322/files/PowerUp_3.0_booklet_V1.pdf?12561", kind: "manual", description: "User guide for the PowerUp 3.0, not the 4.0."}
+  - {title: "MicroPython example", url: "https://github.com/micropython/micropython/blob/f96cd97824d6b037593a27a8a39709ccb8df538b/ports/nrf/examples/powerup.py", description: "A joystick controller for the PowerUp 3.0."}
+
+evidence:
+  documentation_review: "Read from the maker's app at commit 09b25a2, its library at commit bf9952e, the MicroPython example and the user guide."
+  open_questions:
+    - "No module or capture of our own."

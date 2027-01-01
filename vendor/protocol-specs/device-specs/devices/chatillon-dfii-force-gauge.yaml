@@ -1,0 +1,170 @@
+# Chatillon DF II force gauge — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - Chatillon DF II Series user manual (AMETEK)
+
+device:
+  name: "Chatillon DF II force gauge"
+  manufacturer: "AMETEK Chatillon"
+  manufacturer_status: "active"
+  aliases: ["Chatillon DFS II", "Chatillon DFE II"]
+  testing:
+    status: "untested"
+    notes: "Not tried by this project. Everything comes from the vendor's manual."
+  protocol: "uart"
+  category: "tool"
+  notes: "A handheld gauge that measures push and pull. It answers single-letter commands over a serial\
+    \ cable or USB."
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    notes: "The commands are printed in the manual."
+  identification:
+    notes: "Nothing on the wire names the gauge. Send ? and check the answer."
+  discovery:
+    none: "A wired serial device. The owner chooses the port."
+    identity:
+      stable_keys: ["serial_port"]
+      display: "name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Choose the speed and the cable type on the gauge."
+    methods:
+      - type: "wired"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        basis: "Chatillon DF II Series user manual (AMETEK)"
+        description: "On the gauge open Communications. Turn Mitutoyo off. Choose RS232 or USB and the\
+          \ speed."
+        steps:
+          - action: "On the gauge open Communications. Turn Mitutoyo off. Choose RS232 or USB and the\
+              \ speed."
+            actor: "user"
+          - action: "Open the serial port at that speed."
+            actor: "client"
+          - action: "Send ?."
+            actor: "client"
+            expect: "For example -12.34 lb"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably. Nothing in the sources says a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "A cable is all that is needed."
+
+helpful_urls:
+  - title: "DF II manual"
+    url: "https://edge.sitecorecloud.io/ametekinc1236b-ametekb19a-productiondcfa-1d17/media/Project/Ametek/stcametektest/Manual/digital-force-gauges-dfii-series-manual-english.pdf?sc_lang=en"
+
+bus:
+  link:
+    type: "uart"
+    baud: 9600
+    framing: "8N1 is likely. The manual text does not say."
+    verification: "hypothesis"
+    notes: "The owner picks the speed on the gauge, so 9600 is only an example."
+  style: "request_response"
+  messages:
+    - name: "read_value"
+      description: "Value on the display"
+      direction: "bidirectional"
+      request: "3f"
+      verification: "reported"
+    - name: "read_mode"
+      description: "Mode: N, TP or CP"
+      direction: "bidirectional"
+      request: "53"
+      verification: "reported"
+    - name: "next_unit"
+      description: "Next unit"
+      direction: "bidirectional"
+      request: "55"
+      verification: "reported"
+      writes: true
+    - name: "next_peak_mode"
+      description: "Next peak mode"
+      direction: "bidirectional"
+      request: "50"
+      verification: "reported"
+      writes: true
+    - name: "collection"
+      description: "Normal or data collection"
+      direction: "bidirectional"
+      request: "46"
+      verification: "reported"
+      writes: true
+    - name: "stream"
+      description: "Stream values while collecting"
+      direction: "bidirectional"
+      request: "59"
+      verification: "reported"
+      writes: true
+    - name: "zero_mode"
+      description: "Zero this mode"
+      direction: "bidirectional"
+      request: "5a"
+      verification: "reported"
+      writes: true
+    - name: "zero_all"
+      description: "Zero every mode"
+      direction: "bidirectional"
+      request: "52"
+      verification: "reported"
+      writes: true
+
+protocol_details:
+  serial:
+    speeds: [4800, 9600, 19200, 28800, 38400, 57600, 115200]
+    connector: "12-pin; pin 1 sends, pin 2 receives, pin 3 ground. USB is separate"
+    verification: "reported"
+  commands:
+    '?': "value on the display"
+    X: "the same"
+    S: "mode"
+    U: "next unit"
+    P: "next peak mode"
+    F: "normal or data collection"
+    Y: "stream values while collecting"
+    Z: "zero this mode"
+    R: "zero every mode"
+  reply:
+    layout: "sign, digits with decimal point, space, unit, CR LF"
+    units: ["lb", "kg", "N", "oz", "g"]
+    overload: "ERROR"
+    note: "If the owner turned units off, spaces replace the unit."
+  limit_signal:
+    high: "ten $ signs"
+    low: "fifteen apostrophes"
+    note: "Sent only if the limit signal is on."
+
+remaining_unknowns:
+  - "Data bits, parity and stop bits."
+  - "Whether a command needs a line end."
+  - "The Alternate command set."
+  - "The Bluetooth link. The DFS II datasheet lists Bluetooth and a USB dongle for a PC, but not how it\
+    \ pairs or what profile it uses."
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "Chatillon DF II Series user manual"
+      description: "Commands, speeds and connector."

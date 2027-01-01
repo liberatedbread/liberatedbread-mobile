@@ -1,0 +1,203 @@
+# Canary security cameras: Bluetooth set-up — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static reading of the Canary Android app, with its small native library for the framing.
+#   - Canary's help pages.
+# No camera was used by this project, and no traffic was captured.
+
+device:
+  name: "Canary Camera"
+  manufacturer: "Canary Connect"
+  manufacturer_status: "active"
+  aliases: ["Canary All-in-One", "Canary Pro", "Canary Flex", "Canary View"]
+  companion_apps:
+    - {name: "Canary", package: "is.yranac.canary", role: "primary", platform: "android"}
+  type: "ip-camera"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "camera"
+  pictogram: "ip-camera"
+  integration: "identify_only"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+    notes: "From the app's code and Canary's help pages. This project used no camera and has no capture."
+  notes: >
+    Home cameras that work only with Canary's cloud. Canary says that they open no port, so
+    there is no local video.
+
+    Bluetooth is used to put the camera on Wi-Fi. We know that protocol well. Its key comes
+    from the cloud, so it needs an account that can set up the camera.
+
+  variants:
+    - model: "Canary All-in-One / Pro"
+      aliases: ["CAN100", "CAN400"]
+      notes: "The oldest ones are set up with a yellow audio cable, not with Bluetooth."
+    - model: "Canary Flex"
+      aliases: ["CAN600"]
+      notes: "Battery."
+    - model: "Canary View"
+
+  identification:
+    service_uuids: ["00005500-d102-11e1-9b23-00025b00a5a5"]
+    notes: "The number has the form of CSR's examples for its Bluetooth chips, so another product could use it. The app searches for it alone."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["00005500-d102-11e1-9b23-00025b00a5a5"]
+        verification: "reported"
+        notes: "Only while the camera waits for set-up, with a light that pulses blue."
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Needs a Canary account."
+    methods:
+      - type: "ble_provisioning"
+        name: "Canary app"
+        role: "primary"
+        verified: false
+        basis: "Canary's help pages for the light and the buttons, the app's code for the rest."
+        description: "Needs a Canary account."
+        ble:
+          service_uuid: "00005500-d102-11e1-9b23-00025b00a5a5"
+          write_characteristic: "00005501-d102-11e1-9b23-00025b00a5a5"
+          read_characteristic: "00005501-d102-11e1-9b23-00025b00a5a5"
+          pairing_required: false
+          pin_source: "None. The key comes from the cloud."
+        steps:
+          - action: "Make the camera ready. On the Pro, hold your hand on top until the light pulses blue."
+            actor: "user"
+            expect: "The light pulses blue."
+            notes: "Two help pages disagree: one says 5 seconds, the other 30."
+          - action: "Connect, read the signature and the random number, and ask the cloud for the key."
+            actor: "client"
+          - action: "Send message 03 with the Wi-Fi name and password."
+            actor: "client"
+            expect: "Message 4 with the value S. The light pulses yellow, then settles."
+          - action: "Send message 05 with a token from the cloud."
+            actor: "client"
+            expect: "Message 6. The camera belongs to the account."
+    factory_reset:
+      applicable: false
+      confidence: "medium"
+      effect: "Nothing to clear on the camera by hand. The link to the account is in the cloud."
+      description: "Canary says that there is none for the Pro and View. Unplug the camera for 1 minute to restart it. On the Flex, hold the power button for 12 seconds to restart. To give a camera away, remove it in the app first."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Through the app, by Bluetooth again."
+    credentials:
+      wifi_passphrase_protection: "device_encrypted"
+      stored_on_device: ["Name and password of the home network", "Token for the cloud"]
+      issued_to_client: ["A key for this camera, from the cloud"]
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: true
+      notes: "Hold your hand on top of the Pro until the light pulses blue. How to do it on the Flex and View is in the app."
+    notes: "The app gets a key for the camera from Canary's cloud. Without the cloud nobody can set up a camera again."
+
+services:
+  - uuid: "00005500-d102-11e1-9b23-00025b00a5a5"
+    name: "Canary set-up"
+    characteristics:
+      - uuid: "00005501-d102-11e1-9b23-00025b00a5a5"
+        name: "Messages"
+        properties: ["write", "notify"]
+        role: "stream"
+        notes: "Frames from protocol_details, cut into pieces of 20 bytes. Wait for each write to finish."
+        verification: "reported"
+      - uuid: "00005502-d102-11e1-9b23-00025b00a5a5"
+        name: "Random number"
+        properties: ["read"]
+        notes: "Read second. Also the start vector of the encryption."
+        verification: "reported"
+      - uuid: "00005503-d102-11e1-9b23-00025b00a5a5"
+        name: "Signature"
+        properties: ["read"]
+        notes: "Read first. Both go to the cloud, which answers with the key."
+        verification: "reported"
+
+cloud:
+  required: true
+  vendor_service: "Canary"
+  hosts: ["api.canaryis.com"]
+  failure_mode: "No video, alerts, settings or set-up."
+  notes: "The camera calls out on TCP 443 and UDP 123 only, Canary says."
+
+local_access:
+  status: "none_known"
+  summary: "No local video or control. Canary says that the camera opens no port."
+  covers: []
+  not_covered: ["live video", "recordings", "siren", "settings", "set-up without an account"]
+
+protocol_details:
+  frame:
+    verification: "reported"
+    fields:
+      - {offset: 0, length: 1, name: "start", description: "cc"}
+      - {offset: 1, length: 1, name: "sequence", description: "c0 plus the low 4 bits of a counter. One more for each frame."}
+      - {offset: 2, length: 1, name: "type", description: "Low 5 bits: kind, 7 for a message and 8 for the start of the encryption. 40: more frames follow. 80: answer that the frame arrived. 20: control."}
+      - {offset: 3, length: 1, name: "length", description: "Of the payload, 0 to 55. Every frame but the last of a message has 55."}
+      - {offset: 4, name: "payload"}
+      - {offset: "4+length", length: 1, name: "checksum", description: "CRC-8 over everything before it"}
+    crc8: {polynomial: 0x07, start: 0, reflected: false, final_xor: 0}
+    receipt: "For each frame, the other side sends one with the same sequence, 80 plus the kind, and length 0. Send again after 600 ms."
+    longest_message: "A little over 4000 bytes."
+  encryption:
+    verification: "reported"
+    cipher: "AES-CBC with PKCS7 padding, for the whole JSON text before it is cut into frames"
+    newer: "Read the signature and the random number. The cloud turns both into a key and a short public key. Send the public key first, not encrypted, with kind 8. The random number is the start vector."
+    older: "The cloud gives the key for the serial number. Send 16 random bytes first, not encrypted, with kind 8. They are the start vector. The Flex is probably of this kind."
+  messages:
+    verification: "reported"
+    form: "JSON in UTF-8 with the field ID. The numbers are text. Some have a leading zero."
+    to_camera:
+      - {id: "1", name: "hello"}
+      - {id: "10", name: "search for networks"}
+      - {id: "03", name: "join a network", fields: "SSID, PASSWORD, D. The use of D, 0 or 1, is not known."}
+      - {id: "05", name: "token for the account", fields: "TOKEN, D"}
+      - {id: "14", name: "report on the state"}
+      - {id: "18", name: "not known, answered by 19"}
+    from_camera:
+      - {id: "2", name: "hello", fields: "SERIAL, VERSION"}
+      - {id: "11", name: "networks", fields: "NETWORKS"}
+      - {id: "4", name: "result of 03", fields: "VALUE, S is good. ERROR_CODE: invalid-key, timeout or wifi-not-found"}
+      - {id: "6", name: "token accepted"}
+      - {id: "15", name: "state", fields: "FW, APP, IFACES, NET, BATT, OTA, UPTIME_SEC, TIME, CERT, SERVICES"}
+      - {id: "19", name: "answer to 18"}
+  lights: {pulsing_blue: "ready for Bluetooth", blue: "connected by Bluetooth", pulsing_yellow: "joining Wi-Fi", yellow: "no internet"}
+  test_vectors:
+    - {name: "payload 01 02 03, kind 7, counter 0", bytes: "cc c0 07 03 01 02 03 91", source: "Computed by this project"}
+    - {name: "receipt for it", bytes: "cc c0 87 00 12", source: "Computed by this project"}
+
+evidence:
+  artifacts:
+    - {type: "app", artifact: "is.yranac.canary", obtained_via: "APK mirror"}
+  open_questions:
+    - "Does the camera answer message 1 before the encryption starts?"
+    - "How long do you hold your hand on the Pro?"
+
+remaining_unknowns:
+  - "Local video. Canary says there is none."
+  - "Message 18 and the field D."
+  - "Set-up without the cloud. The key is not on the camera in a form we can read."
+
+helpful_urls:
+  - {title: "How to reset your Canary device", url: "https://help.canary.is/hc/en-us/articles/4404383589011", kind: "vendor_support", description: "Canary's help page."}
+  - {title: "How do I reset Canary Pro", url: "https://help.canary.is/hc/en-us/articles/115000428567", kind: "vendor_support", description: "Canary's help page."}
+  - {title: "Why can't I pair with Bluetooth", url: "https://help.canary.is/hc/en-us/articles/222586027", kind: "vendor_support", description: "Which models use Bluetooth."}
+  - {title: "How do I connect through a firewall", url: "https://help.canary.is/hc/en-us/articles/211590367", kind: "vendor_support", description: "The two ports."}
+  - {title: "Is the connection secure", url: "https://help.canary.is/hc/en-us/articles/115005468648", kind: "vendor_support", description: "Says that no port is open."}

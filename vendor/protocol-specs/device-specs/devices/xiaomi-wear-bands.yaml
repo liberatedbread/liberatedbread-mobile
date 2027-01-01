@@ -1,0 +1,243 @@
+# Xiaomi bands and watches (Mi Fitness) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Mi Fitness for Android 9.8.348i, static analysis.
+
+device:
+  name: "Xiaomi bands and watches (Mi Fitness)"
+  manufacturer: "Xiaomi"
+  manufacturer_status: "active"
+  aliases: ["Xiaomi Smart Band 7 Pro", "Xiaomi Smart Band 8", "Xiaomi Watch 2"]
+  testing: {status: "untested", notes: "From the vendor's app and from\
+      \ Gadgetbridge, an open client that works with many of these models. Nothing was tried here."}
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "wearable"
+  type: "fitness-band"
+  companion_apps:
+    - {name: "Mi Fitness", package: "com.xiaomi.wearable", role: "primary", platform: "android"}
+  notes: >-
+    Bands and watches with Xiaomi's own software. Older bands made by Huami use another protocol,
+    see xiaomi-huami-miband. After a sign-in with a key from the vendor's account the content is
+    encrypted. The open app Gadgetbridge does all of this without the vendor's app. This spec has
+    the channels, the packet frames, the sign-in and the first messages.
+  openness: {status: "undocumented", reverse_engineered: true, source_code: "https://codeberg.org/Freeyourgadget/Gadgetbridge",
+    license: "AGPL-3.0"}
+  identification:
+    local_name_prefixes: ["Xiaomi Smart Band", "Xiaomi Watch", "Redmi Watch", "Redmi Smart Band"]
+    service_uuids: ["0000fe95-0000-1000-8000-00805f9b34fb"]
+    require_name_and_service: true
+    notes: >-
+      fe95 is Xiaomi's own number, but nearly every Xiaomi device uses it: scales, sensors, plugs.
+      Always check the name too. The name is the product name, a space and four characters, such
+      as Xiaomi Smart Band 8 1A2B. The Xiaomi Smart Band 7 without Pro has the same prefix but
+      speaks the older Huami protocol.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "prefix", value: "Xiaomi Smart Band"}
+          service_uuids: ["0000fe95-0000-1000-8000-00805f9b34fb"]
+          require_name_and_service: true
+        verification: "hypothesis"
+        notes: "The name is from Gadgetbridge. That the service is in the same packet is probable."
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "prefix", value: "Xiaomi Watch"}
+          service_uuids: ["0000fe95-0000-1000-8000-00805f9b34fb"]
+          require_name_and_service: true
+        verification: "hypothesis"
+        notes: "The name is from Gadgetbridge. That the service is in the same packet is probable."
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    confidence: "low"
+    notes: "The vendor's app has to bind the band to an account first."
+    methods:
+      - type: "cloud_account"
+        description: "Bind the band to an account in the vendor's app."
+        cloud: {local_alternative: "Once the band is bound and its key is known, Gadgetbridge needs no
+            account or internet."}
+        verified: false
+        basis: "Mi Fitness app, static analysis."
+        steps:
+          - {action: "Bind the band in the Mi Fitness app and confirm on the band.", actor: "user"}
+    required: false
+    factory_reset: {applicable: "unknown", confidence: "low", effect: "Not recorded."}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Nothing to rejoin: there\
+        \ is no network setup."}
+    credentials: {wifi_passphrase_protection: "not_applicable", stored_on_device: [], issued_to_client: ["A 16-byte key, made when the band is bound"]}
+  pairing:
+    enter_pairing_mode: {required: "unknown"}
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    notes: "A sign-in with a secret key runs before any data."
+
+services:
+  - uuid: "0000fe95-0000-1000-8000-00805f9b34fb"
+    name: "Xiaomi"
+    notes: "Two sets exist. A device has either 51 to 5a or the pair 5e and 5f. Some Redmi and older\
+      \ models use other services with the same roles: see protocol_details.other_services."
+    characteristics:
+      - uuid: "00000050-0000-1000-8000-00805f9b34fb"
+        name: "First read"
+        properties: ["read"]
+        notes: "The app reads it right after it connects. Probably the protocol version."
+      - {uuid: "00000051-0000-1000-8000-00805f9b34fb", name: "Messages from the band", properties: [
+          "notify"], role: "notify"}
+      - uuid: "00000052-0000-1000-8000-00805f9b34fb"
+        name: "Messages to the band"
+        properties: ["write_without_response"]
+        role: "command"
+        notes: "See protocol_details.ble_frame and protocol_details.sign_in."
+      - {uuid: "00000053-0000-1000-8000-00805f9b34fb", name: "Activity data", properties: ["notify"],
+        role: "bulk"}
+      - {uuid: "00000054-0000-1000-8000-00805f9b34fb", name: "Voice", properties: ["notify"], role: "stream"}
+      - uuid: "00000055-0000-1000-8000-00805f9b34fb"
+        name: "Large data to the band"
+        properties: ["write_without_response"]
+        role: "bulk"
+        notes: "Watch faces and the like."
+      - {uuid: "00000056-0000-1000-8000-00805f9b34fb", name: "Firmware answers", properties: ["notify"]}
+      - uuid: "00000057-0000-1000-8000-00805f9b34fb"
+        name: "Firmware data"
+        properties: ["write_without_response"]
+        notes: "Do not write. A bad update can break the band."
+      - {uuid: "0000005a-0000-1000-8000-00805f9b34fb", name: "Sensor recording", properties: ["notify"],
+        role: "stream"}
+      - {uuid: "0000005e-0000-1000-8000-00805f9b34fb", name: "Second form, from the band", properties: [
+          "notify"], role: "notify"}
+      - {uuid: "0000005f-0000-1000-8000-00805f9b34fb", name: "Second form, to the band", properties: [
+          "write_without_response"], role: "command"}
+
+bluetooth_classic:
+  dual_mode: true
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "required"
+    enter_pairing_mode: {required: "unknown"}
+    notes: "The app bonds first and then opens the serial link."
+  profiles:
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      role: "control"
+      secure: true
+      verification: "reported"
+      notes: "Gadgetbridge uses only this link for the Smart Band 8 Pro, 9, 9 Pro, 10 and 10 Pro, the Watch S1 Pro, S3, S4, S5 and 5, and the Redmi Watch 4, 5 and 6."
+  notes: "The frame is in protocol_details.serial_frame."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: >-
+    Gadgetbridge works with these bands offline. Binding the band in the vendor's app once is needed
+    to get the key.
+
+protocol_details:
+  serial_frame:
+    verification: "reported"
+    layout: "ba dc fe | channel and flags, 2 | length, 2 | operation, 1 | counter, 1 | data kind,\
+      \ 1 | data | ef"
+    numbers: "Low byte first. The length counts the three bytes before the data as well."
+    flags: "Bits 0 to 3 are the channel. Bit 14 asks for an answer. Bit 15 is set on questions."
+    channels:
+      "0": "version"
+      "1": "messages from the band"
+      "2": "messages to the band"
+      "3": "activity data"
+      "4": "voice"
+      "5": "large data"
+      "6": "firmware"
+      "7": "firmware"
+      "10": "sensor recording"
+      "11": "research"
+    checksum: "none"
+    data_kinds: {"0": "plain", "1": "encrypted", "2": "sign-in"}
+    counter_in_data: "Encrypted messages to the band on channel 2 begin with a 2-byte message counter."
+    ask_version:
+      bytes: "badcfe00c00300000100ef"
+      counter: 1
+      notes: >-
+        Built from the app's rule, not captured. The answer comes on channel 0 and its data is the
+        version, one byte for each part.
+
+  serial_frame_v2:
+    verification: "reported"
+    when: >-
+      Used on characteristics 5e and 5f, and on the serial link when the version answer starts with 2
+      or more.
+    layout: "a5 a5 | type, 1 | counter, 1 | length, 2 | checksum, 2 | data"
+    numbers: "Low byte first. The length counts the data only."
+    checksum: "CRC-16/ARC of the data: polynomial 8005, start 0, reflected."
+    types: {"0": "refused", "1": "received", "2": "session", "3": "data"}
+    data: >-
+      For type 3: channel (1 messages, 2 large data, 5 activity), then 1 for plain or 2 for encrypted,
+      then the content. Answer every type 3 with type 1 and the same counter.
+    start_session: "a5a5020016001d4d0101030001000002020000fc03020020000402001027"
+  ble_frame:
+    verification: "reported"
+    where: "Characteristics 51, 52, 53 and 55."
+    short_message: "00 00 02 | 02 plain or 01 encrypted | content. In encrypted messages to the band a 2-byte message counter comes before the content."
+    received: "00 00 03 00. Each side sends it after a short message."
+    long_message: >-
+      00 00 00, 01 if encrypted, number of parts in 2 bytes. Wait for 00 00 01 01. Send each part with
+      its number from 1 in front, 2 bytes. The other side ends with 00 00 01 00. An
+      encrypted long message to the band also begins with the 2-byte counter.
+  sign_in:
+    verification: "reported"
+    notes: >-
+      From Gadgetbridge. The vendor's app derives the keys the same way. Messages are protocol
+      buffers. Field 1 is the type, field 2 the number, field 3 holds the sign-in. Sign-in messages
+      have type 1.
+    key: "16 bytes, made when the band is bound in the vendor's app. Different for each band."
+    steps:
+      - "Send number 26 with field 30, which holds 16 random bytes in its field 1."
+      - "The band answers number 26 with field 31: its 16 random bytes in field 1 and a proof in field 2."
+      - >-
+        Derive 64 bytes with HKDF-SHA256: the key as input, phone random plus band random as salt,
+        miwear-auth as info. Bytes 0 to 15 are the band's key, 16 to 31 the phone's key, 32 to 35
+        the band's nonce, 36 to 39 the phone's nonce.
+      - "The proof is HMAC-SHA256 with the band's key over band random plus phone random."
+      - >-
+        Send number 27 with field 32: in field 1 HMAC-SHA256 with the phone's key over phone random plus
+        band random, in field 2 the encrypted phone description.
+      - "The band answers number 27. From then on messages are encrypted."
+    encryption: >-
+      AES-128-CCM with a 4-byte tag. The 12-byte nonce is the 4-byte nonce, four zero bytes and the
+      message counter in 4 bytes, low byte first. The band always uses counter 0. With
+      serial_frame_v2 it is AES-128-CTR in place of this, with the key used as the start value too.
+    older_models: "Models that do not encrypt take number 5 with the user number as text in field 7."
+  messages:
+    verification: "reported"
+    battery: "Type 2, number 1. The answer has the percentage in field 4, 2, 1, 1."
+    device_info: "Type 2, number 2."
+    live_readings: "Type 8, number 45 starts and 46 stops. Readings arrive as number 47."
+  other_services:
+    verification: "reported"
+    notes: "From Gadgetbridge. Order: service, messages from the band, messages to the band, activity data."
+    list:
+      - ["16186f00-0000-1000-8000-00807f9b34fb", "16186f01", "16186f02", "16186f03"]
+      - ["16187f00-0000-1000-8000-00807f9b34fb", "16187f02", "16187f01", "16187f03"]
+      - ["1314f000-1000-9000-7000-301291e21220", "1314f005", "1314f001", "1314f002"]
+      - ["7495fe00-a7f3-424b-92dd-4a006a3aef56", "74950002", "74950001", "74950003"]
+evidence:
+  artifacts:
+    - {type: "public_implementation", artifact: "Gadgetbridge, Xiaomi protobuf support", url: "https://codeberg.org/Freeyourgadget/Gadgetbridge",
+      description: "Names, connection per model, frames, sign-in and messages."}
+    - {type: "android_app", artifact: "com.xiaomi.wearable 9.8.348i", description: "Characteristics,\
+        \ their roles and the serial frame."}
+  open_questions: ["Which LE models use 51 to 5a and which use 5e and 5f."]
+remaining_unknowns: ["Which LE models use 51 to 5a and which use 5e and 5f.", "Factory reset."]
+helpful_urls:
+  - title: "Gadgetbridge"
+    url: "https://codeberg.org/Freeyourgadget/Gadgetbridge"
+    kind: "implementation"
+    description: "Open Android app that works with these bands."
+  - title: "Gadgetbridge: Xiaomi protobuf devices"
+    url: "https://gadgetbridge.org/basics/topics/xiaomi-protobuf/"
+    description: "Supported models and how to get the key."

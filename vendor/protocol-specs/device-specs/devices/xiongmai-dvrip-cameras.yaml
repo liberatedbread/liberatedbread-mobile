@@ -1,0 +1,244 @@
+# Xiongmai cameras and recorders — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Xiongmai DVR interface protocol 1.0.0.
+#   - OpenIPC/python-dvr at 4320b3ce.
+#   - KostasEreksonas/DVRIP_analysis at e236e11d.
+
+device:
+  name: "Xiongmai cameras and recorders"
+  manufacturer: "Hangzhou Xiongmai (XM, JFTech)"
+  manufacturer_status: "active"
+  aliases: ["XMEye camera", "XMEye DVR", "Sofia camera", "Besder camera", "Sannce NVR"]
+  testing: {status: "untested", notes: "The maker's own protocol document and an open client used\
+      \ with real cameras. Nothing was tried here."}
+  protocol: "lan"
+  transport: "tcp"
+  category: "camera"
+  type: "ip-camera"
+  companion_apps:
+    - {name: "XMEye", package: "com.mobile.myeye", role: "primary", platform: "android"}
+  notes: >-
+    Xiongmai makes the boards inside many unbranded cameras and recorders. They speak JSON with a
+    20-byte header on TCP port 34567, called DVRIP or Sofia. The maker wrote a document about it.
+    From the factory the user is admin with no password. Keep these devices off the internet: many
+    have known security holes.
+  openness:
+    status: "documented_api"
+    reverse_engineered: true
+    upstream_docs:
+      - url: >-
+          https://github.com/OpenIPC/python-dvr/blob/master/doc/%E9%9B%84%E8%BF%88%E6%95%B0%E5%AD%97%E8%A7%86%E9%A2%91%E5%BD%95%E5%83%8F%E6%9C%BA%E6%8E%A5%E5%8F%A3%E5%8D%8F%E8%AE%AE_V1.0.0.pdf
+        title: "DVR interface protocol 1.0.0"
+        covers: "Header, messages and error codes, in Chinese."
+      - {url: "https://github.com/OpenIPC/python-dvr", title: "python-dvr", covers: "A working client."}
+  identification:
+    lan_protocols: ["xiongmai-dvrip-udp"]
+    default_port: 34567
+    notes: "TCP port 34567 is a strong sign. Amcrest and Dahua devices use 37777 and another format."
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 34569
+          broadcast_address: "255.255.255.255"
+          probe_hex: "ff00000000000000000000000000fa0500000000"
+          passive_ok: false
+          response_format: "binary"
+          response_match:
+            - {source: "payload", match: "contains", value: "NetWork.NetCommon"}
+          identity_mapping:
+            stable_keys:
+              - {source: "json:NetWork.NetCommon.MAC", key: "mac"}
+        verification: "reported"
+        notes: >-
+          The request is a bare header with message 1530. Listen on port 34569. The answer is a header
+          with message 1531 and then JSON. HostIP in it is hex text with the bytes reversed: 0x0201A8C0
+          is 192.168.1.2.
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "A cable is the easiest way. The Wi-Fi set-up of the app is not described."
+    methods:
+      - type: "wired"
+        description: "Connect the camera or recorder with a network cable."
+        verified: false
+        basis: "Sannce NVR and DVR manuals."
+        steps:
+          - {action: "Connect the camera or recorder to your router with a cable.", actor: "user"}
+          - {action: "Find it with a UDP search and sign in as admin with no password.", actor: "client"}
+          - {action: "Set a password.", actor: "user"}
+    credentials: {wifi_passphrase_protection: "unknown", stored_on_device: ["User names and password\
+          \ hashes"], issued_to_client: ["Session number"]}
+    factory_reset: {applicable: "unknown", confidence: "low", effect: "Not recorded."}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not recorded. Probably\
+        \ by running the setup again."}
+  pairing:
+    enter_pairing_mode: {required: false}
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    notes: >-
+      A user name and password. The password is sent as a short hash that can be replayed, without
+      encryption.
+
+commands:
+  login:
+    description: "Sign in. Message 1000."
+    transport: "tcp-json"
+    body: "{\"EncryptType\":\"MD5\",\"LoginType\":\"DVRIP-Web\",\"PassWord\":\"{password_hash}\",\"\
+      UserName\":\"{user}\"}"
+    parameters:
+      password_hash: {type: "string", description: "8 characters. See protocol_details.password_hash."}
+      user: {type: "string", description: "User name, admin from the factory."}
+    verification: "reported"
+  keep_alive:
+    description: "Keep the connection open. Message 1006."
+    transport: "tcp-json"
+    body: "{\"Name\":\"KeepAlive\",\"SessionID\":\"{session}\"}"
+    parameters:
+      session: {type: "string", description: "SessionID from the sign-in."}
+    verification: "reported"
+  system_info:
+    description: "Ask for the model, serial number and firmware. Message 1020."
+    transport: "tcp-json"
+    body: "{\"Name\":\"SystemInfo\",\"SessionID\":\"{session}\"}"
+    parameters:
+      session: {type: "string", description: "SessionID from the sign-in."}
+    verification: "reported"
+  get_time:
+    description: "Ask for the clock. Message 1452."
+    transport: "tcp-json"
+    body: "{\"Name\":\"OPTimeQuery\",\"SessionID\":\"{session}\"}"
+    parameters:
+      session: {type: "string", description: "SessionID from the sign-in."}
+    verification: "reported"
+  get_network:
+    description: "Ask for the network settings. Message 1042."
+    transport: "tcp-json"
+    body: "{\"Name\":\"NetWork.NetCommon\",\"SessionID\":\"{session}\"}"
+    parameters:
+      session: {type: "string", description: "SessionID from the sign-in."}
+    verification: "reported"
+  snapshot:
+    description: "Take a picture. Message 1560."
+    transport: "tcp-json"
+    body: "{\"Name\":\"OPSNAP\",\"SessionID\":\"{session}\",\"OPSNAP\":{\"Channel\":0}}"
+    parameters:
+      session: {type: "string", description: "SessionID from the sign-in."}
+    verification: "reported"
+    notes: "The answer is a JPEG after the header. Not all devices have it."
+  listen_for_alarms:
+    description: "Ask for alarm messages. Message 1500."
+    transport: "tcp-json"
+    body: "{\"Name\":\"\",\"SessionID\":\"{session}\"}"
+    parameters:
+      session: {type: "string", description: "SessionID from the sign-in."}
+    verification: "reported"
+    notes: "Alarms come as message 1504."
+  reboot:
+    description: "Restart the device. Message 1450."
+    transport: "tcp-json"
+    body: "{\"Name\":\"OPMachine\",\"SessionID\":\"{session}\",\"OPMachine\":{\"Action\":\"Reboot\"\
+      }}"
+    parameters:
+      session: {type: "string", description: "SessionID from the sign-in."}
+    advanced: true
+    advanced_reason: "Recording stops while it restarts."
+    verification: "reported"
+    notes: "Keep the connection open for about 10 seconds or some devices cancel it."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: >-
+    Sign-in, settings, pictures and video work on the local network. The XMEye cloud is only for access
+    from outside.
+
+cloud: {required: false, notes: "The device contacts the XMEye cloud by its serial number. Block it\
+    \ at the router if you do not need it."}
+
+protocol_details:
+  ports: {34567 tcp: "control and video", 34569 udp: "search and address change", 554 tcp: "RTSP on\
+      \ many models"}
+  header:
+    verification: "reported"
+    length: 20
+    byte_order: "low byte first"
+    fields:
+      - "ff"
+      - "00 in a request, 01 in an answer"
+      - "2 bytes, 0"
+      - "session number, 4"
+      - "sequence number, 4"
+      - "2 bytes, 0, used for split messages"
+      - "message number, 2"
+      - "length of the data, 4"
+    data: "JSON text and then 0a 00. The length includes those two bytes."
+  messages:
+    "1000": "sign in"
+    "1001": "sign-in answer"
+    "1006": "keep alive"
+    "1020": "information"
+    "1040": "write settings"
+    "1042": "read settings"
+    "1046": "read channel titles"
+    "1400": "move the camera"
+    "1413": "start video"
+    "1434": "talk"
+    "1450": "restart, set the clock"
+    "1452": "read the clock"
+    "1500": "ask for alarms"
+    "1504": "alarm"
+    "1530": "search"
+    "1531": "search answer"
+    "1532": "change the address by UDP"
+    "1560": "take a picture"
+  results: {"100": "OK", "106": "wrong password", "203": "wrong password", "205": "account locked"}
+  session: >-
+    The answer to the sign-in has SessionID, such as 0x0000000a, and AliveInterval in seconds. Put
+    the number in every header after that.
+  password_hash:
+    verification: "reported"
+    steps:
+      - "MD5 of the password, 16 bytes."
+      - "Add the bytes in pairs, which gives 8 numbers."
+      - "Take each modulo 62 and use it as an index into 0-9, A-Z, a-z."
+    vectors: {? '' : "tlJwpbo6", admin: "6QNMIQGe", test: "S2fGqNFs"}
+  moving: >-
+    Message 1400 with OPPTZControl, such as DirectionLeft or ZoomTile. The camera moves until a second
+    message stops it. If that one is lost, it keeps moving.
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "Xiongmai DVR interface protocol 1.0.0"
+      url: >-
+        https://github.com/OpenIPC/python-dvr/blob/master/doc/%E9%9B%84%E8%BF%88%E6%95%B0%E5%AD%97%E8%A7%86%E9%A2%91%E5%BD%95%E5%83%8F%E6%9C%BA%E6%8E%A5%E5%8F%A3%E5%8D%8F%E8%AE%AE_V1.0.0.pdf
+      description: "Header, messages, results."
+    - type: "public_implementation"
+      artifact: "OpenIPC/python-dvr at 4320b3ce"
+      url: "https://github.com/OpenIPC/python-dvr"
+      description: "Client and search. Used with real cameras."
+    - type: "public_implementation"
+      artifact: "KostasEreksonas/DVRIP_analysis at e236e11d"
+      url: "https://github.com/KostasEreksonas/DVRIP_analysis"
+      description: "Traffic of a Besder camera."
+  open_questions: ["How the app puts a camera on Wi-Fi.", "Which newer models refuse this sign-in."]
+
+helpful_urls:
+  - title: "Sannce NVR manual"
+    url: "https://support.sannce.com/hc/article_attachments/900000666983"
+    kind: "manual"
+    description: "Manual of Sannce recorders with a Xiongmai board, such as the N44SU."
+  - title: "python-dvr"
+    url: "https://github.com/OpenIPC/python-dvr"
+    kind: "implementation"
+    description: "Open client and the maker's documents."
+
+remaining_unknowns: ["How the app puts a camera on Wi-Fi.", "Which newer models refuse this sign-in.",
+  "Factory reset."]

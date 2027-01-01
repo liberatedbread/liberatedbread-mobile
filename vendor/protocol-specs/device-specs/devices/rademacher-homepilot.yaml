@@ -1,0 +1,339 @@
+# Rademacher HomePilot / Start2Smart "SmartHome Box" gateway, local HTTP — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: static analysis of the vendor Android app "Rademacher" 5.10.14 (de.rademacher),
+# cross-checked against the open community clients peribeir/pyrademacher and
+# peribeir/homeassistant-rademacher. Nothing here was run against hardware by this project.
+# No vendor app class, method or source-path name is reproduced; roles are described.
+
+device:
+  name: "Rademacher HomePilot / Start2Smart SmartHome Box"
+  manufacturer: "Rademacher"
+  manufacturer_status: "active"
+  aliases: ["HomePilot", "Start2Smart Bridge", "SmartHome Box", "Rademacher Bridge", "rdmbridge", "hpgateway"]
+  companion_apps:
+    - {name: "Rademacher", package: "de.rademacher", role: "primary", platform: "android", notes: "Version 5.10.14 (vc 8045) was read."}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/peribeir/pyrademacher"
+    notes: "Local REST API read from the vendor app and confirmed against two open community clients. Not vendor-documented."
+  testing:
+    status: untested
+    notes: >
+      Not run against hardware by this project. Auth, discovery, endpoints and
+      command bodies were read from the unobfuscated vendor app and agree with
+      pyrademacher. The salted-password derivation is confirmed from library code.
+  protocol: "wifi"
+  transport: "http"
+  category: "hub"
+  type: "home-automation-gateway"
+  notes: >
+    A LAN gateway that drives DuoFern (868 MHz), Zigbee, Z-Wave, Philips Hue (via the
+    Hue bridge), ONVIF/IP cameras and a Matter bridge, and in Delta Dore-era firmware
+    X3D and Tyxal alarm hardware. The firmware reports a `sw_platform` of one of
+    `homepilot`, `hpgateway`, `rdmgateway` (the HomePilot line) or `bridge`, `rdmbridge`
+    (the Start2Smart bridge). The app's default friendly name is "SmartHome Box".
+
+    Local control is plain HTTP on port 80 with no TLS. An optional gateway password
+    gates the API; when set, a salted-SHA-256 login yields an `HPSESSION` cookie. The
+    WR Connect cloud account is needed only for remote access, push and the news feed,
+    not for local control.
+
+    The API generation is chosen from the firmware version string: first digit 4 uses
+    the legacy `*.do` endpoints (§V4), 5.x uses the JSON `v4/…` / `devices/…` REST API.
+    Only the automation endpoints differ across the 5.x tiers.
+  security_advisory:
+    severity: "reported"
+    summary: "Local traffic is cleartext HTTP. The session cookie and every command are sniffable on the LAN."
+    detail: >
+      The salt round protects the password from a one-time passive capture only. The
+      app persists sha256hex(password), which is password-equivalent for this scheme.
+      Keep the gateway on a trusted network; never expose port 80 to the internet.
+
+  identification:
+    default_port: 80
+    default_scheme: "http"
+    mdns_service_type: "_homepilot._tcp.local."
+    lan_protocols: ["homepilot-http"]
+    notes: >
+      The mDNS service instance name is "<gatewayName> <uid>", e.g. "HomePilot b01f81b07d98"
+      or "rdmbridge b01f81b07d98"; word 1 is the gateway name and word 2 is the UID. The
+      UID is the gateway's ethernet MAC with the colons removed (example above is a
+      placeholder). TXT records are present but the app does not read them.
+
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_homepilot._tcp.local."
+          identity_mapping:
+            stable_keys:
+              - source: "instance:word2"
+                key: "uid"
+            display:
+              source: "instance:word1"
+        notes: >
+          10 s browse window, multicast lock held. Only the A record and the instance
+          name are used. A JmDNS `_workstation._tcp` fallback also exists but is fragile;
+          rely on `_homepilot._tcp`.
+    identity:
+      stable_keys: ["uid"]
+      display: "name"
+      notes: "UID = ethernet MAC without colons, read from the ethernet config endpoint (§below). Compared on every reconnect."
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      An already-networked gateway needs no setup to control. The app's onboarding is
+      account-centric (gateways stored per account), but the protocol needs no cloud:
+      an IP-added gateway keeps its session cookie keyed by address instead of UID.
+    methods:
+      - type: "device_ui"
+        name: "Gateway web UI / app onboarding"
+        role: "primary"
+        verified: false
+        description: >
+          The gateway joins the LAN by DHCP or static IP set through its own network
+          endpoints. A client then discovers it by mDNS or a typed IP.
+        steps:
+          - action: "Put the gateway on the LAN (DHCP by default)."
+            actor: "user"
+          - action: "Discover it by mDNS `_homepilot._tcp` or enter its IP."
+            actor: "client"
+          - action: "Probe GET /service/system/networkmgr/v1/interfaces/ethernet/config to learn if a password is set."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "The app's reset steps were not established from the material examined."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Network is changed through the gateway's own network endpoints (§below); no reset needed."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Optional gateway password (salted)", "Paired radio devices", "Scenes and automations"]
+      issued_to_client: ["HPSESSION cookie"]
+      notes: "The gateway password is optional. When unset, the API answers without login."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: >
+      No Bluetooth pairing. When a gateway password is set, a client authorises with the
+      salted-SHA-256 login below and reuses the HPSESSION cookie. When no password is set,
+      the LAN is the only gate. A 403 from any call means the password is not initialised.
+
+http_endpoints:
+  - method: "GET"
+    path: "/service/system/networkmgr/v1/interfaces/ethernet/config"
+    name: "ethernet_config"
+    description: "Unauthenticated probe. Returns {\"address\": \"<MAC>\"}. Success means no password; an error means login is required. The MAC without colons is the UID."
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "address", type: "string", description: "Gateway ethernet MAC. Remove the colons to form the UID."}
+  - method: "POST"
+    path: "/authentication/password_salt"
+    name: "password_salt"
+    description: "Returns the per-gateway salt for the login hash."
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "password_salt", type: "string", description: "Hex salt."}
+        - {name: "error_code", type: "integer"}
+  - method: "POST"
+    path: "/authentication/login"
+    name: "login"
+    description: "Log in with the salted password hash. Response carries Set-Cookie: HPSESSION=<token>."
+    request_body:
+      content_type: "application/json"
+      fields:
+        - {name: "password", type: "string", required: true, description: "s = sha256hex(salt + sha256hex(utf8(password))), lowercase hex. See protocol_details.auth."}
+        - {name: "password_salt", type: "string", required: true}
+  - method: "GET"
+    path: "/v4/devices"
+    name: "list_devices"
+    description: "List devices. Query devtype=Actuator|Sensor|Transmitter|Camera. Poll this for state."
+  - method: "GET"
+    path: "/devices/{did}"
+    name: "get_device"
+    description: "One device with its capabilities[] (name, value, values[], min_value, max_value, step_size), scenes[], automation[]."
+  - method: "PUT"
+    path: "/devices/{did}"
+    name: "control_device"
+    description: "Send a capability command: body {\"name\": \"<CAPABILITY>\"} or {\"name\": \"<CAPABILITY>\", \"value\": <int|bool|double>}. Capability names are in commands below."
+  - method: "GET"
+    path: "/v4/scenes"
+    name: "list_scenes"
+    description: "List scenes."
+  - method: "POST"
+    path: "/scenes/{sid}/actions"
+    name: "run_scene"
+    description: "Body {\"request_type\":\"EXECUTESCENE\",\"trigger_event\":\"TRIGGER_SCENE_MANUALLY_EVT\"} runs a scene."
+  - method: "GET"
+    path: "/service/system/networkmgr/v1/info"
+    name: "system_info"
+    description: "System/firmware info: version, sw_platform, df_stick_version, zb_stick_version, x3d_stick_version."
+
+commands:
+  move_up:
+    description: "Drive a cover up / open. PUT /devices/{did} {\"name\":\"POS_UP_CMD\"}."
+    transport: "http"
+    method: "PUT"
+    path: "/devices/{did}"
+    body: '{"name":"POS_UP_CMD"}'
+    verification: "reported"
+  move_down:
+    description: "Drive a cover down / close. PUT /devices/{did} {\"name\":\"POS_DOWN_CMD\"}."
+    transport: "http"
+    method: "PUT"
+    path: "/devices/{did}"
+    body: '{"name":"POS_DOWN_CMD"}'
+    verification: "reported"
+  stop:
+    description: "Stop a moving cover."
+    transport: "http"
+    method: "PUT"
+    path: "/devices/{did}"
+    body: '{"name":"STOP_CMD"}'
+    verification: "reported"
+  goto_position:
+    description: "Drive a cover to an absolute position 0-100 %."
+    transport: "http"
+    method: "PUT"
+    path: "/devices/{did}"
+    body: '{"name":"GOTO_POS_CMD","value":{position}}'
+    parameters:
+      position: {type: "uint8", min: 0, max: 100, unit: "%", description: "0 fully up/open, 100 fully down/closed, as the gateway reports position."}
+    verification: "reported"
+  turn_on:
+    description: "Switch an actuator on."
+    transport: "http"
+    method: "PUT"
+    path: "/devices/{did}"
+    body: '{"name":"TURN_ON_CMD"}'
+    verification: "reported"
+  turn_off:
+    description: "Switch an actuator off."
+    transport: "http"
+    method: "PUT"
+    path: "/devices/{did}"
+    body: '{"name":"TURN_OFF_CMD"}'
+    verification: "reported"
+  set_target_temperature:
+    description: "Set a thermostat target temperature."
+    transport: "http"
+    method: "PUT"
+    path: "/devices/{did}"
+    body: '{"name":"TARGET_TEMPERATURE_CFG","value":{temperature_c}}'
+    parameters:
+      temperature_c: {type: "float32", unit: "celsius", description: "Target temperature in degrees Celsius."}
+    verification: "reported"
+
+entities:
+  - platform: "cover"
+    name: "Cover"
+    device_class: "shade"
+    commands:
+      open_cover: "move_up"
+      close_cover: "move_down"
+      stop_cover: "stop"
+      set_cover_position: "goto_position"
+    notes: "For a blind/shutter/awning device group. The gateway reports position 0 (up/open) to 100 (down/closed)."
+  - platform: "switch"
+    name: "Switch"
+    commands:
+      turn_on: "turn_on"
+      turn_off: "turn_off"
+    notes: "For a switch-actuator device group."
+  - platform: "climate"
+    name: "Thermostat"
+    commands:
+      set_temperature: "set_target_temperature"
+    notes: "For a thermostat device group."
+
+protocol_details:
+  auth:
+    summary: >
+      Gateway password is optional. Detect it by an unauthenticated GET of the ethernet
+      config: 200 means no password, an error means login is required.
+    login_sequence:
+      - "POST /authentication/password_salt -> {password_salt}."
+      - "Compute h = sha256hex(utf8(password)); then s = sha256hex(utf8(salt + h)). Lowercase hex throughout (Apache Commons Hex.encodeHex)."
+      - "POST /authentication/login {\"password\": s, \"password_salt\": salt}."
+      - "Response Set-Cookie: HPSESSION=<token>; strip the 'HPSESSION=' prefix and cut at the first ';'. Reuse as cookie: HPSESSION=<token>."
+    error_codes:
+      "5009": "invalid password"
+      "5007": "session already exists / no login required. pyrademacher treats HTTP 500 + 5007 from password_salt as 'no login required'."
+    verification: "reported"
+  capability_names:
+    summary: "Values for the `name` field in PUT /devices/{did}, from the app's capability enum."
+    cover: ["POS_UP_CMD", "POS_DOWN_CMD", "STOP_CMD", "GOTO_POS_CMD (value 0-100)", "GOTO_POS_SLAT_CMD", "SET_SLAT_POS_CMD"]
+    switch_dimmer: ["TURN_ON_CMD", "TURN_OFF_CMD", "INC_CMD", "DEC_CMD", "PUSH_CMD"]
+    climate_light: ["AUTO_MODE_CFG (bool)", "TARGET_TEMPERATURE_CFG (double)", "SET_RGB_CMD", "SET_COLOR_TEMP_CMD"]
+    other: ["AUTOMATION_MODE_CMD", "AUTOMATION_STOP_CMD", "AUTHENT_CMD (Tyxal PIN)", "PING_CMD"]
+    notes: >
+      pyrademacher's const.py lists ~70 more *_CFG/*_CMD/*_MEA/*_EVT names (ventilation
+      position, sun/wind/rain/dawn/dusk triggers, boost) that the gateway advertises per
+      device in capabilities[]; use the names the device reports rather than this fixed list.
+  device_json:
+    fields: ["did", "uid", "name", "deviceNumber (Rademacher article number)", "deviceGroup", "statusValid", "hasErrors", "batteryStatus/batteryLow", "posMin/posMax", "statusesMap{Position, slatposition, acttemperatur, hvacMode, humidity, power, rgb, colortemperature, ...}"]
+    device_groups: {1: "switches", 2: "blinds", 3: "sensors", 4: "dimmers", 5: "thermostats", 8: "doors", 9: "cameras", 10: "transmitter", 11: "siren", "70-72": "RDM lights", "73-76": "Zigbee", "80-84": "Hue bridge and lamps", 899: "Tyxal alarm"}
+  legacy_v4_api:
+    summary: "Firmware 4.x uses form-encoded *.do endpoints on the same host."
+    endpoints: ["GET deviceajax.do?devices=1", "GET deviceajax.do?device=<did>", "POST deviceajax.do did=<id>&command=1&cid=<code>[&goto=<0-100>]", "GET sceneajax.do?execute=<sid>"]
+    cid_codes: {UP: 1, STOP: 2, DOWN: 3, GOTO: 9, "ON": 10, "OFF": 11, INC: 23, DEC: 24, SET_LIMIT: 26, AUTO_MANUAL: 103, SENSOR: 666}
+    verification: "reported"
+    notes: "V5 maps each capability name to these numbers EXCEPT POS_UP_CMD -> 4 (V4 UP is 1); unexplained, matters only when mapping names to legacy cids."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Full local control over HTTP. The WR Connect cloud only adds remote proxying, push and the news feed."
+  covers: ["Device state and control", "Scenes", "Automations", "Pairing radio devices", "Matter bridge"]
+  not_covered: ["Remote access away from the LAN", "Push notifications"]
+  software:
+    - name: "pyrademacher"
+      role: "reference_implementation"
+      url: "https://github.com/peribeir/pyrademacher"
+      language: "Python"
+      verification: "reported"
+
+cloud:
+  required: false
+  vendor_service: "WR Connect (apirdm.rdm-api.de): account, remote proxy, push, news feed."
+  failure_mode: "Local control is unaffected; remote access and push stop."
+
+evidence:
+  artifacts:
+    - type: "app_analysis"
+      artifact: "Rademacher 5.10.14 (de.rademacher), Android"
+      description: "Transport, discovery, auth hashing, REST endpoints and command bodies."
+    - type: "source_code"
+      artifact: "peribeir/pyrademacher, peribeir/homeassistant-rademacher"
+      url: "https://github.com/peribeir/pyrademacher"
+      description: "Cross-check of ports, endpoints and the salt/hash derivation."
+  open_questions: >
+    The case of the MAC in the ethernet-config reply; whether the gateway requires
+    HPUID on local calls or ignores it; HPSESSION lifetime and cookie attributes;
+    what the `/hp/` path prefix that pyrademacher probes corresponds to; the factory-reset
+    procedure.
+
+remaining_unknowns:
+  - "Factory-reset procedure."
+  - "Exact HTTP status and body of password_salt when no password is set (5007 vs 200)."
+  - "Whether /devices and /v4/devices differ on current firmware."
+  - "The DuoFern 868 MHz RF layer (out of scope)."
+
+helpful_urls:
+  - {title: "pyrademacher (Python client)", url: "https://github.com/peribeir/pyrademacher", kind: "implementation", description: "Working local client; confirms ports, endpoints and the password derivation."}
+  - {title: "homeassistant-rademacher", url: "https://github.com/peribeir/homeassistant-rademacher", kind: "implementation", description: "Home Assistant integration built on pyrademacher."}

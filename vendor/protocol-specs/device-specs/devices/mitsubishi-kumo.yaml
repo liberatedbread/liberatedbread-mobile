@@ -1,0 +1,806 @@
+# Mitsubishi Electric kumo cloud Wi-Fi adapters — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only, no vendor app code):
+#   - dlarrick/pykumo (Python client, used by the Home Assistant integration)
+#   - sushilks/kumojs (the first public client)
+#   - Static analysis of the kumo cloud app, its legacy version and the
+#     Comfort app for Android
+#   - Mitsubishi installation manuals for PAC-USWHS002-WF-1 and WF-2, and
+#     the PAC-WHS01WF-E user manual
+#
+# NEVER COMMIT a real adapter password, crypto serial, serial number or MAC.
+# Every credential in this file is invented.
+
+device:
+  name: "Mitsubishi Electric kumo cloud Wi-Fi Adapter"
+  manufacturer: "Mitsubishi Electric (METUS in North America)"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. For the second generation,
+      two open clients and the vendor app's own code agree on the address,
+      the token and the JSON. The first generation is from the vendor app's
+      code alone.
+  protocol: "wifi"
+  transport: "http"
+  category: "climate"
+  type: "heat-pump-adapter"
+  pictogram: "thermostat"
+  notes: >
+    A plug-in Wi-Fi adapter for Mitsubishi mini-split and ducted heat pumps.
+    It connects to the indoor unit's CN105 socket.
+
+    Second generation: PAC-USWHS002-WF-1 and WF-2. They take JSON over plain
+    HTTP. Every request carries a token made from two secrets that belong to
+    that adapter. Both secrets come from the owner's kumo cloud account.
+    After that, control is local and works without the internet.
+
+    First generation: PAC-WHS01WF-E. It takes XML with no password. Those
+    facts are from app code only, so its commands start with gen1_ and are
+    marked as hypotheses.
+
+    The adapter's web server is small. Send one request at a time and leave
+    about 250 ms between them.
+  safety_advisory:
+    severity: "caution"
+    summary: "These commands start and stop heating and cooling in a real room."
+    detail: >
+      The unit keeps its last setting if the client stops. Keep the setpoints
+      inside the limits the unit reports.
+  variants:
+    - model: "PAC-USWHS002-WF-1"
+    - model: "PAC-USWHS002-WF-2"
+    - model: "PAC-WHS01WF-E"
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/dlarrick/pykumo"
+    notes: "No vendor documentation of the local API was found."
+
+  identification:
+    lan_protocols: ["kumo-udp"]
+    default_port: 80
+    default_scheme: "http"
+    notes: >
+      A second-generation serial number has 16 capital letters and digits.
+      Characters 6 to 8 are 006 on a WF-1 and 008 or 009 on a WF-2. A first-generation serial
+      has 10 digits.
+
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 58880
+          probe_hex: "4d4555532d414441505445522d30"
+          response_format: "delimited"
+          delimiter: " "
+          response_match:
+            - source: "field:0"
+              match: "regex"
+              value: "^[A-Z0-9]{16}$"
+          identity_mapping:
+            stable_keys:
+              - source: "field:0"
+                key: "serial"
+            display:
+              source: "field:0"
+        notes: >
+          Second generation. The probe is the text MEUS-ADAPTER-0. The reply
+          is the serial number, a space and the HTTP port. The legacy app
+          listens for 5 seconds. From app code; not tried here, and pykumo
+          takes the address from the owner instead.
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 58880
+          probe_hex: "5041432d574853303157462d45"
+          response_format: "delimited"
+          delimiter: " "
+          response_match:
+            - source: "field:0"
+              match: "regex"
+              value: "^[0-9]{10}$"
+          identity_mapping:
+            stable_keys:
+              - source: "field:0"
+                key: "serial"
+            display:
+              source: "field:0"
+        notes: >
+          First generation. The probe is the text PAC-WHS01WF-E and the reply
+          is a 10-digit serial number. The HTTP port is then 80. The app also
+          sends the text MAC888 to the same port.
+    identity:
+      stable_keys: ["serial"]
+      display: "serial"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      Wi-Fi setup of a second-generation adapter needs a key that only the
+      vendor's cloud hands out, so a new adapter cannot be set up offline.
+      Once it is on Wi-Fi, a local client needs its password and crypto
+      serial.
+    methods:
+      - type: "cloud_account"
+        name: "Fetch the adapter's secrets once"
+        role: "primary"
+        verified: false
+        description: >
+          Sign in to the owner's kumo cloud account once and save two values
+          for each adapter. pykumo's tools do this. At the last check the
+          route for US accounts was blocked for newly fetched secrets;
+          Canadian accounts may still work. A saved copy keeps working.
+        cloud:
+          provider: "kumo cloud / Comfort (Mitsubishi Electric Trane HVAC US)"
+          local_alternative: "A saved copy of the two secrets, for example in an old pykumo cache. There is no known way to read them from the adapter."
+        issues_credentials:
+          adapter_password:
+            user_entered: true
+            notes: "Base64 text. Decode it to bytes before use."
+          crypto_serial:
+            user_entered: true
+            notes: "Hex text. Only its first 9 bytes are used. It is not the printed serial number."
+        steps:
+          - action: "Set the adapter up in the vendor app."
+            actor: "user"
+          - action: "Use pykumo's tools to save each adapter's password, crypto serial and address."
+            actor: "user"
+            expect: "Two secrets for each adapter."
+      - type: "ble_provisioning"
+        name: "Wi-Fi setup over Bluetooth"
+        role: "variant"
+        verified: false
+        description: >
+          How the vendor app puts a second-generation adapter on Wi-Fi. The
+          payload is scrambled with a key the cloud issues for that serial
+          number. See protocol_details.ble_setup. From app code.
+        ble:
+          advertised_name_match: "prefix"
+          service_uuid: "feedface-beef-4444-4444-444400001011"
+          write_characteristic: "feedface-beef-4444-4444-444400001022"
+          read_characteristic: "feedface-beef-4444-4444-444400003042"
+          pairing_required: false
+        steps:
+          - action: "Put the adapter in setup mode with its Mode button."
+            actor: "user"
+            expect: "Four quick blue flashes, repeated. The Bluetooth name is the 16-character serial number."
+          - action: "Read the list of Wi-Fi networks."
+            actor: "client"
+          - action: "Get this adapter's configuration key from the vendor cloud."
+            actor: "client"
+          - action: "Build the 128-byte payload and write it in eight pieces."
+            actor: "client"
+            expect: "Byte 7 of the advertised manufacturer data shows the result. 4 means a wrong password."
+      - type: "wps"
+        name: "First generation by WPS"
+        role: "historical"
+        verified: false
+        description: "PAC-WHS01WF-E only. From its user manual."
+        steps:
+          - action: "Hold the adapter's WPS button for about 2 seconds."
+            actor: "user"
+            expect: "LED 1 blinks."
+          - action: "Press WPS on the router."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Clears the adapter's Wi-Fi and settings. The heat pump itself is not reset."
+      description: "From the vendor manuals. Each model has a RESET button or switch on the adapter."
+      procedures:
+        - name: "RESET button"
+          verified: false
+          basis: "PAC-USWHS002-WF-2 manual."
+          glyph: "generic/hold-button.svg"
+          indicator: "On a WF-2, LED 2 turns amber."
+          steps:
+            - action: "Press the RESET button on the adapter."
+              actor: "user"
+              expect: "On a WF-2, LED 2 shows amber to confirm."
+        - name: "RESET switch, first generation"
+          verified: false
+          basis: "PAC-WHS01WF-E installation manual."
+          glyph: "generic/hold-button.svg"
+          steps:
+            - action: "Hold the RESET switch for 15 seconds. A 2-second hold only restarts the adapter."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Press the Mode button to return to setup mode, then use the vendor app to choose another network."
+    credentials:
+      wifi_passphrase_protection: "device_encrypted"
+      stored_on_device:
+        - "Wi-Fi details"
+        - "Adapter password and crypto serial"
+        - "Adapter name, limits and schedule"
+      issued_to_client:
+        - "adapter_password"
+        - "crypto_serial"
+      notes: >
+        Requests are authenticated but not encrypted. The token covers the
+        body only and has no counter, so a recorded request can be replayed.
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    exclusivity:
+      single_connection: true
+      recovery: "Wait and try again. Two clients polling at once overload the adapter."
+    enter_pairing_mode:
+      required: false
+    notes: "Nothing pairs on the LAN. A client holding the two secrets is trusted. The first generation has no check at all."
+
+# Adds ?m=<token> to every PUT /api. See protocol_details.token.
+protocol_handler: "kumo_token"
+
+http_endpoints:
+  - method: "PUT"
+    path: "/api"
+    name: "AdapterApi"
+    description: >
+      Second generation. The only path, for reads and writes. Add
+      ?m=<token>. The body says what to read, with empty objects, or what to
+      set. The answer has the same shape under r instead of c. A fault
+      answers with _api_error.
+    request_body:
+      content_type: "application/json"
+      example: '{"c":{"indoorUnit":{"status":{}}}}'
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "r.indoorUnit.status.mode", type: "string", description: "off, heat, cool, dry, vent, auto and the auto states autoHeat and autoCool."}
+        - {name: "r.indoorUnit.status.standby", type: "boolean", description: "True while the unit waits, for example for another zone."}
+        - {name: "r.indoorUnit.status.spHeat", type: "number", unit: "C", description: "Heating target."}
+        - {name: "r.indoorUnit.status.spCool", type: "number", unit: "C", description: "Cooling target."}
+        - {name: "r.indoorUnit.status.roomTemp", type: "number", unit: "C", description: "Room temperature."}
+        - {name: "r.indoorUnit.status.fanSpeed", type: "string", description: "Fan speed name."}
+        - {name: "r.indoorUnit.status.vaneDir", type: "string", description: "Vane position name."}
+        - {name: "r.indoorUnit.status.filterDirty", type: "boolean", description: "True when the filter needs cleaning."}
+        - {name: "r.indoorUnit.status.defrost", type: "boolean", description: "True during defrost."}
+        - {name: "r.indoorUnit.status.tempSource", type: "string", description: "Sensor in use."}
+        - {name: "r.indoorUnit.profile.numberOfFanSpeeds", type: "int", description: "How many fan speeds exist."}
+        - {name: "r.indoorUnit.profile.minimumSetPoints.heat", type: "number", unit: "C", description: "Lowest heating target. cool and auto sit beside it."}
+        - {name: "r.indoorUnit.profile.maximumSetPoints.heat", type: "number", unit: "C", description: "Highest heating target. cool and auto sit beside it."}
+        - {name: "r.sensors.0.temperature", type: "number", unit: "C", description: "Wireless sensor 0 to 3."}
+        - {name: "r.sensors.0.humidity", type: "number", unit: "%", description: "Wireless sensor humidity."}
+        - {name: "r.sensors.0.battery", type: "number", description: "Wireless sensor battery. Probably percent."}
+        - {name: "r.sensors.0.rssi", type: "number", unit: "dBm", description: "Wireless sensor signal."}
+        - {name: "r.adapter.status.localNetwork.stationMode.RSSI", type: "number", unit: "dBm", description: "Wi-Fi signal."}
+        - {name: "r.adapter.info.firmwareVersion", type: "string", description: "Adapter firmware."}
+        - {name: "r.mhk2.status.indoorHumid", type: "number", unit: "%", description: "Humidity at an MHK2."}
+        - {name: "r.eqc.oat", type: "number", unit: "C", description: "Outdoor temperature from a Kumo Station. Probably degrees C."}
+  - method: "GET"
+    path: "/smart"
+    name: "Gen1State"
+    status: "unverified"
+    description: >
+      First generation only. Probably returns XML with SERIAL, MAC, RSSI,
+      STATUS, and the indoor unit's raw frames as hex in CODE/VALUE and
+      PROFILECODE/VALUE. From app code.
+
+commands:
+  get_status:
+    description: "Read mode, targets, room temperature, fan, vane and filter state."
+    transport: "http"
+    method: "PUT"
+    path: "/api"
+    body: '{"c":{"indoorUnit":{"status":{}}}}'
+    verification: "reported"
+  get_profile:
+    description: "Read what the indoor unit supports: fan speeds, modes, vanes and setpoint limits."
+    transport: "http"
+    method: "PUT"
+    path: "/api"
+    body: '{"c":{"indoorUnit":{"profile":{}}}}'
+    verification: "reported"
+  get_sensors:
+    description: "Read paired wireless sensors, numbered 0 to 3."
+    transport: "http"
+    method: "PUT"
+    path: "/api"
+    body: '{"c":{"sensors":{}}}'
+    verification: "reported"
+  get_adapter_status:
+    description: "Read the adapter's own settings and Wi-Fi signal."
+    transport: "http"
+    method: "PUT"
+    path: "/api"
+    body: '{"c":{"adapter":{"status":{}}}}'
+    verification: "reported"
+  get_adapter_info:
+    description: "Read the adapter's MAC, serial and firmware."
+    transport: "http"
+    method: "PUT"
+    path: "/api"
+    body: '{"c":{"adapter":{"info":{}}}}'
+    verification: "reported"
+  get_mhk2:
+    description: "Read the wired-look MHK2 wall controller: humidity and hold."
+    transport: "http"
+    method: "PUT"
+    path: "/api"
+    body: '{"c":{"mhk2":{}}}'
+    verification: "reported"
+  get_outdoor_temperature:
+    description: "Read the outdoor temperature. Kumo Station only."
+    transport: "http"
+    method: "PUT"
+    path: "/api"
+    body: '{"c":{"eqc":{"oat":{}}}}'
+    verification: "reported"
+  get_last_error:
+    description: "Read the newest entry in the error history."
+    transport: "http"
+    method: "PUT"
+    path: "/api"
+    body: '{"c":{"indoorUnit":{"errorHistory":{"errors":{"1":{}}}}}}'
+    verification: "reported"
+  get_schedule_event:
+    description: "Read one schedule event, 1 to 28. The vendor app asks for seven at a time."
+    transport: "http"
+    method: "PUT"
+    path: "/api"
+    body: '{"c":{"indoorUnit":{"schedule":{"events":{"{event}":{}}}}}}'
+    parameters:
+      event: {type: "int", required: true, min: 1, max: 28, description: "Event number."}
+    verification: "reported"
+  set_mode:
+    description: "Set the mode. Anything but off also turns the unit on."
+    transport: "http"
+    method: "PUT"
+    path: "/api"
+    body: '{"c":{"indoorUnit":{"status":{"mode":"{mode}"}}}}'
+    parameters:
+      mode: {type: "string", required: true, enum: ["off", "heat", "cool", "dry", "vent", "auto"], description: "dry and vent work only where the profile says so."}
+    verification: "reported"
+  turn_off:
+    description: "Turn the unit off."
+    transport: "http"
+    method: "PUT"
+    path: "/api"
+    body: '{"c":{"indoorUnit":{"status":{"mode":"off"}}}}'
+    verification: "reported"
+  set_heat_setpoint:
+    description: "Set the heating target."
+    transport: "http"
+    method: "PUT"
+    path: "/api"
+    body: '{"c":{"indoorUnit":{"status":{"spHeat":{temperature}}}}}'
+    parameters:
+      temperature: {type: "number", required: true, min: 10, max: 31, unit: "C", description: "Degrees C, in 0.5 steps. The unit reports its own limits in the profile."}
+    verification: "reported"
+  set_cool_setpoint:
+    description: "Set the cooling target."
+    transport: "http"
+    method: "PUT"
+    path: "/api"
+    body: '{"c":{"indoorUnit":{"status":{"spCool":{temperature}}}}}'
+    parameters:
+      temperature: {type: "number", required: true, min: 16, max: 31, unit: "C", description: "Degrees C, in 0.5 steps. The unit reports its own limits in the profile."}
+    verification: "reported"
+  set_auto_setpoints:
+    description: "Set both targets, for auto mode."
+    transport: "http"
+    method: "PUT"
+    path: "/api"
+    body: '{"c":{"indoorUnit":{"status":{"spHeat":{heat},"spCool":{cool}}}}}'
+    parameters:
+      heat: {type: "number", required: true, min: 10, max: 31, unit: "C", description: "Degrees C, in 0.5 steps. The unit reports its own limits in the profile."}
+      cool: {type: "number", required: true, min: 16, max: 31, unit: "C", description: "Degrees C, in 0.5 steps. The unit reports its own limits in the profile."}
+    verification: "reported"
+  set_fan_speed:
+    description: "Set the fan speed."
+    transport: "http"
+    method: "PUT"
+    path: "/api"
+    body: '{"c":{"indoorUnit":{"status":{"fanSpeed":"{speed}"}}}}'
+    parameters:
+      speed: {type: "string", required: true, enum: ["auto", "superQuiet", "quiet", "low", "powerful", "superPowerful"], description: "Which ones exist depends on numberOfFanSpeeds."}
+    notes: "The vendor app writes Low with a capital L on units with four speeds."
+    verification: "reported"
+  set_vane:
+    description: "Set the up and down vane."
+    transport: "http"
+    method: "PUT"
+    path: "/api"
+    body: '{"c":{"indoorUnit":{"status":{"vaneDir":"{direction}"}}}}'
+    parameters:
+      direction: {type: "string", required: true, enum: ["auto", "horizontal", "midhorizontal", "midpoint", "midvertical", "vertical", "swing"], description: "Needs vane support in the profile."}
+    verification: "reported"
+  reset_filter:
+    description: "Clear the filter reminder after cleaning it."
+    transport: "http"
+    method: "PUT"
+    path: "/api"
+    body: '{"c":{"indoorUnit":{"status":{"filterDirty":false}}}}'
+    verification: "reported"
+  set_temperature_source:
+    description: "Choose which sensor the unit regulates to."
+    transport: "http"
+    method: "PUT"
+    path: "/api"
+    body: '{"c":{"indoorUnit":{"status":{"tempSource":"{source}"}}}}'
+    parameters:
+      source: {type: "string", required: true, enum: ["returnair", "remote", "sensor0", "sensor1", "sensor2", "sensor3", "api"], description: "sensor0 to sensor3 are the paired wireless sensors."}
+    advanced: true
+    advanced_reason: "With api, or a sensor that has gone flat, the unit can heat or cool without following the real room temperature."
+    verification: "reported"
+  inject_room_temperature:
+    description: "Give the unit a room temperature from the network. Set the temperature source to api first, and send a new value regularly: an old one is ignored as stale."
+    transport: "http"
+    method: "PUT"
+    path: "/api"
+    body: '{"c":{"indoorUnit":{"status":{"roomTemp":{temperature}}}}}'
+    parameters:
+      temperature: {type: "number", required: true, min: 0, max: 40, unit: "C", description: "Room temperature, degrees C. The range is ours."}
+    advanced: true
+    advanced_reason: "The unit regulates to this number, not to the real room. A wrong value makes it overheat or overcool. How long a value stays valid, and what the unit does when it goes stale, is not recorded."
+    verification: "reported"
+  set_test_run:
+    description: "Start or stop the installer's test run. Set a heat or cool mode too."
+    transport: "http"
+    method: "PUT"
+    path: "/api"
+    body: '{"c":{"indoorUnit":{"status":{"runTest":{minutes}}}}}'
+    parameters:
+      minutes: {type: "int", required: true, enum: [0, 120], description: "120 starts a two-hour run, 0 stops it."}
+    advanced: true
+    advanced_reason: "Runs the system at full output and ignores the target."
+    notes: "The value is a time, probably minutes. The older vendor app writes 120 with a mode to start, and 0 with mode off to stop."
+    verification: "hypothesis"
+  reboot_adapter:
+    description: "Restart the Wi-Fi adapter. The indoor unit keeps running."
+    transport: "http"
+    method: "PUT"
+    path: "/api"
+    body: '{"c":{"adapter":{"status":{"runState":"reboot"}}}}'
+    verification: "reported"
+  set_adapter_led:
+    description: "Turn the adapter's light off or on."
+    transport: "http"
+    method: "PUT"
+    path: "/api"
+    body: '{"c":{"adapter":{"status":{"ledDisabled":{state}}}}}'
+    parameters:
+      state: {type: "boolean", required: true, description: "true turns the light off."}
+    verification: "reported"
+  set_adapter_name:
+    description: "Rename the adapter."
+    transport: "http"
+    method: "PUT"
+    path: "/api"
+    body: '{"c":{"adapter":{"status":{"name":"{name}"}}}}'
+    parameters:
+      name: {type: "string", required: true, description: "New name."}
+    verification: "reported"
+  set_room_temperature_offset:
+    description: "Correct the unit's own room sensor."
+    transport: "http"
+    method: "PUT"
+    path: "/api"
+    body: '{"c":{"adapter":{"status":{"roomTempOffset":{offset}}}}}'
+    parameters:
+      offset: {type: "number", required: true, unit: "C", description: "Degrees C added to the reading. The allowed range is not recorded."}
+    notes: "Probably in degrees C, like every other temperature here."
+    verification: "hypothesis"
+  set_auto_mode_allowed:
+    description: "Hide or show auto mode."
+    transport: "http"
+    method: "PUT"
+    path: "/api"
+    body: '{"c":{"adapter":{"status":{"autoModePrevention":{state}}}}}'
+    parameters:
+      state: {type: "boolean", required: true, description: "true blocks auto mode."}
+    verification: "reported"
+  set_setpoint_limits:
+    description: "Limit how low cooling and how high heating can be set."
+    transport: "http"
+    method: "PUT"
+    path: "/api"
+    body: '{"c":{"adapter":{"status":{"userMinCoolSetPoint":{cool},"userMaxHeatSetPoint":{heat}}}}}'
+    parameters:
+      cool: {type: "number", required: true, min: 16, max: 31, unit: "C", description: "Degrees C, in 0.5 steps. The unit reports its own limits in the profile."}
+      heat: {type: "number", required: true, min: 10, max: 31, unit: "C", description: "Degrees C, in 0.5 steps. The unit reports its own limits in the profile."}
+    verification: "reported"
+  mhk2_hold_until:
+    description: "Hold the current targets on an MHK2 until a time, or cancel with 0."
+    transport: "http"
+    method: "PUT"
+    path: "/api"
+    body: '{"c":{"mhk2":{"hold":{"adapter":{"endTime":{end}}}}}}'
+    parameters:
+      end: {type: "int", required: true, unit: "s", description: "Seconds since 1970. 0 cancels. 3774499593 or 4294967295 means no end."}
+    verification: "reported"
+  set_installer_setting:
+    description: "Change one of the indoor unit's installer settings."
+    transport: "http"
+    method: "PUT"
+    path: "/api"
+    body: '{"c":{"indoorUnit":{"initialSettings":{"{code}":{value}}}}}'
+    parameters:
+      code: {type: "int", required: true, min: 1, max: 31, description: "Installer code from the unit's service manual."}
+      value: {type: "int", required: true, description: "New value."}
+    advanced: true
+    advanced_reason: "These set ceiling height, static pressure, sensor choice and the like. A wrong one makes the unit run badly until an installer puts it right."
+    notes: "Codes and values are small numbers. For example codes 8 and 10 together set the fan's static pressure, and 23 is the oscillation setting. From the vendor app's code."
+    verification: "reported"
+  gen1_power_on:
+    description: "First-generation adapter only. Probably turns the unit on."
+    transport: "http"
+    method: "POST"
+    path: "/smart"
+    body: '<?xml version="1.0" encoding="UTF-8"?><CSV><CODE><VALUE>fc41013010010100010000000000000000000000007b</VALUE></CODE></CSV>'
+    headers: {Content-Type: "text/xml"}
+    verification: "hypothesis"
+  gen1_power_off:
+    description: "First-generation adapter only. Probably turns the unit off."
+    transport: "http"
+    method: "POST"
+    path: "/smart"
+    body: '<?xml version="1.0" encoding="UTF-8"?><CSV><CODE><VALUE>fc41013010010100000000000000000000000000007c</VALUE></CODE></CSV>'
+    headers: {Content-Type: "text/xml"}
+    verification: "hypothesis"
+  gen1_mode_heat:
+    description: "First-generation adapter only. Probably sets heat mode."
+    transport: "http"
+    method: "POST"
+    path: "/smart"
+    body: '<?xml version="1.0" encoding="UTF-8"?><CSV><CODE><VALUE>fc41013010010200000100000000000000000000007a</VALUE></CODE></CSV>'
+    headers: {Content-Type: "text/xml"}
+    verification: "hypothesis"
+  gen1_mode_dry:
+    description: "First-generation adapter only. Probably sets dry mode."
+    transport: "http"
+    method: "POST"
+    path: "/smart"
+    body: '<?xml version="1.0" encoding="UTF-8"?><CSV><CODE><VALUE>fc410130100102000002000000000000000000000079</VALUE></CODE></CSV>'
+    headers: {Content-Type: "text/xml"}
+    verification: "hypothesis"
+  gen1_mode_cool:
+    description: "First-generation adapter only. Probably sets cool mode."
+    transport: "http"
+    method: "POST"
+    path: "/smart"
+    body: '<?xml version="1.0" encoding="UTF-8"?><CSV><CODE><VALUE>fc410130100102000003000000000000000000000078</VALUE></CODE></CSV>'
+    headers: {Content-Type: "text/xml"}
+    verification: "hypothesis"
+  gen1_mode_vent:
+    description: "First-generation adapter only. Probably sets vent mode."
+    transport: "http"
+    method: "POST"
+    path: "/smart"
+    body: '<?xml version="1.0" encoding="UTF-8"?><CSV><CODE><VALUE>fc410130100102000007000000000000000000000074</VALUE></CODE></CSV>'
+    headers: {Content-Type: "text/xml"}
+    verification: "hypothesis"
+  gen1_mode_auto:
+    description: "First-generation adapter only. Probably sets auto mode."
+    transport: "http"
+    method: "POST"
+    path: "/smart"
+    body: '<?xml version="1.0" encoding="UTF-8"?><CSV><CODE><VALUE>fc410130100102000008000000000000000000000073</VALUE></CODE></CSV>'
+    headers: {Content-Type: "text/xml"}
+    verification: "hypothesis"
+  gen1_target_21c:
+    description: "First-generation adapter only. Probably sets the target to 21.0 C. An example; protocol_details.gen1_frame gives the rule for other values."
+    transport: "http"
+    method: "POST"
+    path: "/smart"
+    body: '<?xml version="1.0" encoding="UTF-8"?><CSV><CODE><VALUE>fc4101301001040000000a0000000000000000aa00c5</VALUE></CODE></CSV>'
+    headers: {Content-Type: "text/xml"}
+    verification: "hypothesis"
+  gen1_fan_auto:
+    description: "First-generation adapter only. Probably sets the fan to auto."
+    transport: "http"
+    method: "POST"
+    path: "/smart"
+    body: '<?xml version="1.0" encoding="UTF-8"?><CSV><CODE><VALUE>fc410130100108000000000000000000000000000075</VALUE></CODE></CSV>'
+    headers: {Content-Type: "text/xml"}
+    verification: "hypothesis"
+  gen1_send_frame:
+    description: "First-generation adapter only. Sends any indoor-unit frame. Build it from protocol_details.gen1_frame."
+    transport: "http"
+    method: "POST"
+    path: "/smart"
+    body: '<?xml version="1.0" encoding="UTF-8"?><CSV><CODE><VALUE>{frame}</VALUE></CODE></CSV>'
+    headers: {Content-Type: "text/xml"}
+    parameters:
+      frame: {type: "string", required: true, description: "The frame as hex, checksum included."}
+    advanced: true
+    advanced_reason: "Raw frames reach the indoor unit unchecked, including ones whose effect is not known."
+    verification: "hypothesis"
+
+entities:
+  - platform: "climate"
+    name: "Heat Pump"
+    state_command: "get_status"
+    state_mapping:
+      current_temperature: "r.indoorUnit.status.roomTemp"
+      target_temperature: "r.indoorUnit.status.spHeat"
+      hvac_mode: "r.indoorUnit.status.mode"
+      fan_mode: "r.indoorUnit.status.fanSpeed"
+    commands:
+      set_temperature: "set_heat_setpoint"
+      set_hvac_mode: "set_mode"
+      set_fan_mode: "set_fan_speed"
+      turn_off: "turn_off"
+    min_temp: 10
+    max_temp: 31
+    temp_step: 0.5
+    notes: >
+      The target here is the heating one. In cool mode use the Cooling Target
+      number instead. Read the real limits from get_profile.
+  - platform: "number"
+    name: "Cooling Target"
+    device_class: "temperature"
+    unit: "C"
+    min: 16
+    max: 31
+    step: 0.5
+    state_command: "get_status"
+    state_mapping: {value: "r.indoorUnit.status.spCool"}
+    commands: {set_value: "set_cool_setpoint"}
+  - platform: "select"
+    name: "Vane"
+    state_command: "get_status"
+    state_mapping:
+      value: "r.indoorUnit.status.vaneDir"
+      options: ["auto", "horizontal", "midhorizontal", "midpoint", "midvertical", "vertical", "swing"]
+    commands: {select_option: "set_vane"}
+  - platform: "sensor"
+    name: "Room Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_command: "get_status"
+    state_mapping: {value: "r.indoorUnit.status.roomTemp"}
+  - platform: "binary_sensor"
+    name: "Filter Needs Cleaning"
+    device_class: "problem"
+    state_command: "get_status"
+    state_mapping: {is_on: "r.indoorUnit.status.filterDirty"}
+  - platform: "button"
+    name: "Reset Filter Reminder"
+    commands: {press: "reset_filter"}
+  - platform: "button"
+    name: "Reboot Adapter"
+    commands: {press: "reboot_adapter"}
+
+protocol_details:
+  token:
+    rule: >
+      The token is the SHA-256 of an 88-byte buffer, as 64 lowercase hex
+      digits. It goes in the query as m. Hash the exact body bytes sent.
+    buffer:
+      "0-31": "The fixed constant below."
+      "32-63": "SHA-256 of the decoded password followed by the body."
+      "64-65": "08 40"
+      "66-78": "zeros"
+      "79": "crypto serial byte 8"
+      "80-83": "crypto serial bytes 4 to 7"
+      "84-87": "crypto serial bytes 0 to 3"
+    constant: "44c73283b498d432ff25f5c8e06a016aef931e68f0a00ea710e36e6338fb22db"
+    constant_note: "The same in every adapter and every client. It is not a user's secret."
+    test_vector:
+      password_base64: "dGVzdA=="
+      crypto_serial: "0123456789abcdef01234567"
+      body: '{"c":{"indoorUnit":{"status":{}}}}'
+      token: "dd8a8984bb75779122753255df26086b2c1a4a5ddfa11c3b823bfce0ab1ee34c"
+  errors:
+    device_authentication_error: "Wrong token: check the password, the crypto serial and that the hashed body is the body sent."
+    serializer_error: "The adapter could not answer that read. Ask for less."
+    __no_memory: "The adapter is overloaded. Wait, then ask for less."
+  timeouts: "pykumo uses 1.2 seconds to connect and 8 to read. The app leaves 250 ms between requests."
+  other_reads:
+    indoorUnit.prohibits: "Locks set by a central controller. Firmware above 02.02.00."
+    indoorUnit.acoil: "A-coil settings. Firmware above 02.03.03."
+    adapter.autodry: "Automatic drying. Firmware above 02.03.29."
+    systemChangeover: "masterZone, priority, minRuntimeMinutes, maxStandbyMinutes."
+    eqc: "Kumo Station: reporting, connected, oat, channels 1 to 4."
+    note: "From the vendor app only."
+  schedule_event: >
+    inUse, active, day (text such as MoTuWe), time (HHMM) and settings with
+    mode, spHeat, spCool, fanSpeed and vaneDir. Slots 1 to 28. From the app.
+  ble_setup:
+    note: "From app code. Needs a cloud-issued key, so it is here to explain the adapter, not to replace the app."
+    advertising: >
+      The name is the 16-character serial. Manufacturer data is 8 bytes:
+      0-5 the Wi-Fi MAC; 6 a feature byte (older app: wants setup again);
+      7 the last Wi-Fi result, where 4 is a wrong password. Feature bits in
+      the newer app: 2 Wi-Fi scan, 4 firmware version, 8 error code, 16
+      domain prefix, 32 long network names.
+    networks: "22-byte records on ...3042: byte 5 is the signal, bytes 6-21 the name, ending at a zero."
+    chunks: "be ef, the piece number, then 16 bytes. Eight pieces make 128 bytes."
+    payload: >
+      The cloud key is 128 bytes, sent as 256 hex digits. Its first 32 bytes
+      go out unchanged. The next 96 are XORed with this block: name 32,
+      password 32, security uint32 LE (00400004), address 4, mask 4, gateway
+      4, use-static 1, use-hotspot 1, 10 random bytes, then a uint32 LE that
+      is the XOR of the 23 words before it.
+    other: "...2032 is a network-name characteristic the older app never uses. ...4052 appears only in the newer app; its purpose is unknown."
+  gen1_frame:
+    note: >
+      First generation only, from app code. The layout matches the widely
+      published CN105 serial protocol of these heat pumps, which supports
+      it. The HTTP wrapping is less sure: one code path puts the XML inside
+      a JSON field named data.
+    frame: "fc 41 01 30 10, 16 data bytes, checksum."
+    checksum: "(256 - sum of every byte after fc) mod 256."
+    data: >
+      Byte 0 is 01, byte 1 a mask of what to change, byte 2 zero. Byte 3
+      power (mask 01): 0 off, 1 on. Byte 4 mode (mask 02): 1 heat, 2 dry, 3
+      cool, 7 vent, 8 auto. Byte 5 target (mask 04): 31 minus whole degrees
+      C, plus 10 hex for a half degree. Byte 14 the same target as 2 x C +
+      128. Byte 6 fan (mask 08): 0 auto, 1 superQuiet, 2 quiet, 3 low, 5
+      powerful, 6 superPowerful. Byte 7 vane (mask 10): 0 auto, 1 to 5 from
+      horizontal to vertical, 7 swing. Mask 20 is the LED.
+    filter_reset: "Data 08 01 00 01 then zeros."
+    examples:
+      gen1_power_on: "fc41013010010100010000000000000000000000007b"
+      gen1_power_off: "fc41013010010100000000000000000000000000007c"
+      gen1_mode_heat: "fc41013010010200000100000000000000000000007a"
+      gen1_mode_dry: "fc410130100102000002000000000000000000000079"
+      gen1_mode_cool: "fc410130100102000003000000000000000000000078"
+      gen1_mode_vent: "fc410130100102000007000000000000000000000074"
+      gen1_mode_auto: "fc410130100102000008000000000000000000000073"
+      gen1_target_21c: "fc4101301001040000000a0000000000000000aa00c5"
+      gen1_fan_auto: "fc410130100108000000000000000000000000000075"
+    update_path: "POST /sslupdate with update=true exists in the app. Its effect is unknown; do not send it."
+
+evidence:
+  documentation_review: >
+    pykumo and kumojs were read, with the vendor's installation manuals. The
+    token rule was recomputed and gives the same result as both the client
+    and the app.
+  static_analysis: >
+    The kumo cloud, legacy kumo cloud and Comfort apps for Android. Source
+    for discovery, Bluetooth setup, the first generation, the schedule, the
+    installer settings and the Kumo Station reads.
+  correction: >
+    Earlier notes, in this repository too, said the adapters cannot be
+    controlled locally or cannot be found by broadcast. Local control is well
+    proven for the second generation, and the legacy app does broadcast.
+  open_questions: >
+    Whether current firmware still answers the broadcast; how the first
+    generation wraps its XML; the units of some sensor fields.
+  artifacts:
+    - type: "public_implementation"
+      name: "dlarrick/pykumo"
+    - type: "public_implementation"
+      name: "sushilks/kumojs"
+    - type: "static_analysis"
+      name: "kumo cloud, legacy kumo cloud and Comfort apps for Android"
+
+remaining_unknowns:
+  - "Every gen1_ command. Nothing but the vendor app's code supports the HTTP wrapping."
+  - "Whether new adapter firmware still answers the UDP broadcast."
+  - "Whether new US accounts can still fetch the two secrets."
+  - "How long an injected room temperature stays valid."
+  - "What an older app's feature byte and characteristic ...4052 mean."
+  - "Battery scale of the wireless sensors."
+
+helpful_urls:
+  - title: "dlarrick/pykumo"
+    url: "https://github.com/dlarrick/pykumo"
+    description: "The maintained Python client, with tools to fetch the secrets."
+  - title: "sushilks/kumojs"
+    url: "https://github.com/sushilks/kumojs"
+    description: "The first public client and description of the token."
+  - title: "PAC-USWHS002-WF-2 product page"
+    url: "https://www.mitsubishipro.com/products/PAC-USWHS002-WF-2"
+    description: "Vendor page for the current adapter."
+  - title: "PAC-USWHS002-WF-2 installation manual (PDF)"
+    url: "https://cdn.rfwel.com/legwdi/techdocs/PAC-USWHS002-WF-2_Install_Manual.pdf"
+    kind: "manual"
+    description: "Installation manual for the PAC-USWHS002-WF-2, with the buttons and LEDs."
+  - title: "PAC-WHS01WF-E user manual (PDF)"
+    url: "https://archive.org/download/manualzilla-id-5871065/5871065.pdf"
+    kind: "manual"
+    description: "User manual for the first-generation PAC-WHS01WF-E, with WPS setup and reset."

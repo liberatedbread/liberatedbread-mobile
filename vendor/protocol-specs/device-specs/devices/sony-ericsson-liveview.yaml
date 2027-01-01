@@ -1,0 +1,366 @@
+# Sony Ericsson LiveView (MN800) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Gadgetbridge (AGPL-3.0) at edbea98cbe1377001c0b8154ac20cb930e1db7f6.
+#   - iLiveView (BSD) at 89fb056612dca333b70655f3b96f9dbebd209220.
+#   - Our own static reading of the vendor's Android app, 1.0.A.0.23.
+#   - The vendor's user guide.
+# Facts only. No LiveView was contacted.
+
+device:
+  name: "Sony Ericsson LiveView (MN800)"
+  manufacturer: "Sony Ericsson"
+  manufacturer_status: "unsupported"
+  model: "MN800"
+  type: "smartwatch"
+  category: "wearable"
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  integration: "identify_only"
+  aliases: ["LiveView", "Sony LiveView"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://codeberg.org/Freeyourgadget/Gadgetbridge"
+  testing:
+    status: "untested"
+    notes: "Two open clients talk to real units, and the vendor app agrees with them on framing and message numbers. This project has not run any of them."
+  companion_apps:
+    - name: "LiveView"
+      package: "com.sonyericsson.extras.liveview"
+      role: "historical"
+      platform: "android"
+    - name: "Gadgetbridge"
+      package: "nodomain.freeyourgadget.gadgetbridge"
+      role: "alternative"
+      platform: "android"
+      notes: "Supports notifications, time and vibration."
+  notes: >
+    A small square remote display from 2010, worn on a strap or clip. It shows what
+    the phone sends and reports presses at its edges. It needs no account.
+
+    The watch asks questions and expects answers: the time, menu items, alerts. A
+    client also has to acknowledge every message. That takes a session handler, so
+    integration is identify_only.
+
+  identification:
+    local_name_prefix: "LiveView"
+    notes: "Check with get_capabilities after connecting. The service is plain serial port and matches many devices."
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name:
+            match: "prefix"
+            values: ["LiveView"]
+          requires_discoverable_mode: true
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+
+  setup:
+    required: true
+    confidence: "high"
+    notes: "From the vendor's guide. Not replayed."
+    methods:
+      - type: "bt_classic_pairing"
+        verified: false
+        basis: "Vendor user guide for the MN800."
+        description: "Pair from the switched-off state."
+        steps:
+          - action: "Turn the LiveView off. Then hold the power button until it enters pairing mode."
+            actor: "user"
+            expect: "The light flashes red and green in turn."
+          - action: "Choose LiveView on the phone or computer. If it asks for a code, enter 0000."
+            actor: "user"
+          - action: "Connect to the serial port and send get_capabilities."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "The guide has no reset."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Pair again with the new phone. It keeps one phone at a time."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["The Bluetooth bond"]
+      issued_to_client: ["The Bluetooth bond"]
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "legacy_pin"
+    bonding: "required"
+    pin:
+      source: "fixed_default"
+      value: "0000"
+      length: 4
+    exclusivity:
+      single_connection: true
+      single_bond: true
+      recovery: "Pair again with the phone you want to use."
+    enter_pairing_mode:
+      required: true
+      indicator: "Red and green flash in turn."
+      procedures:
+        - name: "Hold power from off"
+          verified: false
+          basis: "Vendor user guide."
+          steps:
+            - action: "With the LiveView off, hold the power button until it enters pairing mode."
+              actor: "user"
+    unpair:
+      supported: "unknown"
+      notes: "Pairing another phone replaces the old one."
+    notes: "If pairing fails the LiveView switches off. Start again."
+
+  host_compatibility:
+    - stack: "android"
+      link: "br_edr"
+      status: "compatible"
+      verification: "reported"
+      basis: "Gadgetbridge."
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "none_known"
+      verification: "hypothesis"
+      basis: "CoreBluetooth has no RFCOMM. iLiveView used its own Bluetooth stack on a jailbroken phone."
+
+bluetooth_classic:
+  dual_mode: false
+  ble_role: "none"
+  profiles:
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      role: "control"
+      secure: true
+      verification: "reported"
+  serial:
+    profile_uuid: "00001101-0000-1000-8000-00805f9b34fb"
+    encoding: "binary"
+    correlation: "prefix"
+    framing:
+      length_prefix: true
+      length_offset: 2
+      length_size: 4
+      length_endianness: "big"
+      length_adjust: 6
+      checksum: "none"
+      resync: "reconnect"
+      max_frame_bytes: 8000
+      notes: "Message number uint8, 04, data length uint32 BE, data. Text is ISO-8859-1. Numbers are big-endian."
+    verification: "reported"
+    notes: "Answer a message that the watch starts with acknowledge (2C), giving its number. The vendor app does not acknowledge answers such as 06, 14, 16, 29, 2B, 41. The watch may also open the serial port on the phone, so the vendor app offers one named LiveView."
+  verification: "reported"
+
+commands:
+  get_capabilities:
+    description: "Ask for the screen sizes and version. Send this first."
+    transport: "rfcomm"
+    value: [0x01, 0x04, 0x00, 0x00, 0x00, 0x06, 0x05, 0x30, 0x2E, 0x30, 0x2E, 0x33]
+    response:
+      prefix: "02 04"
+      format:
+        - {offset: 6, length: 1, name: "width", type: "uint8", unit: "px"}
+        - {offset: 7, length: 1, name: "height", type: "uint8", unit: "px"}
+        - {offset: 8, length: 1, name: "status_bar_width", type: "uint8", unit: "px"}
+        - {offset: 9, length: 1, name: "status_bar_height", type: "uint8", unit: "px"}
+        - {offset: 10, length: 1, name: "view_width", type: "uint8", unit: "px"}
+        - {offset: 11, length: 1, name: "view_height", type: "uint8", unit: "px"}
+        - {offset: 12, length: 1, name: "announce_width", type: "uint8", unit: "px"}
+        - {offset: 13, length: 1, name: "announce_height", type: "uint8", unit: "px"}
+        - {offset: 14, length: 1, name: "text_chunk_size", type: "uint8"}
+        - {offset: 15, length: 1, name: "idle_timer", type: "uint8", notes: "Unit not known."}
+        - {offset: 16, length: 1, name: "version_length", type: "uint8"}
+      notes: "The version text follows."
+      verification: "reported"
+    notes: "Sends the client version as text: 0.0.3 here, as Gadgetbridge does. iLiveView sends 0.0.6 with no length byte."
+    verification: "reported"
+  acknowledge:
+    description: "Say a message arrived. Send it for messages that the watch starts."
+    transport: "rfcomm"
+    template: [0x2C, 0x04, 0x00, 0x00, 0x00, 0x01, "{message}"]
+    parameters:
+      message: {type: "uint8", description: "The number of the message that arrived."}
+    response: {expected: false}
+    verification: "reported"
+  accept_status:
+    description: "Answer a screen status message (07)."
+    transport: "rfcomm"
+    value: [0x08, 0x04, 0x00, 0x00, 0x00, 0x01, 0x00]
+    response: {expected: false}
+    verification: "reported"
+  set_time:
+    description: "Send the time. The watch asks with message 26; Gadgetbridge also sends it after connecting."
+    transport: "rfcomm"
+    template: [0x27, 0x04, 0x00, 0x00, 0x00, 0x05, "{local_time}", "{clock_style}"]
+    parameters:
+      local_time: {type: "uint32", endianness: "big", unit: "s", description: "Seconds since 1970 plus the time zone offset."}
+      clock_style: {type: "uint8", allowed: [0, 1], labels: ["24-hour", "12-hour"]}
+    verification: "reported"
+  vibrate:
+    description: "Vibrate after a delay."
+    transport: "rfcomm"
+    template: [0x2A, 0x04, 0x00, 0x00, 0x00, 0x04, "{delay}", "{duration}"]
+    parameters:
+      delay: {type: "uint16", endianness: "big", unit: "ms", default: 100}
+      duration: {type: "uint16", endianness: "big", unit: "ms", default: 200}
+    response:
+      prefix: "2b 04"
+      verification: "reported"
+    verification: "reported"
+  clear_display:
+    description: "Clear the screen."
+    transport: "rfcomm"
+    value: [0x15, 0x04, 0x00, 0x00, 0x00, 0x00]
+    notes: "The vendor app sends this only in free drawing. See protocol_details."
+    verification: "reported"
+  set_menu_size:
+    description: "Say how many menu items there are. The watch then asks for each one. 0 starts free drawing."
+    transport: "rfcomm"
+    template: [0x17, 0x04, 0x00, 0x00, 0x00, 0x01, "{count}"]
+    parameters:
+      count: {type: "uint8"}
+    verification: "reported"
+  set_menu_settings:
+    description: "Set vibration, font size and the selected item."
+    transport: "rfcomm"
+    template: [0x24, 0x04, 0x00, 0x00, 0x00, 0x05, "{vibration}", "{font_size}", "{item}", 0x00, 0x05]
+    parameters:
+      vibration: {type: "uint8", default: 4, description: "The vendor app sends 4 for on and 0 for off."}
+      font_size: {type: "uint8", default: 12}
+      item: {type: "uint8", default: 0}
+    notes: "The last two bytes are fixed in the vendor app: sound level 0, sound time 5. iLiveView leaves them out."
+    verification: "reported"
+  set_screen_mode:
+    description: "Set the brightness during free drawing."
+    transport: "rfcomm"
+    template: [0x40, 0x04, 0x00, 0x00, 0x00, 0x01, "{mode}"]
+    parameters:
+      mode: {type: "uint8", allowed: [96, 98, 100, 101], labels: ["off", "dim", "on", "on, automatic"]}
+    verification: "reported"
+  set_light:
+    description: "Flash the light in a colour after a delay."
+    transport: "rfcomm"
+    template: [0x28, 0x04, 0x00, 0x00, 0x00, 0x06, "{color}", "{delay}", "{duration}"]
+    parameters:
+      color: {type: "uint16", endianness: "big", description: "Red 5 bits, green 6 bits, blue 5 bits. F800 is red."}
+      delay: {type: "uint16", endianness: "big", unit: "ms", default: 0}
+      duration: {type: "uint16", endianness: "big", unit: "ms", default: 500}
+    response:
+      prefix: "29 04"
+      verification: "reported"
+    verification: "reported"
+  get_screen_mode:
+    description: "Ask for the brightness."
+    transport: "rfcomm"
+    value: [0x42, 0x04, 0x00, 0x00, 0x00, 0x00]
+    notes: "The number is known. That it takes no data is a guess."
+    verification: "hypothesis"
+  show_bitmap:
+    description: "Draw a picture at a position."
+    transport: "rfcomm"
+    template: [0x13, 0x04, "{length}", "{x}", "{y}", 0x01, "{image}"]
+    parameters:
+      length: {type: "uint32", endianness: "big", description: "Picture size plus 3."}
+      x: {type: "uint8", unit: "px"}
+      y: {type: "uint8", unit: "px"}
+      image: {type: "bytes", description: "A PNG file."}
+    notes: "Works in free drawing. Wait for message 20 before you send the next picture."
+    verification: "reported"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Bluetooth only. No account."
+  covers: ["text and pictures", "menus", "time", "vibration", "button presses"]
+  not_covered: []
+
+protocol_details:
+  messages:
+    1: "get capabilities"
+    2: "capabilities"
+    3: "show text"
+    5: "show a panel"
+    7: "screen status, from the watch: 0 off, 1 clock, 2 menu"
+    19: "show a picture"
+    21: "clear the screen"
+    23: "menu size"
+    25: "asks for a menu item: index uint8"
+    26: "menu item"
+    27: "asks for an alert"
+    28: "alert"
+    29: "navigation"
+    30: "navigation answer: one result byte"
+    33: "status bar"
+    35: "asks for all menu items"
+    36: "menu settings"
+    38: "asks for the time"
+    39: "time"
+    40: "light"
+    42: "vibrate"
+    44: "acknowledge"
+    64: "set screen mode"
+    66: "get screen mode"
+    68: "asks the watch for its software version"
+    69: "software version as text"
+    notes: "For messages from the client the answer is the next number up, except where the table says otherwise."
+  results: {0: "ok", 1: "error", 2: "out of memory", 3: "leave", 4: "cancel"}
+  navigation:
+    data: "uint16 BE (3), code uint8, menu item uint8, menu uint8 (10 menu, 20 alert)"
+    code: "32 is a menu choice. Otherwise, with n = code - 1: n mod 3 is 0 press, 1 long press, 2 double press; n div 3 is 0 up, 1 down, 2 left, 3 right, 4 select."
+  free_drawing: >-
+    Send a menu size of 0. The watch then shows your pictures and sends presses. The vendor app uses pictures,
+    clear screen and brightness only in this state. To leave it, send the real menu size.
+  panel:
+    data: "0 or 1 (can be opened), total uint16, unread uint16, index uint16, kind uint8, 0 uint8, then three texts: top, middle, bottom, then an optional PNG. Each text is a uint16 BE length and the characters."
+    kind: "In decimal: 80 call screen, 81 media player, 82 find phone. Gadgetbridge uses 80 for every notification."
+    verification: "reported"
+  text: "Message 3 is a 0 byte and then text, at most text_chunk_size characters. It adds to the panel on the screen."
+  menu_item:
+    data: "0 alerts or 1 opens, total uint16, unread uint16, index uint16, item + 3 uint8, 0 uint8, two empty texts, title text, PNG"
+    limit: "The vendor app keeps all menu pictures together under 15000 bytes."
+  alert:
+    request: "item uint8, action uint8 (0 current, 1 first, 2 last, 3 next, 4 previous), longest body uint16, longest line uint8, font size uint8, picture width uint8, picture height uint8"
+    answer: "0 or 1 (can be opened), total uint16, unread uint16, index uint16, item uint8, 0 uint8, time text, title text, body text, 1 if there is more text or 0, picture length uint32, PNG"
+  status_bar:
+    data: "0 uint8, total uint16, unread uint16, index uint16, item + 3 uint8, 0 uint8, three texts that may be empty, PNG"
+  old_software: "If capabilities give version 0.0.4 or older, send the time as message 15: 01 00 and the four time bytes."
+  test_vectors:
+    vibrate: {frame: "2a0400000004006400c8", meaning: "wait 100 ms, vibrate 200 ms"}
+  lights: {flashing_blue: "incoming call", flashing_red: "low battery", flashing_green: "new notification", flashing_red_and_green: "pairing", red: "charging", green: "full"}
+
+evidence:
+  documentation_review: "The two open clients were compared with each other. The vendor app settles where they differ."
+  static_analysis: "Message layouts, the light, brightness and free drawing come from the vendor app."
+  artifacts:
+    - type: "static_analysis"
+      artifact: "LiveView for Android 1.0.A.0.23"
+      sha256: "2481e9687cdf13519d9f976d7cbfa2a43a059ad60843be7934ab871aea1572c0"
+      description: "Read for facts only. Not in this repository."
+remaining_unknowns:
+  - "Unit of the idle timer."
+  - "The answer to get_screen_mode. The vendor app does not use it."
+  - "How firmware is updated."
+
+helpful_urls:
+  - title: "Gadgetbridge"
+    url: "https://codeberg.org/Freeyourgadget/Gadgetbridge"
+    kind: "implementation"
+    description: "Open-source app that supports the LiveView."
+  - title: "iLiveView"
+    url: "https://github.com/AriX/iLiveView"
+    kind: "implementation"
+    description: "An older client with menus and pictures."
+  - title: "LiveView user guide"
+    url: "https://www-support-downloads.sonymobile.com/mn800/userguide_EN_MN800_3.pdf"
+    kind: "manual"
+    description: "Pairing, lights and use."

@@ -1,0 +1,271 @@
+# Cameras with Thingino firmware — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: themactep/thingino-firmware at 201e2bc. Nothing here was run by this
+# project.
+
+device:
+  name: "Cameras with Thingino firmware"
+  manufacturer: "Thingino project"
+  manufacturer_status: "active"
+  openness:
+    status: "open_by_design"
+    reverse_engineered: false
+  testing:
+    status: "untested"
+    notes: "The project's open source, stable branch at 201e2bc."
+  protocol: "wifi"
+  transport: "http"
+  category: "camera"
+  notes: >-
+    Open replacement firmware for many Wi-Fi cameras with Ingenic chips, such as some
+    Wyze, Eufy, Tapo, Sonoff, Xiaomi and ATOM models. It gives the camera a web page,
+    live streams, ONVIF and SSH on the home network, without a cloud. This spec is about
+    a camera that already runs it. It does not tell how to install it.
+  identification:
+    mdns_service_type: "_thingino._tcp.local."
+    default_port: 80
+    default_scheme: "http"
+    ssid_prefix: "THINGINO-"
+    notes: >-
+      The mDNS record has the camera model in product, the firmware in version and the
+      stream program in streamer.
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_thingino._tcp.local."
+          identity_mapping:
+            stable_keys:
+              - source: "name"
+                key: "service_name"
+            display:
+              source: "name"
+        verification: "reported"
+        notes: "TXT keys: product, version, streamer."
+    identity:
+      stable_keys: ["service_name"]
+      display: "name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "A fresh camera opens its own Wi-Fi with a setup page."
+    methods:
+      - type: "softap_http"
+        verified: false
+        description: "Join the camera's Wi-Fi and fill in the setup page."
+        issues_credentials:
+          api_key:
+            reply_path: "derived:the person copies the key from the settings of the web\
+              \ page of the camera"
+        softap:
+          ssid_prefix: "THINGINO-"
+          open_network: true
+          gateway_ip: "172.16.0.1"
+          port: 80
+        steps:
+          - action: "Join the Wi-Fi that starts with THINGINO-."
+            actor: "user"
+          - action: "Open the setup page of the camera and enter the home network and\
+              \ a password for the camera."
+            actor: "user"
+          - action: "Search for _thingino._tcp on the home network."
+            actor: "client"
+            expect: "The camera with its model."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Erases all settings. The camera restarts and needs setup again."
+      procedures:
+        - name: "Web page"
+          verified: false
+          basis: "Firmware source."
+          steps:
+            - {action: "Open /reset.html on the camera, choose Reset firmware and confirm.", actor: "user"}
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Change the network on the web page."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Home network", "Password of root", "API key"]
+      issued_to_client: ["API key"]
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "Use the API key from the web page."
+
+auth_schemes:
+  api_key:
+    type: "header"
+    credential: "api_key"
+    headers:
+      X-API-Key: "{api_key}"
+    description: "The key from the web page of the camera. Adding ?token= and the key\
+      \ to the address works too."
+
+http_endpoints:
+  - path: "/x/ch0.jpg"
+    name: "Snapshot"
+    description: "One picture from the main stream. ch1 is the small stream."
+    method: "GET"
+    auth: ["api_key"]
+  - path: "/x/ch0.mjpg"
+    name: "Moving pictures"
+    description: "MJPEG stream. ch1 is the small stream; it can fail while the encoder\
+      \ is busy."
+    method: "GET"
+    auth: ["api_key"]
+  - path: "/x/json-system-usage.cgi"
+    name: "Memory"
+    description: "Free memory and storage."
+    method: "GET"
+    auth: ["api_key"]
+  - path: "/x/json-sensor-info.cgi"
+    name: "Image sensor"
+    description: "Name and details of the image sensor."
+    method: "GET"
+    auth: ["api_key"]
+  - path: "/x/json-heartbeat.cgi"
+    name: "Live state"
+    description: "A stream of events (text/event-stream), one every 5 seconds."
+    method: "GET"
+    auth: ["api_key"]
+
+commands:
+  night:
+    description: "Force night mode. It switches automatic mode off."
+    transport: "http"
+    method: "POST"
+    path: "/x/json-imp.cgi"
+    body: "{\"cmd\":\"daynight\",\"val\":\"night\"}"
+    body_encoding: "json"
+    headers:
+      Content-Type: "application/json"
+    auth: ["api_key"]
+    verification: "reported"
+  day:
+    description: "Force day mode. It switches automatic mode off."
+    transport: "http"
+    method: "POST"
+    path: "/x/json-imp.cgi"
+    body: "{\"cmd\":\"daynight\",\"val\":\"day\"}"
+    body_encoding: "json"
+    headers:
+      Content-Type: "application/json"
+    auth: ["api_key"]
+    verification: "reported"
+  automatic:
+    description: "Let the camera choose day or night."
+    transport: "http"
+    method: "POST"
+    path: "/x/json-imp.cgi"
+    body: "{\"cmd\":\"auto\",\"val\":\"1\"}"
+    body_encoding: "json"
+    headers:
+      Content-Type: "application/json"
+    auth: ["api_key"]
+    verification: "reported"
+  white_light_on:
+    description: "Switch the white light on, if there is one. Except with raptor, it also forces night mode and switches automatic mode off."
+    transport: "http"
+    method: "POST"
+    path: "/x/json-imp.cgi"
+    body: "{\"cmd\":\"white\",\"val\":\"1\"}"
+    body_encoding: "json"
+    headers:
+      Content-Type: "application/json"
+    auth: ["api_key"]
+    verification: "reported"
+  white_light_off:
+    description: "Switch the white light off. Except with raptor, it also forces night mode and switches automatic mode off. Send automatic afterwards."
+    transport: "http"
+    method: "POST"
+    path: "/x/json-imp.cgi"
+    body: "{\"cmd\":\"white\",\"val\":\"0\"}"
+    body_encoding: "json"
+    headers:
+      Content-Type: "application/json"
+    auth: ["api_key"]
+    verification: "reported"
+  restart:
+    description: "Restart the camera."
+    transport: "http"
+    advanced: true
+    advanced_reason: "The picture is gone for about a minute."
+    method: "GET"
+    path: "/x/reboot.cgi"
+    auth: ["api_key"]
+    verification: "reported"
+
+entities:
+  - platform: "button"
+    name: "Night Mode"
+    commands:
+      press: "night"
+  - platform: "button"
+    name: "Day Mode"
+    commands:
+      press: "day"
+  - platform: "button"
+    name: "Automatic Day and Night"
+    commands:
+      press: "automatic"
+  - platform: "button"
+    name: "White Light On"
+    commands:
+      press: "white_light_on"
+  - platform: "button"
+    name: "White Light Off"
+    commands:
+      press: "white_light_off"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Everything is local. The internet is only needed for updates."
+
+protocol_details:
+  login:
+    request: "POST /x/login.cgi with {\"username\":\"root\",\"password\":\"...\"}"
+    then: "GET /x/api-key.cgi returns the key. POST without a key makes a new one."
+  streams:
+    fmp4: "http://<camera>:<stream port>/ch0.mp4?token=<key>. The port is on the web page."
+    rtsp: "rtsp://<user>:<password>@<camera>:554/ch0, and ch1 for the small stream. Port 322 with\
+      \ rtsps when streamer is raptor. User and password are both thingino unless changed\
+      \ on the web page."
+    other_mdns: ["_http._tcp", "_https._tcp", "_rtsp._tcp", "_rtsps._tcp"]
+  other_lights: "ir850 and ir940 are infrared lights. ircut is the filter. All take 1\
+    \ or 0."
+  reset_pages:
+    verification: "reported"
+    advanced: true
+    advanced_reason: >-
+      A reset erases the camera's settings. The camera comes back needing setup, so have its Wi-Fi details
+      and config ready first.
+    notes: >-
+      Reset from the web page /reset.html. A GET to /x/reset.cgi or /x/firmware-reset.cgi only lists the
+      choices, wipeoverlay and fullreset. A POST of {"action":"fullreset"} to /x/firmware-reset.cgi only
+      returns the shell command, and the page then runs it. Neither address erases anything itself.
+  ssh: "User root."
+
+remaining_unknowns: ["Which cameras have which lights."]
+
+helpful_urls:
+  - title: "Thingino"
+    url: "https://thingino.com/"
+    description: "Home page of the project."
+  - title: "Thingino source"
+    url: "https://github.com/themactep/thingino-firmware/tree/201e2bcc2a9d2087f0659bd5e6e89b9309f6e6ee"
+    kind: "implementation"
+    description: "The version that was read."
+  - title: "Supported cameras"
+    url: >-
+      https://github.com/themactep/thingino-firmware/blob/201e2bcc2a9d2087f0659bd5e6e89b9309f6e6ee/docs/hardware/supported-hardware.md
+    description: "Check the chip, sensor and radio, not only the name."

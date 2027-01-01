@@ -1,0 +1,207 @@
+# ChargePoint Home Flex charger — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - ChargePoint Android app (static analysis)
+#   - ChargePoint Home Flex install guide
+
+device:
+  name: "ChargePoint Home Flex charger"
+  manufacturer: "ChargePoint"
+  manufacturer_status: "active"
+  aliases: ["ChargePoint CPH50"]
+  testing:
+    status: "untested"
+    notes: "Not tried on a charger. UUIDs and values were read from the Android app. No open client was\
+      \ found."
+  companion_apps:
+    - name: "ChargePoint"
+      package: "com.coulombtech"
+      role: "primary"
+      platform: "android"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "energy"
+  integration: "identify_only"
+  notes: "A home car charger. Bluetooth is used once, to set the current limit and join Wi-Fi. After that\
+    \ the charger is run from the vendor's cloud."
+  safety_advisory:
+    severity: "danger"
+    summary: "A wrong current limit can start a fire."
+    detail: "The limit must match the wiring and breaker. Only an electrician should set it."
+    acknowledge_required: true
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No vendor protocol document was found."
+  identification:
+    manufacturer_data:
+      company_id: 9216
+      description: "24 bytes in all, read as 00 24, then the fixed bytes b1 00 65 b8 49 03 a5 d8 fc 6b ad 9e 70 8f, then 8 bytes that name the charger. 9216 (0x2400) is the first two bytes, not a real company."
+    notes: "Sent only while the charger is being installed. The app turns Bluetooth off at the end of\
+      \ setup."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 9216
+            match: "prefix"
+            pattern: "b10065b84903a5d8fc6bad9e708f"
+        verification: "reported"
+        notes: "The 16 fixed bytes look like a UUID, but they are in the manufacturer data, not in the\
+          \ service list. The last 8 bytes name the charger. The app skips chargers weaker than -85 dBm."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "An electrician wires the charger. The app then sets it up."
+    methods:
+      - type: "ble_provisioning"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        basis: "ChargePoint Android app (static analysis)"
+        description: "Have the charger installed. Then start setup in the ChargePoint app."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Have the charger installed. Then start setup in the ChargePoint app."
+            actor: "user"
+          - action: "Connect and read the status characteristics."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably. Nothing in the sources says a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Wi-Fi passphrase", "current limit"]
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The sources do not say whether a bond is needed."
+
+helpful_urls:
+  - title: "Home Flex install guide"
+    url: "https://www.chargepoint.com/files/home/CPH50_InstallGuide.pdf"
+
+services:
+  - uuid: "274bc3a3-1a52-4d30-99c0-4de08fff2358"
+    name: "Electrical setup"
+    characteristics:
+      - uuid: "8d4d6af5-e562-4dc7-85ad-842fbf321c87"
+        name: "Power source"
+        properties: ["read", "write"]
+        format:
+          - offset: 0
+            length: 1
+            name: "power_source"
+            type: "uint8"
+            values: {0: "hard-wired", 1: "plug"}
+      - uuid: "f24f7c35-a5fd-4b98-bca5-50bb5dc8e7cd"
+        name: "Current limit"
+        properties: ["read", "write"]
+        format:
+          - offset: 0
+            length: 1
+            name: "current_limit"
+            type: "uint8"
+            unit: "A"
+        notes: "Amps. Recorded so clients leave it alone."
+      - uuid: "5597dd46-7edd-40cc-9904-b6934dc05e19"
+        name: "Apply power source"
+        properties: ["read", "write"]
+        notes: "The app writes ff, then reads until the value is not ff. 1 is done, 2 is failed."
+      - uuid: "c1972e92-0d07-4464-b312-e60ba5f284fc"
+        name: "Installer number"
+        properties: ["write"]
+      - uuid: "85f296fc-3152-4ef0-84cb-fab8d05432e4"
+        name: "Latitude"
+        properties: ["write"]
+        notes: "An eight-byte float, high byte first."
+      - uuid: "9253a155-701a-4582-a0cf-5e517e553586"
+        name: "Longitude"
+        properties: ["write"]
+        notes: "An eight-byte float, high byte first."
+      - uuid: "e79c86d4-8106-4908-b602-5b61266b2116"
+        name: "Account number"
+        properties: ["write"]
+        notes: "Four bytes, high byte first."
+  - uuid: "dfaf46e7-04f9-471c-8438-a72612619be9"
+    name: "Wi-Fi setup"
+    characteristics:
+      - uuid: "e5debb4b-4dac-4609-a533-b628e5797e91"
+        name: "Networks"
+        properties: ["read", "write"]
+        notes: "Write ff to ask how many, and read until the value is not ff. Then write fe and read, once\
+          \ for each network. A reply is probably signal, security, then the name. A single fd ends the list."
+      - uuid: "eb61f605-ded9-4975-9235-0a5ff4941f32"
+        name: "Network name"
+        properties: ["write"]
+      - uuid: "733ed10a-cd1b-43ca-a0c2-6864c8dcf7c1"
+        name: "Security type"
+        properties: ["write"]
+        notes: "0 open, 1 WPA, 2 WPA2, 3 WEP."
+      - uuid: "25a03f00-1af2-44f0-80f2-d6f771458bb9"
+        name: "Passphrase"
+        properties: ["write_without_response"]
+        notes: "Plain UTF-8 text."
+      - uuid: "3be83845-93e4-461e-8a49-7370f790ebc4"
+        name: "Apply"
+        properties: ["read", "write"]
+        notes: "Write ff, then read until the value is not ff. 1 connected, 2 not connected, 3 connecting,\
+          \ 4 wrong password."
+  - uuid: "f587d407-8acf-4636-a7a8-40ba25e98e52"
+    name: "Setup status"
+    characteristics:
+      - uuid: "fd7441bb-b969-4777-8855-c0fe33a5792a"
+        name: "Electrical done"
+        properties: ["read"]
+      - uuid: "fa0e39af-2849-41d1-93b3-bb7f4a7533a2"
+        name: "Network done"
+        properties: ["read"]
+      - uuid: "dc7df60e-7535-48b2-b40a-42d8e0bd5431"
+        name: "Cloud done"
+        properties: ["read"]
+  - uuid: "b67cb923-50e4-41e8-becc-9acd24776887"
+    name: "Turn Bluetooth off"
+    characteristics:
+      - uuid: "7ac61302-58ab-47ba-b8aa-30094db0b9a1"
+        name: "Turn Bluetooth off"
+        properties: ["write"]
+        notes: "The app writes the digit 1 as text (31) when setup is finished."
+
+protocol_details:
+  mtu: "The app asks for an MTU of 128."
+  other_uuids: "The app also names a service 88eefb35-af18-4dc3-96b4-7e04835599dd with an install status\
+    \ 78dc31b9-d412-4da5-97a0-76487ff0ecb1, and a service 94e15cf5-5291-4bc7-8893-9190da28ada1 with an OCPP server\
+    \ address e2b882b5-44d6-4561-99ff-1ab0cfa2a1c2. Which chargers have them is not known."
+
+cloud:
+  required: true
+  vendor_service: "ChargePoint"
+
+remaining_unknowns:
+  - "The order of signal and security in a network reply."
+  - "Whether a bond is needed."
+  - "Whether older ChargePoint Home chargers use the same service."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "com.coulombtech"
+      description: "Read from the Android app. No device was contacted."

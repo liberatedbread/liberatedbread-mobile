@@ -1,0 +1,134 @@
+# myQ Garage Hubs and Openers (Bluetooth) — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - myQ Android app (static analysis)
+
+device:
+  name: "myQ Garage Hubs and Openers (Bluetooth)"
+  manufacturer: "Chamberlain"
+  manufacturer_status: "active"
+  protocol: "ble"
+  type: "garage-hub"
+  category: "hub"
+  integration: "identify_only"
+  notes: >-
+    Garage door hubs and openers used with the myQ app. The app uses Bluetooth for setup and for the newest accessories.
+    The UUIDs are known, most messages are not.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on hardware by this project."
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: "These devices move a heavy door."
+    detail: "Do not send guessed messages to them."
+  identification:
+    service_uuids: ["26d91a37-c279-4d0f-96a1-532ce41ce0f6"]
+    notes: >-
+      The app finds a hub by this service. The app also looks for other products that are not garage hubs: the name Lynx
+      with service 1888 is its Tend camera, and service a1a51a18-7b77-47d2-91db-34a48dcd3de9 is a Lockitron door lock.
+      Some models use the name MyQ- and digits for their setup Wi-Fi.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["26d91a37-c279-4d0f-96a1-532ce41ce0f6"]
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "cloud_account"
+        name: "the myQ app"
+        verified: false
+        basis: "The sources listed at the top of this file."
+        cloud:
+          provider: "the myQ app"
+          local_alternative: >-
+            For older openers: ratgdo or similar boards on the wall-button wires. None known for Security+ 3.0.
+        description: "the myQ app puts the device on the network."
+        steps:
+          - action: "Add the device in the myQ app."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably by running setup again. Not confirmed."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi details"]
+      issued_to_client: []
+      notes: "No key was found."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing button was found in the sources."
+
+services:
+  - uuid: "26d91a37-c279-4d0f-96a1-532ce41ce0f6"
+    name: "Hub setup"
+    characteristics:
+      - uuid: "2c9aeec6-05fc-4204-974c-49541cce2b42"
+        name: "Messages"
+        properties: ["notify"]
+        notes: "The app listens here for answers. Commands are text that ends in a 00 byte, such as about. Probably they are written here too."
+        verification: "reported"
+      - uuid: "ad9dd28e-6bc9-42cd-a5c7-d8717d8a0c96"
+        name: "Hub status"
+        properties: ["read", "notify"]
+        notes: "The first byte is the status. Its values were not read."
+        verification: "reported"
+      - uuid: "70b12f73-012d-426f-b941-cb4ce5b5ab99"
+        name: "Product settings"
+        properties: ["read"]
+        verification: "reported"
+cloud:
+  required: true
+  vendor_service: "myQ"
+  notes: "The maker closed it to other programs in November 2023."
+
+protocol_details:
+  second_group:
+    note: "Another kind of device, with its own service. Which products have it is not known."
+    service: "0d08ecec-99f7-48c5-ab62-ee2ec52d48b8"
+    characteristics: ["0d08deaf-99f7-48c5-ab62-ee2ec52d48b8", "0d08dead-99f7-48c5-ab62-ee2ec52d48b8", "0d08daef-99f7-48c5-ab62-ee2ec52d48b8", "0d08daed-99f7-48c5-ab62-ee2ec52d48b8"]
+  other_uuids:
+    note: "The app looks for these in any service. Their use was not read."
+    uuids: ["1a53e107-58f7-47e5-a919-acc9e05a908b", "26397326-157c-4364-acad-e7441b43e3fc", "c2bea3d2-ae33-4e9f-abee-e05377f8623f", "562e4701-c08e-4547-a7b0-908823260df3"]
+  accessory_qr_code:
+    form: "model=<text>&fixcode=<hex>"
+    meaning: "fixcode is the fixed code. Its first byte says remote, keypad or wall control."
+  older_openers: "See chamberlain-garage-opener-secplus for the radio protocol and ratgdo for the wired way."
+
+helpful_urls:
+  - title: "Removal of the myQ integration"
+    url: "https://www.home-assistant.io/blog/2023/11/06/removal-of-myq-integration/"
+    description: "Why the cloud way is closed."
+
+evidence:
+  documentation_review: "myQ Android app (static analysis)"
+  open_questions:
+    - "The commands, the answers and the status values."
+    - "Session encryption."
+
+remaining_unknowns:
+  - "The commands, the answers and the status values."
+  - "Session encryption."

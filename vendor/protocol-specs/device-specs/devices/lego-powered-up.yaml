@@ -1,0 +1,126 @@
+# LEGO Powered Up, BOOST and Technic hubs — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - LEGO Wireless Protocol 3.0, published by LEGO.
+#   - The open-source library node-poweredup, for hub numbers that are not in the document.
+# Nothing here was run on a device by this project.
+
+device:
+  name: "LEGO Powered Up hub"
+  aliases: ["LEGO City Hub", "LEGO BOOST Move Hub", "LEGO Technic Hub", "LEGO Control+", "LEGO DUPLO Train"]
+  manufacturer: "LEGO"
+  manufacturer_status: "active"
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+  testing:
+    status: untested
+    notes: "Written from LEGO's document. No hub was used."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "motor"
+  type: "toy-hub"
+  companion_apps:
+    - {name: "LEGO BOOST", package: "com.lego.boost.boost", role: "primary", platform: "android"}
+    - {name: "LEGO TECHNIC CONTROL+", package: "com.lego.technic.controlplus", role: "alternative", platform: "android"}
+  notes: >
+    Battery hubs for LEGO trains, cars and robots. Motors, lights and sensors plug into them. All of them
+    speak one public protocol. LEGO SMART Play bricks are a different product, see lego-smart-play.
+  identification:
+    service_uuids: ["00001623-1212-efde-1623-785feabcd123"]
+    manufacturer_data: {company_id: 919, notes: "0397 (hex), LEGO. After it: button state, hub kind, abilities, last network, status, option. Hub kinds are in protocol_details.hub_kinds."}
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuid: "00001623-1212-efde-1623-785feabcd123"}
+        verification: "reported"
+        notes: "Press the button on the hub first. Its light blinks while it can be found."
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Taken from the sources named below. We have not done it."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "LEGO's protocol document."
+        description: "Press the button on the hub, connect, turn on notifications. The hub then lists what is plugged in."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Bluetooth only, as far as this spec goes. No network to rejoin."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The protocol works without pairing. The button only wakes the hub."
+services:
+  - uuid: "00001623-1212-efde-1623-785feabcd123"
+    name: "LEGO hub"
+    characteristics:
+      - uuid: "00001624-1212-efde-1623-785feabcd123"
+        name: "Messages"
+        properties: ["write", "write_without_response", "notify"]
+        role: "command"
+        framing: {description: "Length of the whole message, 00, message type, content. Lengths above 127 use two bytes."}
+        commands:
+          get_battery: {description: "Ask for the battery level.", value: [0x05, 0x00, 0x01, 0x06, 0x05], verification: "reported"}
+          watch_battery: {description: "Report the battery level when it changes.", value: [0x05, 0x00, 0x01, 0x06, 0x02], verification: "reported"}
+          watch_button: {description: "Report the hub's button.", value: [0x05, 0x00, 0x01, 0x02, 0x02], verification: "reported"}
+          get_firmware: {description: "Ask for the firmware version.", value: [0x05, 0x00, 0x01, 0x03, 0x05], verification: "reported"}
+          motor_power:
+            description: "Run the motor or train on a port. -100 to 100 percent, 0 lets it roll, 127 brakes."
+            template: [0x08, 0x00, 0x81, "{port}", 0x11, 0x51, 0x00, "{power}"]
+            parameters:
+              port: {type: "uint8", min: 0, max: 255, description: "Port. 0 is A, 1 is B on most hubs."}
+              power: {type: "int8", min: -100, max: 127, description: "Percent. Only 127 is allowed above 100."}
+            advanced: true
+            advanced_reason: "Starts a motor. Hold the model or keep it clear of edges and fingers."
+            verification: "reported"
+          motor_a_stop: {description: "Stop the motor on port A.", value: [0x08, 0x00, 0x81, 0x00, 0x11, 0x51, 0x00, 0x00], verification: "reported"}
+          motor_b_stop: {description: "Stop the motor on port B.", value: [0x08, 0x00, 0x81, 0x01, 0x11, 0x51, 0x00, 0x00], verification: "reported"}
+          switch_off: {description: "Switch the hub off.", value: [0x04, 0x00, 0x02, 0x01], verification: "reported"}
+          disconnect: {description: "Ask the hub to end the connection.", value: [0x04, 0x00, 0x02, 0x02], verification: "reported"}
+        format_match: {offset: 3, value: 6, notes: "Battery, when the message type at offset 2 is 1. Other messages are in protocol_details.message_types."}
+        format:
+          - {offset: 0, length: 1, name: "message_length", type: "uint8", role: "framing"}
+          - {offset: 1, length: 1, name: "hub_id", type: "uint8", role: "framing"}
+          - {offset: 2, length: 1, name: "message_type", type: "uint8", role: "framing"}
+          - {offset: 3, length: 1, name: "property", type: "uint8", role: "framing"}
+          - {offset: 4, length: 1, name: "operation", type: "uint8", role: "framing", values: {6: "update"}}
+          - {offset: 5, length: 1, name: "battery", type: "uint8", unit: "%"}
+entities:
+  - {platform: "sensor", name: "Battery", device_class: "battery", unit: "%", state_characteristic: "00001624-1212-efde-1623-785feabcd123", state_mapping: {value: "battery"}, commands: {poll: "get_battery"}}
+  - {platform: "button", name: "Stop motor A", commands: {press: "motor_a_stop"}}
+  - {platform: "button", name: "Stop motor B", commands: {press: "motor_b_stop"}}
+  - {platform: "button", name: "Switch off", commands: {press: "switch_off"}}
+protocol_details:
+  hub_kinds:
+    documented: {"00": "WeDo 2.0 hub", "20": "DUPLO train", "40": "BOOST Move Hub", "41": "two-port hub (City Hub)", "42": "two-port remote"}
+    community: {"80": "Technic Hub", "verification": "hypothesis"}
+  message_types: {"01": "hub property", "02": "hub action", "03": "alert", "04": "something was plugged in or out", "05": "error", "10": "go to update mode, do not send", "41": "choose what a port reports", "45": "a value from a port", "81": "output command", "82": "answer to an output command"}
+  properties: {"01": "name", "02": "button", "03": "firmware version", "05": "signal strength", "06": "battery percent", "07": "battery kind", "0b": "hub kind"}
+  property_operations: {"01": "set", "02": "report changes", "03": "stop reporting", "04": "reset", "05": "ask once", "06": "value from the hub"}
+  output: "08 00 81, port, 11 (run now and confirm), 51 (write to the mode), mode number, value. Mode 0 of a motor is power."
+  ports: "The hub sends message 04 for each thing plugged in, with its port number and kind. Use that in place of fixed port numbers."
+local_access: {status: "native", internet_block_safe: true, summary: "Bluetooth with a public protocol. No account."}
+evidence:
+  vendor_documentation: "LEGO Wireless Protocol 3.0, chapters on advertising, hub properties, hub actions and output commands."
+  open_questions: ["Are all newer hubs covered by the same messages?"]
+remaining_unknowns: ["SPIKE and MINDSTORMS Robot Inventor hubs use other messages with their normal firmware."]
+helpful_urls:
+  - {title: "LEGO Wireless Protocol 3.0", url: "https://lego.github.io/lego-ble-wireless-protocol-docs/", kind: "standard", description: "LEGO's own protocol document."}
+  - {title: "node-poweredup", url: "https://github.com/nathankellenicki/node-poweredup", kind: "implementation", description: "Library for JavaScript."}
+  - {title: "pybricks-micropython", url: "https://github.com/pybricks/pybricks-micropython", kind: "implementation", description: "Open firmware for the hubs."}

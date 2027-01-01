@@ -1,0 +1,403 @@
+# Swimmo swimming watch — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Our own static reading of the withdrawn Android app, 1.9.41 (see evidence).
+#   - The vendor's user manual and specification page.
+# No watch was contacted.
+
+device:
+  name: "Swimmo Swimming Watch"
+  manufacturer: "Swimmo"
+  manufacturer_status: "unsupported"
+  type: "sports-watch"
+  category: "wearable"
+  protocol: "ble"
+  transport: "ble-gatt"
+  integration: "identify_only"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "Evidence is a static reading of the Android app and the manual. Nothing was sent to a watch."
+  companion_apps:
+    - name: "Swimmo"
+      package: "com.swimmo.android"
+      role: "historical"
+      platform: "android"
+      notes: "Version 1.9.41 was read. The store page is gone."
+  notes: >
+    A swimming watch that counts laps and measures pulse. A client can set the
+    clock and pool length, load workouts and read finished swims over Bluetooth.
+    Before most of this the watch expects a text string as a password. The app
+    sends its account number, or one space when signed out. Nobody has checked
+    which strings a watch accepts.
+
+  identification:
+    service_uuids:
+      - "4d160000-37b9-e213-60de-c20a3692e96f"
+      - "4d165000-37b9-e213-60de-c20a3692e96f"
+      - "4d165100-37b9-e213-60de-c20a3692e96f"
+    notes: "Any one of these matches. They belong to this vendor. The advertised name is not recorded."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids:
+            - "4d160000-37b9-e213-60de-c20a3692e96f"
+            - "4d165000-37b9-e213-60de-c20a3692e96f"
+            - "4d165100-37b9-e213-60de-c20a3692e96f"
+          verification: "reported"
+        notes: "See protocol_details.advertisement for the 'new swim' flag."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+
+  setup:
+    required: false
+    confidence: "low"
+    notes: "The steps come from the app's code. What the watch shows while pairing was not recorded."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "Static reading of app 1.9.41."
+        description: "Connect, send the password string, read the answer, then use the other services."
+        steps:
+          - action: "Wake the watch near the phone or computer."
+            actor: "user"
+          - action: "Connect and send authorize. Read the same characteristic back."
+            actor: "client"
+            expect: "The first byte is 2."
+          - action: "Set the clock with set_time."
+            actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Deletes the swims and settings on the watch."
+      description: "The app has a 'Reset the watch' entry. It writes one byte (see factory_reset)."
+      procedures:
+        - name: "Reset from a client"
+          verified: false
+          basis: "Vendor manual for the effect; app 1.9.41 for the command."
+          steps:
+            - action: "Save the swims, then write AA to the reset characteristic."
+              actor: "client"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Assumed. A watch tied to another account may refuse the string; a factory reset should then clear it."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["The password string"]
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+      notes: "Not recorded."
+    unpair:
+      supported: "unknown"
+      requires_factory_reset: false
+      notes: "A factory reset probably clears the stored string."
+    notes: "The only check seen in the app is the password string."
+
+services:
+  - uuid: "4d165000-37b9-e213-60de-c20a3692e96f"
+    name: "Settings"
+    characteristics:
+      - uuid: "4d165001-37b9-e213-60de-c20a3692e96f"
+        name: "Date and time"
+        properties: ["read", "write"]
+        role: "command"
+        verification: "reported"
+        commands:
+          set_time:
+            description: "Set the clock in 24-hour form."
+            template: [0x00, "{second}", "{minute}", "{hour}", "{day}", "{month}", "{year}", "{utc_offset}"]
+            parameters:
+              second: {type: "uint8", min: 0, max: 59}
+              minute: {type: "uint8", min: 0, max: 59}
+              hour: {type: "uint8", min: 0, max: 23}
+              day: {type: "uint8", min: 1, max: 31}
+              month: {type: "uint8", min: 1, max: 12}
+              year: {type: "uint16", endianness: "little"}
+              utc_offset:
+                type: "int16"
+                endianness: "little"
+                unit: "min"
+                description: "Time zone without daylight saving."
+            notes: "First byte: bit 1 shows a 12-hour clock, and bit 2 then means afternoon. With bit 1 set the hour runs 1 to 12."
+            verification: "reported"
+      - uuid: "4d165002-37b9-e213-60de-c20a3692e96f"
+        name: "Everyday watch face"
+        properties: ["read", "write"]
+        role: "command"
+        verification: "reported"
+        commands:
+          set_daily_watch:
+            description: "Turn the everyday watch face on or off."
+            template: ["{enabled}"]
+            parameters:
+              enabled: {type: "uint8", min: 0, max: 1, labels: ["off", "on"]}
+            verification: "reported"
+      - uuid: "4d165003-37b9-e213-60de-c20a3692e96f"
+        name: "Pool length"
+        properties: ["read", "write"]
+        role: "command"
+        verification: "reported"
+        commands:
+          set_pool:
+            description: "Set the pool length."
+            template: ["{unit_code}", "{length}", "{fraction}"]
+            parameters:
+              unit_code:
+                type: "uint8"
+                min: 0
+                max: 2
+                labels: ["laps only", "yards", "metres"]
+                description: "0 counts laps (the app then sends length 1), 1 is yards, 2 is metres."
+              length: {type: "uint16", endianness: "little", description: "In the chosen unit."}
+              fraction: {type: "uint8", default: 0, description: "Fraction of a unit. Its scale is not known. The app sends 0 for ordinary pools. Spa presets are 25 metres with 2, 3, 0 or 4 here."}
+            notes: "The manual allows no custom pool under 10 metres."
+            verification: "reported"
+      - uuid: "4d165004-37b9-e213-60de-c20a3692e96f"
+        name: "Swimmer"
+        properties: ["read", "write"]
+        role: "command"
+        verification: "reported"
+        commands:
+          set_swimmer:
+            description: "Set the swimmer's details, used for calories."
+            template: ["{gender}", "{age}", "{weight}"]
+            parameters:
+              gender: {type: "uint8", min: 0, max: 2, labels: ["not set", "female", "male"]}
+              age: {type: "uint8", unit: "years"}
+              weight: {type: "uint16", endianness: "little", unit: "kg"}
+            verification: "reported"
+      - uuid: "4d165005-37b9-e213-60de-c20a3692e96f"
+        name: "Vibration alerts"
+        properties: ["read", "write"]
+        role: "command"
+        verification: "reported"
+        commands:
+          set_alerts:
+            description: "Choose when the watch vibrates during a swim."
+            template: ["{alerts}", "{pace_tolerance}"]
+            parameters:
+              alerts: {type: "uint8", min: 0, max: 15, description: "Add up: 1 part of the goal reached, 2 goal reached, 4 pulse out of range, 8 pace out of range."}
+              pace_tolerance: {type: "uint8", unit: "%"}
+            verification: "reported"
+      - uuid: "4d165006-37b9-e213-60de-c20a3692e96f"
+        name: "Restore defaults"
+        properties: ["write"]
+        verification: "hypothesis"
+        notes: "Probably restores default settings. The app names it but never writes it, so the value is not known. Do not try values."
+  - uuid: "4d165100-37b9-e213-60de-c20a3692e96f"
+    name: "Workouts and swims"
+    characteristics:
+      - uuid: "4d165101-37b9-e213-60de-c20a3692e96f"
+        name: "Workout list"
+        properties: ["read", "write"]
+        role: "command"
+        verification: "reported"
+        notes: "30 bytes: ten slots of 3 bytes. See protocol_details.workout_slots."
+        commands:
+          set_workouts:
+            description: "Replace all ten workout slots."
+            template: ["{slots}"]
+            parameters:
+              slots: {type: "bytes", min_length: 30, max_length: 30}
+            verification: "reported"
+      - uuid: "4d165102-37b9-e213-60de-c20a3692e96f"
+        name: "Swim records"
+        properties: ["read", "write"]
+        role: "command"
+        verification: "reported"
+        notes: "After select_swim, read this characteristic again and again. A short, empty or repeated read ends the record. See protocol_details.swim_record."
+        commands:
+          select_swim:
+            description: "Choose which swim to read."
+            template: [0x01, "{index}"]
+            parameters:
+              index: {type: "uint8", description: "Record number, from 0. The app counts up until a record is empty."}
+            verification: "reported"
+          delete_all_swims:
+            description: "Delete every swim on the watch."
+            value: [0x02]
+            advanced: true
+            advanced_reason: "Erases all stored swims. There is no undo."
+            verification: "reported"
+  - uuid: "4d165200-37b9-e213-60de-c20a3692e96f"
+    name: "Access"
+    characteristics:
+      - uuid: "4d165201-37b9-e213-60de-c20a3692e96f"
+        name: "Password string"
+        properties: ["read", "write"]
+        role: "command"
+        verification: "reported"
+        commands:
+          authorize:
+            description: "Send the password string, then read the answer."
+            template: ["{password}"]
+            parameters:
+              password: {type: "string", min_length: 1, description: "UTF-8. The app sends the account number, or one space when signed out."}
+            verification: "reported"
+        format:
+          - offset: 0
+            length: 1
+            name: "access_state"
+            type: "uint8"
+            values: {0: "refused", 1: "no password set", 2: "accepted"}
+  - uuid: "4d165400-37b9-e213-60de-c20a3692e96f"
+    name: "Reset"
+    characteristics:
+      - uuid: "4d165403-37b9-e213-60de-c20a3692e96f"
+        name: "Factory reset"
+        properties: ["write"]
+        role: "command"
+        verification: "reported"
+        commands:
+          factory_reset:
+            description: "Erase the watch."
+            value: [0xAA]
+            advanced: true
+            advanced_reason: "Erases all swims and settings. There is no undo."
+            verification: "reported"
+  - uuid: "4d160000-37b9-e213-60de-c20a3692e96f"
+    name: "Firmware update"
+    characteristics:
+      - uuid: "4d160001-37b9-e213-60de-c20a3692e96f"
+        name: "Update control and data"
+        properties: ["write", "write_without_response", "notify"]
+        role: "bulk"
+        verification: "reported"
+        notes: "Replies repeat the message number with the top bit set. See protocol_details.firmware."
+        commands:
+          update_info:
+            description: "Ask for the update state, memory range and page size."
+            value: [0x01]
+            verification: "reported"
+          reboot:
+            description: "Restart into the updater or the watch program."
+            template: [0x05, "{target}"]
+            parameters:
+              target: {type: "uint8", min: 0, max: 1, labels: ["updater", "watch program"]}
+            advanced: true
+            advanced_reason: "The updater cannot be used as a watch. A failed update can leave it there."
+            verification: "reported"
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery level"
+        properties: ["read"]
+        verification: "reported"
+        format:
+          - {offset: 0, length: 1, name: "battery_level", type: "uint8", unit: "%", device_class: "battery"}
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device information"
+    characteristics:
+      - uuid: "00002a26-0000-1000-8000-00805f9b34fb"
+        name: "Firmware revision"
+        properties: ["read"]
+        verification: "reported"
+      - uuid: "00002a27-0000-1000-8000-00805f9b34fb"
+        name: "Hardware revision"
+        properties: ["read"]
+        verification: "reported"
+        notes: "The app treats 7.2, 7.4 and 7.6 as a different version of the watch."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Everything runs over Bluetooth. Whether a watch tied to an account accepts a new client is not known."
+  covers: ["clock", "pool length", "swimmer details", "alerts", "workouts", "finished swims", "battery"]
+  not_covered: ["live data during a swim"]
+
+protocol_details:
+  advertisement:
+    layout: "Manufacturer data. Bytes 0-1, uint16 LE: device number. Last byte: bit 0 a new swim is waiting, bit 1 the watch is in its factory state."
+    verification: "hypothesis"
+    notes: "The app compares the first two bytes with a device number. That is also where Bluetooth puts the company number, so the two may be the same bytes."
+  modes: "The settings service is present in normal use. If it is missing, the watch is in its updater."
+  workout_slots:
+    layout: "Type (1 byte), then two bytes of settings."
+    types:
+      1: "distance, default goal"
+      2: "calories, default goal"
+      3: "pulse, default range"
+      4: "pace, default"
+      5: "time, default"
+      17: "distance goal, uint16 LE"
+      18: "calorie goal, uint16 LE"
+      19: "pulse range: low, high"
+      20: "keep a pace: seconds, minutes"
+      21: "swim for a time: seconds, minutes"
+      22: "pulse zone"
+  swim_record:
+    header:
+      length: 21
+      fields:
+        - "0 second, 1 minute, 2 hour, 3 day, 4 month (1 to 12)"
+        - "5-6 year, uint16 LE"
+        - "7-8 time zone in minutes, int16 LE"
+        - "9 workout type, 10-11 its settings"
+        - "12-13 number of laps, uint16 LE"
+        - "14-15 calories, uint16 LE"
+        - "16-17 duration in seconds, uint16 LE"
+        - "18 average pulse"
+        - "19-20 average pace in seconds, uint16 LE"
+    lap:
+      length: 9
+      fields:
+        - "0-1 lap number, uint16 LE. The top bit marks the last lap."
+        - "2 lowest pulse, 3 average pulse, 4 highest pulse"
+        - "5-6 calories, uint16 LE"
+        - "7-8 duration in seconds, uint16 LE"
+    notes: "The record is 21 + 9 x laps bytes. Bytes 12-13 are disputed: the app uses them as the lap count and also stores them as the total distance."
+    test_vector:
+      record: "1e0f0a0e03e8073c0011900102002d005a00782d000100647882190028000280667b8714003200"
+      meaning: "Made up for this spec: 14 March 2024, 10:15:30, UTC+1, two laps."
+  firmware:
+    messages:
+      0x01: "info. Reply: 81, status, mode, base address uint32 LE at 3, size limit uint32 LE at 7, page size uint16 LE at 11"
+      0x02: "choose a page: address uint32 LE"
+      0x03: "data: sequence number, 16 bytes. No reply. The app pauses 10 ms after every four."
+      0x04: "write the page: CRC-32 uint32 LE"
+      0x05: "restart"
+    page_checksum: "CRC-32/MPEG-2 over the page read as little-endian 32-bit words. In practice, reverse each group of four bytes first."
+    checksum_vectors:
+      "00000000": "c704dd7b"
+      "3132333435363738": "fefc54f9"
+    signing: "The app checks no signature. Whether the watch does is not known."
+    warning: "A wrong image can stop the watch from working. This spec gives the layout so a stuck watch can be understood, not as a tested update tool."
+
+evidence:
+  static_analysis: "Layouts were read from the app's own encoders and decoders. An earlier note of ours listed a 6000/6001 service; the app has no such service."
+  artifacts:
+    - type: "static_analysis"
+      artifact: "com.swimmo.android 1.9.41 (204)"
+      sha256: "6155c32e238c0b5b669d12e83b90b05db77e04d7d1b391703552d40a7ad94711"
+      description: "Read for facts only. Not in this repository."
+  open_questions:
+    - "Does the watch accept any string, one space, or only the one it was set up with?"
+
+remaining_unknowns:
+  - "The advertised name."
+  - "How to start Bluetooth on the watch, and what it shows."
+  - "The scale of the pool fraction byte."
+  - "Which hardware each of the two firmware images is for."
+
+helpful_urls:
+  - title: "Swimmo full user manual"
+    url: "https://www.swimmo.com/guides/swimmo-full-user-manual.pdf"
+    kind: "manual"
+    description: "Controls, pool settings, alerts and reset."

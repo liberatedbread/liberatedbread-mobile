@@ -1,0 +1,214 @@
+# ULTRALOQ smart locks — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - maeneak/utecio at da071e0d.
+#   - Xthings Home for Android 3.7.0.2, static analysis.
+#   - Bolt Fingerprint user manual.
+
+device:
+  name: "ULTRALOQ smart locks"
+  manufacturer: "Xthings (U-tec)"
+  manufacturer_status: "active"
+  aliases: ["U-Bolt", "U-Bolt Pro", "U-Bolt WiFi", "Bolt NFC", "Bolt Fingerprint", "Latch 5", "UL3",
+    "UL1-BT", "UL300", "Ultraloq Lever"]
+  integration: "identify_only"
+  testing: {status: "untested", notes: "An open client uses this with real locks, and the vendor app\
+      \ has the same numbers. Nothing was tried here."}
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "lock"
+  type: "smart-lock"
+  companion_apps:
+    - name: "Xthings Home"
+      package: "com.utec.utec"
+      role: "primary"
+      platform: "android"
+      notes: "3.7.0.2 was read. Older names are U-tec and U home."
+  notes: >-
+    Door locks with a keypad, fingerprint reader or card reader. They talk Bluetooth LE to the phone
+    with encrypted messages. An open Python client reads the state and turns the bolt. The first set-up,
+    and the user number and password it needs, come from a U-tec account.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - {url: "https://github.com/maeneak/utecio", title: "maeneak/utecio", covers: "Key exchange,\
+          \ messages and answers."}
+    notes: "Xthings documents only a cloud interface."
+  safety_advisory:
+    severity: "warning"
+    summary: "These messages can unlock a door. Keep the user number and password secret."
+    detail: "Only test a lock you own, with the door open, and keep the key or code that opens it by hand. A lock left open gives no protection, and a lock that stops answering can shut you out."
+  identification:
+    service_uuids: ["00007200-0000-1000-8000-00805f9b34fb"]
+    notes: >-
+      7200 is not a registered number. Check that 7201 is there as well. The app also carries another
+      maker's lock library, so services fff2 and 1910 in it are not from these locks.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["00007200-0000-1000-8000-00805f9b34fb"]}
+        verification: "hypothesis"
+        notes: "Probably advertised. The open client connects by address instead."
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "The vendor's app and an account are needed once."
+    methods:
+      - type: "cloud_account"
+        verified: false
+        basis: "Bolt Fingerprint user manual, and maeneak/utecio."
+        description: "Add the lock in the vendor's app, then read the user number and password from\
+          \ the account."
+        cloud:
+          local_alternative: "None known. The keys of the lock come from the vendor's server once."
+          notes: "The open client signs in to the vendor's server to get them."
+        steps:
+          - {action: "Make sure the lock is in its factory state.", actor: "user"}
+          - {action: "In the app, register, stand within 10 feet of the lock, search and pair.", actor: "user"}
+          - {action: "Fetch the lock's address, user number and password from the account.", actor: "client"}
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Removes all users and codes."
+      procedures:
+        - name: "Reset button"
+          verified: false
+          basis: "Bolt Fingerprint user manual."
+          steps:
+            - {action: "Remove the lock from the app.", actor: "user"}
+            - {action: "Press the reset button inside the lock with the reset needle.", actor: "user"}
+    rejoin: {in_place_supported: false, requires_factory_reset: true, notes: "A lock that belongs\
+        \ to another account has to be removed there and reset."}
+    credentials:
+      stored_on_device: ["Users, codes and fingerprints"]
+      issued_to_client: ["User number", "Password"]
+      wifi_passphrase_protection: "not_applicable"
+  pairing:
+    enter_pairing_mode: {required: "unknown"}
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    notes: "No Bluetooth bond in the open client. Messages are encrypted by the app instead."
+
+services:
+  - uuid: "00007200-0000-1000-8000-00805f9b34fb"
+    name: "Lock"
+    characteristics:
+      - uuid: "00007201-0000-1000-8000-00805f9b34fb"
+        name: "Messages"
+        properties: ["write", "notify"]
+        role: "command"
+        notes: "Encrypted in blocks of 16 bytes. See protocol_details."
+      - {uuid: "00007220-0000-1000-8000-00805f9b34fb", name: "Key, oldest kind", properties: ["read"],
+        notes: "8 bytes that complete the key."}
+      - {uuid: "00007223-0000-1000-8000-00805f9b34fb", name: "Key, middle kind", properties: ["read"],
+        notes: "16 bytes to work the key out from."}
+      - {uuid: "00007221-0000-1000-8000-00805f9b34fb", name: "Key, newest kind", properties: ["write",
+          "notify"], notes: "Key exchange."}
+  - {uuid: "f000ffc0-0451-4000-b000-000000000000", name: "Firmware update", notes: "Texas Instruments\
+      \ updater, on some models. Leave it alone."}
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Bluetooth control works without the server once you hold the user number and password."
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["ti_oad"]
+      transport: "ble"
+      image: {signing: "unknown", source: "vendor_cloud"}
+      enter: {how: "unknown"}
+      recovery: {interrupted: "unknown"}
+      verification: "reported"
+      notes: "The app has the service numbers. Nothing more was traced."
+
+protocol_details:
+  key:
+    verification: "reported"
+    order: "Look for 7220 first, then 7223, then 7221. Use the first one that exists."
+    "7220": "The key is the 8 letters Anviz.ut followed by the 8 bytes read."
+    "7223": >-
+      XOR each half of the 16 bytes read: the first half with the letters ULtraloq. The second half
+      with the first half and with the same letters. The key is the MD5 of the result. If the lowest
+      bit of the first result byte is 1, take the MD5 of that again.
+    "7221": >-
+      Elliptic-curve exchange on SECP128r1. Write x, then y, 16 bytes each, low byte first. The lock
+      sends its x and y the same way. The key is the shared x, low byte first.
+  encryption: >-
+    AES-128. Every 16-byte block is encrypted by itself with a zero start value, which is the same
+    as ECB. The last block is filled with zeros.
+  message:
+    verification: "reported"
+    layout: "7f | length, 2 bytes, low byte first | command | data | CRC-8"
+    length: "Everything after the length field, CRC included."
+    crc: "CRC-8/MAXIM (polynomial 31, reflected) over command and data."
+    answer: >-
+      The same, but the command has 80 added, and the first data byte is 0 for success. For command a0
+      that gives 20, and for 20 it gives a0.
+    credentials: >-
+      For the login (20) the data is the user number, 4 bytes, low byte first, then the password as
+      a 4-byte number, low byte first, with its count of digits in the top half of the last byte.
+  commands:
+    verification: "reported"
+    table:
+      "20": "log in"
+      "42": "set clock"
+      "41": "get clock"
+      "43": "battery"
+      "50": "lock status"
+      "51": "mode and bolt"
+      "52": "set mode"
+      "53": "mute state"
+      "55": "unlock"
+      "56": "lock"
+      "59": "set auto-lock, seconds in 2 bytes, low byte first, then 0"
+      "5a": "get auto-lock"
+      "5e": "serial number"
+      "75": "door sensor"
+      "a0": "set mode, older locks"
+      "17": "restart"
+    warning: "55 opens the door. 52, a0 and 17 change how the lock behaves."
+  answers:
+    battery: "0 replace, 1 low, 2 medium, 3 high"
+    mode: "0 normal, 1 always open, 2 locked out"
+    bolt: "0 unlocked, 1 locked, 255 no bolt"
+    status_50: "lock state, bolt, and on longer answers battery, mode, mute"
+  wake: >-
+    Some locks sleep and have a second radio with its own address. Connect to that one and drop it,
+    then the lock wakes.
+  test_vectors: {notes: "Plain messages before encryption, built from the open client's rule.", frames: [
+      "7f020043a4", "7f020050db"]}
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "maeneak/utecio at da071e0d"
+      url: "https://github.com/maeneak/utecio"
+      description: "Keys, messages, answers. Used with real locks."
+    - {type: "android_app", artifact: "com.utec.utec 3.7.0.2", description: "Confirms service and\
+        \ characteristic numbers."}
+    - type: "fcc_filing"
+      artifact: "2AJZ2-BOLT-F user manual"
+      url: "https://fccid.co/api/files/s1/2ajz2_bolt_f_usersmanual_6452903_8a90d83a6d.pdf"
+      description: "Set-up and reset."
+  open_questions: ["Do the 2025 Matter models still use this service?"]
+
+helpful_urls:
+  - title: "Bolt Fingerprint user manual"
+    url: "https://fccid.co/api/files/s1/2ajz2_bolt_f_usersmanual_6452903_8a90d83a6d.pdf"
+    kind: "manual"
+    description: "User manual of the ULTRALOQ Bolt Fingerprint."
+  - {title: "utecio", url: "https://github.com/maeneak/utecio", kind: "implementation", description: "Python\
+      \ client for the Bluetooth protocol."}
+
+remaining_unknowns:
+  - "Whether the Matter models still use this service."
+  - "The advertised name."
+  - "Which commands need the login first. The open client is not consistent."

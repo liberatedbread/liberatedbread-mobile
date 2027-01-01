@@ -1,0 +1,403 @@
+# Zwift Click, Play and Ride controllers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - OpenBikeControl/bikecontrol, commit 0094d1b1 (maintained client).
+#   - ajchellew/zwiftplay, commit f1c1fe42 (the first Play client).
+#   - jat255/Zwift_click_handling, commit 7cf896da (MIT).
+#   - Makinolo's two articles on the Play and the Ride.
+#   - Zwift's compliance documents and quick start guides.
+
+device:
+  name: "Zwift Click / Play / Ride controllers"
+  manufacturer: "Zwift"
+  manufacturer_status: "active"
+  aliases: ["Zwift Click", "Zwift Click V2", "Zwift Play", "Zwift Ride", "Zwift SF2", "Z003", "Z005", "Z006", "Z007"]
+  testing:
+    status: untested
+    notes: >
+      Not tried on a controller by this project. The facts come from
+      open-source clients that other people use every day, and from two
+      published write-ups. The button example packets are theirs.
+  companion_apps:
+    - name: "Zwift Companion"
+      package: "com.zwift.android.prod"
+      role: "primary"
+      platform: "android"
+      url: "https://www.zwift.com/companion"
+      notes: "Updates the controllers' firmware."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "fitness"
+  type: "bike-controller"
+  notes: >
+    Small handlebar buttons for indoor cycling. Click is a pair of shift
+    buttons, Play is two handheld controllers, and Ride is the pair built into
+    the Zwift Ride bars.
+
+    They share one service. A client says hello with the word RideOn. The
+    controller then sends one message each time a button changes. A message is
+    a type byte followed by a protobuf body. In the button messages 0 means
+    pressed.
+
+    Play can also encrypt its messages. It does that only when the client
+    sends a key. A plain RideOn gives plain messages.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/OpenBikeControl/bikecontrol"
+    notes: "bikecontrol has a non-commercial licence and zwiftplay states none. Only facts are used here."
+
+  identification:
+    local_names: ["Zwift Click", "Zwift Play", "Zwift SF2"]
+    manufacturer_data:
+      company_id: 2378
+      company_id_hex: "0x094A"
+      description: "First byte is the controller type. The next two are the end of its address."
+    service_uuids:
+      - "00000001-19ca-4651-86e5-fa29dcdd09d1"
+      - "0000fc82-0000-1000-8000-00805f9b34fb"
+    notes: >
+      Use the manufacturer data to tell the controllers apart. Newer Ride
+      firmware uses the short service fc82 in place of the long one.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids:
+            - "00000001-19ca-4651-86e5-fa29dcdd09d1"
+            - "0000fc82-0000-1000-8000-00805f9b34fb"
+          manufacturer_data:
+            company_id: 2378
+        verification: "reported"
+        notes: "Type byte: see protocol_details.type_bytes."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No account is needed, except for the locked controllers in protocol_details.daily_unlock."
+    methods:
+      - type: "ble_direct"
+        name: "Connect and say RideOn"
+        verified: false
+        basis: "bikecontrol and zwiftplay."
+        description: "Subscribe, send the hello, and listen for buttons."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Press the controller's power or Z button."
+            actor: "user"
+            expect: "The LED flashes blue."
+          - action: "Close Zwift and the Companion app. On a Ride, connect to the left side only; it passes on the right side's buttons."
+            actor: "user"
+          - action: "Subscribe to 00000002-19ca-4651-86e5-fa29dcdd09d1 and 00000004-19ca-4651-86e5-fa29dcdd09d1."
+            actor: "client"
+          - action: "Write hello, or hello_click_v2 for a Click V2."
+            actor: "client"
+            expect: "A reply on 00000004 that starts with RideOn."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset procedure was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect and say hello again each time."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "The optional Play encryption makes a new key for each connection. Nothing is kept."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    exclusivity:
+      single_connection: true
+      recovery: "Close Zwift and the Companion app, then wake the controller."
+    enter_pairing_mode:
+      required: false
+      notes: "Press the button to wake it. A flashing blue LED means it is ready."
+    notes: "The open-source clients do not bond."
+
+  variants:
+    - model: "Click V1"
+      notes: "Z006. Type byte 09."
+    - model: "Click V2"
+      notes: "Z007. Type byte 0a right, 0b left. bikecontrol marks its two values as not fully confirmed."
+    - model: "Play"
+      notes: "Z003. Type byte 02 right, 03 left."
+    - model: "Play, firmware 2"
+      notes: "Type byte 0e. Uses the Ride button message."
+    - model: "Ride"
+      notes: "Z005. Type byte 07 right, 08 left. Advertises as Zwift SF2."
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["nordic_secure_dfu"]
+      transport: "ble"
+      image:
+        signing: "unknown"
+        source: "vendor_cloud"
+      enter:
+        how: "unknown"
+      dfu_mode:
+        address_offset: 1
+      recovery:
+        interrupted: "unknown"
+      verification: "reported"
+      notes: "Zwift Companion does the update. The controller comes back with its address plus one."
+
+services:
+  - uuid: "00000001-19ca-4651-86e5-fa29dcdd09d1"
+    name: "Zwift controller service"
+    characteristics:
+      - &buttons
+        uuid: "00000002-19ca-4651-86e5-fa29dcdd09d1"
+        name: "Buttons"
+        properties: ["notify"]
+        role: "notify"
+        notes: >
+          Byte 0 is the message type. The layout below is the Click V1 button
+          message, 37, which is always five bytes. Other types are protobuf
+          and have no fixed offsets; see payload_formats.
+        format_match: {offset: 0, value: 0x37}
+        format:
+          - {offset: 0, length: 1, name: "message_type", type: "uint8", role: "framing"}
+          - {offset: 1, length: 1, name: "plus_tag", type: "uint8", role: "framing", notes: "08."}
+          - {offset: 2, length: 1, name: "plus", type: "uint8", values: {0: "pressed", 1: "released"}}
+          - {offset: 3, length: 1, name: "minus_tag", type: "uint8", role: "framing", notes: "10."}
+          - {offset: 4, length: 1, name: "minus", type: "uint8", values: {0: "pressed", 1: "released"}}
+      - &to_controller
+        uuid: "00000003-19ca-4651-86e5-fa29dcdd09d1"
+        name: "To controller"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        commands:
+          hello:
+            description: "Say RideOn. The controller starts sending plain button messages."
+            encoding: "bytes"
+            value: [0x52, 0x69, 0x64, 0x65, 0x4f, 0x6e]
+            verification: "reported"
+            notes: "For Click V1, Play and Ride. Play answers in plain text when no key is added."
+          hello_click_v2:
+            description: "The same greeting for a Click V2."
+            encoding: "bytes"
+            value: [0x52, 0x69, 0x64, 0x65, 0x4f, 0x6e, 0x02, 0x03]
+            verification: "reported"
+            notes: "The reply starts with the same eight bytes."
+          vibrate:
+            description: "Make the controller buzz once. Play and Ride only."
+            encoding: "bytes"
+            value: [0x12, 0x12, 0x08, 0x0a, 0x06, 0x08, 0x02, 0x10, 0x00, 0x18, 0x20]
+            verification: "reported"
+            notes: "From bikecontrol. Write without response."
+      - &from_controller
+        uuid: "00000004-19ca-4651-86e5-fa29dcdd09d1"
+        name: "Replies"
+        properties: ["read", "indicate"]
+        notes: "The reply to the greeting. Known replies add 01 03, 01 04 or 02 03 after RideOn."
+      - &unknown_6
+        uuid: "00000006-19ca-4651-86e5-fa29dcdd09d1"
+        name: "Purpose not known"
+        properties: ["read", "write", "write_without_response", "indicate"]
+        notes: "Seen on real controllers. Nobody has said what it does. A characteristic 00000005 is named only in debug code."
+  - uuid: "0000fc82-0000-1000-8000-00805f9b34fb"
+    name: "Zwift controller service (newer Ride firmware)"
+    variants: ["Ride"]
+    characteristics:
+      - *buttons
+      - *to_controller
+      - *from_controller
+      - *unknown_6
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery Level"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 1, name: "battery_percent", type: "uint8", unit: "%", device_class: "battery"}
+
+payload_formats:
+  PlayButtons:
+    description: "Type 07. Protobuf varints, one message per controller. 0 means pressed."
+    fields:
+      - {index: 1, name: "side", description: "0 means this is the right controller."}
+      - {index: 2, name: "y_or_up", description: "Y on the right, Up on the left."}
+      - {index: 3, name: "z_or_left", description: "Z or Left."}
+      - {index: 4, name: "a_or_right", description: "A or Right."}
+      - {index: 5, name: "b_or_down", description: "B or Down."}
+      - {index: 6, name: "shoulder", description: "The side button."}
+      - {index: 7, name: "power", description: "The power button."}
+      - {index: 8, name: "paddle", description: "Zigzag, about -100 to 100. Sideways for steering, or squeezed for the brake."}
+      - {index: 9, name: "unknown_9", role: "framing", description: "Not known."}
+    parse_rules:
+      - "index is the protobuf field number, not a byte offset."
+      - "Zigzag: value = (n >> 1) xor -(n and 1). 200 is 100, 195 is -98."
+  RideButtons:
+    description: "Type 23, from a Ride or a Play with firmware 2."
+    fields:
+      - {index: 1, name: "button_map", description: "32-bit map. A bit that is 0 is a pressed button. See protocol_details.ride_button_bits."}
+      - {index: 3, name: "paddles", description: "Repeated. Each has 1 = place and 2 = zigzag value. Newer firmware."}
+      - {index: 2, name: "paddles_wrapped", description: "The same paddles inside one more wrapper, as in the published example. Older firmware."}
+    parse_rules:
+      - "index is the protobuf field number, not a byte offset."
+      - "Place 0 is the left paddle and 1 is the right. 2 and 3 are not used."
+      - "bikecontrol ignores paddle values between -25 and 25."
+    example: "23 08 fe ff ff ff 0f 12 18 0a 04 08 00 10 00 0a 04 08 01 10 00 0a 04 08 02 10 00 0a 04 08 03 10 00"
+  Battery:
+    description: "Type 19."
+    fields:
+      - {index: 1, name: "charging_state", description: "0 idle, 1 charging, 2 charge complete."}
+      - {index: 2, name: "battery_percent", unit: "%"}
+    parse_rules:
+      - "index is the protobuf field number, not a byte offset."
+    example: "19 10 5d"
+
+protocol_details:
+  type_bytes:
+    "02": "Play right"
+    "03": "Play left"
+    "07": "Ride right"
+    "08": "Ride left"
+    "09": "Click V1"
+    "0a": "Click V2 right"
+    "0b": "Click V2 left"
+    "0e": "Play with firmware 2"
+  message_types:
+    "07": "Play buttons"
+    "15": "Idle. Sent when nothing changes."
+    "19": "Battery changed"
+    "1a": "Battery status (Ride)"
+    "23": "Ride buttons"
+    "2a": "Log text"
+    "37": "Click V1 buttons"
+    "3c": "Answer to a read request"
+    "3e": "Status answer"
+    "fe": "The controller is dropping this client"
+    "ff": "Vendor message. ff 05 00 ea 05 and ff 05 00 fa 05 mean a Click V2 has stopped sending."
+  click_examples:
+    plus_pressed: "37 08 00 10 01"
+    minus_pressed: "37 08 01 10 00"
+    released: "37 08 01 10 01"
+  ride_button_bits:
+    verification: "reported"
+    source: "bikecontrol, which is maintained and in daily use."
+    bits: {left: 0x1, up: 0x2, right: 0x4, down: 0x8, a: 0x10, b: 0x20, y: 0x40, z: 0x80, shift_up_left: 0x100, shift_down_left: 0x200, powerup_left: 0x400, power_left: 0x800, shift_up_right: 0x1000, shift_down_right: 0x2000, powerup_right: 0x4000, power_right: 0x8000}
+    other_source:
+      verification: "hypothesis"
+      source: "The 2024 article. It may describe older firmware."
+      bits: {z: 0x100, shift_up_left: 0x200, shift_down_left: 0x400, powerup_left: 0x800, power_left: 0x1000, shift_up_right: 0x2000, shift_down_right: 0x4000, powerup_right: 0x10000, power_right: 0x20000}
+      note: "Two sources disagree from Z upward. Press each button once and check before you rely on either."
+  daily_unlock:
+    verification: "reported"
+    note: >
+      A left Click V2 and newer Ride firmware (1.3 and later) stop working
+      with other apps unless the Zwift app has been connected within about 24
+      hours. The service can be missing while locked. The right Click V2 works
+      by itself. What gives the permission, and how, is not known. Connecting
+      once with Zwift is the only method recorded here. On an unlocked left
+      Click V2 or newer Ride, bikecontrol writes ff 04 00 right after the hello.
+  play_encryption:
+    verification: "reported"
+    optional: true
+    note: "Only if the client wants it. A plain hello avoids all of this."
+    steps:
+      - "The client writes RideOn, two more bytes, and its 64-byte P-256 public key (X then Y). The two bytes were 01 02 in a recording of Zwift and 00 09 in a working client."
+      - "The controller answers RideOn 01 03 and its own 64-byte key."
+      - "Shared secret: the X value of the key agreement."
+      - "HKDF with SHA-256. Input: the shared secret. Salt: the controller's key, then the client's key. No info text. 36 bytes out."
+      - "The first 32 bytes are the AES-256 key. The last 4 start the nonce."
+      - "AES-CCM with a 4-byte tag and no extra data. The nonce is those 4 bytes, then the packet's 4-byte counter exactly as received."
+      - "A packet is the counter (4), the encrypted message, and the tag (4)."
+    disagreement: "Notes around the web say GCM. The working code uses CCM. The recording shows the counter low byte first, while the client writes its own high byte first."
+  leds: "Play and Ride: flashing blue is ready to connect, and green is charging or charged. Zwift's help pages also give yellow for updating, orange for low battery and red for an error."
+
+entities:
+  - platform: "binary_sensor"
+    name: "Plus"
+    variants: ["Click V1"]
+    state_characteristic: "00000002-19ca-4651-86e5-fa29dcdd09d1"
+    state_mapping: {value: "plus"}
+    notes: "0 is pressed."
+  - platform: "binary_sensor"
+    name: "Minus"
+    variants: ["Click V1"]
+    state_characteristic: "00000002-19ca-4651-86e5-fa29dcdd09d1"
+    state_mapping: {value: "minus"}
+    notes: "0 is pressed."
+  - platform: "button"
+    name: "Vibrate"
+    variants: ["Play", "Play, firmware 2", "Ride"]
+    command_characteristic: "00000003-19ca-4651-86e5-fa29dcdd09d1"
+    commands: {press: "vibrate"}
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "battery_percent"}
+
+cloud:
+  required: false
+  notes: "Not needed for Click V1, Play or a right Click V2. See protocol_details.daily_unlock for the others."
+
+remaining_unknowns:
+  - "What gives the daily permission on a left Click V2 and a newer Ride."
+  - "What characteristic 00000006 does."
+  - "Play field 9."
+  - "Which Ride button map goes with which firmware."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "OpenBikeControl/bikecontrol at 0094d1b1"
+      url: "https://github.com/OpenBikeControl/bikecontrol"
+      description: "Type bytes, both services, greetings, button messages, battery fields and the buzz command."
+    - type: "public_implementation"
+      artifact: "ajchellew/zwiftplay at f1c1fe42"
+      url: "https://github.com/ajchellew/zwiftplay"
+      description: "Play key exchange and a recorded greeting."
+    - type: "public_implementation"
+      artifact: "jat255/Zwift_click_handling at 7cf896da"
+      url: "https://github.com/jat255/Zwift_click_handling"
+      description: "Click V1 messages."
+    - type: "public_protocol_writeup"
+      artifact: "Makinolo: Zwift Ride protocol"
+      url: "https://www.makinolo.com/blog/2024/07/26/zwift-ride-protocol/"
+      description: "Ride messages and the other button map."
+  open_questions:
+    - "A recording from a Ride with known firmware, one button at a time."
+
+helpful_urls:
+  - title: "BikeControl"
+    url: "https://github.com/OpenBikeControl/bikecontrol"
+    kind: "implementation"
+    description: "Maintained client for all of these controllers."
+  - title: "zwiftplay"
+    url: "https://github.com/ajchellew/zwiftplay"
+    kind: "implementation"
+    description: "Play client with the encryption worked out."
+  - title: "Connecting to Zwift Play controllers"
+    url: "https://www.makinolo.com/blog/2023/10/08/connecting-to-zwift-play-controllers/"
+    kind: "protocol_writeup"
+    description: "Key exchange and messages."
+  - title: "Zwift Ride protocol"
+    url: "https://www.makinolo.com/blog/2024/07/26/zwift-ride-protocol/"
+    kind: "protocol_writeup"
+    description: "Ride messages."
+  - title: "Using a Click V2 with other apps"
+    url: "https://bikecontrol.app/blog/zwift-click-v2-with-other-trainer-apps/"
+    kind: "other"
+    description: "What the daily lock looks like to a user."

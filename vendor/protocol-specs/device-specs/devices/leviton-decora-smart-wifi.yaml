@@ -1,0 +1,134 @@
+# Leviton Decora Smart Wi-Fi dimmers, switches and plugs — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The My Leviton Android app 3.107.1 (static analysis of its web bundle).
+#   - Leviton's instruction sheets.
+# Nothing here was run on a device by this project.
+
+device:
+  name: "Leviton Decora Smart Wi-Fi"
+  aliases: ["Leviton D26HD", "Leviton D215S", "Leviton DW6HD", "Leviton DW15S", "My Leviton"]
+  manufacturer: "Leviton"
+  manufacturer_status: "active"
+  openness: {status: "undocumented", reverse_engineered: true}
+  testing:
+    status: untested
+    notes: "Read from the vendor app and instruction sheets. No device was used."
+  protocol: "wifi"
+  transport: "http"
+  category: "switch"
+  type: "dimmer-switch"
+  companion_apps:
+    - {name: "My Leviton", package: "com.leviton.home", role: "primary", platform: "android"}
+  notes: >
+    Wall dimmers, switches, fan controls and plugs with Wi-Fi. The vendor app uses the maker's cloud.
+    Many models also work with Apple HomeKit, and that is a local connection. The Android app holds the
+    HomeKit numbers too, probably because it shares code with the iPhone app.
+  identification:
+    notes: "HomeKit names seen in the app: LEVDN, then Dimmer or Switch, a dash and the last part of the serial number. The HomeKit maker name starts with Leviton Manufacturing."
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns: {service_type: "_hap._tcp.local.", identity_mapping: {stable_keys: [{source: "hostname", key: "hostname"}]}}
+        verification: "hypothesis"
+        notes: "Every HomeKit accessory answers here. Take only names that start with LEVDN, and only for models with HomeKit."
+    identity: {stable_keys: ["hostname"], display: "hostname"}
+  setup:
+    required: true
+    confidence: "low"
+    notes: "We did not set one up."
+    methods:
+      - type: "cloud_account"
+        name: "My Leviton app"
+        role: "primary"
+        verified: false
+        description: "Put the device in setup mode and add it in the app."
+        account: {vendor: "Leviton", required: true, purpose: "The app needs an account."}
+        cloud: {local_alternative: "Models with HomeKit can probably be added to a HomeKit controller without the app. Not checked."}
+        steps:
+          - {action: "Hold the top of the rocker for 7 seconds. Let go when the light turns amber. It then flashes green.", actor: "user"}
+          - {action: "Add the device in the My Leviton app.", actor: "user"}
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Clears Wi-Fi and settings."
+      procedures:
+        - name: "Hold the rocker"
+          steps: [{action: "Hold the top of the rocker for 14 seconds. The light turns amber after 7 seconds. Keep holding.", actor: "user"}, {action: "Let go when the light flashes red and amber fast.", actor: "user"}]
+          verified: false
+          basis: "Leviton's instruction sheet for the D26HD dimmer."
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Setup mode works again on a device that was set up. Taken from the instruction sheet."}
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi name and password"]
+      issued_to_client: ["HomeKit pairing keys"]
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "HomeKit asks for the 8-digit code of the device. One home at a time can hold the pairing."
+http_endpoints:
+  - {method: "GET", path: "/", status: "placeholder", name: "HomeKit", description: "Placeholder only. Local control is the HomeKit Accessory Protocol, which needs pairing and encryption. The port is in the mDNS answer."}
+protocol_details:
+  homekit_standard: {on_off: "00000025-0000-1000-8000-0026bb765291", brightness: "00000008-0000-1000-8000-0026bb765291", rotation_speed: "00000029-0000-1000-8000-0026bb765291"}
+  homekit_leviton:
+    verification: "reported"
+    ota_update_service_signature: "0126f2ca-827a-11e5-8bcf-feff819cdc9f"
+    apply_ota: "0136f2ca-827a-11e5-8bcf-feff819cdc9f"
+    ota_status: "0146f2ca-827a-11e5-8bcf-feff819cdc9f"
+    downloaded_version: "0156f2ca-827a-11e5-8bcf-feff819cdc9f"
+    ota: "01c6f2ca-827a-11e5-8bcf-feff819cdc9f"
+    min_level: "02a6f2ca-827a-11e5-8bcf-feff819cdc9f"
+    max_level: "02b6f2ca-827a-11e5-8bcf-feff819cdc9f"
+    preset_level: "02c6f2ca-827a-11e5-8bcf-feff819cdc9f"
+    min_rotation_speed: "0516f2ca-827a-11e5-8bcf-feff819cdc9f"
+    max_rotation_speed: "0526f2ca-827a-11e5-8bcf-feff819cdc9f"
+    preset_rotation_speed: "0536f2ca-827a-11e5-8bcf-feff819cdc9f"
+    fade_off_time: "08d6f2ca-827a-11e5-8bcf-feff819cdc9f"
+    fade_on_time: "08c6f2ca-827a-11e5-8bcf-feff819cdc9f"
+    load_type: "03a6f2ca-827a-11e5-8bcf-feff819cdc9f"
+    local_ip: "08a6f2ca-827a-11e5-8bcf-feff819cdc9f"
+    dim_led_mode: "03b6f2ca-827a-11e5-8bcf-feff819cdc9f"
+    status_led_mode: "03c6f2ca-827a-11e5-8bcf-feff819cdc9f"
+    auto_off_time: "03d6f2ca-827a-11e5-8bcf-feff819cdc9f"
+    motion_ambient: "0406f2ca-827a-11e5-8bcf-feff819cdc9f"
+    motion_ambient_threshold: "0416f2ca-827a-11e5-8bcf-feff819cdc9f"
+    motion_disable: "0426f2ca-827a-11e5-8bcf-feff819cdc9f"
+    motion_disable_time: "0436f2ca-827a-11e5-8bcf-feff819cdc9f"
+    motion_guidelight: "0446f2ca-827a-11e5-8bcf-feff819cdc9f"
+    motion_mode: "0456f2ca-827a-11e5-8bcf-feff819cdc9f"
+    motion_night_begin: "0466f2ca-827a-11e5-8bcf-feff819cdc9f"
+    motion_night_end: "0476f2ca-827a-11e5-8bcf-feff819cdc9f"
+    motion_night_level: "0486f2ca-827a-11e5-8bcf-feff819cdc9f"
+    motion_night_mode: "0496f2ca-827a-11e5-8bcf-feff819cdc9f"
+    motion_sensitivity: "04a6f2ca-827a-11e5-8bcf-feff819cdc9f"
+    motion_test: "04b6f2ca-827a-11e5-8bcf-feff819cdc9f"
+    motion_timeout: "04c6f2ca-827a-11e5-8bcf-feff819cdc9f"
+    motion_led: "04d6f2ca-827a-11e5-8bcf-feff819cdc9f"
+    triac_off: "03e6f2ca-827a-11e5-8bcf-feff819cdc9f"
+    hub_service: "0176f2ca-827a-11e5-8bcf-feff819cdc9f"
+    node_enroll_id: "0186f2ca-827a-11e5-8bcf-feff819cdc9f"
+    node_enroll_state: "0196f2ca-827a-11e5-8bcf-feff819cdc9f"
+    node_scan_list: "01a6f2ca-827a-11e5-8bcf-feff819cdc9f"
+  homekit_notes: "The names are our words for the role. Value ranges and units were not read. ota_ and apply_ota belong to the firmware update, so do not write them."
+  bluetooth:
+    verification: "hypothesis"
+    product: "Not known. The app holds an example device called LEVCI-Modb with a number, used for a log reader. Its address starts with 00:A0:50."
+    "fefd3a13-4ed9-435e-b41b-5258cba693d4": "2345854f-b900-4f0d-b356-3346cda75267 read write notify, 8ff3bfd8-2b80-4f75-b28a-0153ca431f17 write, a8c1885d-2513-46e6-9a4d-cba7388ee843 read notify, 76d64f38-86b2-4175-a89e-672b1a58277b write, b90c13c3-3815-4861-b892-f902ef58c839 read"
+    "9958f455-14b4-4cd5-81eb-a1580a11f4cc": "09ccee18-43ed-4ccb-bb92-a3e7c1ece35c, 9cb5892a-0bab-4fd9-aaed-7f57e2f61979, 1c4a5a38-2559-4966-8728-d2bea7e63cf3, 9007445c-bcd9-4174-8c06-0ec72165b930, 774205fb-ed84-4144-afd3-a3597a4cefce, all read write notify"
+    "4d40afef-4448-4793-8e5d-505087802231": "23b2fb73-770c-4329-9697-4fcb8642218e, 59834d86-0129-4f61-a0ea-51f8fecde656, adf803d8-2dcc-4a32-abc9-5b7509db2e42, 704d4694-0e49-45e9-a9c8-b8794bee3dc5, all read"
+    "079c5776-1a80-4d21-a445-78996fb1be8e": "38ec0183-6500-4bc5-92f8-967c39de9ef4 write"
+    log_packets: "Two bytes packet number, low byte first, then log text records."
+local_access: {status: "native", internet_block_safe: true, summary: "Models with HomeKit work locally through a HomeKit controller. Without HomeKit only the cloud and the wall button work."}
+evidence:
+  app_static_analysis: "HomeKit number table, name rule and the Bluetooth example in the app's web bundle."
+  manual: "Setup mode, reset and HomeKit notes in the D26HD instruction sheet."
+  open_questions: ["Which current models still have HomeKit?", "Which product is LEVCI-Modb?"]
+remaining_unknowns: ["Value ranges.", "The Bluetooth messages for Wi-Fi setup."]
+helpful_urls:
+  - {title: "D26HD instruction sheet", url: "https://leviton.com/content/dam/leviton/residential/product_documents/instruction_sheet/DI-000-D26HD-02A-W.pdf", kind: "manual", description: "Instructions for the Leviton D26HD dimmer, 2nd generation."}

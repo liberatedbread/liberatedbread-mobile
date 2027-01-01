@@ -1,0 +1,219 @@
+# Whirlpool connected appliances — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Whirlpool for Android, static analysis and help text.
+
+device:
+  name: "Whirlpool connected appliances"
+  manufacturer: "Whirlpool"
+  manufacturer_status: "active"
+  aliases:
+    - "Whirlpool smart washer"
+    - "Whirlpool smart dryer"
+    - "KitchenAid smart oven"
+    - "Maytag smart washer"
+    - "Whirlpool 6th Sense Live"
+    - "JennAir connected appliances"
+  integration: "identify_only"
+  testing: {status: "untested", notes: "Set-up was read in the vendor app. Nothing was tried on an\
+      \ appliance."}
+  protocol: "wifi"
+  transport: "http"
+  category: "appliance"
+  type: "major-appliance"
+  companion_apps:
+    - {name: "Whirlpool", package: "com.whirlpool.android.wpapp", role: "primary", platform: "android"}
+  notes: >-
+    Washers, dryers, ovens, fridges and dishwashers of Whirlpool and its brands. After set-up they
+    talk only to the vendor's cloud. What works locally is the set-up: older models open a hotspot
+    with a web page, newer ones use Bluetooth LE. Their Yummly thermometers have their own page.
+  openness: {status: "undocumented", reverse_engineered: true, notes: "No local control is known after\
+      \ set-up."}
+  identification:
+    ssid_prefix: "WP_"
+    service_uuids: ["00006678-9b4a-11e8-bfe4-dc4a3e13c140"]
+    notes: >-
+      The hotspot is named WP_ and part of the unit's address. In the advertisement the maker data
+      has the company number ffff, which anybody may use, so check the service too.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "prefix", value: "WP"}
+          manufacturer_data: {company_id: 65535}
+        verification: "reported"
+        notes: >-
+          The app wants both: a name that starts with WP, and at least seven bytes of maker data. See
+          protocol_details.advertisement.
+      - type: "ble_scan"
+        ble: {service_uuids: ["00006678-9b4a-11e8-bfe4-dc4a3e13c140"]}
+        verification: "hypothesis"
+        notes: "Probably only found after connecting. The app does not look for it in the advertisement."
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Only the 2.4 GHz band works."
+    methods:
+      - type: "softap_http"
+        name: "Hotspot and web page"
+        role: "primary"
+        verified: false
+        basis: "Help text in the Whirlpool app."
+        description: "Older models. No app is needed."
+        softap: {ssid_prefix: "WP_", gateway_ip: "192.168.10.1"}
+        steps:
+          - {action: "Press Connect on the appliance until the Wi-Fi light blinks.", actor: "user"}
+          - {action: "Join the network WP_ and four pairs of digits. The password is the SAID code\
+              \ from the label.", actor: "user"}
+          - {action: "Open http://192.168.10.1 and enter your network name and password.", actor: "user"}
+      - type: "ble_provisioning"
+        name: "Bluetooth"
+        role: "alternative"
+        verified: false
+        basis: "Whirlpool app."
+        description: "Newer models."
+        steps:
+          - {action: "Pair and check that the 6-digit number is the same on both.", actor: "user"}
+          - {action: "Write the network name to 6682, the password to 6683, the security type to 6684\
+              \ and 1 to 6685.", actor: "client"}
+          - {action: "The appliance reports the result on 6680 and 6681.", actor: "device"}
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Clears only the network settings."
+      procedures:
+        - name: "Connect button"
+          verified: false
+          basis: "Help text in the Whirlpool app. The time depends on the model."
+          steps:
+            - {action: "Hold Connect for 30 seconds. Some models need only 15 seconds, or name the\
+                \ button Smart Grid or Remote Enable.", actor: "user"}
+    credentials: {wifi_passphrase_protection: "unknown", stored_on_device: ["Wi-Fi details"], issued_to_client: []}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not recorded. Probably\
+        \ by running the setup again."}
+  pairing:
+    enter_pairing_mode: {required: "unknown"}
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "required"
+    notes: >-
+      Only for Bluetooth set-up. The appliance and the phone show the same 6 digits to compare. What
+      protects the later link is not known.
+
+services:
+  - uuid: "00006678-9b4a-11e8-bfe4-dc4a3e13c140"
+    name: "Wi-Fi set-up"
+    characteristics:
+      - {uuid: "00006680-9b4a-11e8-bfe4-dc4a3e13c140", name: "State", properties: ["read", "notify"],
+        notes: "One byte of bits: 01 has Wi-Fi details, 02 connecting, 04 connected, 08 connecting to the cloud, 10 connected to the cloud."}
+      - {uuid: "00006681-9b4a-11e8-bfe4-dc4a3e13c140", name: "Error", properties: ["read", "notify"],
+        notes: "One byte of bits: 01 no address from the router, 02 network not found, 04 wrong password, 08 no internet, 10 details missing, 20 other. 0 is no error."}
+      - {uuid: "00006682-9b4a-11e8-bfe4-dc4a3e13c140", name: "Network name", properties: ["write"],
+        notes: "Text. Written first."}
+      - {uuid: "00006683-9b4a-11e8-bfe4-dc4a3e13c140", name: "Password", properties: ["write"], notes: "Text.\
+          \ Written second."}
+      - uuid: "00006684-9b4a-11e8-bfe4-dc4a3e13c140"
+        name: "Security type"
+        properties: ["write"]
+        notes: "One byte. Written third. 1 WEP, 2 WPA, 3 WPA2, 4 open network without a password, 0 other. The app sends 3 when it does not know."
+      - {uuid: "00006685-9b4a-11e8-bfe4-dc4a3e13c140", name: "Start", properties: ["read", "write"],
+        notes: "1 starts the connection. Written last."}
+      - {uuid: "00006686-9b4a-11e8-bfe4-dc4a3e13c140", name: "Region", properties: ["write"]}
+  - uuid: "00002940-9b4a-11e8-bfe4-dc4a3e13c140"
+    name: "Access"
+    characteristics:
+      - {uuid: "00002941-9b4a-11e8-bfe4-dc4a3e13c140", name: "Credentials", properties: ["write"]}
+      - uuid: "00002942-9b4a-11e8-bfe4-dc4a3e13c140"
+        name: "Access level"
+        properties: ["read", "notify"]
+        format:
+          - offset: 0
+            length: 1
+            name: "access_level"
+            type: "uint8"
+            values: {0: "no credentials", 1: "full", 2: "partial"}
+            notes: "Anything else means denied."
+  - uuid: "00001789-bc13-11e8-8a4b-dc4a3e13c140"
+    name: "Ownership"
+    notes: >-
+      Links the appliance to an account. It also gives out the serial number and the SAID code, so
+      do not share what you read.
+    characteristics:
+      - {uuid: "0000178d-bc13-11e8-8a4b-dc4a3e13c140", name: "Model number", properties: ["read"],
+        notes: "Text."}
+      - {uuid: "0000178e-bc13-11e8-8a4b-dc4a3e13c140", name: "Serial number", properties: ["read"],
+        notes: "Text."}
+      - uuid: "0000178b-bc13-11e8-8a4b-dc4a3e13c140"
+        name: "SAID code"
+        properties: ["read"]
+        notes: "Text. It is the hotspot password on older models."
+  - uuid: "00009f67-bc13-11e8-8a4b-dc4a3e13c140"
+    name: "Oven camera"
+    notes: >-
+      On ovens with a camera. It gives out the name, password and address of an RTSP video stream
+      on the local network. The stream was not looked at.
+    characteristics:
+      - {uuid: "00009f69-bc13-11e8-8a4b-dc4a3e13c140", name: "Video user name", properties: ["read"]}
+      - {uuid: "00009f6a-bc13-11e8-8a4b-dc4a3e13c140", name: "Video password", properties: ["read"]}
+      - {uuid: "00009f6b-bc13-11e8-8a4b-dc4a3e13c140", name: "Video address", properties: ["read"]}
+
+local_access: {status: "none_known", summary: "Only the set-up is local. Control goes through the\
+    \ vendor's cloud."}
+
+cloud: {required: true, notes: "An open cloud client exists: abmantis/whirlpool-sixth-sense."}
+
+protocol_details:
+  advertisement:
+    verification: "reported"
+    layout: >-
+      Maker data with company number ffff: brand | kind | state | error, 2 | platform | version |
+      model number as text
+    brands:
+      "0": "Indesit"
+      "1": "Ariston"
+      "2": "Hotpoint"
+      "3": "Scholtes"
+      "4": "Hotpoint-Ariston"
+      "5": "Bauknecht"
+      "6": "Whirlpool"
+      "7": "Maytag"
+      "8": "KitchenAid"
+      "9": "Kenmore"
+      "10": "JennAir"
+      "11": "Amana"
+    kinds:
+      "1": "top-load washer"
+      "2": "front-load washer"
+      "3": "dryer"
+      "5": "built-in fridge"
+      "6": "side-by-side fridge"
+      "8": "dishwasher"
+      "9": "free-standing range"
+      "10": "built-in oven"
+      "11": "microwave with hood"
+      "12": "microwave"
+      "13": "cooktop"
+      "14": "small appliance"
+    notes: >-
+      The error bytes count only in versions below 5. The kinds are an interpretation of short names
+      in the app.
+
+evidence:
+  artifacts:
+    - type: "android_app"
+      artifact: "com.whirlpool.android.wpapp"
+      description: "Bluetooth services, writing order, advertisement layout, help text."
+  open_questions: ["What the credentials characteristic wants."]
+
+helpful_urls:
+  - title: "whirlpool-sixth-sense"
+    url: "https://github.com/abmantis/whirlpool-sixth-sense"
+    kind: "implementation"
+    description: "Client for the vendor's cloud. It does not work locally."
+
+remaining_unknowns: ["What the credentials characteristic\
+    \ wants.", "Whether anything works locally after set-up."]

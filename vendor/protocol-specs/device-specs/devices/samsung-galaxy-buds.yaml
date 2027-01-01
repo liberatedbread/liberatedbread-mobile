@@ -1,0 +1,492 @@
+# Samsung Galaxy Buds — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - Galaxy Buds3 Pro Manager Android app (static analysis)
+#   - Open-source Galaxy Buds clients
+
+device:
+  name: Samsung Galaxy Buds
+  manufacturer: Samsung Electronics
+  manufacturer_status: active
+  aliases:
+  - Galaxy Buds3 Pro
+  - Galaxy Buds3
+  - Galaxy Buds2 Pro
+  - Galaxy Buds2
+  - Galaxy Buds Pro
+  - Galaxy Buds Live
+  testing:
+    status: untested
+    notes: Read in the vendor's Android app. Not tried on earbuds by this project.
+  companion_apps:
+  - name: Galaxy Buds3 Pro Manager
+    package: com.samsung.accessory.paranmgr
+    role: primary
+    platform: android
+  protocol: bluetooth_classic
+  transport: rfcomm
+  type: wireless-earbuds
+  category: earbuds
+  notes: Wireless earbuds. A serial channel over Bluetooth Classic carries battery, wearing state, noise control
+    and settings. The facts are from the app for the Buds3 Pro. Earlier models use the same frame, but fields and
+    commands differ, and the first Galaxy Buds use other start and end bytes.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+    notes: No vendor protocol document was found.
+  identification:
+    notes: The name normally starts with Galaxy Buds and the model. The owner can change the name. Check for the
+      serial service after pairing.
+  discovery:
+    methods:
+    - type: bt_classic_inquiry
+      bt_classic:
+        name:
+          match: contains
+          values:
+          - Galaxy Buds
+      verification: hypothesis
+      notes: Probably. Names like Galaxy Buds3 Pro. The service check settles it.
+    identity:
+      stable_keys:
+      - address
+      display: local_name
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: medium
+    notes: Pair once in the phone's Bluetooth settings.
+    methods:
+    - type: bt_classic_pairing
+      name: Connect
+      verified: false
+      basis: The vendor's Android app (static analysis).
+      description: Ordinary Bluetooth pairing, then a serial channel.
+      steps:
+      - action: Put the earbuds in the case, open it and pair in the Bluetooth settings.
+        actor: user
+      - action: Open the serial service.
+        actor: client
+      - action: Wait for the extended status 61 and answer it.
+        actor: client
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: No reset steps were found.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Probably. Nothing in the sources says a reset is needed.
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device:
+      - Bluetooth bond
+      issued_to_client:
+      - Bluetooth bond
+  pairing:
+    required: true
+    confidence: medium
+    security_mode: just_works
+    bonding: required
+    enter_pairing_mode:
+      required: unknown
+    notes: Ordinary Bluetooth pairing.
+  host_compatibility:
+  - stack: corebluetooth
+    link: br_edr
+    status: incompatible
+    symptom: no_transport
+    cause:
+      missing_api: rfcomm
+    workaround: none_known
+    verification: hypothesis
+    basis: CoreBluetooth has no RFCOMM.
+bluetooth_classic:
+  profiles:
+  - profile: vendor
+    uuid: 2e73a4ad-332d-41fc-90e2-16bef06523f2
+    role: control
+    secure: true
+    verification: reported
+  serial:
+    profile_uuid: 2e73a4ad-332d-41fc-90e2-16bef06523f2
+    encoding: binary
+commands:
+  noise_control_off:
+    description: Noise control off.
+    transport: rfcomm
+    value:
+    - 253
+    - 4
+    - 0
+    - 120
+    - 0
+    - 240
+    - 129
+    - 221
+    verification: reported
+  noise_cancelling:
+    description: Noise cancelling.
+    transport: rfcomm
+    value:
+    - 253
+    - 4
+    - 0
+    - 120
+    - 1
+    - 209
+    - 145
+    - 221
+    verification: reported
+  ambient_sound:
+    description: Ambient sound.
+    transport: rfcomm
+    value:
+    - 253
+    - 4
+    - 0
+    - 120
+    - 2
+    - 178
+    - 161
+    - 221
+    verification: reported
+  adaptive:
+    description: Adaptive noise control.
+    transport: rfcomm
+    value:
+    - 253
+    - 4
+    - 0
+    - 120
+    - 3
+    - 147
+    - 177
+    - 221
+    verification: reported
+  voice_detect_on:
+    description: Let sound in while you talk.
+    transport: rfcomm
+    value:
+    - 253
+    - 4
+    - 0
+    - 122
+    - 1
+    - 179
+    - 247
+    - 221
+    verification: reported
+  voice_detect_off:
+    description: Do not react to your voice.
+    transport: rfcomm
+    value:
+    - 253
+    - 4
+    - 0
+    - 122
+    - 0
+    - 146
+    - 231
+    - 221
+    verification: reported
+  game_mode_on:
+    description: Lower delay for games.
+    transport: rfcomm
+    value:
+    - 253
+    - 4
+    - 0
+    - 133
+    - 1
+    - 76
+    - 244
+    - 221
+    verification: reported
+  game_mode_off:
+    description: Normal delay.
+    transport: rfcomm
+    value:
+    - 253
+    - 4
+    - 0
+    - 133
+    - 0
+    - 109
+    - 228
+    - 221
+    verification: reported
+  sidetone_on:
+    description: Hear your own voice in calls.
+    transport: rfcomm
+    value:
+    - 253
+    - 4
+    - 0
+    - 139
+    - 1
+    - 67
+    - 215
+    - 221
+    verification: reported
+  sidetone_off:
+    description: Sidetone off.
+    transport: rfcomm
+    value:
+    - 253
+    - 4
+    - 0
+    - 139
+    - 0
+    - 98
+    - 199
+    - 221
+    verification: reported
+  voice_wake_on:
+    description: Voice wake-up on.
+    transport: rfcomm
+    value:
+    - 253
+    - 4
+    - 0
+    - 151
+    - 1
+    - 93
+    - 145
+    - 221
+    verification: reported
+  voice_wake_off:
+    description: Voice wake-up off.
+    transport: rfcomm
+    value:
+    - 253
+    - 4
+    - 0
+    - 151
+    - 0
+    - 124
+    - 129
+    - 221
+    verification: reported
+  start_fit_test:
+    description: Start the fit test. It plays a sound.
+    transport: rfcomm
+    value:
+    - 253
+    - 4
+    - 0
+    - 157
+    - 1
+    - 150
+    - 126
+    - 221
+    verification: reported
+  stop_fit_test:
+    description: Stop the fit test.
+    transport: rfcomm
+    value:
+    - 253
+    - 4
+    - 0
+    - 157
+    - 0
+    - 183
+    - 110
+    - 221
+    verification: reported
+  find_start:
+    description: Make both earbuds beep. The app stops it after 3 minutes.
+    transport: rfcomm
+    value: [253, 3, 0, 160, 234, 181, 221]
+    advanced: true
+    advanced_reason: Loud. Never send it while someone wears the earbuds.
+    verification: reported
+  find_stop:
+    description: Stop the beeping.
+    transport: rfcomm
+    value: [253, 3, 0, 161, 203, 165, 221]
+    verification: reported
+  acknowledge_status:
+    description: Answer to 61. Without it the earbuds may send it again.
+    transport: rfcomm
+    value:
+    - 253
+    - 4
+    - 16
+    - 97
+    - 0
+    - 27
+    - 56
+    - 221
+    verification: reported
+payload_formats:
+  Frame:
+    description: All messages. The example turns noise control off.
+    fields:
+    - index: 0
+      length: 1
+      name: start
+      type: uint8
+      role: framing
+      description: FD.
+    - index: 1
+      length: 2
+      name: header
+      type: uint16
+      endianness: little
+      role: framing
+      description: 'Low 10 bits: payload length plus 3. 0x1000 marks an answer, 0x2000 probably a fragment.'
+    - index: 3
+      length: 1
+      name: message_id
+      type: uint8
+      role: framing
+    - index: 4
+      length: 1
+      name: payload
+      type: bytes
+      description: Any length. CRC and end byte follow.
+    parse_rules:
+    - 'After the payload: two CRC bytes, low byte first, and DD.'
+    - The CRC is CRC-16/XMODEM over the message ID and the payload.
+    - The frame is the payload plus 7 bytes.
+    example: FD 04 00 78 00 F0 81 DD
+  Status:
+    description: Message 60. Positions count in the payload.
+    fields:
+    - index: 0
+      length: 1
+      name: revision
+      type: uint8
+    - index: 1
+      length: 1
+      name: battery_left
+      type: uint8
+      unit: '%'
+    - index: 2
+      length: 1
+      name: battery_right
+      type: uint8
+      unit: '%'
+    - index: 3
+      length: 1
+      name: coupled
+      type: uint8
+      description: 1 when both are linked.
+    - index: 5
+      length: 1
+      name: placement
+      type: uint8
+      description: High half left, low half right. 1 is worn.
+    - index: 6
+      length: 1
+      name: battery_case
+      type: uint8
+      unit: '%'
+      description: 101 means not known.
+    - index: 7
+      length: 1
+      name: charging
+      type: uint8
+      description: 'Newer models: 0x10 left, 0x04 right, 0x01 case.'
+  ExtendedStatus:
+    description: Message 61, sent after connecting. Positions count in the payload. Later fields depend on the model.
+    fields:
+    - index: 0
+      length: 1
+      name: revision
+      type: uint8
+    - index: 2
+      length: 1
+      name: battery_left
+      type: uint8
+      unit: '%'
+    - index: 3
+      length: 1
+      name: battery_right
+      type: uint8
+      unit: '%'
+    - index: 4
+      length: 1
+      name: coupled
+      type: uint8
+    - index: 5
+      length: 1
+      name: primary
+      type: uint8
+    - index: 6
+      length: 1
+      name: placement
+      type: uint8
+      description: As in Status.
+    - index: 7
+      length: 1
+      name: battery_case
+      type: uint8
+      unit: '%'
+      description: 101 means not known.
+    - index: 8
+      length: 1
+      name: game_mode
+      type: uint8
+    - index: 9
+      length: 1
+      name: equaliser
+      type: uint8
+      description: Preset number.
+    - index: 10
+      length: 1
+      name: touch_flags
+      type: uint8
+    - index: 11
+      length: 1
+      name: hold_action
+      type: uint8
+      description: High half left, low half right.
+    - index: 12
+      length: 1
+      name: noise_control
+      type: uint8
+      description: 0 off, 1 noise cancelling, 2 ambient sound, 3 adaptive.
+    - index: 13
+      length: 1
+      name: voice_wake
+      type: uint8
+protocol_details:
+  verification: reported
+  other_messages_note: The message numbers are hex.
+  other_messages:
+    '63': versions
+    '76': two phones at once
+    '77': noise control changed, new mode first
+    '82': 'ambient sound: on, left, right, clear voice, flag, noise reduction'
+    '89': 'own equaliser: number and nine bands'
+    '90': touch lock
+    '92': hold action left and right
+    a2: 'mute one side while it beeps: left, right, 1 is muted'
+    a6: newer way to start the beeping on earbuds that also allow it while worn
+    af: switching between devices, 0 is on
+    c9: neck stretch reminder
+    de: siren detection, 1 is on
+    '22': product code, twice 14 characters
+    '29': serial numbers, twice 11 characters. Keep them private
+  do_not_send: Firmware messages 32 to 37 and BC hex.
+remaining_unknowns:
+- Later fields of the extended status.
+helpful_urls:
+- title: LiveBudsCli
+  url: https://github.com/JojiiOfficial/LiveBudsCli
+  kind: implementation
+  description: Linux client for earlier models.
+- title: GalaxyBuds-rs
+  url: https://github.com/JojiiOfficial/GalaxyBuds-rs
+  kind: implementation
+  description: Message library for earlier models.
+evidence:
+  artifacts:
+  - type: static_analysis
+    artifact: Galaxy Buds3 Pro Manager for Android, com.samsung.accessory.paranmgr
+    sha256: 139544f31dec2b6763ca41a42356afb88ffdc137bac124fe2b520fafa5e186fe
+    description: Service, frame, status and commands.

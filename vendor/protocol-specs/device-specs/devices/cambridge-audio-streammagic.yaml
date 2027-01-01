@@ -1,0 +1,651 @@
+# Cambridge Audio StreamMagic network players — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: our own static reading of the vendor's Android app 4.4.1 (paths,
+# parameters, UUIDs and layouts only; no code is copied), the open-source
+# client noahhusby/aiostreammagic, and the vendor's manuals. No unit was used.
+
+device:
+  name: "Cambridge Audio StreamMagic network player"
+  manufacturer: "Cambridge Audio"
+  manufacturer_status: "active"
+  aliases:
+    - "Cambridge Audio CXN / CXN (V2) / CXN100 / CXN100 SE"
+    - "Cambridge Audio MXN10 / AXN10 / EXN100"
+    - "Cambridge Audio Evo 75 / Evo 150 / Evo 150 SE / Evo 300 / Evo One"
+    - "Cambridge Audio 851N / Edge NQ / CXR120 / CXR200 / Stream Magic 6 v2"
+    - "Cambridge Audio L/R X / L/R M"
+    - "SMoIP"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The vendor publishes RS-232 protocols only. This network API is not documented by the vendor."
+  testing:
+    status: untested
+    notes: >
+      The paths and parameters are in the vendor app, and a maintained
+      open-source client uses the same ones. Nothing was sent to a unit by
+      this project. The exact shape of an HTTP reply is inferred.
+  protocol: "wifi"
+  transport: "http"
+  category: "speaker"
+  companion_apps:
+    - {platform: "android", name: "StreamMagic", package: "com.audiopartnership.music.streammagic"}
+  notes: >
+    Streamers, streaming amplifiers and active speakers that share one local
+    API. Commands are HTTP GET requests to http://<host>/smoip/<path>. State
+    is pushed over a WebSocket at ws://<host>/smoip. There is no login, so
+    anything on the network can control the unit, restart it or reset it.
+
+    The HTTP and WebSocket sides share one set of paths and parameter names.
+    The vendor app sends nearly all commands over HTTP. The open-source
+    client sends them all over the WebSocket.
+
+    Power off means network standby. In ECO_MODE standby the unit leaves the
+    network, and only the remote or the front panel can wake it.
+
+    Models that the app names: 851N, CXN, CXR120, CXR200, Stream Magic 6v2
+    (older), CXNv2, Edge NQ (middle), EXAN, EXN100, AXN10, MXN10, CXN100,
+    CXN100 SE, Evo 75, Evo 150, Evo 150 SE, Evo One, Evo 300, Cambridge L/R X
+    and Cambridge L/R M (newest). Features differ by model and API level.
+  identification:
+    mdns_service_type: "_smoip._tcp.local."
+    default_port: 80
+    default_scheme: "http"
+    manufacturer_data:
+      company_id: 2974
+      company_id_hex: "0x0B9E"
+      description: "Setup advert of Evo 300, L/R X, L/R M and EXAN. See protocol_details.ble_advert."
+    notes: "UPnP descriptions carry the manufacturer name \"Cambridge Audio\". Confirm any hit with GET /smoip/system/info."
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_smoip._tcp.local."
+          port: 80
+          identity_mapping:
+            stable_keys:
+              - {source: "http:/smoip/system/info#data.unit_id", key: "unit_id"}
+            display: {source: "http:/smoip/system/info#data.name"}
+        notes: "The vendor app ignores the advertised port and uses 80. It then reads system/info."
+      - type: "ssdp"
+        ssdp:
+          search_targets: ["urn:schemas-upnp-org:device:MediaRenderer:1"]
+          match:
+            description: "Keep a device whose description has the manufacturer \"Cambridge Audio\", then read /smoip/system/info on port 80."
+            manufacturer_exact: "Cambridge Audio"
+          response_mapping:
+            location:
+              url: "LOCATION"
+              action: "fetch_xml"
+              parse:
+                device_identity:
+                  stable_keys: [{source: "xml://root/device/UDN", key: "udn"}]
+                  display: {source: "xml://root/device/friendlyName"}
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 2974
+            match: "prefix"
+            pattern: "00"
+            description: "Advert type 0. Only the newest models. Company ID read from the vendor app, not checked against the SIG list."
+    identity:
+      stable_keys: ["unit_id"]
+      display: "name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Ethernet needs no setup. For Wi-Fi use AirPlay setup, Google Home, the unit's own access point, or Bluetooth on the newest models."
+    methods:
+      - type: "wired"
+        name: "Ethernet"
+        role: "primary"
+        verified: false
+        description: "Plug in a network cable. The unit takes an address by DHCP."
+        steps:
+          - {action: "Connect the unit to the router with a network cable and turn it on.", actor: "user"}
+          - {action: "Browse for _smoip._tcp and read /smoip/system/info.", actor: "client", expect: "A reply with the name, model and unit_id."}
+      - type: "softap_http"
+        name: "Unit's own access point"
+        role: "alternative"
+        verified: false
+        description: "For models without Bluetooth setup. The Wi-Fi password travels in the URL with no encryption."
+        softap:
+          gateway_ip: "10.10.10.10"
+        steps:
+          - {action: "Put the unit in network setup mode and join its access point.", actor: "user"}
+          - action: "Read /smoip/system/info at 10.10.10.10, then send the Wi-Fi details."
+            actor: "client"
+            request:
+              protocol: "http"
+              action: "GET /smoip/system/network?dhcp=true&delay_forced_update=true&wireless_ssid={ssid}&wireless_name={ssid}&wireless_encryption={encryption}&wireless_key={key}"
+            expect: "The unit leaves setup mode and joins the network."
+            notes: "The accepted encryption names were not recorded for this route."
+      - type: "ble_provisioning"
+        name: "Bluetooth setup (Evo 300, L/R X, L/R M, EXAN)"
+        role: "variant"
+        verified: false
+        description: "Reads the unit's Wi-Fi scan and sends the network details over Bluetooth, encrypted or plain. See protocol_details.ble_wifi_setup."
+        steps:
+          - {action: "Connect and read the networks, connect state, encryption types and public key.", actor: "client"}
+          - {action: "Write 01 to the scan characteristic and wait for the network list.", actor: "client"}
+          - {action: "Write the encrypted connect request.", actor: "client", expect: "The connect state goes to connecting, then connected."}
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Returns the unit to its first setup. Assume names, presets and network details are lost."
+      procedures:
+        - name: "CXN100 front panel"
+          verified: false
+          applies_to: ["CXN100"]
+          basis: "Vendor manual for the CXN100."
+          steps:
+            - {action: "Hold the i (info) button, then hold reverse skip.", actor: "user"}
+        - name: "MXN10 standby button"
+          verified: false
+          applies_to: ["MXN10"]
+          basis: "Vendor manual for the MXN10."
+          steps:
+            - {action: "Unplug the unit.", actor: "user"}
+            - {action: "Hold the standby button while you plug it back in.", actor: "user", expect: "The LED flashes red."}
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "The wireless settings call also exists on a running unit. Use network setup mode if the old network is gone."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Wi-Fi credentials", "Streaming service logins", "Presets"]
+      issued_to_client: []
+      notes: "Plain over the access point. The Bluetooth route can encrypt it. The local API has no login."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    exclusivity: {single_connection: false, single_bond: false}
+
+http_endpoints:
+  - {method: "GET", path: "/smoip/system/info", name: "system_info", description: "Name, model, unit_id, udn, hcv (model code), api level, versions, locale, timezone."}
+  - {method: "GET", path: "/smoip/system/power", name: "system_power", description: "power, standby_mode and auto_power_down."}
+  - {method: "GET", path: "/smoip/system/sources", name: "sources", description: "The inputs this unit has. Use these ids with set_source."}
+  - {method: "GET", path: "/smoip/system/services", name: "services", description: "Streaming services and their settings."}
+  - {method: "GET", path: "/smoip/system/network/state", name: "network_state", description: "Network state."}
+  - {method: "GET", path: "/smoip/system/upnp", name: "upnp_servers", description: "UPnP servers the unit sees. API level 1.3 or later."}
+  - {method: "GET", path: "/smoip/system/update", name: "update_state", description: "update_available, updating and early_update."}
+  - {method: "GET", path: "/smoip/system/display", name: "display", description: "Front display settings, such as brightness."}
+  - {method: "GET", path: "/smoip/zone/state?zone=ZONE1", name: "zone_state", description: "Power, source, volume, mute and pre-amp state."}
+  - {method: "GET", path: "/smoip/zone/play_state?zone=ZONE1", name: "play_state", description: "State, track details, position, shuffle and repeat."}
+  - {method: "GET", path: "/smoip/zone/now_playing?zone=ZONE1", name: "now_playing", status: "unverified", description: "Display lines and the controls that work now. The app reads this over the WebSocket only. API level 1.3 or later."}
+  - {method: "GET", path: "/smoip/zone/audio?zone=ZONE1", name: "zone_audio", description: "EQ, tilt, balance, volume limit and subwoofer settings. What is present depends on the model."}
+  - {method: "GET", path: "/smoip/zone/audio/spec", name: "zone_audio_spec", description: "The ranges this unit accepts for the audio settings."}
+  - {method: "GET", path: "/smoip/zone/audio/output", name: "audio_output", description: "Audio outputs and their ids."}
+  - {method: "GET", path: "/smoip/presets/list", name: "presets", description: "Saved presets, 1 to 99."}
+  - {method: "GET", path: "/smoip/queue/info", name: "queue_info", description: "Play queue summary."}
+  - {method: "GET", path: "/smoip/queue/list?start={start}&count={count}", name: "queue_list", description: "Part of the play queue."}
+
+websocket:
+  connect:
+    port: 80
+    scheme: "ws"
+    path: "/smoip"
+    headers: {Origin: "http://localhost"}
+    heartbeat_seconds: 30
+  channels:
+    - name: "messages"
+      default: true
+      # The commands here go over HTTP. This socket is used for state only.
+      direction: "receive"
+      encoding: "json"
+      description: "State changes. They start only after you send a subscribe request for each path. See protocol_details.websocket for its form."
+  notes: "The app always sends an Origin header and the open-source client sends ws://<host>. The unit probably needs one. Which values it accepts is unknown. The app sends no keep-alive. The open-source client uses 30 seconds."
+
+commands:
+  get_zone_state:
+    description: "Read power, source, volume and mute."
+    transport: "http"
+    method: "GET"
+    path: "/smoip/zone/state?zone=ZONE1"
+    returns:
+      - {name: "data.power", type: "boolean", description: "True when on."}
+      - {name: "data.source", type: "string", description: "Source id."}
+      - {name: "data.volume_percent", type: "number", unit: "%"}
+      - {name: "data.volume_db", type: "number", unit: "dB"}
+      - {name: "data.volume_step", type: "number", description: "Volume in the unit's own steps."}
+      - {name: "data.mute", type: "boolean"}
+      - {name: "data.audio_output", type: "string"}
+      - {name: "data.pre_amp_mode", type: "boolean"}
+    notes: "The names are sure. That they sit under data in an HTTP reply is inferred from how the app reads it."
+    verification: "reported"
+  get_play_state:
+    description: "Read what is playing."
+    transport: "http"
+    method: "GET"
+    path: "/smoip/zone/play_state?zone=ZONE1"
+    returns:
+      - {name: "data.state", type: "string", description: "play, pause, stop, not_ready, ready, connecting, buffering, skipping or seeking."}
+      - {name: "data.metadata.title", type: "string"}
+      - {name: "data.metadata.artist", type: "string"}
+      - {name: "data.metadata.album", type: "string"}
+      - {name: "data.metadata.art_url", type: "string"}
+      - {name: "data.position", type: "number", unit: "s"}
+      - {name: "data.mode_repeat", type: "string"}
+      - {name: "data.mode_shuffle", type: "string"}
+    verification: "reported"
+  get_info:
+    description: "Read the name, model and API level. Use it to confirm a unit."
+    transport: "http"
+    method: "GET"
+    path: "/smoip/system/info"
+    returns:
+      - {name: "data.name", type: "string"}
+      - {name: "data.model", type: "string"}
+      - {name: "data.unit_id", type: "string"}
+      - {name: "data.udn", type: "string"}
+      - {name: "data.hcv", type: "number", description: "Model code. See protocol_details.model_codes."}
+      - {name: "data.api", type: "string", description: "Dotted API level, such as 1.9."}
+    verification: "reported"
+  power_on: {description: "Turn on.", transport: "http", method: "GET", path: "/smoip/system/power?power=ON", verification: "reported"}
+  power_standby: {description: "Go to network standby. The unit stays on the network.", transport: "http", method: "GET", path: "/smoip/system/power?power=NETWORK", verification: "reported"}
+  power_toggle: {description: "Switch between on and standby.", transport: "http", method: "GET", path: "/smoip/system/power?power=toggle", verification: "reported"}
+  power_eco:
+    description: "Go to eco standby. The unit leaves the network."
+    transport: "http"
+    method: "GET"
+    path: "/smoip/system/power?power=ECO_MODE"
+    advanced: true
+    advanced_reason: "Nothing on the network can wake the unit after this. You need the remote or the front panel."
+    verification: "reported"
+  set_standby_mode:
+    description: "Choose what standby means. With ECO_MODE the unit cannot be woken over the network."
+    transport: "http"
+    method: "GET"
+    path: "/smoip/system/power?standby_mode={mode}"
+    parameters: {mode: {type: "string", required: true, enum: ["NETWORK", "ECO_MODE"]}}
+    advanced: true
+    advanced_reason: "ECO_MODE ends network control whenever the unit is in standby."
+    verification: "reported"
+  set_auto_power_down:
+    description: "Set how long the unit idles before it goes to standby."
+    transport: "http"
+    method: "GET"
+    path: "/smoip/system/power?auto_power_down={seconds}"
+    parameters: {seconds: {type: "integer", required: true, min: 0, description: "Seconds. The accepted values are not known."}}
+    verification: "reported"
+  set_volume:
+    description: "Set the volume as a percentage."
+    transport: "http"
+    method: "GET"
+    path: "/smoip/zone/state?zone=ZONE1&volume_percent={volume}"
+    parameters: {volume: {type: "integer", required: true, min: 0, max: 100}}
+    notes: "Works only when the pre-amp or control bus is on for models that are only players."
+    verification: "reported"
+  volume_up: {description: "One step louder.", transport: "http", method: "GET", path: "/smoip/zone/state?zone=ZONE1&volume_step_change=1", verification: "reported"}
+  volume_down: {description: "One step quieter.", transport: "http", method: "GET", path: "/smoip/zone/state?zone=ZONE1&volume_step_change=-1", verification: "reported"}
+  mute_on: {description: "Mute.", transport: "http", method: "GET", path: "/smoip/zone/state?zone=ZONE1&mute=true", verification: "reported"}
+  mute_off: {description: "Unmute.", transport: "http", method: "GET", path: "/smoip/zone/state?zone=ZONE1&mute=false", verification: "reported"}
+  get_sources:
+    description: "List the inputs."
+    transport: "http"
+    method: "GET"
+    path: "/smoip/system/sources"
+    returns:
+      - {name: "data.sources", type: "array", description: "Each has an id and a name."}
+    verification: "reported"
+  set_source:
+    description: "Choose an input by id."
+    transport: "http"
+    method: "GET"
+    path: "/smoip/zone/state?zone=ZONE1&source={source}"
+    parameters: {source: {type: "string", required: true, source: "get_sources", description: "An id from get_sources."}}
+    verification: "reported"
+  play: {description: "Play.", transport: "http", method: "GET", path: "/smoip/zone/play_control?zone=ZONE1&action=play", verification: "reported"}
+  pause: {description: "Pause.", transport: "http", method: "GET", path: "/smoip/zone/play_control?zone=ZONE1&action=pause", verification: "reported"}
+  play_pause: {description: "Play or pause.", transport: "http", method: "GET", path: "/smoip/zone/play_control?zone=ZONE1&action=toggle", verification: "reported"}
+  stop: {description: "Stop.", transport: "http", method: "GET", path: "/smoip/zone/play_control?zone=ZONE1&action=stop", verification: "reported"}
+  next_track: {description: "Next track.", transport: "http", method: "GET", path: "/smoip/zone/play_control?zone=ZONE1&skip_track=1", verification: "reported"}
+  previous_track: {description: "Previous track.", transport: "http", method: "GET", path: "/smoip/zone/play_control?zone=ZONE1&skip_track=-1", verification: "reported"}
+  seek:
+    description: "Jump to a place in the track."
+    transport: "http"
+    method: "GET"
+    path: "/smoip/zone/play_control?zone=ZONE1&position={position}"
+    parameters: {position: {type: "integer", required: true, min: 0, description: "Seconds from the start."}}
+    verification: "reported"
+  set_shuffle:
+    description: "Set shuffle."
+    transport: "http"
+    method: "GET"
+    path: "/smoip/zone/play_control?zone=ZONE1&mode_shuffle={mode}"
+    parameters: {mode: {type: "string", required: true, enum: ["off", "all", "toggle"]}}
+    verification: "reported"
+  set_repeat:
+    description: "Set repeat."
+    transport: "http"
+    method: "GET"
+    path: "/smoip/zone/play_control?zone=ZONE1&mode_repeat={mode}"
+    parameters: {mode: {type: "string", required: true, enum: ["off", "all", "one", "toggle"]}}
+    verification: "reported"
+  recall_preset:
+    description: "Play a saved preset."
+    transport: "http"
+    method: "GET"
+    path: "/smoip/zone/recall_preset?zone=ZONE1&preset={preset}"
+    parameters: {preset: {type: "integer", required: true, min: 1, max: 99}}
+    verification: "reported"
+  delete_preset:
+    description: "Delete a saved preset."
+    transport: "http"
+    method: "GET"
+    path: "/smoip/presets/delete?preset={preset}"
+    parameters: {preset: {type: "integer", required: true, min: 1, max: 99}}
+    advanced: true
+    advanced_reason: "The preset is lost."
+    verification: "reported"
+  play_radio_url:
+    description: "Play an internet radio stream from its address."
+    transport: "http"
+    method: "GET"
+    path: "/smoip/stream/radio?zone=ZONE1&name={name}&url={url}"
+    parameters:
+      name: {type: "string", required: true, description: "Name to show. URL-encode it."}
+      url: {type: "string", required: true, description: "Stream address. URL-encode it."}
+    verification: "reported"
+  set_audio_output:
+    description: "Choose an audio output by id."
+    transport: "http"
+    method: "GET"
+    path: "/smoip/zone/state?zone=ZONE1&audio_output={output}"
+    parameters: {output: {type: "string", required: true, description: "An id from /smoip/zone/audio/output."}}
+    verification: "reported"
+  set_eq_enabled:
+    description: "Turn the equaliser on or off. Newer models only."
+    transport: "http"
+    method: "GET"
+    path: "/smoip/zone/audio?zone=ZONE1&user_eq={enabled}"
+    parameters: {enabled: {type: "string", required: true, enum: ["true", "false"]}}
+    verification: "reported"
+  set_eq_bands:
+    description: "Set equaliser bands. Seven bands, 0 to 6."
+    transport: "http"
+    method: "GET"
+    path: "/smoip/zone/audio?zone=ZONE1&user_eq_bands={bands}"
+    parameters: {bands: {type: "string", required: true, description: "index,filter,freq,gain,q for each band, joined by |. Leave a value empty to keep it. Example: 1,,,2.0, sets only the gain of band 1."}}
+    verification: "reported"
+  set_balance:
+    description: "Set left and right balance. API level 1.9 or later."
+    transport: "http"
+    method: "GET"
+    path: "/smoip/zone/audio?zone=ZONE1&balance={balance}"
+    parameters: {balance: {type: "integer", required: true, min: -15, max: 15, description: "Raw steps. Which sign is left is not known."}}
+    verification: "reported"
+  set_volume_limit:
+    description: "Set the highest volume allowed."
+    transport: "http"
+    method: "GET"
+    path: "/smoip/zone/audio?zone=ZONE1&volume_limit_percent={limit}"
+    parameters: {limit: {type: "integer", required: true, min: 1, max: 100, description: "Percent."}}
+    verification: "reported"
+  set_display_brightness:
+    description: "Set the front display brightness."
+    transport: "http"
+    method: "GET"
+    path: "/smoip/system/display?brightness={level}"
+    parameters: {level: {type: "string", required: true, enum: ["bright", "dim", "off"]}}
+    verification: "reported"
+  set_control_bus:
+    description: "Choose what the control bus drives, so volume can go to a linked amplifier."
+    transport: "http"
+    method: "GET"
+    path: "/smoip/zone/state?zone=ZONE1&cbus={mode}"
+    parameters: {mode: {type: "string", required: true, enum: ["off", "amplifier", "receiver"]}}
+    verification: "reported"
+  set_pre_amp_mode:
+    description: "Turn the variable (pre-amp) output on or off."
+    transport: "http"
+    method: "GET"
+    path: "/smoip/zone/state?zone=ZONE1&pre_amp_mode={enabled}"
+    parameters: {enabled: {type: "string", required: true, enum: ["true", "false"]}}
+    advanced: true
+    advanced_reason: "With it off the output is at full line level. Speakers on a power amplifier could be very loud."
+    verification: "reported"
+  set_name:
+    description: "Rename the unit."
+    transport: "http"
+    method: "GET"
+    path: "/smoip/system/info?name={name}"
+    parameters: {name: {type: "string", required: true, description: "URL-encode it."}}
+    verification: "reported"
+  restart:
+    description: "Restart the unit."
+    transport: "http"
+    method: "GET"
+    path: "/smoip/system/restart?perform=true"
+    advanced: true
+    advanced_reason: "Playback stops and the unit is away from the network while it restarts."
+    verification: "reported"
+  start_firmware_update:
+    description: "Install the firmware update the unit has found."
+    transport: "http"
+    method: "GET"
+    path: "/smoip/system/update?action=UPDATE"
+    advanced: true
+    advanced_reason: "Writes firmware. Do not cut the power. Follow progress on ws://<host>:81/uui."
+    verification: "reported"
+  factory_reset:
+    description: "Erase the settings."
+    transport: "http"
+    method: "GET"
+    path: "/smoip/system/factory_reset?perform=true"
+    advanced: true
+    advanced_reason: "Erases the network settings, presets and logins. You must set the unit up again."
+    verification: "reported"
+
+entities:
+  - platform: "switch"
+    name: "Power"
+    key: "power"
+    icon: "mdi:power"
+    commands: {turn_on: "power_on", turn_off: "power_standby"}
+    state_command: "get_zone_state"
+    state_mapping: {is_on: "data.power", on_value: true}
+    notes: "Off is network standby."
+  - platform: "number"
+    name: "Volume"
+    icon: "mdi:volume-high"
+    min: 0
+    max: 100
+    step: 1
+    unit: "%"
+    commands: {set_value: "set_volume"}
+    state_command: "get_zone_state"
+    state_mapping: {value: "data.volume_percent"}
+  - platform: "switch"
+    name: "Mute"
+    key: "mute"
+    icon: "mdi:volume-off"
+    commands: {turn_on: "mute_on", turn_off: "mute_off"}
+    state_command: "get_zone_state"
+    state_mapping: {is_on: "data.mute", on_value: true}
+  - platform: "sensor"
+    name: "Playback State"
+    icon: "mdi:play-circle"
+    state_command: "get_play_state"
+    state_mapping: {value: "data.state"}
+  - platform: "sensor"
+    name: "Track Title"
+    icon: "mdi:music"
+    state_command: "get_play_state"
+    state_mapping: {value: "data.metadata.title"}
+  - {platform: "button", name: "Play or Pause", key: "play_pause", icon: "mdi:play-pause", commands: {press: "play_pause"}}
+  - {platform: "button", name: "Stop", key: "stop", icon: "mdi:stop", commands: {press: "stop"}}
+  - {platform: "button", name: "Next Track", key: "next", icon: "mdi:skip-next", commands: {press: "next_track"}}
+  - {platform: "button", name: "Previous Track", key: "previous", icon: "mdi:skip-previous", commands: {press: "previous_track"}}
+  - {platform: "button", name: "Volume Up", key: "volume_up", icon: "mdi:volume-plus", commands: {press: "volume_up"}}
+  - {platform: "button", name: "Volume Down", key: "volume_down", icon: "mdi:volume-minus", commands: {press: "volume_down"}}
+  - platform: "number"
+    name: "Preset"
+    icon: "mdi:star"
+    min: 1
+    max: 99
+    step: 1
+    commands: {set_value: "recall_preset"}
+
+services:
+  - uuid: "8984d000-ab3a-11f0-9663-cbcf64c7eecc"
+    name: "Wi-Fi setup"
+    notes: "Evo 300, L/R X, L/R M and EXAN only. Used for setup, not for control."
+    characteristics:
+      - uuid: "8984d001-ab3a-11f0-9663-cbcf64c7eecc"
+        name: "Scan"
+        properties: ["write"]
+        verification: "reported"
+        commands:
+          start_wifi_scan: {description: "Start a Wi-Fi scan.", value: [0x01], verification: "reported"}
+      - uuid: "8984d002-ab3a-11f0-9663-cbcf64c7eecc"
+        name: "Networks"
+        properties: ["read", "notify"]
+        verification: "reported"
+        notes: "See protocol_details.ble_wifi_setup.networks."
+      - uuid: "8984d003-ab3a-11f0-9663-cbcf64c7eecc"
+        name: "Connect (plain)"
+        properties: ["write"]
+        verification: "reported"
+        notes: "The connect request as plain JSON. Prefer the encrypted one."
+      - uuid: "8984d004-ab3a-11f0-9663-cbcf64c7eecc"
+        name: "Connect state"
+        properties: ["read", "notify"]
+        verification: "reported"
+        notes: "JSON with state (setup, connecting, connected), error, error_string and tag."
+      - uuid: "8984d005-ab3a-11f0-9663-cbcf64c7eecc"
+        name: "Encryption types"
+        properties: ["read"]
+        verification: "reported"
+        notes: "JSON {encryption_types:[{name,type}]}."
+      - uuid: "8984d006-ab3a-11f0-9663-cbcf64c7eecc"
+        name: "Public key"
+        properties: ["read"]
+        verification: "reported"
+        notes: "The unit's 32-byte X25519 public key. Read it again before each encrypted request."
+      - uuid: "8984d007-ab3a-11f0-9663-cbcf64c7eecc"
+        name: "Connect (encrypted)"
+        properties: ["write"]
+        verification: "reported"
+
+protocol_details:
+  websocket:
+    request: {type: "request", path: "/zone/state", params: {zone: "ZONE1", update: 1}}
+    subscribe: "Send the path with update 1. Send update 0 to stop. The open-source client sends 100, so the number may be a rate. Two sources disagree."
+    reply_keys: {type: "response, update or increment", path: "the path", result: "200 is good", message: "text", params: "on success, an object with data; otherwise code and message"}
+    increment: "Probably a partial update. The app treats it as a full one."
+    useful_paths:
+      - "/zone/state"
+      - "/zone/play_state"
+      - "/zone/play_state/position"
+      - "/zone/now_playing"
+      - "/zone/audio"
+      - "/system/power"
+      - "/system/sources"
+      - "/system/info"
+      - "/system/update"
+      - "/system/display"
+      - "/presets/list"
+      - "/queue/info"
+    optional_params: ["session", "tag", "match"]
+    reconnect: "The app waits 2 seconds, growing to 10."
+  api_levels:
+    "1.3": "now_playing and system/upnp"
+    "1.5": "save the queue as a preset"
+    "1.8": "move presets"
+    "1.9": "balance"
+    "1.10": "system/secondary"
+  more_paths:
+    verification: "reported"
+    notes: "Seen in the app and not made into commands. All are GET unless it says POST."
+    list:
+      - "system/info?locale= , ?timezone= , ?setup= , ?sources_setup="
+      - "system/sources?source_id=&name=&ui_selectable=&tv_optimised=&power_control=&home_theatre_bypass=&trim=&normalisation="
+      - "POST system/sources and POST system/services with a JSON body"
+      - "system/sources/AIRPLAY?name= , /ROON?dsd_mode_pcm= , /USB_AUDIO?usb_audio_class= , /CAST?share_usage_data=&accept_terms="
+      - "system/network/wireless?scan= and ?only24GHz="
+      - "system/bluetooth/scan?scan= , /unpair?address= , /remote?action="
+      - "system/display?temperature="
+      - "system/update?early_update=&action=CHECK"
+      - "zone/save_preset , queue/save_preset , presets/move?from=&to="
+      - "queue/add , queue/delete?ids[]= or ?delete_all=true , queue/move"
+      - "stream/radio?zone=&airable_radio_id="
+      - "zone/audio?tilt_eq=&tilt_intensity= (-15 to 15), boundary_eq=, loudness_eq=, sub_*=, boundary2d_*="
+  equaliser:
+    source: "aiostreammagic"
+    filters: ["PASSTHROUGH", "PEAKING", "LOWSHELF", "HIGHSHELF", "NOTCH", "HIGHPASS", "LOWPASS", "ALLPASS"]
+    gain_range_db: [-6.0, 3.0]
+    default_bands: "0,LOWSHELF,80,0.0,0.80|1,PEAKING,120,0.0,1.24|2,PEAKING,315,0.0,1.24|3,PEAKING,800,0.0,1.24|4,PEAKING,2000,0.0,1.24|5,PEAKING,5000,0.0,1.24|6,HIGHSHELF,8000,0.0,0.80"
+    preset_gains_db:
+      bass_boost: [3.0, 3.0, 1.0, 0.0, -1.0, -0.5, -0.3]
+      bass_reduction: [-4.6, -1.8, -0.6, 0.0, 0.6, 0.4, 0.0]
+      voice_clarity: [-6.0, -3.4, 3.0, 3.0, 3.0, 2.2, -1.4]
+      treble_boost: [0.0, 0.0, 0.0, 0.0, 0.6, 1.8, 3.0]
+      treble_reduction: [0.0, 0.0, 0.0, 0.0, 0.0, -1.2, -4.2]
+      tv: [-1.9, -0.8, 1.0, 1.0, 0.8, 0.0, -0.8]
+      movie: [0.0, 1.4, -0.4, -2.0, -0.6, 0.6, 1.1]
+      gaming: [3.0, 3.0, 1.0, -1.0, -1.0, 0.6, -0.2]
+  model_codes:
+    verification: "reported"
+    4000: "Evo 75"
+    4001: "Evo 150"
+    4005: "AXN10"
+    4008: "MXN10"
+    4009: "Evo 150, probably a variant"
+    4010: "Evo 300"
+    4012: "CXN100 SE"
+    4013: "Evo 150 SE"
+    4017: "CXN100"
+    4019: "EXN100"
+    4032: "Evo One"
+    4033: "L/R X"
+    4034: "L/R M"
+  ble_advert:
+    verification: "reported"
+    offsets: "Counted in the manufacturer data after the 2-byte company ID. The app counts from the start of the raw advert, so these are its offsets minus 4."
+    layout:
+      0: "advert type, must be 0"
+      1: "flags: bit 0 on a network, bit 1 in setup mode, bit 2 needs setup"
+      2-5: "IPv4 address, first octet first"
+      6-21: "IPv6 address"
+      22-25: "unit id, matches unit_id in system/info"
+      26: "model code minus 4000"
+    caution: "The app assumes this is the first structure in the advert. No real advert was seen."
+  ble_wifi_setup:
+    verification: "reported"
+    networks: "Byte 0 is the number of records, or ff while it scans. Then 98-byte records: name (32, UTF-8, zero filled), SSID (64), password needed (1), signal (1)."
+    connect_request: "JSON with tag, ssid, name, encryption and key. The tag plus the JSON must be 512 bytes or less."
+    encryption:
+      - "Make a new X25519 key pair and do key agreement with the unit's public key."
+      - "HKDF-SHA256 with a salt of 32 zero bytes, info \"Wi-Fi connect request key\", 32 bytes out."
+      - "AES-256-GCM with a random 12-byte nonce, a 16-byte tag and no extra data."
+      - "Send: own public key (32), nonce (12), tag (16), ciphertext. The tag is before the ciphertext."
+  firmware_progress: "ws://<host>:81/uui sends text frames with state, text and percent, split by zero bytes."
+  other_control: "Some models also have RS-232. The vendor's protocol papers for it were not read."
+
+evidence:
+  app: "The vendor app 4.4.1 gives every path, the WebSocket messages, the advert layout and the Bluetooth setup."
+  cross_check: "aiostreammagic uses the same paths and names over the WebSocket, and adds the EQ values and limits."
+  open_questions:
+    - "No reply or push message was captured."
+  artifacts:
+    - {type: "android_app", artifact: "com.audiopartnership.music.streammagic 4.4.1", description: "Local API, discovery and Bluetooth setup."}
+
+remaining_unknowns:
+  - "Whether an HTTP reply puts its values under data, as the app's reader suggests."
+  - "What the number in a subscribe request means, and whether increment messages are partial."
+  - "Which Origin values the WebSocket accepts."
+  - "Whether the Bluetooth public key changes at each read."
+  - "What EXAN is. The name is in the app with no model code."
+
+helpful_urls:
+  - {title: "noahhusby/aiostreammagic", url: "https://github.com/noahhusby/aiostreammagic", kind: "implementation", description: "Open-source Python client."}
+  - {title: "CXN100 manual", url: "https://www.nubert.de/down/7c/c4/f0/1708437348/cambridge-audio-cxn-100-manual-a4.pdf", kind: "manual", description: "Cambridge Audio CXN100: network setup and reset."}
+  - {title: "MXN10 manual", url: "https://www.nubert.de/down/3f/11/ba/1687881290/netzwerk-player-cambridge-audio-mxn-10-bda-englisch.pdf", kind: "manual", description: "Cambridge Audio MXN10: network setup and reset."}
+  - {title: "Evo 75 and Evo 150 manual", url: "https://gzhls.at/blob/ldb/5/5/0/3/0eb7a729a0a7fbf2062bb01f7edbc3a7e341.pdf", kind: "manual", description: "Cambridge Audio Evo 75 and Evo 150: setup, standby modes and presets."}

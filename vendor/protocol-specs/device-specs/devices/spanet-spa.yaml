@@ -1,0 +1,407 @@
+# SpaNET SmartLINK V3 spa module — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: SpaNET's V3 MQTT setup page, and vendor app analysis for the setup.
+# Nothing here was run by this project.
+
+device:
+  name: "SpaNET SmartLINK V3 spa module"
+  manufacturer: "SpaNET"
+  manufacturer_status: "active"
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+  testing:
+    status: "untested"
+    notes: >-
+      The maker's MQTT setup page with its screenshots, and the vendor app for the Bluetooth
+      setup part.
+  protocol: "wifi"
+  transport: "mqtt"
+  category: "appliance"
+  notes: >-
+    Wi-Fi module for SpaNET spa pool controllers. Version 3 with current firmware can
+    connect to an MQTT broker of your own. It then publishes the spa's state and takes
+    commands, and announces everything for Home Assistant. Older modules only speak to
+    the maker's cloud.
+  safety_advisory:
+    severity: "warning"
+    summary: "Commands heat water and start pumps. Check the temperature before anyone\
+      \ gets in."
+  identification:
+    local_name_prefixes: ["SV-Wifi-V3"]
+    notes: >-
+      The name belongs to the module while it is being set up. On the network it is found
+      through the MQTT broker, under spanet/.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "SV-Wifi-V3"
+        verification: "reported"
+        notes: "The setup name. It says nothing about a module that is already on the\
+          \ network."
+    identity:
+      stable_keys: ["mqtt_id"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Put the module on Wi-Fi with the app, then enter the broker in the app."
+    methods:
+      - type: "ble_provisioning"
+        verified: false
+        description: "The app sends the network over Bluetooth. The broker is then set\
+          \ in the app."
+        ble:
+          advertised_name: "SV-Wifi-V3"
+          advertised_name_match: "prefix"
+          service_uuid: "2456e1b9-26e2-8f83-e744-f34f01e9d701"
+          write_characteristic: "2456e1b9-26e2-8f83-e744-f34f01e9d703"
+          protocol: "u-blox serial service carrying AT commands"
+        steps:
+          - action: "Join the module to the home network with the SmartLINK app."
+            actor: "user"
+          - action: "Update the module to the latest firmware."
+            actor: "user"
+          - action: >-
+              Open the MQTT settings in the app and enter mqtt://<address>:<port>, a user
+              name and a password.
+            actor: "user"
+            notes: "No encryption is supported."
+          - action: "Subscribe to spanet/# on the broker."
+            actor: "client"
+            expect: "spanet/<id>/status/ and the state topics."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not established."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Send the new network with the app."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Home network name and password", "Broker address, user name\
+          \ and password"]
+      issued_to_client: []
+      notes: "The passphrase goes over Bluetooth as an AT command. No encryption of it\
+        \ was seen."
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: >-
+      MQTT access is controlled by your own broker. Whether the Bluetooth setup needs
+      pairing is not known.
+
+services:
+  - uuid: "2456e1b9-26e2-8f83-e744-f34f01e9d701"
+    name: "u-blox serial service (setup)"
+    verification: "reported"
+    notes: "Many products with a u-blox radio have this service. It does not identify\
+      \ a spa."
+    characteristics:
+      - uuid: "2456e1b9-26e2-8f83-e744-f34f01e9d703"
+        name: "Serial data"
+        properties: ["write", "notify"]
+        verification: "reported"
+        notes: "AT command text ending in CR LF."
+        commands:
+          scan_networks:
+            description: "Have the module list Wi-Fi networks."
+            value: [0x41, 0x54, 0x2B, 0x55, 0x57, 0x53, 0x43, 0x41, 0x4E, 0x0D, 0x0A]
+            verification: "reported"
+      - uuid: "2456e1b9-26e2-8f83-e744-f34f01e9d704"
+        name: "Serial credits"
+        properties: ["write", "notify"]
+        verification: "hypothesis"
+        notes: "Flow control of the serial service. The app also sends long commands here."
+
+mqtt:
+  transport_security: "plaintext"
+  auth:
+    credentials:
+      - name: "username"
+        description: "User name of your own MQTT broker."
+      - name: "password"
+        description: "Password of that user on your own MQTT broker."
+    client_id: "generated"
+
+mqtt_topics:
+  - topic: "spanet/{mqtt_id}/mqtt_id"
+    name: "Module id"
+    direction: "subscribe"
+    description: "The id used in every topic."
+    payload_format:
+      encoding: "string"
+  - topic: "spanet/{mqtt_id}/status/"
+    name: "Status"
+    direction: "subscribe"
+    description: "Status of the spa, such as \"In use\"."
+    payload_format:
+      encoding: "string"
+  - topic: "spanet/{mqtt_id}/controller_fault/"
+    name: "Fault"
+    direction: "subscribe"
+    description: "\"No fault conditions\" when all is well."
+    payload_format:
+      encoding: "string"
+  - topic: "spanet/{mqtt_id}/version/"
+    name: "Version"
+    direction: "subscribe"
+    description: "Firmware."
+    payload_format:
+      encoding: "string"
+  - topic: "spanet/{mqtt_id}/type/"
+    name: "Type"
+    direction: "subscribe"
+    description: "Type of controller."
+    payload_format:
+      encoding: "string"
+  - topic: "spanet/{mqtt_id}/mode/state/"
+    name: "Heater mode"
+    direction: "subscribe"
+    description: "Normal, Economy, Away or Weekend."
+    payload_format:
+      encoding: "string"
+  - topic: "spanet/{mqtt_id}/mode/control/"
+    name: "Set heater mode"
+    direction: "publish"
+    description: "One of the same words."
+    payload_format:
+      encoding: "string"
+  - topic: "spanet/{mqtt_id}/water/temperature/state/"
+    name: "Water temperature"
+    direction: "subscribe"
+    description: "Degrees Celsius as text, such as 19.6."
+    payload_format:
+      encoding: "string"
+  - topic: "spanet/{mqtt_id}/water/set/state/"
+    name: "Target temperature"
+    direction: "subscribe"
+    description: "Degrees Celsius as text."
+    payload_format:
+      encoding: "string"
+  - topic: "spanet/{mqtt_id}/water/set/control/"
+    name: "Set target temperature"
+    direction: "publish"
+    description: "Degrees Celsius as text."
+    payload_format:
+      encoding: "string"
+  - topic: "spanet/{mqtt_id}/pump/{pump}/availability/"
+    name: "Pump present"
+    direction: "subscribe"
+    description: "Whether the pump is there."
+    payload_format:
+      encoding: "string"
+  - topic: "spanet/{mqtt_id}/pump/{pump}/state/"
+    name: "Pump state"
+    direction: "subscribe"
+    description: "Off or Auto seen."
+    payload_format:
+      encoding: "string"
+  - topic: "spanet/{mqtt_id}/pump/{pump}/control/"
+    name: "Set pump"
+    direction: "publish"
+    description: "One of the words in the discovery message of the pump."
+    payload_format:
+      encoding: "string"
+  - topic: "spanet/{mqtt_id}/pump/{pump}/speed/state/"
+    name: "Pump speed"
+    direction: "subscribe"
+    description: "For pumps with variable speed."
+    payload_format:
+      encoding: "string"
+  - topic: "spanet/{mqtt_id}/pump/{pump}/speed/control/"
+    name: "Set pump speed"
+    direction: "publish"
+    description: "For pumps with variable speed."
+    payload_format:
+      encoding: "string"
+  - topic: "spanet/{mqtt_id}/blower/availability/"
+    name: "Blower present"
+    direction: "subscribe"
+    description: "Whether there is a blower."
+    payload_format:
+      encoding: "string"
+  - topic: "spanet/{mqtt_id}/blower/state/"
+    name: "Blower state"
+    direction: "subscribe"
+    description: "State."
+    payload_format:
+      encoding: "string"
+  - topic: "spanet/{mqtt_id}/blower/control/"
+    name: "Set blower"
+    direction: "publish"
+    description: "State."
+    payload_format:
+      encoding: "string"
+  - topic: "spanet/{mqtt_id}/blower/speed/state/"
+    name: "Blower speed"
+    direction: "subscribe"
+    description: "Speed."
+    payload_format:
+      encoding: "string"
+  - topic: "spanet/{mqtt_id}/blower/speed/control/"
+    name: "Set blower speed"
+    direction: "publish"
+    description: "Speed."
+    payload_format:
+      encoding: "string"
+  - topic: "spanet/{mqtt_id}/blower/mode/state/"
+    name: "Blower mode"
+    direction: "subscribe"
+    description: "Mode."
+    payload_format:
+      encoding: "string"
+  - topic: "spanet/{mqtt_id}/blower/mode/control/"
+    name: "Set blower mode"
+    direction: "publish"
+    description: "Mode."
+    payload_format:
+      encoding: "string"
+
+commands:
+  set_temperature:
+    description: "Set the water temperature."
+    transport: "mqtt"
+    path: "spanet/{mqtt_id}/water/set/control/"
+    body: "{value}"
+    parameters:
+      mqtt_id:
+        type: "string"
+        required: true
+        description: >-
+          The module's Wi-Fi MAC address in lower case without colons. It is also the
+          payload of spanet/<id>/mqtt_id.
+      value:
+        type: "number"
+        required: true
+        min: 5
+        max: 41
+        description: >-
+          Degrees Celsius. The limits are this project's caution; the real ones are in
+          the discovery message.
+    verification: "reported"
+  set_mode:
+    description: "Set the heater mode."
+    transport: "mqtt"
+    advanced: true
+    advanced_reason: "Changes when the water is heated."
+    path: "spanet/{mqtt_id}/mode/control/"
+    body: "{value}"
+    parameters:
+      mqtt_id:
+        type: "string"
+        required: true
+        description: >-
+          The module's Wi-Fi MAC address in lower case without colons. It is also the
+          payload of spanet/<id>/mqtt_id.
+      value:
+        type: "string"
+        required: true
+        enum: ["Normal", "Economy", "Away", "Weekend"]
+        description: "Mode."
+    verification: "reported"
+  set_pump:
+    description: "Switch a pump."
+    transport: "mqtt"
+    advanced: true
+    advanced_reason: "Starts a pump while somebody may be in the water."
+    path: "spanet/{mqtt_id}/pump/{pump}/control/"
+    body: "{value}"
+    parameters:
+      mqtt_id:
+        type: "string"
+        required: true
+        description: >-
+          The module's Wi-Fi MAC address in lower case without colons. It is also the
+          payload of spanet/<id>/mqtt_id.
+      value:
+        type: "string"
+        required: true
+        description: "A word from the discovery message of the pump. Off and Auto were\
+          \ seen."
+      pump:
+        type: "integer"
+        required: true
+        min: 1
+        max: 5
+        description: "Pump number."
+    verification: "reported"
+
+entities:
+  - platform: "sensor"
+    name: "Water Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_topic: "spanet/{mqtt_id}/water/temperature/state/"
+  - platform: "number"
+    name: "Target Temperature"
+    device_class: "temperature"
+    unit: "C"
+    min: 5
+    max: 41
+    step: 0.2
+    state_topic: "spanet/{mqtt_id}/water/set/state/"
+    commands:
+      set_value: "set_temperature"
+  - platform: "select"
+    name: "Heater Mode"
+    state_topic: "spanet/{mqtt_id}/mode/state/"
+    commands:
+      select_option: "set_mode"
+  - platform: "sensor"
+    name: "Status"
+    state_topic: "spanet/{mqtt_id}/status/"
+  - platform: "sensor"
+    name: "Fault"
+    state_topic: "spanet/{mqtt_id}/controller_fault/"
+
+local_access:
+  status: "native"
+  summary: "A V3 module works with your own broker."
+  not_covered: ["V1 and V2 modules, which are cloud only"]
+
+protocol_details:
+  other_topics_seen:
+    - "keylock"
+    - "light"
+    - "led"
+    - "sanitise"
+    - "heat_pump"
+    - "heat_pump_fault"
+    - "ssig_set"
+    - "rediscover/"
+  home_assistant_discovery: "homeassistant/<component>/spanet_…_<id>/config holds the\
+    \ exact topics, words and limits."
+  setup_at_commands:
+    AT+UWSCAN: "list networks"
+    AT+UWSC=0,2,"<name>": "probably the network name"
+    AT+UWSC=0,9,"<password>": "probably the password"
+    verification: "hypothesis"
+  smartstream_audio: >-
+    The separate SmartSTREAM amplifier pairs as Bluetooth audio under SpaNET SV-AMP- and
+    four characters, without a PIN.
+
+remaining_unknowns:
+  - "The full list of accepted words per topic. The discovery messages hold them."
+  - "The real temperature limits."
+  - "Whether the Bluetooth setup needs pairing."
+
+helpful_urls:
+  - title: "V3 SmartLINK MQTT setup"
+    url: "https://spanet.com.au/v3-wifi-mqtt/"
+    description: "The maker's MQTT page."
+  - title: "SmartLINK app manual"
+    url: "https://spanet.com.au/wp-content/uploads/2025/01/SmartLink-App-User-Manual-V3V2.pdf"
+    kind: "manual"
+    description: "App manual for SmartLINK V3 and V2 modules."

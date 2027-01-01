@@ -1,0 +1,198 @@
+# Whistle pet trackers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Whistle for Android, both generations, static analysis.
+#   - FCC filings S8W-W01A.
+
+device:
+  name: "Whistle pet trackers"
+  manufacturer: "Whistle Labs (Mars Petcare)"
+  manufacturer_status: "shutdown"
+  aliases: ["Whistle Activity Monitor", "Whistle GPS", "Whistle 3", "Whistle GO", "Whistle GO Explore",
+    "Whistle FIT", "Whistle Health", "Whistle Switch"]
+  integration: "identify_only"
+  testing: {status: "untested", notes: "Read from the vendor app and an FCC filing. Only the names,\
+      \ the beacon and the link are known, not the messages."}
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "tracker"
+  type: "pet-tracker"
+  companion_apps:
+    - {name: "Whistle", package: "com.whistle.bolt", role: "primary", platform: "android"}
+    - name: "Whistle"
+      package: "com.whistle.WhistleApp"
+      role: "historical"
+      platform: "android"
+      notes: "For the first activity monitor. 3.7.1.191 was read."
+  notes: >-
+    Collar trackers with GPS, mobile data, Wi-Fi and Bluetooth. Tractive bought the line in 2025 and
+    the service was switched off, so the location features are gone. What is left is Bluetooth: each
+    tracker sends a beacon that contains its serial number, and has a data link for the app. The messages
+    on that link have not been worked out.
+  openness: {status: "undocumented", reverse_engineered: true, notes: "The open clients that exist\
+      \ only used the cloud, which is gone."}
+  identification:
+    service_uuids:
+      - "00c8245c-829e-91b9-e34d-c7acb15a89d7"
+      - "01c8245c-829e-91b9-e34d-c7acb15a89d7"
+      - "02c8245c-829e-91b9-e34d-c7acb15a89d7"
+      - "04c8245c-829e-91b9-e34d-c7acb15a89d7"
+      - "09c8245c-829e-91b9-e34d-c7acb15a89d7"
+      - "11c8245c-829e-91b9-e34d-c7acb15a89d7"
+    notes: >-
+      The first byte of the advertised UUID is a state, see protocol_details. The first activity monitor
+      uses ordinary Bluetooth instead.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids:
+            - "00c8245c-829e-91b9-e34d-c7acb15a89d7"
+            - "01c8245c-829e-91b9-e34d-c7acb15a89d7"
+            - "02c8245c-829e-91b9-e34d-c7acb15a89d7"
+            - "04c8245c-829e-91b9-e34d-c7acb15a89d7"
+            - "09c8245c-829e-91b9-e34d-c7acb15a89d7"
+            - "11c8245c-829e-91b9-e34d-c7acb15a89d7"
+        notes: "Each tracker also sends an iBeacon with its serial number in it. See protocol_details."
+    identity: {stable_keys: ["serial_number"], display: "serial_number"}
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Setting one up needed the vendor's account and server, which are gone."
+    methods:
+      - type: "ble_provisioning"
+        role: "historical"
+        verified: false
+        basis: "Setup explanation filed with the FCC for the first activity monitor, and the app."
+        description: >-
+          The app paired, asked the tracker for the Wi-Fi networks it could see, and sent the chosen
+          name and password over Bluetooth.
+        steps:
+          - {action: "Hold the button for 4 seconds to start pairing (first activity monitor).", actor: "user"}
+          - action: >-
+              The app sends the network name and password. The tracker drops Bluetooth, tries Wi-Fi
+              and comes back with the result.
+            actor: "device"
+    rejoin: {in_place_supported: false, requires_factory_reset: false, notes: "Needed the vendor's\
+        \ app and server."}
+    credentials: {wifi_passphrase_protection: "unknown", stored_on_device: ["Wi-Fi name and password",
+        "Recorded activity"], issued_to_client: []}
+    factory_reset: {applicable: "unknown", confidence: "low", effect: "Not recorded."}
+  pairing:
+    enter_pairing_mode: {required: "unknown"}
+    notes: >-
+      The app did not show a bonding step for the Bluetooth LE models. The first activity monitor
+      was paired in the phone's settings.
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+
+services:
+  - uuid: "14839ac4-7d7e-415c-9a42-167340cf2339"
+    name: "Data link, first kind"
+    notes: "A serial port with flow control. Write a credit count before the other side may send."
+    characteristics:
+      - {uuid: "8b00ace7-eb0b-49b0-bbe9-9aee0a26e1a3", name: "Data to the tracker", properties: [
+          "write_without_response"], role: "bulk"}
+      - {uuid: "0734594a-a8e7-4b1a-a6b1-cd5243059a57", name: "Data from the tracker", properties: [
+          "notify"], role: "stream"}
+      - uuid: "ba04c4b2-892b-43be-b69c-5d13f2195392"
+        name: "Credits to the tracker"
+        properties: ["write"]
+        notes: "A 16-bit number, little endian. At most 65534. The app tops it up after about 20480\
+          \ bytes."
+      - {uuid: "e06d5efb-4f4a-45c0-9eb1-371ae5a14ad4", name: "Credits from the tracker", properties: [
+          "notify"]}
+  - uuid: "00002760-08c2-11e1-9073-0e8ac72e1011"
+    name: "Data link, second kind"
+    notes: >-
+      Ambiq's sample data service. The app uses it when the first kind is missing. Its frames follow
+      Ambiq's public sample, probably unchanged.
+    characteristics:
+      - {uuid: "00002760-08c2-11e1-9073-0e8ac72e0011", name: "Data to the tracker", properties: [
+          "write_without_response"], role: "bulk"}
+      - {uuid: "00002760-08c2-11e1-9073-0e8ac72e0012", name: "Data from the tracker", properties: [
+          "notify"], role: "stream"}
+      - {uuid: "00002760-08c2-11e1-9073-0e8ac72e0013", name: "Acknowledge", properties: ["write_without_response",
+          "notify"]}
+
+bluetooth_classic:
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode: {required: "unknown"}
+    notes: "The first activity monitor was paired in the phone's settings."
+  profiles:
+    - profile: "vendor"
+      uuid: "00000000-deca-fade-deca-deafdecacafe"
+      role: "control"
+      secure: false
+      verification: "hypothesis"
+      notes: "Probably the first activity monitor's iPhone link. Apple uses this number for accessories."
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      role: "control"
+      secure: false
+      verification: "reported"
+      notes: "Pairing channel of the first activity monitor."
+  notes: >-
+    First activity monitor only. The phone also offers a service called WhistleLM, 6cdc3b69-0077-4d0a-b91c-712b2b37775f,
+    that the tracker connects to.
+
+local_access: {status: "none_known", summary: "The beacon can be seen. The data link cannot be used\
+    \ yet."}
+
+protocol_details:
+  advertised_states:
+    verification: "reported"
+    notes: "First byte of the advertised UUID."
+    "00": "nothing to say"
+    "01": "ready for the app"
+    "02": "has data to sync"
+    "04": "near"
+    "09": "button pressed"
+    "11": "button pressed, second form"
+  beacon:
+    verification: "reported"
+    layout: >-
+      iBeacon, Apple company number 004c: 02 15 | serial number, 4 bytes | ac c7 4d e3 b9 91 9e 82
+      5c 24 c8 | state byte | major | minor | power
+    serial: >-
+      The model digits and the rest of the label, read as hex digits. W05-123456 gives 05 12 34 56.
+      With nine digits the first is dropped, so W05-1234567 gives 51 23 45 67.
+    older: >-
+      The first Bluetooth LE model used the fixed UUID d7895ab1-acc7-4de3-b991-9e825c24c8xx with the
+      state in the last byte, or a UUID that starts with 70257710-ea9f-11e3-ac10-080020c9a6.
+    major: "In the major number, bits 2 and 3 are flashlight brightness and bits 4 and 5 the flashlight\
+      \ pattern."
+  messages: "Packed by a native library, with a sequence number and optional fragments. Not decoded."
+  model_from_serial: {W04-: "GO Explore", W05-: "Switch"}
+
+evidence:
+  artifacts:
+    - {type: "android_app", artifact: "com.whistle.bolt", description: "Data link, credits, beacon\
+        \ layout."}
+    - {type: "fcc_filing", artifact: "S8W-W01A", description: "Pairing and Wi-Fi setup of the first\
+        \ activity monitor."}
+  open_questions: ["The messages on the data link.", "Whether a tracker talks to a client that the\
+      \ server never approved."]
+
+helpful_urls:
+  - title: "Which Whistle do I have?"
+    url: >-
+      https://web.archive.org/web/20250729212031/https://support.whistle.com/en_us/whistle-health-2-0-setup-guide-H1Ew5ixep
+    kind: "vendor_support"
+    description: "Archived setup guide of the Whistle Health 2.0."
+  - title: "Finding a tracker by Bluetooth"
+    url: >-
+      https://web.archive.org/web/20250729211935/https://support.whistle.com/en_us/bluetooth-proximity-meter-S1ghlabPt
+    kind: "vendor_support"
+    description: "Archived page about the Bluetooth distance meter."
+
+remaining_unknowns: ["The messages on the data link.", "Whether the tracker needs a key from the server.",
+  "How to reset a tracker."]

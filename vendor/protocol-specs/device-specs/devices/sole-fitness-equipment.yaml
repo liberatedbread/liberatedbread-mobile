@@ -1,0 +1,253 @@
+# Sole and Spirit fitness machines — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: vendor app analysis and the qdomyos-zwift Sole drivers at afd4f90.
+# Nothing here was run by this project.
+
+device:
+  name: "Sole and Spirit fitness machines"
+  manufacturer: "Sole Fitness (Dyaco)"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "The vendor app for the newer machines, and the open qdomyos-zwift drivers\
+      \ for the older ones."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "fitness"
+  notes: >-
+    Treadmills, bikes and ellipticals from Sole. Three generations differ: older consoles
+    with a plain serial service, newer ones with the standard Fitness Machine service,
+    and newer ones that add a service by North Pole Engineering.
+  safety_advisory:
+    severity: "warning"
+    summary: "Do not change speed or incline from a distance. The safety key of a treadmill\
+      \ must always work."
+  identification:
+    local_name_prefixes: ["F63", "F65", "F80", "F85", "F89", "TT8", "ST90", "LCB", "LCR",
+      "R92", "E35", "E95"]
+    local_name_advisory: true
+    service_uuids: ["4b480001-6e6f-7274-6870-6f6c65656e67"]
+    require_name_and_service: false
+    notes: >-
+      The machine uses its model as its name. These names are short, so a match on the
+      name alone is weak: check for one of the services after connecting.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            values: ["F63", "F65", "F80", "F85", "F89", "TT8", "ST90", "LCB", "LCR", "R92",
+              "E35", "E95"]
+        verification: "reported"
+        notes: "Weak. Check the services after connecting."
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["4b480001-6e6f-7274-6870-6f6c65656e67"]
+        verification: "hypothesis"
+        notes: "Probably advertised by newer machines. Not confirmed."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Connect from the client. Leave the phone settings alone."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect and see which generation it is."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Switch the machine on and disconnect other apps."
+            actor: "user"
+          - action: "Connect and look for service 1826, then for 49535343."
+            actor: "client"
+          - action: "With 1826, subscribe to the data of the machine: 2acd treadmill,\
+              \ 2ad2 bike, 2ace elliptical."
+            actor: "client"
+            expect: "Speed or cadence once a second."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not established."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "The open drivers connect without pairing."
+  variants:
+    - model: "F63"
+    - model: "F65"
+    - model: "F80"
+    - model: "F85"
+    - model: "F89"
+    - model: "TT8"
+    - model: "ST90"
+    - model: "LCB"
+    - model: "LCR"
+    - model: "R92"
+    - model: "E35"
+    - model: "E95"
+    - model: "E95s"
+    - model: "Xterra XE88"
+
+services:
+  - uuid: "00001826-0000-1000-8000-00805f9b34fb"
+    name: "Fitness Machine"
+    verification: "reported"
+    notes: "Standard Bluetooth service. See the ftms-fitness-machine-service spec for\
+      \ the fields."
+    characteristics:
+      - uuid: "00002acd-0000-1000-8000-00805f9b34fb"
+        name: "Treadmill Data"
+        properties: ["notify"]
+        verification: "reported"
+      - uuid: "00002ad2-0000-1000-8000-00805f9b34fb"
+        name: "Indoor Bike Data"
+        properties: ["notify"]
+        verification: "reported"
+      - uuid: "00002ace-0000-1000-8000-00805f9b34fb"
+        name: "Cross Trainer Data"
+        properties: ["notify"]
+        verification: "reported"
+  - uuid: "4b480001-6e6f-7274-6870-6f6c65656e67"
+    name: "North Pole Engineering serial"
+    verification: "reported"
+    characteristics:
+      - uuid: "4b480002-6e6f-7274-6870-6f6c65656e67"
+        name: "From the machine"
+        properties: ["notify"]
+        verification: "reported"
+        notes: "The app turns on notifications here and reads North Pole frames."
+      - uuid: "4b480003-6e6f-7274-6870-6f6c65656e67"
+        name: "To the machine"
+        properties: ["write_without_response"]
+        verification: "reported"
+        notes: "The app writes North Pole frames here."
+      - uuid: "4b480004-6e6f-7274-6870-6f6c65656e67"
+        name: "Connection check"
+        properties: []
+        verification: "hypothesis"
+        notes: "The app looks it up but does not read or write it."
+  - uuid: "49535343-fe7d-4ae5-8fa9-9fafd205e455"
+    name: "Older console serial"
+    verification: "reported"
+    notes: "Many products have this service. It does not identify a Sole machine."
+    characteristics:
+      - uuid: "49535343-8841-43f4-a8d4-ecbe34729bb3"
+        name: "Commands"
+        properties: ["write"]
+        verification: "reported"
+        commands:
+          set_resistance:
+            description: "Set the resistance of an LCR bike."
+            template: [0x5B, 0x02, 0x13, "{level}", 0x5D]
+            parameters:
+              level:
+                type: "uint8"
+                min: 0
+                max: 39
+                description: "Console level minus 1. 0 is level 1 and 39 is level 40."
+            advanced: true
+            advanced_reason: "It changes how hard the pedals are while somebody rides."
+            verification: "reported"
+            notes: "Only the LCR is known to take it. On other bikes the open driver presses the up key instead."
+          say_hello:
+            description: "First frame of the start sequence. See protocol_details.older_frames.start_sequence."
+            value: [0x5B, 0x01, 0xF0, 0x5D]
+            verification: "reported"
+          ask_status:
+            description: "Keep the readings coming. The open driver repeats it with 06, and 13 or 14, in place of 10."
+            value: [0x5B, 0x04, 0x00, 0x10, 0x4F, 0x4B, 0x5D]
+            verification: "reported"
+          key_up:
+            description: "Press the up key: resistance on a bike or elliptical, speed on a treadmill."
+            value: [0x5B, 0x02, 0xF1, 0x02, 0x5D]
+            advanced: true
+            advanced_reason: "On a treadmill it makes the belt faster while somebody may be on it."
+            verification: "reported"
+          key_down:
+            description: "Press the down key: resistance on a bike or elliptical, speed on a treadmill."
+            value: [0x5B, 0x02, 0xF1, 0x03, 0x5D]
+            advanced: true
+            advanced_reason: "It changes the speed or the load while somebody may be on the machine."
+            verification: "reported"
+      - uuid: "49535343-1e4d-4bd9-ba61-23c647249616"
+        name: "Readings"
+        properties: ["notify"]
+        verification: "reported"
+        notes: >-
+          Frames start with 5b and end with 5d. The layout depends on the machine; see
+          protocol_details.older_frames.
+
+entities:
+  - platform: "number"
+    name: "Bike Resistance"
+    command_characteristic: "49535343-8841-43f4-a8d4-ecbe34729bb3"
+    commands:
+      set_value: "set_resistance"
+    min: 0
+    max: 39
+    step: 1
+    notes: "LCR only. The value is the console level minus 1."
+
+protocol_details:
+  north_pole_frame:
+    bytes: "14 01, N, command, N-1 bytes of data, checksum"
+    length: "N + 4"
+    checksum: "XOR of all bytes before it"
+    first_byte: "The app ignores its top bit, so 94 counts as 14."
+    known_commands:
+      '0xef': "sets the heart rate that the console shows"
+    verification: "reported"
+  older_frames:
+    start_sequence: >-
+      The open bike driver sends these after connecting, and the console sends no readings before it: 5b01f05d,
+      5b0203015d, 5b06070123009b435d, 5b030810015d, 5b0504000000005d, 5b0202025d three times, 5b0203045d. An R92 and
+      the treadmills need slightly different ones.
+    bike: >-
+      At least 20 bytes with 13 as the second byte. Minutes at byte 3, seconds at 4, distance times 100 in miles at
+      7-8, cadence at 10, speed times 100 in miles per hour at 11-12, watts at 13-14. Two-byte numbers have the high
+      byte first.
+    resistance: "5b 02 13, the level, 5d. On an LCR the level is one lower than on the console."
+    f80_treadmill: >-
+      18 bytes. Heart rate at byte 9, speed times 10 at byte 10 (probably miles per hour),
+      incline at byte 11.
+    elliptical: "Resistance goes to 20. The Xterra XE88 goes to 32."
+    offsets: "Counted from 0."
+    verification: "reported"
+
+remaining_unknowns:
+  - "What the connection check characteristic is for."
+  - "Whether bikes other than the LCR take the direct resistance command."
+  - "The unit of speed on an old F80."
+  - "Which model years have which service."
+
+helpful_urls:
+  - title: "qdomyos-zwift Sole bike driver"
+    url: >-
+      https://github.com/cagnulein/qdomyos-zwift/tree/afd4f90db35ed7ee29c76a6c19b84de4cf558922/src/devices/solebike
+    kind: "implementation"
+    description: "Older bikes. Drivers for ellipticals and the F80 are beside it."
+  - title: "Sole manuals"
+    url: "https://www.soletreadmills.com/pages/service-and-manuals"
+    description: "The maker's list of manuals."

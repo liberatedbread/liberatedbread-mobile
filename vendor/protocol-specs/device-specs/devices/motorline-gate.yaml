@@ -1,0 +1,95 @@
+# Motorline Gate Controllers — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Motorline MConnect Android app (static analysis)
+
+device:
+  name: "Motorline Gate Controllers"
+  manufacturer: "Motorline"
+  manufacturer_status: "active"
+  protocol: "ble"
+  type: "gate-controller"
+  category: "motor"
+  integration: "identify_only"
+  notes: >-
+    Gate and garage controllers with a phone app. They join home Wi-Fi, and Bluetooth is for that setup. The app
+    has three Bluetooth UUIDs, and they fit the setup protocol of Espressif chips.
+    Control goes through the cloud.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on hardware by this project."
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: "These devices move gates and doors."
+    detail: "Do not send guessed messages to them."
+  identification:
+    service_uuids: ["63253a88-f379-4bcb-817c-f0640b9d792f"]
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["63253a88-f379-4bcb-817c-f0640b9d792f"]
+        verification: "hypothesis"
+        notes: "Probably the setup service."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: true
+    confidence: "low"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "ble_provisioning"
+        name: "MCONNECT app"
+        verified: false
+        basis: "Motorline MConnect Android app (static analysis)"
+        description: "The app gives the controller the home Wi-Fi details over Bluetooth. The messages were not read."
+        steps:
+          - action: "Add the controller in the MCONNECT app and give it the home Wi-Fi details."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably. Put the controller in setup mode and add it again in the app."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Name and password of the home network"]
+      issued_to_client: []
+      notes: "No key was found."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing button was found in the sources."
+
+services:
+  - uuid: "63253a88-f379-4bcb-817c-f0640b9d792f"
+    name: "Setup (guess)"
+    notes: >-
+      Two more UUIDs are probably its characteristics: the same text with 6325ff53 and 6325ff54 in front. The app
+      contains the Espressif setup library. In the Espressif setup protocol ff51 is the session, ff52 the Wi-Fi
+      details, ff53 the version, and ff54 the first number a maker can use for itself.
+cloud:
+  required: true
+  vendor_service: "Motorline cloud"
+  notes: "Opening and closing go through it."
+
+evidence:
+  documentation_review: "Motorline MConnect Android app (static analysis)"
+  open_questions: ["What each UUID is.", "Any message."]
+
+remaining_unknowns: ["What each UUID is.", "Any message."]

@@ -1,0 +1,209 @@
+# PIN Genie smart locks — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - PIN Genie Android app, read statically
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "PIN Genie smart locks"
+  aliases: ["PIN Genie PGD628", "PIN Genie PGD688", "PIN Genie PGD728", "PIN Genie PGD829"]
+  manufacturer: "PIN Genie"
+  manufacturer_status: "active"
+  companion_apps:
+  - {name: "PIN Genie", package: "com.pg.smartlocker", platform: "android", role: "primary"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "The message form was read from the vendor app. Nothing was sent to a lock."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "lock"
+  type: "keypad-lock"
+  integration: "identify_only"
+  notes: >-
+    Keypad door locks with shuffled digits. The app first joins a lock with the code from its card. The lock
+    then gives an id, and code and id together make the key for every later message. This spec explains the
+    message form, the joining, the state answer, and how the open command is built. The open command is
+    advanced and is not bound to an entity, because a lock needs a deliberate action.
+  safety_advisory:
+    severity: "warning"
+    summary: "This is a door lock."
+    detail: "Test only on your own lock and with the door open."
+    acknowledge_required: false
+  identification:
+    notes: >-
+      No Bluetooth name is known. The app lists everything that advertises service fff0 and lets the
+      person pick. Many other devices share that number, so never match on it alone.
+  discovery:
+    none: "No name is known, and the advertised service fff0 is shared by many products. Let the owner pick the lock."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Read from the vendor app. Not tried on a device. No network onboarding: the lock is set up\
+      \ over Bluetooth LE by setting an owner code, so there is no provisioning step."
+    methods:
+    - type: "ble_direct"
+      name: "Join the lock"
+      verified: false
+      basis: "PIN Genie Android app, static analysis."
+      description: "Connect over Bluetooth LE and set an owner code. No network is needed for that."
+      ble:
+        pairing_required: false
+      steps:
+      - action: "Find the activation code on the card that came with the lock, and wake the lock."
+        actor: "user"
+      - action: "Connect and turn on notifications on fff4."
+        actor: "client"
+      - action: "Send the two join messages. See protocol_details.join."
+        actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Deletes all data in the lock. The activation code is needed to set it up again."
+      procedures:
+      - name: "Reset button"
+        verified: false
+        basis: "PGD628 and PGD829AF manuals in the FCC filings."
+        steps:
+        - action: "Press the reset button under the battery cover, 1 or 3 seconds by model. See the manual."
+          actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: ["Owner code", "Device id"]
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The sources do not show whether the device asks for a bond. The join is done in messages."
+
+services:
+- uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+  name: "Lock"
+  notes: "A common service number. Never match on it alone."
+  characteristics:
+  - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
+    name: "To the lock"
+    properties: ["write"]
+    notes: "Messages are cut in parts of 16 bytes."
+  - uuid: "0000fff4-0000-1000-8000-00805f9b34fb"
+    name: "From the lock"
+    properties: ["read", "notify"]
+
+payload_formats:
+  LockMessage:
+    description: "Message to the lock."
+    fields:
+    - {index: 0, length: 4, name: "start", type: "bytes", description: "a1 b2 c3 d4."}
+    - {index: 4, length: 2, name: "length", type: "uint16", description: "Little-endian. Whole message\
+        \ with the check byte."}
+    - {index: 6, name: "body", type: "bytes", description: "Command number, key length, key and\
+        \ values. All joined by XOR with the key, repeated. See protocol_details.key."}
+    parse_rules:
+    - "After the body come one byte for the kind of protection (1 owner, 2 guest, 3 join) and the check byte."
+    - "Check byte: CRC-8 with polynomial 31 and start value 0 over all bytes before it."
+    example: "a1 b2 c3 d4 0e 00 16 37 44 26 62 56 01 d0"
+  LockState:
+    description: "Answer to command 9. It is not masked."
+    fields:
+    - {index: 6, length: 2, name: "answer_code", type: "bytes", description: "0a 09."}
+    - {index: 8, length: 4, name: "version", type: "bytes"}
+    - {index: 12, length: 1, name: "flags", type: "uint8", description: "Bit 1 (value 2) is set when the\
+        \ lock is open."}
+    - {index: 13, length: 1, name: "battery", type: "uint8", description: "Probably percent."}
+    - {index: 14, length: 6, name: "lock_time", type: "bytes", description: "Year, month, day, hour, minute,\
+        \ second. Plain numbers."}
+    - {index: 20, length: 1, name: "keypad_state", type: "uint8", description: "Low four bits. The meaning\
+        \ is not decoded."}
+    - {index: 21, length: 2, name: "auto_lock", type: "uint16", endianness: "little", description: "Longer\
+        \ answers only. Auto lock time, probably in seconds."}
+    - {index: 23, length: 1, name: "model", type: "uint8", description: "0 829B, 1 728, 2 728F, 3 829A,\
+        \ 4 628F, 5 738, 6 628, 7 688, 8 688F, 9 688C, 10 688FC, 11 I302FC, 12 778."}
+    parse_rules:
+    - "Every answer starts with the same four bytes and length, then 0a and the command number."
+    - "A refused command gives at index 8 ff for a wrong code, fa for an unknown command and fe for an unknown error."
+
+protocol_details:
+  example_note: "The example is made up. Command 4 with the key 12 34 56 and the value 00."
+  key: >-
+    The owner code is 8 digits, one byte each with values 0 to 9. The key is the code joined by XOR with
+    the 12 byte device id, repeated. The result has the length of the code.
+  join:
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Sets a new owner code on the lock."
+    first: >-
+      Body 01 01, number of digits, the activation code, and a new owner code that the client makes up, all
+      as one byte per digit. XOR with the activation code. Protection byte 3.
+    first_answer: >-
+      Join the bytes after the length, without the check byte, by XOR with the new owner code. They are 0a
+      01 01, the owner code and the 12 byte device id.
+    second: >-
+      Body 01 04, number of digits, the owner code and the device id. XOR with the activation code.
+      Protection byte 3. In the answer 00 at index 9 means success. Keep owner code and device id.
+  command_numbers: >-
+    Hexadecimal: 01 set codes, 04 read the door record, 07 open or close, 08 firmware check, 09 read the
+    state, 0e firmware data, 0f remove the lock, 10 restart, 12 auto lock, 14 to 18 door sensor, 19
+    settings, 1d restart Bluetooth. 02 03 deletes a guest code. All but 04 and 09 change the lock.
+  read_state: >-
+    Command 09. The values are the time as six plain numbers: year without century, month, day, hour,
+    minute, second.
+  open:
+    verification: "reported"
+    advanced: true
+    advanced_reason: >-
+      Unlatches a door lock. Test only on your own lock with the door open.
+    entity_bound: false
+    description: >-
+      Command 07. Body: 07, key length, key, 02, the access code of the person with one byte per digit,
+      00, and 01 to open or 02 to close. Protection byte 1. The answer is 0a 07 and 00 for success. ff
+      means a wrong code.
+  examples:
+    note: "Worked out from the description with a made-up owner code 12345678, device id 10 to 1b and access code 1234. Not captured."
+    key: "11 13 11 17 11 13 11 1f"
+    read_state_at_2027_01_01_12_00_00: "a1 b2 c3 d4 18 00 18 1b 00 04 00 04 00 0c 00 0c 0a 16 10 1f 11 1f 01 a3"
+    open: "a1 b2 c3 d4 19 00 16 1b 00 04 00 04 00 0c 00 0c 13 16 13 10 15 1f 10 01 7c"
+  protection: "Every message holds the key joined with itself, so the XOR hides little. Treat the radio link as open to a close listener."
+
+evidence:
+  artifacts:
+  - type: "android_app"
+    artifact: "com.pg.smartlocker"
+    description: "Message form, check byte and state layout."
+  open_questions:
+  - "What name does each model advertise?"
+
+remaining_unknowns:
+- "Bluetooth names by model."
+- "How the guest key of protection 2 is made in detail. It uses the TEA cipher."
+- "The keypad state bits."
+- "The unit of the auto lock time."
+
+helpful_urls:
+- title: "FCC PGD628F"
+  url: "https://fccid.co/fcc/2ASIVPGD628F"
+  kind: "other"
+  description: "FCC filing for the PGD628F."
+- title: "FCC PGD688F"
+  url: "https://fccid.co/fcc/2ASIVPGD688F"
+  kind: "other"
+  description: "FCC filing for the PGD688F."
+- title: "FCC PGD829AF"
+  url: "https://fccid.co/fcc/2ASIVPGD829AF"
+  kind: "other"
+  description: "FCC filing for the PGD829AF."

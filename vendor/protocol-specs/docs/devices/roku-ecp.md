@@ -101,6 +101,9 @@ operation can resolve power without matching key names
 works only from the warm standby "Fast TV Start" keeps; no power state is
 readable over ECP.
 
+Roku's ECP page also lists a few endpoints for app developers, such as
+`/query/fwbeacons`. They work only in developer mode. We have not tried them.
+
 ## Channel launcher
 
 The `Channel` select entity joins three endpoints into a picker: options

@@ -1,0 +1,242 @@
+# Super73 connected e-bikes (Comodule platform) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code reproduced):
+#   - Static analysis of the Super73 Android app com.comodule.super 3.21.0,
+#     built on the Comodule white-label connected-bike platform.
+#   - Comodule SDK notes and the app's GATT UUID set.
+#   - No hardware, account or BLE capture was available.
+
+device:
+  name: "Super73 connected e-bike (Comodule platform)"
+  manufacturer: "Super73 (hardware); Comodule (connected platform)"
+  manufacturer_status: "active"
+  aliases:
+    - "Super73 S-Adventure"
+    - "Super73 R / RX"
+    - "Super73 Connect module"
+  testing:
+    status: untested
+    notes: >
+      Not run against a bike, and no capture was found. The app is built on
+      Comodule's white-label platform. The scan filter, the two Comodule GATT
+      services (property access and security) and the shape of a property write
+      are read from the app. The app downloads the list of property ids and their
+      units from the Comodule cloud, so the meaning of each property, telemetry
+      and control are not specified. A sibling directory holding com.super73 ("S73
+      A-Series") is a different, unrelated app and is not this device.
+  companion_apps:
+    - name: "SUPER73"
+      package: "com.comodule.super"
+      role: "primary"
+      platform: "android"
+      notes: "Built by Comodule. Version 3.21.0 was studied. An account login gates the app, and may gate the bike."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "vehicle"
+  type: "ebike"
+  integration: "identify_only"
+  notes: >
+    A motor-assist bicycle family on Comodule's connected-bike platform (the
+    same stack powers other brands such as Ampler, which has its own spec with
+    different UUIDs). The Connect module adds GPS and cellular for tracking and
+    alarm, so there are likely two channels: phone-to-bike BLE for control and
+    telemetry, and bike-to-cloud cellular for tracking (the cellular side never
+    touches the phone).
+
+    The app reaches the bike through two Comodule services: one that reads and
+    writes numbered properties, and one for authentication. Which property number
+    means what comes from a per-bike configuration in the Comodule cloud and is
+    not in the app. Class/mode (legal e-bike class) switching, lock/alarm, and
+    odometer reads exist in the UI but their property numbers are unknown, so
+    this spec identifies the platform and its transport and does not specify
+    control.
+  safety_advisory:
+    severity: "warning"
+    summary: "On a US-market e-bike, class/mode switching changes the legal operating class; it is a safety-relevant control."
+    detail: >
+      No control command is specified here. If class/ride-mode, lock/alarm or
+      firmware writes are recovered from a capture, treat class/mode switching
+      as advanced: it changes pedal-assist limits, throttle behaviour and top
+      speed, and thus the bike's legal class.
+    acknowledge_required: false
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No Super73/Comodule protocol is published."
+
+  identification:
+    manufacturer_data:
+      company_id: 527
+      company_id_hex: "0x020f"
+      description: "The whole payload, as lowercase hex, is the module's serial."
+    notes: >
+      The app's scan filter accepts any advertisement with manufacturer data under
+      company 0x020F and takes the whole payload as the module's serial. This
+      identifies the Comodule platform, not Super73 alone: other brands that use
+      the same module will match too. The advertised name is read but not checked.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 527
+        verification: "reported"
+        notes: "The app's own scan filter. Matches every bike with this Comodule module, so confirm the brand with the owner."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: >
+      An account login gates the app and may gate the bike; whether the bike is
+      controllable with no account and no network was not established. Pairing
+      is done in the Super73 app.
+    methods:
+      - type: "cloud_account"
+        name: "Pair in the Super73 app"
+        verified: false
+        basis: "The app and Comodule SDK notes."
+        description: "The app, after login, connects to the Connect module, authenticates, and reads and writes properties."
+        cloud:
+          local_alternative: "None known. Whether the bike answers without an account was not tested."
+        steps:
+          - action: "Sign in to the Super73 app (an account is required to reach the bike screen)."
+            actor: "user"
+          - action: "Let the app connect to the Connect module and discover services. The app uses the two services listed in this spec."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset procedure was recovered. The Connect module holds account-linked tracking state."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Reconnect through the app."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Account-linked binding to the Connect module (details not recovered)"]
+      issued_to_client: []
+      notes: "The account gate depends on Super73/Comodule staying in business."
+
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+      notes: "The app authenticates over the Comodule security service; BLE bonding was not established."
+    notes: >
+      An account login appears to gate access to the bike. Whether the BLE link
+      itself bonds, and whether control needs the cloud, were not established.
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["nordic_secure_dfu"]
+      transport: "ble"
+      image:
+        signing: "signed"
+        source: "vendor_cloud"
+        notes: >
+          Standard Nordic Secure DFU (signed by the Nordic stack). Firmware
+          images come from the Comodule cloud, not bundled in the app. The app
+          bundles the stock Nordic updater, which uses service 0xFE59.
+      enter:
+        how: "stack_characteristic"
+        notes: >
+          The bundled Nordic updater supports the stock Secure DFU service
+          0xFE59 and its buttonless characteristics
+          8ec90003/8ec90004-f315-4f60-9fb8-838830daea50. Which of them this bike
+          uses was not established.
+      recovery:
+        interrupted: "stays_in_bootloader"
+        notes: "Nordic Secure DFU default; not confirmed on this device."
+      verification: "hypothesis"
+
+services:
+  - uuid: "00001554-1212-efde-1523-785feabcd123"
+    name: "Comodule properties"
+    notes: "Built on a Nordic example base UUID, but these are Comodule's own services and not Nordic firmware update."
+    characteristics:
+      - uuid: "0000155f-1212-efde-1523-785feabcd123"
+        name: "Property"
+        properties: ["write"]
+        role: "command"
+        verification: "reported"
+        notes: >
+          The app writes a 2-byte property id followed by an 8-byte value. Example
+          of the shape: setting the module clock writes id F0 00, then the Unix
+          time as a big-endian 32-bit number, then four zero bytes. The GATT
+          property flags are inferred from use.
+      - uuid: "00001564-1212-efde-1523-785feabcd123"
+        name: "Write property"
+        properties: ["write"]
+        role: "command"
+        verification: "hypothesis"
+        notes: "Probably a second write path, going by its role in the app. No use of it was found."
+      - uuid: "0000155e-1212-efde-1523-785feabcd123"
+        name: "Registry changes"
+        properties: ["notify"]
+        role: "notify"
+        verification: "hypothesis"
+        notes: "Probably announces changed properties. The layout was not recovered."
+  - uuid: "00002554-1212-efde-1523-785feabcd123"
+    name: "Comodule security"
+    characteristics:
+      - uuid: "00002557-1212-efde-1523-785feabcd123"
+        name: "Authentication hash"
+        properties: ["write"]
+        role: "command"
+        verification: "reported"
+        notes: >
+          The app writes the 20-byte SHA-1 of two byte strings joined together.
+          Probably a challenge and a key that comes from the account; their
+          source and order were not recovered.
+      - uuid: "00002558-1212-efde-1523-785feabcd123"
+        name: "Authentication"
+        properties: ["read"]
+        verification: "hypothesis"
+        notes: "Probably the challenge or the result of authentication."
+      - uuid: "00002556-1212-efde-1523-785feabcd123"
+        name: "Public key"
+        properties: ["read"]
+        verification: "hypothesis"
+        notes: "Named as a public key in the app. Its use was not recovered."
+
+cloud:
+  required: true
+  notes: >
+    The Comodule cloud (api.comodule.com/vehicleapi, analytics.comodule.com/
+    bleapi) serves the app, and the Connect module's cellular side reports
+    tracking to it independently of the phone. Firmware images are fetched from
+    the Comodule cloud. Whether BLE control needs the cloud was not established.
+
+remaining_unknowns:
+  - "Which property id means what, with its width and unit (the app gets the list from the Comodule cloud)."
+  - "How the authentication challenge and key are obtained."
+  - "How to tell a Super73 from another brand with the same Comodule module in a scan."
+  - "Class/ride-mode switching, lock/alarm, and odometer reads on the wire."
+  - "Whether the bike is controllable with no account and no network."
+
+evidence:
+  artifacts:
+    - type: "android_app"
+      artifact: "com.comodule.super 3.21.0"
+      obtained_via: "apkpure"
+      description: "Super73 app on the Comodule platform; the scan filter, the Comodule property and security services, Device Information, cloud endpoints."
+  open_questions:
+    - "Capture an owner's bike: the advertisement, the full GATT table, and notifications, to confirm the services and map the property ids."
+
+helpful_urls:
+  - title: "Comodule SDK (Android)"
+    url: "https://github.com/Comodule/comodule-sdk-android"
+    kind: "implementation"
+    description: "Comodule's published SDK for the connected-bike platform Super73 uses."

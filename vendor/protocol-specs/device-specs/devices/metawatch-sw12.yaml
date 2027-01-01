@@ -1,0 +1,438 @@
+# MetaWatch Strata and Frame (SW12) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - MetaWatch's own open firmware, MetaWatch-Gen2 at
+#     05c3160de6f6acb201e2045596cffd7d5d240886.
+#   - MetaWatch's open Android app, MWM-for-Android-Gen1 at
+#     a769ceeee8ebdfaf9f0f3ae3b683072bf975ab84 (Apache-2.0).
+#   - PyMetaWatch at 5e8e64f548543fb2c7fbc1683e0d92cd8e805344, for the older watch.
+#   - The vendor's user guide and firmware design guide.
+# Facts only. No watch was contacted.
+
+device:
+  name: "MetaWatch Strata and Frame (SW12)"
+  manufacturer: "MetaWatch"
+  manufacturer_status: "abandoned"
+  model: "SW12"
+  type: "smartwatch"
+  category: "wearable"
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  aliases: ["MetaWatch Strata", "MetaWatch Frame"]
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    source_code: "https://github.com/MetaWatchOpenProjects/MetaWatch-Gen2"
+    notes: "The maker published the watch firmware and an Android app."
+  testing:
+    status: "untested"
+    notes: "Evidence is the maker's own source code. This project has not run it, and a given watch may have other firmware."
+  companion_apps:
+    - name: "MetaWatch Manager"
+      package: "org.metawatch.manager"
+      role: "historical"
+      platform: "android"
+      notes: "Source version 0.2.5. No longer in the store."
+  notes: >
+    A watch from 2012 with a 96 x 96 black and white screen. Everything is open, so
+    a client can set the time, draw on the screen, vibrate, and hear button presses.
+
+    The commands come from the Gen2 firmware. The older MetaWatch Digital (WDS112)
+    uses the same frames but answers the battery and version questions differently.
+    The analog models are different again.
+
+  identification:
+    local_name_prefix: "MetaWatch"
+    notes: "The guide shows the name as MetaWatch SW12. The firmware source has just MetaWatch. Older models are called MetaWatch Digital or Fossil Digital. Confirm with get_device_type."
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name:
+            match: "prefix"
+            values: ["MetaWatch"]
+          requires_discoverable_mode: true
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+
+  setup:
+    required: true
+    confidence: "high"
+    notes: "From the vendor's guide. Not replayed."
+    methods:
+      - type: "bt_classic_pairing"
+        verified: false
+        basis: "MetaWatch SW12 user guide."
+        description: "Pair with code 0000."
+        steps:
+          - action: "Turn Bluetooth on in the watch's menu. It turns off by itself after a while with no pairing."
+            actor: "user"
+            expect: "The start screen says it is ready for pairing."
+          - action: "Choose MetaWatch SW12 on the phone or computer and enter 0000."
+            actor: "user"
+          - action: "Connect to the serial port, or to channel 1 if the watch lists no services."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "The guide has no reset."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "The guide says the watch remembers its phone and will not connect to a new one. How to clear that is not described."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["The Bluetooth bond"]
+      issued_to_client: ["The Bluetooth bond"]
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "legacy_pin"
+    bonding: "required"
+    pin:
+      source: "fixed_default"
+      value: "0000"
+      length: 4
+    exclusivity:
+      single_connection: true
+      recovery: "Turn off Bluetooth on the other phone. If the watch still refuses, how to clear it is not known."
+      single_bond: "unknown"
+    enter_pairing_mode:
+      required: true
+      indicator: "The screen says the watch is ready for pairing."
+      procedures:
+        - name: "Turn Bluetooth on"
+          verified: false
+          basis: "MetaWatch SW12 user guide."
+          steps:
+            - action: "Press button C for the menu and turn Bluetooth on."
+              actor: "user"
+    unpair:
+      supported: "unknown"
+    notes: "The firmware can also be switched to the newer pairing that needs no code."
+
+  host_compatibility:
+    - stack: "android"
+      link: "br_edr"
+      status: "compatible"
+      verification: "reported"
+      basis: "MetaWatch's open Android app."
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "none_known"
+      verification: "hypothesis"
+      basis: "CoreBluetooth has no RFCOMM. The firmware has a BLE side too, which was not studied."
+
+bluetooth_classic:
+  dual_mode: true
+  ble_role: "unknown"
+  profiles:
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      channel: 1
+      role: "control"
+      secure: true
+      verification: "reported"
+      notes: "Older watches do not list their services. Both open clients then use channel 1."
+  serial:
+    profile_uuid: "00001101-0000-1000-8000-00805f9b34fb"
+    profile_channel: 1
+    encoding: "binary"
+    correlation: "prefix"
+    framing:
+      tx_start_bytes: "01"
+      rx_start_bytes: ["01"]
+      length_prefix: true
+      length_offset: 1
+      length_size: 1
+      length_adjust: 0
+      checksum: "other"
+      resync: "scan_to_start_bytes"
+      max_frame_bytes: 32
+      notes: >
+        01, total length, message number, options, data, checksum uint16 LE. The
+        length counts every byte. The checksum covers all bytes before it: CRC-16,
+        polynomial 1021, start FFFF, with each input byte bit-reversed first and the
+        result left as it is. Text 123456789 gives 89F6. This is not CCITT-FALSE.
+    unsolicited:
+      - name: "button"
+        prefix: "01 0b 34"
+        length: 11
+        format:
+          - {offset: 4, length: 1, name: "button", type: "uint8", values: {0: "A", 1: "B", 2: "C", 3: "D", 5: "E", 6: "F"}}
+          - {offset: 5, length: 1, name: "screen_mode", type: "uint8", values: {0: "idle", 1: "app", 2: "notification", 3: "music"}}
+          - {offset: 6, length: 1, name: "press_kind", type: "uint8", values: {0: "press", 1: "release", 2: "hold"}}
+          - {offset: 8, length: 1, name: "code", type: "uint8", notes: "The code the client chose in enable_button."}
+        verification: "reported"
+        notes: "Only for buttons set up with enable_button."
+    verification: "reported"
+  verification: "reported"
+
+commands:
+  get_device_type:
+    description: "Ask what kind of watch this is."
+    transport: "rfcomm"
+    value: [0x01, 0x06, 0x01, 0x00, 0x0B, 0xD9]
+    response:
+      prefix: "01 07 02"
+      length: 7
+      format:
+        - {offset: 4, length: 1, name: "device_type", type: "uint8", role: "identity", values: {1: "analog", 2: "digital, first generation", 3: "digital development board", 4: "analog development board", 5: "digital, second generation", 6: "digital development board, second generation"}}
+      notes: "Some second-generation firmware answers 2 on early hardware, so 2 does not prove the older layout. Strata and Frame answer the same."
+      verification: "reported"
+    verification: "reported"
+  get_version:
+    description: "Read the build, firmware version, hardware revision and boot loader version."
+    transport: "rfcomm"
+    value: [0x01, 0x06, 0x03, 0x00, 0xC7, 0xD4]
+    response:
+      prefix: "01 13 04"
+      length: 19
+      format:
+        - {offset: 4, length: 6, name: "build", type: "bytes", role: "identity", notes: "Build characters in the order 2, 3, 4, 1, 5, 6."}
+        - {offset: 10, length: 1, name: "version_major", type: "uint8", role: "identity"}
+        - {offset: 11, length: 1, name: "version_minor", type: "uint8", role: "identity"}
+        - {offset: 12, length: 1, name: "version_patch", type: "uint8", role: "identity"}
+        - {offset: 13, length: 1, name: "hardware_revision", type: "bytes", role: "identity", notes: "A letter."}
+        - {offset: 14, length: 3, name: "boot_loader_version", type: "bytes", role: "identity"}
+      verification: "reported"
+    notes: "Older watches expect an extra byte and answer with text."
+    verification: "reported"
+  read_battery:
+    description: "Read the battery and charging state."
+    transport: "rfcomm"
+    value: [0x01, 0x06, 0x56, 0x00, 0x72, 0x26]
+    response:
+      prefix: "01 0c 57"
+      length: 12
+      format:
+        - {offset: 4, length: 1, name: "on_charger", type: "bool"}
+        - {offset: 5, length: 1, name: "charging", type: "bool"}
+        - {offset: 6, length: 1, name: "battery_percent", type: "uint8", unit: "%", device_class: "battery", notes: "101 means not known."}
+        - {offset: 8, length: 2, name: "estimated_voltage", type: "uint16", endianness: "little", unit: "mV", notes: "Worked out from the percent (3300 + 8 x percent), not measured."}
+      notes: "Byte 7 is not set."
+      verification: "reported"
+    notes: "Second-generation layout only. Older watches put a voltage in the first two bytes."
+    verification: "reported"
+  read_light:
+    description: "Read the light sensor."
+    transport: "rfcomm"
+    value: [0x01, 0x06, 0x58, 0x00, 0x2B, 0x2E]
+    response:
+      prefix: "01 08 59"
+      length: 8
+      format:
+        - {offset: 4, length: 2, name: "light_raw", type: "uint16", endianness: "little", notes: "Raw sensor number. No unit."}
+      verification: "reported"
+    verification: "reported"
+  backlight_on:
+    description: "Turn the light on. It goes off by itself."
+    transport: "rfcomm"
+    value: [0x01, 0x06, 0x5D, 0x01, 0xDD, 0xA2]
+    verification: "reported"
+  backlight_off:
+    description: "Turn the light off."
+    transport: "rfcomm"
+    value: [0x01, 0x06, 0x5D, 0x00, 0x55, 0x33]
+    verification: "reported"
+  vibrate_once:
+    description: "Vibrate for half a second."
+    transport: "rfcomm"
+    value: [0x01, 0x0C, 0x23, 0x00, 0x01, 0xF4, 0x01, 0xF4, 0x01, 0x01, 0x81, 0xB1]
+    verification: "reported"
+  vibrate_stop:
+    description: "Stop vibrating."
+    transport: "rfcomm"
+    value: [0x01, 0x0C, 0x23, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x33, 0xF5]
+    verification: "reported"
+  vibrate:
+    description: "Vibrate in a pattern."
+    transport: "rfcomm"
+    template: [0x01, 0x0C, 0x23, 0x00, 0x01, "{on_time}", "{off_time}", "{cycles}", "{checksum}"]
+    parameters:
+      on_time: {type: "uint16", endianness: "little", unit: "ms"}
+      off_time: {type: "uint16", endianness: "little", unit: "ms"}
+      cycles: {type: "uint8", min: 1}
+      checksum: {type: "uint16", endianness: "little", description: "See bluetooth_classic.serial.framing."}
+    verification: "reported"
+  set_time:
+    description: "Set the clock to local time."
+    transport: "rfcomm"
+    template: [0x01, 0x10, 0x26, 0x00, "{year}", "{month}", "{day}", "{weekday}", "{hour}", "{minute}", "{second}", "{hour_style}", "{date_style}", "{checksum}"]
+    parameters:
+      year: {type: "uint16", endianness: "big"}
+      month: {type: "uint8", min: 1, max: 12}
+      day: {type: "uint8", min: 1, max: 31}
+      weekday: {type: "uint8", min: 0, max: 6, description: "0 is Sunday."}
+      hour: {type: "uint8", min: 0, max: 23}
+      minute: {type: "uint8", min: 0, max: 59}
+      second: {type: "uint8", min: 0, max: 59}
+      hour_style: {type: "uint8", allowed: [0, 1], labels: ["12-hour", "24-hour"]}
+      date_style: {type: "uint8", allowed: [0, 1], labels: ["month first", "day first"]}
+      checksum: {type: "uint16", endianness: "little", description: "See bluetooth_classic.serial.framing."}
+    notes: "The year is big-endian, unlike the rest. Second-generation firmware ignores the last two settings. It also ignores the message when the hour and minute are the same as last time."
+    verification: "reported"
+  draw_rows:
+    description: "Write two rows of the screen. Nothing shows until update_screen."
+    transport: "rfcomm"
+    template: [0x01, 0x20, 0x40, "{screen}", "{row}", "{pixels}", "{next_row}", "{next_pixels}", "{checksum}"]
+    parameters:
+      screen: {type: "uint8", allowed: [0, 1, 2, 3], labels: ["idle", "app", "notification", "music"]}
+      row: {type: "uint8", min: 0, max: 94}
+      pixels: {type: "bytes", min_length: 12, max_length: 12, description: "96 pixels, left to right. The lowest bit is the leftmost. 1 is black."}
+      next_row: {type: "uint8", min: 1, max: 95, description: "Must be row + 1."}
+      next_pixels: {type: "bytes", min_length: 12, max_length: 12}
+      checksum: {type: "uint16", endianness: "little", description: "See bluetooth_classic.serial.framing."}
+    notes: "On the idle screen the watch draws the clock in the top 30 rows, and the Android app starts at row 30. Leave a short gap between frames."
+    verification: "reported"
+  clear_idle_screen:
+    description: "Clear the idle screen's picture."
+    transport: "rfcomm"
+    value: [0x01, 0x07, 0x44, 0x00, 0x00, 0x90, 0x5F]
+    notes: "The options byte picks the screen. A data byte of 1 fills it with black."
+    verification: "reported"
+  update_idle_screen:
+    description: "Show what was drawn on the idle screen."
+    transport: "rfcomm"
+    value: [0x01, 0x06, 0x43, 0x10, 0xAD, 0x33]
+    notes: "The options byte is the screen plus 16. Second-generation firmware uses that bit for its own updates, so 0 in place of 16 may be needed there."
+    verification: "hypothesis"
+  enable_button:
+    description: "Ask the watch to report a button."
+    transport: "rfcomm"
+    template: [0x01, 0x0B, 0x46, 0x00, "{screen}", "{button}", "{press_kind}", 0x34, "{code}", "{checksum}"]
+    parameters:
+      screen: {type: "uint8", allowed: [0, 1, 2, 3], labels: ["idle", "app", "notification", "music"]}
+      button: {type: "uint8", allowed: [0, 1, 2, 3, 5], labels: ["A", "B", "C", "D", "E"]}
+      press_kind: {type: "uint8", allowed: [0, 1, 2], labels: ["press", "release", "hold"]}
+      code: {type: "uint8", description: "Any number. The watch sends it back with the press."}
+      checksum: {type: "uint16", endianness: "little", description: "See bluetooth_classic.serial.framing."}
+    notes: "Button F is the light and cannot be changed."
+    verification: "reported"
+  disable_button:
+    description: "Stop reporting a button."
+    transport: "rfcomm"
+    template: [0x01, 0x09, 0x47, 0x00, "{screen}", "{button}", "{press_kind}", "{checksum}"]
+    parameters:
+      screen: {type: "uint8", allowed: [0, 1, 2, 3], labels: ["idle", "app", "notification", "music"]}
+      button: {type: "uint8", allowed: [0, 1, 2, 3, 5], labels: ["A", "B", "C", "D", "E"]}
+      press_kind: {type: "uint8", allowed: [0, 1, 2], labels: ["press", "release", "hold"]}
+      checksum: {type: "uint16", endianness: "little", description: "See bluetooth_classic.serial.framing."}
+    verification: "reported"
+
+entities:
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_command: "read_battery"
+    state_field: "read_battery.battery_percent"
+  - platform: "button"
+    name: "Vibrate"
+    commands:
+      press: "vibrate_once"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Bluetooth only. No account."
+  covers: ["time", "screen", "vibration", "buttons", "battery", "light sensor", "versions"]
+  not_covered: ["widgets", "phone calls", "firmware update"]
+
+protocol_details:
+  other_messages:
+    0x05: "loopback test"
+    0x06: "shipping mode. Turns the watch off for transport. Do not send."
+    0x07: "restarts the watch"
+    0x08: "connection timeout"
+    0x09: "radio on"
+    0x0A: "radio off. The client then loses the watch."
+    0x0B: "read signal strength, answer 0D"
+    0x0C: "pairing control"
+    0x0E: "power-saving link settings"
+    0x0F: "link alarm"
+    0x10: "analog watch: write screen"
+    0x11: "analog watch: set up mode"
+    0x12: "analog watch: change mode"
+    0x13: "analog watch: write scrolling text"
+    0x14: "analog watch: scroll"
+    0x15: "analog watch: show idle screen"
+    0x18: "music state"
+    0x19: "draw text or a picture"
+    0x20: "analog watch: move the hands forward"
+    0x25: "stop timer"
+    0x27: "read clock. The published second-generation firmware has no code for it, so it will not answer."
+    0x28: "clock answer"
+    0x30: "read or write stored settings. Includes the pairing kind. A wrong write can break the watch."
+    0x33: "screen mode changed, from the watch"
+    0x35: "general message to the phone"
+    0x36: "general message to the watch"
+    0x41: "settings in the options byte: 1 hide seconds, 2 show seconds, 3 normal colours, 4 inverted colours"
+    0x42: "older watch: give the client the whole idle screen"
+    0x45: "external app"
+    0x48: "read a button's settings, answer 49"
+    0x50: "external widget"
+    0x53: "battery warning levels"
+    0x54: "battery low, from the watch"
+    0x55: "battery too low for Bluetooth, from the watch"
+    0x5C: "light on only when dark"
+    0xA1: "set the widget list"
+    0xA6: "change screen mode"
+    0xB5: "caller id"
+    0xCC: "acknowledge"
+    0xCD: "countdown"
+    0xE0: "movement, from the watch"
+    0xE1: "movement sensor settings"
+    0xF0: "radio power"
+  acknowledgement: "The top bit of the options in the device type answer means the watch can acknowledge messages (CC)."
+  button_numbers: "A 0, B 1, C 2, D 3, E 5, F 6. Number 4 is not used."
+  vibration_patterns: "Send message 23 with no data and a pattern number in the options: 0 ring, 1 test, 2 link alarm, 3 low battery, 4 Bluetooth off, 5 field test, 6 alarm, 255 stop."
+  test_vectors:
+    battery: {frame: "010c5700010157a59c0f850c", meaning: "on the charger, charging, 87 percent, 3996 mV"}
+    set_time: {frame: "0110260007ea0102050d1e00010108fb", meaning: "Friday 2 January 2026, 13:30:00, 24-hour, day first"}
+    button: {frame: "010b34000100003407cd31", meaning: "button B pressed on the idle screen, code 7"}
+
+evidence:
+  documentation_review: >
+    The firmware's message list and handlers, the Android app's sender and an older
+    Python client were compared. The checksum was worked out by running the two
+    clients' own code, which agree.
+  open_questions:
+    - "Which options value does a second-generation watch want in the update message?"
+    - "What name does a shipped watch use?"
+
+remaining_unknowns:
+  - "How to make a watch forget its phone."
+  - "The Bluetooth Low Energy side of the watch."
+  - "The layout of widgets, calls and the draw message."
+  - "Whether shipped watches run the published firmware."
+
+helpful_urls:
+  - title: "MetaWatch-Gen2 firmware"
+    url: "https://github.com/MetaWatchOpenProjects/MetaWatch-Gen2"
+    kind: "implementation"
+    description: "The maker's firmware for the digital watches."
+  - title: "MetaWatch Manager for Android"
+    url: "https://github.com/MetaWatchOpenProjects/MWM-for-Android-Gen1"
+    kind: "implementation"
+    description: "The maker's Android app."
+  - title: "PyMetaWatch"
+    url: "https://github.com/travisgoodspeed/PyMetaWatch"
+    kind: "implementation"
+    description: "A Python client for the older watch."
+  - title: "SW12 user guide"
+    url: "https://fccid.io/O29-SW12/User-Manual/SW12-User-Guide-1840385"
+    kind: "manual"
+    description: "Pairing, buttons and charging."
+  - title: "MetaWatch firmware design guide"
+    url: "https://cdn-reichelt.de/documents/datenblatt/A300/METAWATCH_DESIGN_GUIDE.pdf"
+    kind: "manual"
+    description: "How the firmware is built. It does not list the messages."

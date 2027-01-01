@@ -1,0 +1,297 @@
+# Cielo Breez and MRCOOL SmartHVAC mini-split controllers - Bluetooth text link
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: static reading of the MRCOOL SmartHVAC app 6.2.7 and the MSTAT and
+# MST05 manuals. No device was used and no capture exists.
+
+device:
+  name: "Cielo Breez / MRCOOL SmartHVAC Controller"
+  manufacturer: "Cielo WiGle"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Read from one app version. Nothing was captured or tried. The command
+      texts and the service numbers are in the code. Which model uses which is
+      partly worked out from names.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "climate"
+  type: "mini-split-controller"
+  aliases: ["MRCOOL MSTAT", "MRCOOL MST05", "MRCOOL SmartHVAC", "Cielo Breez", "Smart HVAC Mini-Stat"]
+  notes: >
+    Small thermostats and infrared controllers that drive a ductless air
+    conditioner. MRCOOL sells them under its own name. Older ones use Wi-Fi and
+    the Cielo cloud only. Newer ones also have Bluetooth, and some battery
+    models need it.
+
+    The Bluetooth link carries lines of text. The spec gives the ones that the
+    app builds. It does not give the layout of the state answer, so a client
+    can send settings but cannot yet show the state.
+  safety_advisory:
+    severity: "caution"
+    summary: "Action commands start heating or cooling."
+    detail: "The action command is described in protocol_details.action_command but not offered as a command and not bound to an entity: nobody has tried it, and a wrong digit can choose heating in summer."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Open projects cover only the cloud."
+  distributors:
+    - {name: "MRCOOL", role: "brand"}
+  variants:
+    - {model: "Battery mini-stat", notes: "Names with _MSMT. Services ffe0, ffe5, ffc0, ff90 and fd00."}
+    - {model: "Wi-Fi and Bluetooth thermostat or Breez", notes: "Names with _MST for thermostats. Service abf0."}
+    - {model: "MSTAT", notes: "The FCC text names an ESP-12F module, which has Wi-Fi and no Bluetooth. Probably cloud only."}
+  identification:
+    local_name_prefixes: ["Cielo_", "SmartHVAC_", "mrcool_"]
+    ssid_prefix: "Cielo_"
+    notes: >
+      The app compares names without regard to case and splits them at the
+      underscores. The second part is the device type. All service numbers are
+      generic ones that many products share, so they prove nothing alone.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            values: ["Cielo_", "SmartHVAC_", "mrcool_"]
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+      notes: "Whether the address changes is not known."
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Three ways are in the app. Which model uses which is not certain. Older models make their own Wi-Fi network instead; see protocol_details.softap."
+    methods:
+      - type: "ble_provisioning"
+        name: "Newer models, over Bluetooth"
+        role: "primary"
+        verified: false
+        description: "Text lines on service abf0. From app code."
+        ble:
+          service_uuid: "0000abf0-0000-1000-8000-00805f9b34fb"
+          write_characteristic: "0000abf1-0000-1000-8000-00805f9b34fb"
+          notify_characteristic: "0000abf2-0000-1000-8000-00805f9b34fb"
+        steps:
+          - action: "Connect, ask for an MTU of 131 and subscribe to abf2."
+            actor: "client"
+          - action: "Write MAC:? and then SCAN."
+            actor: "client"
+            expect: "The address, then a line starting (WL: with the networks."
+          - action: "Write SSID1:<name> in a first setup, or SSID2:<name> to change the network. After the answer, write PWD:<password>."
+            actor: "client"
+            expect: "(SSID_ACK) and (PWD_ACK)."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+      description: "The manuals may have button steps. They were not recorded. TTM(FRST) removes the Bluetooth pairing."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Not recorded. No source says that a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi name and password"]
+      issued_to_client: []
+      notes: "Over Bluetooth the app writes the password as plain text. Whether the link below is encrypted is not known."
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "Battery models can have a six-digit PIN. The app subscribes to ffc2, then writes twelve plain digits to ffc1: the PIN now, then the new PIN. To log in it sends the same PIN twice. 000000 means no PIN. Answer 1 means a wrong PIN, and 0 means accepted."
+
+cloud:
+  required: false
+  vendor_service: "Cielo Home and MRCOOL SmartHVAC"
+  failure_mode: "Older Wi-Fi models stop answering phones. Models with Bluetooth can probably still be set from nearby."
+
+services:
+  - uuid: "0000ffe5-0000-1000-8000-00805f9b34fb"
+    name: "Commands (battery models)"
+    notes: "A generic number."
+    characteristics:
+      - uuid: "0000ffe9-0000-1000-8000-00805f9b34fb"
+        name: "Command text"
+        properties: ["write"]
+        role: "command"
+        verification: "reported"
+        notes: "Text that ends with CR LF. The write type is not recorded."
+        commands:
+          get_state:
+            description: "Ask for the state. Text: TTM(SC1)"
+            value: [0x54, 0x54, 0x4d, 0x28, 0x53, 0x43, 0x31, 0x29, 0x0d, 0x0a]
+            verification: "reported"
+          reset_temperature_offset:
+            description: "Clear the temperature correction. Text: TTM(TC000)"
+            value: [0x54, 0x54, 0x4d, 0x28, 0x54, 0x43, 0x30, 0x30, 0x30, 0x29, 0x0d, 0x0a]
+            verification: "reported"
+          reset_humidity_offset:
+            description: "Clear the humidity correction. Text: TTM(HC000)"
+            value: [0x54, 0x54, 0x4d, 0x28, 0x48, 0x43, 0x30, 0x30, 0x30, 0x29, 0x0d, 0x0a]
+            verification: "reported"
+          get_history:
+            description: "Ask for stored readings. Answer with the text TTM(HISACK). Text: TTM(HISGET)"
+            value: [0x54, 0x54, 0x4d, 0x28, 0x48, 0x49, 0x53, 0x47, 0x45, 0x54, 0x29, 0x0d, 0x0a]
+            verification: "reported"
+          remove_pairing:
+            description: "Reset and forget the Bluetooth pairing. Text: TTM(FRST)"
+            value: [0x54, 0x54, 0x4d, 0x28, 0x46, 0x52, 0x53, 0x54, 0x29, 0x0d, 0x0a]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "The thermostat forgets this phone, and maybe its other settings. It must be added again."
+  - uuid: "0000ffe0-0000-1000-8000-00805f9b34fb"
+    name: "Answers (battery models)"
+    notes: "A generic number."
+    characteristics:
+      - uuid: "0000ffe4-0000-1000-8000-00805f9b34fb"
+        name: "Answer text"
+        properties: ["notify"]
+        role: "notify"
+        verification: "reported"
+        notes: "Text. NACK means refused. The layout of the state answer is not known."
+  - uuid: "0000ffc0-0000-1000-8000-00805f9b34fb"
+    name: "PIN (battery models)"
+    characteristics:
+      - uuid: "0000ffc1-0000-1000-8000-00805f9b34fb"
+        name: "PIN entry"
+        properties: ["write"]
+        verification: "reported"
+        notes: "Twelve digits as plain text, with no TTM and no line end: the PIN now, then the new PIN. Send the same PIN twice to log in, or the PIN and 000000 to remove it."
+      - uuid: "0000ffc2-0000-1000-8000-00805f9b34fb"
+        name: "PIN answer"
+        properties: ["notify"]
+        verification: "reported"
+        notes: "First byte: 0 accepted, 1 wrong PIN, 2 probably changed. The text NACK means refused."
+  - uuid: "0000ff90-0000-1000-8000-00805f9b34fb"
+    name: "Radio module settings (battery models)"
+    characteristics:
+      - uuid: "0000ff92-0000-1000-8000-00805f9b34fb"
+        name: "Advertising interval"
+        properties: ["write_without_response"]
+        verification: "reported"
+        notes: "One byte. Code values not known."
+      - uuid: "0000ff95-0000-1000-8000-00805f9b34fb"
+        name: "Connection interval"
+        properties: ["write_without_response"]
+        verification: "reported"
+        notes: "One byte. Code values not known."
+  - uuid: "0000fd00-0000-1000-8000-00805f9b34fb"
+    name: "Radio module update (battery models)"
+    notes: "Firmware. No command is offered: a wrong image can ruin the module. Layout in protocol_details.firmware_update."
+    characteristics:
+      - uuid: "0000fd01-0000-1000-8000-00805f9b34fb"
+        name: "Image data"
+        properties: ["write_without_response"]
+        verification: "reported"
+        notes: "Listed so that a reader can recognise it. The write type is probable."
+      - uuid: "0000fd02-0000-1000-8000-00805f9b34fb"
+        name: "Update control"
+        properties: ["write", "notify"]
+        verification: "reported"
+        notes: "First byte: 1 version, 2 size, 3 checksum."
+  - uuid: "0000abf0-0000-1000-8000-00805f9b34fb"
+    name: "Text link (newer Wi-Fi and Bluetooth models)"
+    notes: "An Espressif example number that other products use too."
+    characteristics:
+      - uuid: "0000abf1-0000-1000-8000-00805f9b34fb"
+        name: "Text to the device"
+        properties: ["write"]
+        verification: "reported"
+        notes: "Setup lines, and probably the same TTM commands. The write type is not recorded."
+      - uuid: "0000abf2-0000-1000-8000-00805f9b34fb"
+        name: "Text from the device"
+        properties: ["notify"]
+        verification: "reported"
+        notes: "Answers."
+
+protocol_details:
+  text_commands:
+    verification: "reported"
+    form: "TTM(<code>) and CR LF. n is one digit, v a value digit."
+    codes:
+      "SC1": "Ask for the state."
+      "CT<n>": "Units: 0 Celsius, 1 Fahrenheit."
+      "RS<n>": "What the display shows."
+      "SB<nn>": "Display brightness."
+      "TB<n>": "Bluetooth button."
+      "BE<n>": "Keep Bluetooth always open."
+      "PS<n><bb>": "Power saving and its brightness."
+      "TC<n><vv>": "Temperature correction: 1 for plus and another digit for minus, then two digits. TC000 clears it."
+      "HC<n><vv>": "Humidity correction. HC000 clears it."
+      "TR<low>,<high>": "Comfort range."
+      "CR1": "Send the comfort settings."
+      "SR1": "Send the schedules."
+      "HISGET, HISACK": "Ask for stored readings, and confirm them."
+      "SE:<a>,<b>,": "Advertising and connection interval. The default is 3,8."
+      "TS,<time>": "Set the clock: yy:MM:dd:weekday:HH:mm:ss:format:zone."
+      "BLE,XXXXXX": "In the app's list, but the PIN is really sent as plain digits to ffc1."
+      "FRST": "Forget the pairing."
+      "FOTA": "Start a firmware update. Answers STARTINGFOTA and START. Not offered as a command."
+      "AS,<digits>": "Action, see action_command."
+  action_command:
+    verification: "reported"
+    form: "TTM(AS,<15 digits>)"
+    digits:
+      "0": "What to change: 0 normal, 1 frost protection (probably), 2 turbo, 3 swing, 4 fresh air, 5 display light, 6 follow me, 7 silence, 8 self clean, 9 service function"
+      "1": "Power 1 or 0. For the other kinds, on or off."
+      "2": "Mode: 0 auto, 1 cool, 2 dry, 3 fan, 4 heat, 5 frost protection. The Smart Remote model has its own table: 0 auto, 1 cool, 2 dry, 3 heat, 4 fan, 5 frost protection, 6 smart, 7 off, 8 on."
+      "3, 4": "Temperature, tens and units. The unit follows the display setting, probably."
+      "5": "Fan: 0 auto, 1 low, 2 medium, 3 high, 4 super high, 5 ultra high, 6 quiet."
+      "6": "Sleep."
+      "7 to 14": "0."
+    warning: "No command is offered and no entity is bound: it starts heating or cooling and nobody has tried it."
+  firmware_update:
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Flashes the radio module (service fd00) or the air-conditioner MCU. A wrong or interrupted image can leave the unit unresponsive; no recovery is documented. No command is built."
+    notes: >
+      From the app only. A text TTM(FOTA) starts the flow (answers STARTINGFOTA
+      then START). The radio-module image then goes over service fd00: the
+      image bytes on fd01, and control packets on fd02 whose first byte is 1 for
+      a version packet, 2 for a size packet (followed by the code size) and 3
+      for a checksum packet (followed by a CRC-32). The air-conditioner MCU
+      image is sent with a first message carrying a 32-bit little-endian length,
+      then 0x00, 0x02 and a one-byte checksum. Integrity is only that one-byte
+      checksum plus the image CRC-32; no signature was seen.
+  schedules:
+    verification: "hypothesis"
+    notes: "Schedules, vacation and timer are lists in braces. The first number is the kind: 1 schedules, 2 vacation, 3 timer. The app sends ping, then the length in bytes, then the data. An answer with FinalACK means it arrived. Field order is only partly known."
+  setup_text:
+    verification: "reported"
+    applies_to: "Service abf0."
+    "MAC:?": "Ask for the address."
+    "SSID1:<name>": "Network name in a first setup. Answer (SSID_ACK)."
+    "SSID2:<name>": "Network name when the network changes. Answer (SSID_ACK)."
+    "SCAN": "List networks: (WL:<count>,<signal>,<0 if locked>,<name>?'] and so on. Entries end with ?'] and the list with a closing bracket."
+    "PWD:<password>": "Answer (PWD_ACK)."
+    "GTW:DEVNAME:<name>": "Answer DEVNAME_ACK."
+    "GTW:Get_Wire_Status, GTW:Set_Wires:, GTW:SEP:, GTW:Comfy:, GTW:Accessory:, GTW:Get_Device_Status, SKIP_WIFI": "Wired thermostats. What follows the colon is not recorded. Set_Wires changes which relay does what, so do not guess it."
+  softap:
+    verification: "reported"
+    address: "192.168.4.1, TCP 9998"
+    messages: "PG:%s is the ping, sent as those five characters. WL: list networks. Then ST:<name>,<password>, on older firmware, or SSID:<name> and PWD:<password> on two lines on newer."
+    encryption: "The text is encrypted by a native library in the app. The cipher was not worked out."
+
+evidence:
+  app_static_analysis: "Service numbers, command texts and setup lines are from app 6.2.7."
+  documentation_review: "The MSTAT manual names an ESP-12F module."
+  open_questions: "State layout, and which models have Bluetooth."
+
+remaining_unknowns:
+  - "The layout of the state answer. A capture of TTM(SC1) would give it."
+  - "PIN answer 2."
+  - "The cipher of the older Wi-Fi setup."
+  - "Which MRCOOL and Cielo models have Bluetooth."
+
+helpful_urls:
+  - title: "nicholasrobinson/node-smartcielo"
+    url: "https://github.com/nicholasrobinson/node-smartcielo"
+    kind: "implementation"
+    description: "Cloud client for the older Wi-Fi models. It has no local control."

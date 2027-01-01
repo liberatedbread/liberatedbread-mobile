@@ -1,0 +1,305 @@
+# Masterbuilt Bluetooth Smokers — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Masterbuilt app for Android (static analysis)
+
+device:
+  name: "Masterbuilt Bluetooth Smokers"
+  manufacturer: "Masterbuilt"
+  manufacturer_status: "active"
+  protocol: "ble"
+  type: "smoker"
+  category: "appliance"
+  notes: >-
+    Electric smokers with Bluetooth. A client can read the smoker and meat probe temperatures and set the time and
+    heat.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on hardware by this project."
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: "These commands turn on a heater that runs for hours."
+    detail: >-
+      Only start it when somebody is there, outdoors and with the door shut. Losing the Bluetooth link does not
+      stop it.
+  identification:
+    local_names: ["Masterbuilt Smoker"]
+    service_uuids: ["426f7567-6854-6563-2d57-65694c69fff0"]
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            value: "Masterbuilt Smoker"
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Masterbuilt app for Android (static analysis)"
+        description: "Connect and turn on notifications."
+        ble:
+          pairing_required: true
+        steps:
+          - action: >-
+              Hold CONNECT for 2 seconds, until the long beep. On older smokers hold SET TEMP until the long beep.
+            actor: "user"
+          - action: >-
+              Scan. In pairing mode the manufacturer data is 16 bytes: an 8-byte address field and an 8-byte code. The
+              first two bytes sit where a company number normally is. Many Bluetooth libraries cut them off and give
+              them as the company number, low byte first. Put them back in front.
+            actor: "client"
+          - action: "Connect, turn on notifications on fff2 and fff4, and send pair with the two XORed."
+            actor: "client"
+            expect: "A reply on fff2 starting 0a or 0b."
+          - action: "Keep the code. Later connections send the same message."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: ["Pairing code"]
+      notes: "The code is advertised only in pairing mode."
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    notes: "The smoker checks its own code, not a Bluetooth bond."
+    enter_pairing_mode:
+      required: true
+      procedures:
+        - name: "CONNECT button"
+          verified: false
+          basis: "The help text of the vendor app."
+          steps:
+            - {action: "Switch the smoker on and hold CONNECT for 2 seconds, until the long beep.", actor: "user"}
+        - name: "SET TEMP button, older smokers"
+          verified: false
+          basis: "The help text of the vendor app."
+          steps:
+            - {action: "Switch the smoker on and hold SET TEMP until the long beep.", actor: "user"}
+
+services:
+  - uuid: "426f7567-6854-6563-2d57-65694c69fff0"
+    name: "Smoker"
+    characteristics:
+      - uuid: "426f7567-6854-6563-2d57-65694c69fff1"
+        name: "Pairing write"
+        properties: ["write"]
+        commands:
+          pair:
+            description: "Send the pairing answer."
+            template: [0x0E, 0x08, "{answer}"]
+            parameters:
+              answer:
+                type: "bytes"
+                min_length: 8
+                max_length: 8
+                description: "The advertised 8-byte address field XOR the 8-byte pairing code."
+            verification: "reported"
+          disconnect:
+            description: "Tell the smoker the client is leaving."
+            value: [0x0F]
+            verification: "reported"
+      - uuid: "426f7567-6854-6563-2d57-65694c69fff2"
+        name: "Pairing reply"
+        properties: ["notify"]
+        notes: "Starts 0a for the code, 0b for the result."
+      - uuid: "426f7567-6854-6563-2d57-65694c69fff3"
+        name: "Settings write"
+        properties: ["write"]
+        commands:
+          set_legacy:
+            description: "Older smokers: write all settings."
+            template: [0xA1, "{flags}", "{functions}", "{minutes}", "{temperature}", "{broiler}", "{smoke}"]
+            parameters:
+              flags:
+                type: "uint8"
+                min: 0
+                max: 31
+                description: "Bit 0 °F, bits 1 and 2 time and temperature are given, bit 3 broiler, bit 4 smoke."
+              functions:
+                type: "uint8"
+                min: 0
+                max: 31
+                description: "Bit 0 power, bit 1 light, bit 2 heat, bit 3 broiler, bit 4 smoke."
+              minutes:
+                type: "int16"
+                min: 0
+                max: 1440
+                endianness: "little"
+                description: "Cooking time in minutes."
+              temperature:
+                type: "int16"
+                min: 0
+                max: 275
+                endianness: "little"
+                description: >-
+                  Whole degrees in the chosen unit. 35 to 275 °F on the first two generations, 70 to 275 on the
+                  next two.
+              broiler:
+                type: "uint8"
+                min: 0
+                max: 255
+                description: "Broiler level."
+              smoke:
+                type: "uint8"
+                min: 0
+                max: 255
+                description: "Smoke level."
+            advanced: true
+            advanced_reason: "It starts or changes a heater and smoke source."
+            verification: "reported"
+            notes: >-
+              The length depends on the smoker. The app sends broiler only to a smoker with a broiler, and smoke only to
+              one with smoke on demand. Others get 7 bytes, up to the temperature.
+          set_power_legacy:
+            description: "Older smokers: power on or off, without other settings."
+            template: [0xA1, "{unit}", "{power}"]
+            parameters:
+              unit:
+                type: "uint8"
+                min: 0
+                max: 1
+                description: "1 keeps °F, 0 keeps °C."
+              power:
+                type: "uint8"
+                min: 0
+                max: 1
+                description: "1 on, 0 off."
+            notes: "The app also keeps the light bit and the flags of settings that are in use."
+            advanced: true
+            advanced_reason: "Turning it on can start a heater."
+            verification: "reported"
+          set_config5:
+            description: "Newest smokers: write all settings."
+            template: [0xA4, "{flags}", "{functions}", "{minutes}", "{temperature_1}", "{temperature_2}", "{levels}"]
+            parameters:
+              flags:
+                type: "uint8"
+                min: 0
+                max: 127
+                description: "Bit 0 °F, 1 timer, 2 count up, 3 first temperature, 4 second temperature, 5 broiler,\
+                  \ 6 smoke."
+              functions:
+                type: "uint8"
+                min: 0
+                max: 3
+                description: "Bit 0 power, bit 1 start or stop the timer."
+              minutes:
+                type: "int16"
+                min: 0
+                max: 1440
+                endianness: "little"
+                description: "Timer in minutes."
+              temperature_1:
+                type: "int16"
+                min: 0
+                max: 700
+                endianness: "little"
+                description: "150 to 700 °F."
+              temperature_2:
+                type: "int16"
+                min: 0
+                max: 700
+                endianness: "little"
+                description: "Second temperature or fan."
+              levels:
+                type: "uint8"
+                min: 0
+                max: 255
+                description: "Broiler in the low half, smoke in the high half."
+            advanced: true
+            advanced_reason: "It starts or changes a heater and smoke source."
+            verification: "reported"
+      - uuid: "426f7567-6854-6563-2d57-65694c69fff4"
+        name: "Status"
+        properties: ["notify"]
+        notes: >-
+          Byte 0 names the message. This layout is b2. b3 is probe data, b4 device status, b5 Wi-Fi status.
+        format_match:
+          offset: 0
+          value: 0xB2
+        format:
+          - {offset: 1, length: 1, name: "flags", type: "uint8", notes: "Bit 0 °F, 1 smoker temperature valid, 2\
+              \ probe in, 3 time left valid, 4 set time valid, 5 set temperature valid, 6 broiler level\
+              \ valid, 7 smoke level valid."}
+          - {offset: 2, length: 1, name: "power", type: "uint8", mask: 1}
+          - {offset: 2, length: 1, name: "light", type: "uint8", mask: 2}
+          - {offset: 2, length: 1, name: "heat", type: "uint8", mask: 4}
+          - {offset: 2, length: 1, name: "door", type: "uint8", mask: 8, notes: "Newer models only."}
+          - {offset: 2, length: 1, name: "bluetooth_control", type: "uint8", mask: 16, notes: "Newer models only. Off after\
+              \ the door is opened: the smoker then only reports. Press its Bluetooth button to allow control again."}
+          - {offset: 2, length: 1, name: "broiler", type: "uint8", mask: 32, notes: "Newer models only."}
+          - {offset: 2, length: 1, name: "smoke", type: "uint8", mask: 64, notes: "Newer models only."}
+          - {offset: 3, length: 1, name: "error_flags", type: "uint8", notes: "Bit 0 error, 1 probe error, 2 has\
+              \ a broiler, 3 has smoke on demand."}
+          - {offset: 4, length: 2, name: "smoker_temperature", type: "bytes", notes: "IEEE 11073 16-bit float, low\
+              \ byte first: signed 12-bit value, signed 4-bit power of ten. Unit per flag bit 0."}
+          - {offset: 6, length: 2, name: "probe_temperature", type: "bytes", notes: "IEEE 11073 16-bit float, low\
+              \ byte first: signed 12-bit value, signed 4-bit power of ten. Unit per flag bit 0."}
+          - {offset: 8, length: 2, name: "time_left", type: "int16", endianness: "little", unit: "min"}
+          - {offset: 11, length: 2, name: "set_time", type: "int16", endianness: "little", unit: "min"}
+          - {offset: 13, length: 2, name: "set_temperature", type: "bytes", notes: "IEEE 11073 16-bit float, low\
+              \ byte first: signed 12-bit value, signed 4-bit power of ten. Unit per flag bit 0."}
+      - uuid: "426f7567-6854-6563-2d57-65694c69fff5"
+        name: "Wi-Fi and cloud data"
+        properties: ["write"]
+        notes: "Newest smokers only. Carries the home network details."
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device information"
+    notes: "Standard service."
+
+entities:
+  - platform: "binary_sensor"
+    name: "Power"
+    state_characteristic: "426f7567-6854-6563-2d57-65694c69fff4"
+    state_mapping:
+      value: "power"
+  - platform: "binary_sensor"
+    name: "Heating"
+    state_characteristic: "426f7567-6854-6563-2d57-65694c69fff4"
+    state_mapping:
+      value: "heat"
+
+protocol_details:
+  write_types:
+    a1: "settings, older"
+    a2: "recall"
+    a3: "probe targets: bit mask of probes, then a 2-byte target for each, low byte first"
+    a4: "settings, newest"
+    a5: "Wi-Fi and cloud, newest"
+  pairing_example:
+    address_field: "0102030405060708"
+    code: "1122334455667788"
+    write: "0e081020304050607080"
+    note: "Made up to show the XOR."
+
+evidence:
+  documentation_review: "Masterbuilt app for Android (static analysis)"
+  open_questions: ["Full layout of b3, b4 and b5."]
+
+remaining_unknowns: ["Full layout of b3, b4 and b5."]

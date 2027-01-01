@@ -1,0 +1,135 @@
+# Wilson X Connected Basketball — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Wilson X Connected Basketball for Android 1.3.8, static analysis.
+
+device:
+  name: "Wilson X Connected Basketball"
+  manufacturer: "Wilson (SportIQ sensor)"
+  manufacturer_status: "unsupported"
+  aliases: ["Wilson X"]
+  integration: "identify_only"
+  testing: {status: "untested", notes: "Read from the last vendor app. No capture and no open client\
+      \ exist."}
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "fitness"
+  type: "smart-basketball"
+  companion_apps:
+    - name: "Wilson X Connected Basketball"
+      package: "com.sstatzz.basketball.wilson"
+      role: "primary"
+      platform: "android"
+      notes: "1.3.8, the last version, was read."
+  notes: >-
+    A basketball with a motion sensor sealed inside. It streams acceleration over Bluetooth LE. The
+    ball does not say whether a shot went in; the phone works that out from the stream. The battery
+    cannot be charged or changed. This is not the 94Fifty ball.
+  openness: {status: "undocumented", reverse_engineered: true, notes: "No open client was found."}
+  identification:
+    manufacturer_data:
+      company_id: 299
+      description: "0x012B, SportIQ. Byte 0 hardware number, 1 and 2 battery (low byte first, times 0.7326, probably mV), 4 to 9 address (last byte first), 12 firmware number. Counted after the company number."
+    notes: >-
+      The app picks the ball by the company number alone. Other SportIQ products use it too, so look at the
+      hardware number: 65, 69, 129 or 130 is a ball with fa10. After connecting,
+      fa10 is not a registered number. Check that fa11 and fa12 exist before trusting it. The advertised
+      name was not recorded.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          manufacturer_data: {company_id: 299}
+        verification: "reported"
+        notes: >-
+          The app scans for everything and keeps devices with this company number. It reads the hardware and
+          firmware numbers from the same data. Whether fa10 is advertised is not known.
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    confidence: "low"
+    notes: "Spin the ball to wake it, then connect."
+    methods:
+      - type: "ble_direct"
+        description: "Connect over Bluetooth."
+        verified: false
+        basis: "The app's own tour and connection code."
+        steps:
+          - {action: "Spin the ball to wake it.", actor: "user"}
+          - {action: "Connect, write the output mode, then subscribe to the acceleration characteristic.",
+            actor: "client"}
+    required: false
+    factory_reset: {applicable: "unknown", confidence: "low", effect: "Not recorded."}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Nothing to rejoin: there\
+        \ is no network setup."}
+    credentials: {wifi_passphrase_protection: "not_applicable", stored_on_device: [], issued_to_client: []}
+  pairing:
+    enter_pairing_mode: {required: false}
+    required: false
+    confidence: "low"
+    security_mode: "none"
+    bonding: "none"
+    notes: "The app has no pairing or sign-in step with the ball."
+
+services:
+  - uuid: "0000fa10-0000-1000-8000-00805f9b34fb"
+    name: "Acceleration"
+    characteristics:
+      - uuid: "0000fa11-0000-1000-8000-00805f9b34fb"
+        name: "Acceleration data"
+        properties: ["notify"]
+        role: "stream"
+        notes: "The layout depends on the mode. See protocol_details.modes."
+      - uuid: "0000fa12-0000-1000-8000-00805f9b34fb"
+        name: "Output mode"
+        properties: ["write"]
+        role: "command"
+        commands:
+          mode_axes: {description: "Three signed axes. For hardware number 130.", value: [0x01], verification: "reported"}
+          mode_strength: {description: "Strength only. For hardware 65, 69 and 129 with firmware below\
+              \ 48.", value: [0x06], verification: "reported"}
+          mode_strength_new: {description: "For the same hardware with firmware 48 or later.", value: [0x0A], verification: "reported"}
+      - uuid: "0000fa14-0000-1000-8000-00805f9b34fb"
+        name: "Signal strength"
+        properties: ["read"]
+        notes: "Named in the app. The properties are a guess."
+      - uuid: "0000fa15-0000-1000-8000-00805f9b34fb"
+        name: "Calibration"
+        properties: ["write"]
+        notes: "12 bytes. Only the first part is filled in. Meaning not known."
+      - uuid: "0000fa16-0000-1000-8000-00805f9b34fb"
+        name: "Timing"
+        properties: ["read", "notify"]
+        notes: "Named in the app but not decoded. The properties are a guess."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "The stream needs no server. Whether the old app still gets past its sign-up is not known."
+
+protocol_details:
+  modes:
+    verification: "reported"
+    "1": {layout: "Repeated groups of three signed bytes: x, y, z.", value: "signed byte / 127 * 12\
+        \ / 1000. The unit is not clear, so keep the raw byte."}
+    "6":
+      layout: "Five 3-byte numbers, high byte first, then a 1-byte packet counter. 16 bytes."
+      value: "square root of the number * 0.006. Unit not clear."
+      counter: "Goes from 255 to 0. A gap means lost packets."
+    "10":
+      layout: "18 bytes: nine signed 16-bit numbers, high byte first. Three groups of x, y, z."
+      value: "number shifted right by 6, so a signed 10-bit value. The app gives no scale."
+    "2": {layout: "3-byte numbers, high byte first.", value: "square root of the number * 0.012. Used\
+        \ by a related product."}
+  shots: "The app decides made or missed from the stream. The ball has to hit the floor after the\
+    \ shot."
+
+evidence:
+  artifacts:
+    - {type: "android_app", artifact: "com.sstatzz.basketball.wilson 1.3.8", description: "Service,\
+        \ modes and decoders."}
+  open_questions: ["The advertised name.", "A capture with shots in it."]
+
+remaining_unknowns: ["The advertised name.", "The physical unit of the stream.", "The scale of\
+    \ mode 10.", "How made shots look in the stream."]

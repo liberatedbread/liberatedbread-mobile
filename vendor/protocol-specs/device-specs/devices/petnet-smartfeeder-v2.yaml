@@ -1,0 +1,146 @@
+# Petnet SmartFeeder (second generation) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - Petnet Android app, read statically
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "Petnet SmartFeeder (second generation)"
+  aliases: ["SmartFeeder 2"]
+  manufacturer: "Petnet"
+  manufacturer_status: "shutdown"
+  companion_apps:
+  - {name: "Petnet", package: "io.petnet.petnet", platform: "android", role: "primary"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "The setup link was read from the vendor app. Nothing was run on a feeder."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "appliance"
+  type: "pet-feeder"
+  notes: >-
+    A pet feeder from a company that is gone. Bluetooth puts it on Wi-Fi. Feeding went through the vendor
+    cloud, which is off. Nothing here feeds a pet. It may help someone who wants to point the feeder at
+    their own server.
+  safety_advisory:
+    severity: "caution"
+    summary: "Do not rely on this feeder."
+    detail: "The cloud is gone, so schedules may not run. A pet can go hungry."
+    acknowledge_required: false
+  identification:
+    service_uuids: ["5fb90001-1178-45f0-a8cb-fd25b4f8d9dc"]
+  discovery:
+    methods:
+    - type: "ble_scan"
+      ble:
+        service_uuids: ["5fb90001-1178-45f0-a8cb-fd25b4f8d9dc"]
+      verification: "reported"
+      notes: "The name is probably SF and the MAC address of the feeder. The app removes SF, spaces and dashes and compares the rest."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "ble_provisioning"
+      name: "Wi-Fi over Bluetooth"
+      verified: false
+      description: "Write the Wi-Fi details in parts, then watch the state."
+      ble:
+        pairing_required: false
+      steps:
+      - action: "Put the feeder in setup mode."
+        actor: "user"
+      - action: "Read the device ID. Turn on the state signal. Write the Wi-Fi record in parts of 20 bytes."
+        actor: "client"
+        expect: "STATUS_WIFI_FOUND, STATUS_WIFI_CONN and STATUS_WIFI_IP. STATUS_SUCCESS needs the vendor server."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not found in our sources."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device:
+      - "Wi-Fi name and password"
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The sources do not show whether the device asks for a bond."
+
+services:
+- uuid: "5fb90001-1178-45f0-a8cb-fd25b4f8d9dc"
+  name: "Feeder setup"
+  notes: "What these do was read from the app. The property lists are inferred."
+  characteristics:
+  - uuid: "5fb90002-1178-45f0-a8cb-fd25b4f8d9dc"
+    name: "Wi-Fi details"
+    properties: ["write"]
+    notes: "See payload_formats. Base64 is not encryption, so anyone in range can read the password."
+  - uuid: "5fb90003-1178-45f0-a8cb-fd25b4f8d9dc"
+    name: "Setup state"
+    properties: ["read", "notify"]
+    notes: >-
+      Plain UTF-8 text, not a number. See payload_formats.SetupState.
+  - uuid: "5fb90004-1178-45f0-a8cb-fd25b4f8d9dc"
+    name: "Device ID"
+    properties: ["read"]
+    notes: "UTF-8 text."
+
+payload_formats:
+  WifiRecord:
+    description: "The Wi-Fi record before it is cut into parts."
+    fields:
+    - {index: 0, length: 1, name: "start", type: "uint8", description: "02."}
+    - {index: 1, name: "body", type: "bytes", description: "Three Base64 texts with 1e between them."}
+    parse_rules:
+    - "The record ends with 04."
+    - "The texts are the Wi-Fi name, the password and a token from the vendor account."
+    - "Write it in parts of at most 20 bytes. Every part but the last has 19 bytes of the record and then the extra byte 17."
+    example: "02 61 47 39 74 5a 51 3d 3d 1e 63 47 46 7a 63 77 3d 3d 1e 64 47 39 72 04"
+  SetupState:
+    description: "Text sent by the setup state characteristic."
+    encoding: "utf-8"
+    values:
+      STATUS_WIFI_FOUND: "The network was found."
+      STATUS_WIFI_CONN: "Connected to the network."
+      STATUS_WIFI_IP: "Got an address."
+      STATUS_PN_CONN: "Connected to the vendor server."
+      STATUS_SUCCESS: "All done."
+      ERROR_WIFI_CREDS: "The record could not be read."
+      ERROR_WIFI_FOUND: "No such network."
+      ERROR_WIFI_CONN: "Could not join, most often a wrong password."
+      ERROR_WIFI_IP: "No address from the router."
+      ERROR_PN_CONN: "Could not reach the vendor server. Expected now."
+      ERROR_PN_VERIFY: "The server refused the token."
+
+protocol_details:
+  example_note: "The example holds the texts home, pass and tok."
+
+evidence:
+  artifacts:
+  - type: "android_app"
+    artifact: "io.petnet.petnet"
+    description: "UUIDs and the record layout."
+  open_questions:
+  - "Does the feeder check the certificate of the server?"
+
+remaining_unknowns:
+- "Whether the feeder keeps the Wi-Fi details when the vendor server does not answer."
+- "How the feeder talks to its server, and how to feed locally."

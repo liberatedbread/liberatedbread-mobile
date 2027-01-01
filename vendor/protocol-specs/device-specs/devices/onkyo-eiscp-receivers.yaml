@@ -1,0 +1,155 @@
+# Onkyo, Integra and Pioneer network receivers (eISCP) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - miracle2k/onkyo-eiscp (MIT)
+#   - Onkyo command list version 1.34, and the TX-NR6100, TX-NR686 and TX-RZ50 manuals
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "Onkyo, Integra and Pioneer network receivers (eISCP)"
+  aliases: ["eISCP", "ISCP", "Integra", "Pioneer AV receiver", "TX-NR", "TX-RZ"]
+  manufacturer: "Onkyo"
+  manufacturer_status: "active"
+  companion_apps:
+  - {name: "Onkyo Controller", package: "com.onkyo.jp.onkyocontroller", platform: "android", role: "primary"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "Many people use the cited client. We have not run it on a receiver."
+  protocol: "lan"
+  transport: "tcp"
+  category: "speaker"
+  type: "av-receiver"
+  notes: >-
+    Network receivers from Onkyo and Integra, and newer ones from Pioneer. They answer short text commands
+    on TCP port 60128 with no password. The receiver also sends a message when something changes.
+  identification:
+    lan_protocols: ["eiscp-udp"]
+    default_port: 60128
+  discovery:
+    methods:
+    - type: "udp_broadcast"
+      udp_broadcast:
+        port: 60128
+        broadcast_address: "255.255.255.255"
+        probe_hex: "49534350000000100000000a01000000217845434e5153544e0d"
+      verification: "reported"
+      notes: >-
+        The answer text is !1ECN, then model, port, region and hardware address with slashes between them.
+        Some receivers only answer !p in place of !x.
+    identity:
+      stable_keys: ["mac"]
+      display: "name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "device_ui"
+      name: "Network setup on the receiver"
+      verified: false
+      description: "Put the receiver on the network from its own menu or app. Turn on network standby\
+        \ to wake it from the network."
+      steps:
+      - action: "Connect the receiver to the network. Turn on network standby."
+        actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Puts all settings back to the defaults."
+      procedures:
+      - name: "CBL/SAT and power"
+        verified: false
+        basis: "The TX-NR6100, TX-NR686 and TX-RZ50 manuals."
+        applies_to: ["TX-NR6100", "TX-NR686", "TX-RZ50"]
+        power_state: "on"
+        indicator: "The display shows Clear. Leave the power cord in until it goes out."
+        steps:
+        - action: "On the receiver hold CBL/SAT (CBL on some models) and press ON/STANDBY."
+          actor: "user"
+    rejoin:
+      requires_factory_reset: false
+      notes: "Not recorded."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+      - "Wi-Fi details"
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "No login. Anyone on the network can control the receiver."
+
+cloud:
+  required: false
+  notes: "All control is on the local network."
+
+payload_formats:
+  EiscpPacket:
+    description: "One message in either direction."
+    fields:
+    - {index: 0, length: 4, name: "magic", type: "string", description: "ISCP."}
+    - {index: 4, length: 4, name: "header_size", type: "uint32", description: "Big-endian. 16."}
+    - {index: 8, length: 4, name: "data_size", type: "uint32", description: "Big-endian. Length of the\
+        \ text with its ending."}
+    - {index: 12, length: 1, name: "version", type: "uint8", description: "1."}
+    - {index: 13, length: 3, name: "reserved", type: "bytes", description: "Zero."}
+    - {index: 16, name: "text", type: "string", description: "!1, a three-letter command, its value and\
+        \ an ending."}
+    parse_rules:
+    - "The client ends the text with 0d. The receiver ends it with 1a, often with 0d 0a after it."
+    - "QSTN as the value asks for the present state. N/A as the answer means that it is not possible now."
+    example: "49 53 43 50 00 00 00 10 00 00 00 08 01 00 00 00 21 31 50 57 52 30 31 0d"
+
+protocol_details:
+  commands:
+    PWR: "Power. 00 standby, 01 on."
+    MVL: >-
+      Volume as two hex digits. UP, DOWN, UP1 and DOWN1 are steps. The top is 50, 80, 100 or 200 half
+      steps, by model.
+    AMT: "Mute. 00 off, 01 on, TG toggle."
+    SLI: >-
+      Input. 00 video 1 or DVR, 01 cable or satellite, 02 game, 03 aux, 04 aux 2 or game 2, 05 PC, 10 Blu-ray or DVD, 11 streaming
+      box, 12 TV, 22 phono, 23 CD, 24 FM, 25 AM, 2B network, 29 USB, 2E Bluetooth, 55 HDMI 5, 56 HDMI
+      6, 57 HDMI 7.
+    LMD: >-
+      Listening mode. 00 stereo, 01 direct, 0C all channel stereo, 11 pure audio, 80 Dolby Surround, 82
+      DTS Neural:X.
+    ZPW and ZVL: "Power and volume of zone 2. SLZ is its input."
+  examples:
+    power_on: "49 53 43 50 00 00 00 10 00 00 00 08 01 00 00 00 21 31 50 57 52 30 31 0d"
+    ask_volume: "49 53 43 50 00 00 00 10 00 00 00 0a 01 00 00 00 21 31 4d 56 4c 51 53 54 4e 0d"
+  warning: >-
+    The same volume number is louder on some models than on others. Ask for the present volume first and
+    move in small steps.
+
+evidence:
+  artifacts:
+  - type: "public_repository"
+    artifact: "miracle2k/onkyo-eiscp"
+    url: "https://github.com/miracle2k/onkyo-eiscp"
+    description: "Packet form and the command table of many models."
+  open_questions:
+  - "Which Pioneer models use this?"
+
+remaining_unknowns:
+- "The volume range of each model, which is not in the answer."
+
+helpful_urls:
+- title: "onkyo-eiscp"
+  url: "https://github.com/miracle2k/onkyo-eiscp"
+  kind: "implementation"
+  description: "Python client with a large command table."
+- title: "Home Assistant Onkyo"
+  url: "https://www.home-assistant.io/integrations/onkyo/"
+  kind: "implementation"
+  description: "Home Assistant integration."

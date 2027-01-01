@@ -1,0 +1,320 @@
+# WHOOP strap (4.0, 5.0 and MG) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - WHOOP for Android 5.469.0, static analysis.
+#   - ryanbr/noop at 2a1de760.
+#   - bWanShiTong/reverse-engineering-whoop-post at 305e35d9.
+
+device:
+  name: "WHOOP strap (4.0, 5.0 and MG)"
+  manufacturer: "WHOOP"
+  manufacturer_status: "active"
+  aliases: ["WHOOP 4.0", "WHOOP 5.0", "WHOOP MG"]
+  testing:
+    status: "untested"
+    notes: >-
+      From the vendor app and two open projects that used real straps. The checksums were recomputed
+      for published captures of a 4.0. Nothing was tried here.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "wearable"
+  type: "fitness-band"
+  companion_apps:
+    - {name: "WHOOP", package: "com.whoop.android", role: "primary", platform: "android", notes: "5.469.0\
+        \ was read."}
+  notes: >-
+    A screenless band that records heart rate, movement and skin temperature. The vendor app needs
+    a paid membership. Live heart rate comes out on the standard heart rate profile once broadcasting
+    is on. Everything else uses a private service with checksummed frames. The 4.0 and the later straps
+    have different service UUIDs and a different frame header.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - {url: "https://github.com/ryanbr/noop", title: "ryanbr/noop", covers: "Both generations, live\
+          \ data and history."}
+    notes: "WHOOP documents only its cloud API."
+  identification:
+    local_name_prefixes: ["WHOOP "]
+    service_uuids: ["61080001-8d6d-82b8-614a-1c8cb0f8dcc6", "fd4b0001-cce1-4033-93ce-002d5875f58a"]
+    notes: >-
+      The name usually ends in the serial number, so treat it as private. Serials that start with
+      5AG are a 5.0, with 5AM an MG.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["61080001-8d6d-82b8-614a-1c8cb0f8dcc6", "fd4b0001-cce1-4033-93ce-002d5875f58a"]}
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    confidence: "medium"
+    notes: "Live heart rate needs no pairing. Commands need a bond, and the strap keeps one bond only."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "ryanbr/noop and the WHOOP 5.0 manual."
+        description: "Free the strap from the vendor app, then bond."
+        ble: {pairing_required: true}
+        steps:
+          - {action: "Unpair the strap in the vendor app, or turn Bluetooth off on that phone.", actor: "user"}
+          - {action: "Tap the strap firmly and repeatedly until its light flashes blue. On a 5.0 or MG, sliding on the charger also starts pairing.", actor: "user"}
+          - {action: "Connect, and write get_battery with response to the command characteristic.\
+              \ That write starts the bond.", actor: "client"}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Pairing with a new phone\
+        \ replaces the old one."}
+    credentials: {stored_on_device: ["One Bluetooth bond", "Days of recorded data"], wifi_passphrase_protection: "not_applicable",
+      issued_to_client: []}
+    required: false
+    factory_reset: {applicable: "unknown", confidence: "low", effect: "Not recorded."}
+  pairing:
+    required: true
+    confidence: "medium"
+    bonding: "required"
+    exclusivity: {single_connection: "unknown", single_bond: true, recovery: "Unpair the strap in\
+        \ the app on the old phone, then tap it again to pair."}
+    enter_pairing_mode: {required: true, notes: "Tap the strap firmly and repeatedly until\
+        \ it flashes blue. The 5.0 manual slides the charger on instead and waits for a blue light."}
+    unpair: {supported: true, requires_factory_reset: false, notes: "In the vendor app."}
+    notes: >-
+      Without the bond, commands fail with an encryption error. The standard heart rate profile works
+      without it.
+    security_mode: "unknown"
+
+services:
+  - uuid: "61080001-8d6d-82b8-614a-1c8cb0f8dcc6"
+    name: "WHOOP 4.0"
+    characteristics:
+      - uuid: "61080002-8d6d-82b8-614a-1c8cb0f8dcc6"
+        name: "Commands"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        notes: >-
+          Whole frames, checksums included. Byte 5 is a counter the strap does not check, so these
+          fixed frames can be sent as they are.
+        commands:
+          heart_rate_broadcast_on: {description: "Share heart rate on the standard profile.", value: [
+              0xAA, 0x08, 0x00, 0xA8, 0x23, 0x08, 0x0E, 0x01, 0x6C, 0x93, 0x54, 0x74], verification: "reported"}
+          heart_rate_broadcast_off: {description: "Stop sharing heart rate.", value: [0xAA, 0x08,
+              0x00, 0xA8, 0x23, 0x07, 0x0E, 0x00, 0xC7, 0xE4, 0x0F, 0x08], verification: "reported"}
+          realtime_on: {description: "Send live heart rate frames once a second.", value: [0xAA, 0x08,
+              0x00, 0xA8, 0x23, 0x8C, 0x03, 0x01, 0x7D, 0x5E, 0xC6, 0x27], verification: "reported"}
+          realtime_off: {description: "Stop the live frames.", value: [0xAA, 0x08, 0x00, 0xA8, 0x23,
+              0x8D, 0x03, 0x00, 0xDC, 0x04, 0x03, 0x51], verification: "reported"}
+          start_history:
+            description: "Ask for the recorded data. Answer each batch as described in protocol_details."
+            value: [0xAA, 0x08, 0x00, 0xA8, 0x23, 0x46, 0x16, 0x00, 0x69, 0x9B, 0x4C, 0xFB]
+            verification: "reported"
+          erase_recordings:
+            description: "Erase the recorded data."
+            value: [0xAA, 0x10, 0x00, 0x57, 0x23, 0xCF, 0x19, 0xFE, 0xFE, 0xFE, 0xFE, 0xFE, 0xFE,
+              0xFE, 0xFE, 0x00, 0x2F, 0x87, 0x44, 0xF6]
+            advanced: true
+            advanced_reason: "Deletes everything the strap has not synced yet. It cannot be undone.\
+              \ Sync first."
+            verification: "reported"
+          reboot: {description: "Restart the strap.", value: [0xAA, 0x08, 0x00, 0xA8, 0x23, 0xD4,
+              0x1D, 0x00, 0x3C, 0x2E, 0x2F, 0xE6], verification: "reported"}
+      - {uuid: "61080003-8d6d-82b8-614a-1c8cb0f8dcc6", name: "Command answers", properties: ["notify"],
+        role: "notify"}
+      - {uuid: "61080004-8d6d-82b8-614a-1c8cb0f8dcc6", name: "Events", properties: ["notify"], role: "notify"}
+      - uuid: "61080005-8d6d-82b8-614a-1c8cb0f8dcc6"
+        name: "Data"
+        properties: ["notify"]
+        role: "stream"
+        notes: >-
+          Live frames, history and log text. Only live frames (type 28) are laid out here. A frame
+          can span several notifications.
+        format_match: {offset: 4, value: 0x28}
+        format:
+          - {offset: 0, length: 4, name: "frame_header", type: "bytes", role: "framing"}
+          - {offset: 4, length: 1, name: "packet_type", type: "uint8", role: "framing"}
+          - {offset: 6, length: 4, name: "time", type: "uint32", endianness: "little", role: "timestamp",
+            notes: "Seconds since 1970."}
+          - {offset: 12, length: 1, name: "heart_rate", type: "uint8", unit: "bpm"}
+          - {offset: 13, length: 1, name: "interval_count", type: "uint8", role: "framing"}
+          - offset: 14
+            length: 2
+            name: "beat_interval"
+            type: "uint16"
+            endianness: "little"
+            unit: "ms"
+            notes: "Only valid when interval_count is not 0. Probably milliseconds."
+      - {uuid: "61080007-8d6d-82b8-614a-1c8cb0f8dcc6", name: "Crash reports", properties: ["notify"]}
+  - uuid: "fd4b0001-cce1-4033-93ce-002d5875f58a"
+    name: "WHOOP 5.0 and MG"
+    notes: "Same roles, other frame header. See protocol_details.frame_5."
+    characteristics:
+      - {uuid: "fd4b0002-cce1-4033-93ce-002d5875f58a", name: "Commands", properties: ["write"], role: "command"}
+      - {uuid: "fd4b0003-cce1-4033-93ce-002d5875f58a", name: "Command answers", properties: ["notify"],
+        role: "notify"}
+      - {uuid: "fd4b0004-cce1-4033-93ce-002d5875f58a", name: "Events", properties: ["notify"], role: "notify"}
+      - {uuid: "fd4b0005-cce1-4033-93ce-002d5875f58a", name: "Data", properties: ["notify"], role: "stream"}
+      - {uuid: "fd4b0007-cce1-4033-93ce-002d5875f58a", name: "Crash reports", properties: ["notify"]}
+  - uuid: "0000180d-0000-1000-8000-00805f9b34fb"
+    name: "Heart rate"
+    characteristics:
+      - uuid: "00002a37-0000-1000-8000-00805f9b34fb"
+        name: "Heart rate measurement"
+        properties: ["notify"]
+        notes: "The standard layout. On a 4.0 it only works while broadcasting is on."
+
+entities:
+  - platform: "sensor"
+    name: "Heart Rate"
+    unit: "bpm"
+    state_characteristic: "61080005-8d6d-82b8-614a-1c8cb0f8dcc6"
+    state_mapping: {value: "heart_rate"}
+    notes: "WHOOP 4.0. Send realtime_on first."
+  - platform: "button"
+    name: "Broadcast Heart Rate"
+    command_characteristic: "61080002-8d6d-82b8-614a-1c8cb0f8dcc6"
+    commands: {press: "heart_rate_broadcast_on"}
+  - platform: "button"
+    name: "Stop Broadcasting"
+    command_characteristic: "61080002-8d6d-82b8-614a-1c8cb0f8dcc6"
+    commands: {press: "heart_rate_broadcast_off"}
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: >-
+    An open app reads the strap with no membership. Scores such as recovery and strain are computed
+    by WHOOP's server.
+
+protocol_details:
+  frame_4:
+    verification: "reported"
+    layout: >-
+      aa | length, 2 bytes little endian | CRC-8 of the two length bytes | packet type | counter |
+      command or event | data | CRC-32, 4 bytes little endian
+    length: "Counts from byte 4 to the end of the CRC-32. The whole frame is length + 4 bytes."
+    crc8: "Polynomial 07, start 00, over the two length bytes."
+    crc32: "The ordinary zlib CRC-32, over byte 4 up to the CRC-32."
+    disputed: >-
+      An earlier write-up calls the CRC-32 a special one with a final XOR of f43f44ac over the whole
+      frame. That only fits frames of one length. The ordinary CRC-32 from byte 4 fits every published
+      frame.
+  frame_5:
+    verification: "reported"
+    layout: >-
+      aa | revision 01 | length, 2 bytes little endian | destination | source | CRC-16/Modbus of bytes
+      0 to 5, 2 bytes little endian | packet type | counter | command | data | CRC-32
+    length: "The whole frame is length + 8 bytes."
+    notes: >-
+      The open project sends destination 00 and source 01 and fills the part from the packet type to the data with
+      zeros up to a multiple of 4. Subscribe first, then start with the hello frame. Its write also starts the bond.
+    hello: "aa0108000001e67123019101363e5c8d"
+    heart_rate: "The open project shares heart rate on a 5.0 by writing a stored setting with command 119, not with command 14."
+  packet_types:
+    "23": "command"
+    "24": "command answer"
+    "28": "live data"
+    "2b": "live raw data"
+    "2f": "history"
+    "30": "event"
+    "31": "metadata"
+    "32": "log text"
+  commands:
+    verification: "reported"
+    notes: "Byte 6, in decimal. From the app. Those with data need a layout that is mostly unknown."
+    table:
+      live_heart_rate: 3
+      standard_heart_rate: 14
+      abort_history: 20
+      send_history: 22
+      history_batch_answer: 23
+      erase: 25
+      battery: 26
+      reboot: 29
+      power_cycle: 32
+      data_range: 34
+      hello_4_0: 35
+      firmware_start: 36
+      enter_bootloader: 45
+      set_alarm: 66
+      get_alarm: 67
+      run_alarm: 68
+      disable_alarm: 69
+      name_4_0: 76
+      buzz: 79
+      raw_data_start: 81
+      raw_data_stop: 82
+      body_location: 84
+      battery_details: 98
+      select_wrist: 123
+      set_name: 140
+      get_name: 141
+      hello: 145
+      set_clock: 146
+      get_clock: 147
+  events:
+    verification: "reported"
+    table:
+      battery_level: 3
+      charging_on: 7
+      charging_off: 8
+      wrist_on: 9
+      wrist_off: 10
+      double_tap: 14
+      boot: 15
+      temperature: 17
+      bonded: 23
+      alarm_fired: 57
+  set_alarm: {verification: "reported", layout: "aa 10 00 57 23 | counter | 42 01 | time, seconds\
+      \ since 1970, 4 bytes little endian | 00 00 00 00 | CRC-32"}
+  history_batches:
+    verification: "reported"
+    notes: >-
+      The strap sends a metadata frame (type 31) after each burst. Answer with aa 10 00 57 23, counter,
+      17 01, the eight bytes at offsets 17 to 24 of that frame unchanged, CRC-32. Then the next
+      burst comes. An older write-up sends only the first four and then four zero bytes. On a 5.0 the eight
+      bytes are at 21 to 28. Once answered, the strap may delete the burst, so store it first.
+  other_services:
+    verification: "hypothesis"
+    notes: >-
+      The app has the same set of roles on three more bases: 11500001-6215-11ee-8c99-0242ac120002
+      (probably the wireless battery pack), 8a580001-2fe8-4796-9267-b87a2b0c8234 and 59830001-5955-419b-bb8d-c8262926af23.
+      Which products they belong to is not known.
+  disputed_uuids: >-
+    christianmeurer/whoop-reader gives every 4.0 role one number too low, starting from 61080000,
+    and another frame layout. The vendor app and two other projects agree on the numbers used here.
+  test_vectors:
+    notes: "Published captures of a 4.0."
+    frames: ["aa0800a823461600699b4cfb", "aa10005723d319fefefefefefefefe0023d1a852", "aa0800a8238c03017d5ec627",
+      "aa100057237042015011656600000000f226a8bd"]
+    live: {frame: "aa1800ff2802ad896566f0654201670600000000000001013ba00d4d", heart_rate: 66, beat_interval: 1639,
+      time: 1717930413}
+
+evidence:
+  artifacts:
+    - {type: "android_app", artifact: "com.whoop.android 5.469.0", description: "UUIDs and roles,\
+        \ both frame headers, command and event numbers."}
+    - type: "public_implementation"
+      artifact: "ryanbr/noop at 2a1de760"
+      url: "https://github.com/ryanbr/noop"
+      description: "Frames and bonding, used with real straps."
+    - type: "public_capture"
+      artifact: "bWanShiTong/reverse-engineering-whoop-post at 305e35d9"
+      url: "https://github.com/bWanShiTong/reverse-engineering-whoop-post"
+      description: "Captured frames of a 4.0."
+  open_questions: ["Fields inside the history records.", "Products behind the three other service\
+      \ bases."]
+
+helpful_urls:
+  - title: "WHOOP 5.0 manual"
+    url: >-
+      https://archive.org/download/manuals-plus-whoop-gen-5-user-manual-9060341c/whoop-gen-5-user-manual.pdf
+    kind: "manual"
+    description: "Manual of the WHOOP 5.0 and MG: charging, tapping, pairing."
+  - title: "noop"
+    url: "https://github.com/ryanbr/noop"
+    kind: "implementation"
+    description: "Open app that reads the strap without an account."
+  - title: "Reverse engineering WHOOP 4.0"
+    url: "https://github.com/bWanShiTong/reverse-engineering-whoop-post"
+    kind: "protocol_writeup"
+    description: "Captured frames of a 4.0."
+
+remaining_unknowns: ["Most fields of the history records.", "What the destination and source\
+    \ numbers in the 5.0 frame mean.", "Which products use the three other service bases."]

@@ -1,0 +1,152 @@
+# Ledlenser Connect headlamps and lights — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The maker's Ledlenser Connect Android app, mostly the JavaScript inside it (static analysis).
+#   - Ledlenser quick guides and FCC filings.
+# Nothing here was run on a device by this project.
+
+device:
+  name: "Ledlenser Connect Lights"
+  aliases: ["MH11", "ML6 Connect WL", "H7R Work", "H7R Signature", "H15R", "H15R Work", "H19R Core", "H19R Signature", "HF6R", "HF8R", "Ledlenser area light"]
+  manufacturer: "Ledlenser"
+  manufacturer_status: "active"
+  openness: {status: "undocumented", reverse_engineered: true}
+  testing: {status: untested, notes: "Read from the vendor app. No lamp was used."}
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "light"
+  type: "headlamp"
+  companion_apps:
+    - {name: "Ledlenser Connect", package: "com.triboot.ledlenserconnect", role: "primary", platform: "android"}
+  notes: "Headlamps, a camping lamp and work lights that take brightness, colour, blinking and timers over Bluetooth. On H7R and H15R models the radio is in the battery box."
+  safety_advisory: {severity: "caution", summary: "These lamps are very bright and get warm. Do not turn one to full while someone looks into it or while it is packed away."}
+  identification:
+    local_name_prefixes: ["MH_11", "LL_BATBOX"]
+    service_uuids: ["cc000001-2018-2d22-0019-4d8983b8aaaa"]
+    manufacturer_data: {company_id: 1620, notes: "0x0654. Product type, version and state follow. Some lamps use company number 21510 (0x5406), the same two bytes swapped. Types: 0 MH11, 9 H15R, 10 H19R Core, 12 H7R Work, 13 H15R Work, 14 H7R Signature, 15 H19R Signature, 16 ML6, 17 to 19 AIO3 Core, Work and Signature (HF6R and HF8R), 32 area light, 240 MH11 in its update loader."}
+    notes: "The name OAD LOADER is an MH11 waiting for firmware."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["cc000001-2018-2d22-0019-4d8983b8aaaa"]}
+        verification: "hypothesis"
+        notes: "Probably. The app goes by manufacturer data and name; whether the service is advertised was not seen."
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Taken from the sources named below. We have not done it."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "The vendor app."
+        description: "Switch the lamp on, connect and read."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Bluetooth only, as far as this spec goes. No network to rejoin."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "No password is in the app's protocol. Whether the lamp asks for a bond is not known."
+services:
+  - uuid: "cc000001-2018-2d22-0019-4d8983b8aaaa"
+    name: "Lamp"
+    characteristics:
+      - uuid: "cc020001-2018-2d22-0019-4d8983b8aaaa"
+        name: "To the lamp"
+        properties: ["write"]
+        role: "command"
+        framing: {description: "aa 00, operation (2 bytes, low byte first, plus 0x8000 to write), length of the data (2 bytes, low byte first), data. Double every aa byte after the first. Fill with zeros to a multiple of 20 and send in pieces of 20."}
+        commands:
+          read_battery: {description: "Read battery and firmware version.", value: [0xAA, 0x00, 0x64, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00], verification: "reported"}
+          read_light: {description: "Read the light state.", value: [0xAA, 0x00, 0xC8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00], verification: "reported"}
+          read_settings: {description: "Read the settings byte.", value: [0xAA, 0x00, 0xF6, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00], verification: "reported"}
+          white_mh11:
+            description: "White light at a brightness. MH11, 5 data bytes."
+            template: [0xAA, 0x00, 0xC8, 0x80, 0x05, 0x00, 0x01, 0x00, "{intensity}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            parameters: {intensity: {type: "uint8", min: 1, max: 100, unit: "%"}}
+            verification: "reported"
+          off_mh11: {description: "Light off. MH11.", value: [0xAA, 0x00, 0xC8, 0x80, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00], verification: "reported"}
+          white_batbox:
+            description: "White light at a brightness. Lamps with the Bluetooth battery box, 11 data bytes."
+            template: [0xAA, 0x00, 0xC8, 0x80, 0x0B, 0x00, 0x01, 0x00, "{intensity}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            parameters: {intensity: {type: "uint8", min: 1, max: 100, unit: "%"}}
+            verification: "reported"
+          off_batbox: {description: "Light off. Lamps with the battery box.", value: [0xAA, 0x00, 0xC8, 0x80, 0x0B, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00], verification: "reported"}
+          off_aio: {description: "Light off. AIO3 lamps and the area light, 14 data bytes.", value: [0xAA, 0x00, 0xC8, 0x80, 0x0E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00], verification: "reported"}
+      - uuid: "cc030001-2018-2d22-0019-4d8983b8aaaa"
+        name: "From the lamp"
+        properties: ["notify"]
+        role: "notify"
+        framing: {description: "Same frame. Join pieces and turn aa aa back into aa. An answer with no data confirms a write."}
+        format_match: {offset: 2, value: 100, notes: "The battery answer. Other operations have other layouts."}
+        format:
+          - {offset: 0, length: 2, name: "start", type: "bytes", role: "framing"}
+          - {offset: 2, length: 2, name: "operation", type: "uint16", role: "framing"}
+          - {offset: 4, length: 2, name: "data_length", type: "uint16", role: "framing"}
+          - {offset: 6, length: 1, name: "battery", type: "uint8", unit: "%"}
+          - {offset: 7, length: 1, name: "firmware", type: "uint8", notes: "Raw version number."}
+entities:
+  - {platform: "sensor", name: "Battery", unit: "%", device_class: "battery", state_characteristic: "cc030001-2018-2d22-0019-4d8983b8aaaa", state_mapping: {value: "battery"}, commands: {poll: "read_battery"}}
+protocol_details:
+  operations:
+    verification: "reported"
+    "100": "battery and firmware, read"
+    "200": "light"
+    "300": "timer"
+    "400": "profile"
+    "501": "factory reset: one byte 01. Do not send by accident"
+    "502": "settings"
+    "601": "look for remote controls"
+    "602": "pair a remote control"
+    "603": "remove a remote control"
+    "604": "remote controls found"
+    "605": "remote controls paired"
+    "700": "repeating timer"
+    "3855": "MH11: go to the update loader"
+  light:
+    verification: "reported"
+    write_order: "mode, white mode, intensity (1 to 100), energy saving level, colour, focus (flood to spot), red intensity, blink type, blink intensity, blink frequency, blink colour. MH11 takes only the first five."
+    aio_write_order: "The same up to blink type, then one byte left at 0, blink intensity, blink colour, flood, spot, middle."
+    read_order: "MH11: the same five in the same order as in a write. Others: mode, white mode, intensity, colour, energy saving level, focus, red intensity, blink type, blink frequency, blink intensity, blink colour, and on 14-byte lamps flood, spot, middle."
+    disputed: "On lamps other than the MH11 the write and read orders differ for some pairs of bytes. One of them may be a fault in the app. Read the light after a write to see."
+    mode: "0 off, 1 white, 2 colour, 3 blink, 4 automatic beam, 5 SOS, 6 red, 7 alpine distress signal"
+    white_mode: "0 constant current, 1 energy saving, 2 electric focus"
+    colour: "0 red, 1 green, 2 blue"
+    blink_type: "0 linear, 1 SOS, 2 strobe, 3 custom, 4 position, 5 pulse, 6 alpine distress signal"
+  timer:
+    verification: "reported"
+    layout: "10 bytes: alarm on, minutes from now to the alarm (2), sunrise length (2), switch-off on, minutes to switch-off (2), sunset length (2). Numbers are low byte first. The lamp has no clock: the app works out the minutes."
+  repeating_timer: {verification: "reported", layout: "byte 0 bits 0 and 1: timers 1 and 2 on. Then weekday bits, today's weekday, minute of the day now (2), on 1 (2), off 1 (2), on 2 (2), off 2 (2)."}
+  settings: {verification: "reported", layout: "one byte. Bit 0 transport lock, 1 memory, 2 emergency light, 3 accident sensor, 4 tap control."}
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["ti_oad"]
+      transport: "ble"
+      image: {signing: "unknown", source: "unknown"}
+      enter: {how: "unknown"}
+      recovery: {interrupted: "unknown"}
+      verification: "reported"
+local_access: {status: "native", internet_block_safe: true, summary: "Bluetooth only. No account."}
+evidence:
+  app_static_analysis: "Service, frame, operations and layouts from the JavaScript in Ledlenser Connect."
+  open_questions: ["The order of colour and energy saving level in the light message."]
+remaining_unknowns: ["The profile layout.", "What state the lamp puts in its advertisement."]
+helpful_urls:
+  - {title: "MH11 quick guide", url: "https://ledlenser.com/media/17/94/2b/1723170177/MH11_QUG_201801112.pdf", kind: "manual", description: "Quick guide for the MH11."}
+  - {title: "ML6 Connect WL quick guide", url: "https://ledlenser.com/media/cb/55/04/1724211982/ML6%20Connect%20WL%20QUG_V.01_20200615.pdf", kind: "manual", description: "Quick guide for the ML6 Connect WL."}

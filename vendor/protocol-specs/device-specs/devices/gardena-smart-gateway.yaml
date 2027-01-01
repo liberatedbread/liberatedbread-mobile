@@ -1,0 +1,318 @@
+# GARDENA smart Gateway — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - cloudless-garden/gardena-smart-local-api at f0ea6468
+#   - GARDENA gateway update images 10.10.0 and 10.14.1 (settings files and page texts only)
+
+device:
+  name: GARDENA smart Gateway
+  manufacturer: GARDENA (Husqvarna)
+  manufacturer_status: active
+  protocol: wifi
+  transport: websocket
+  category: hub
+  testing:
+    status: untested
+    notes: From the open library gardena-smart-local-api, which carries the copyright of GARDENA GmbH.
+      This project used no gateway.
+  notes: |
+    The gateway links GARDENA smart valves, sensors, pumps, plugs and mowers to your network. Newer firmware has a local WebSocket interface that works without the cloud. It is off until you turn it on in the gateway's own web page. Devices that only have Bluetooth are in gardena-bluetooth.
+  openness:
+    status: documented_api
+    reverse_engineered: true
+  type: garden-gateway
+  model: 19000, 19005
+  companion_apps:
+    - {name: GARDENA smart system, platform: android, role: primary, package: com.gardena.smartgarden,
+      notes: Version 5.0.1 was read.}
+  identification:
+    default_port: 8443
+    default_scheme: https
+    dhcp_hostnames: [gardena-]
+    notes: The host name is GARDENA- and the last six hex digits of the Ethernet address.
+  discovery:
+    "none": No announcement of the WebSocket is known. Use the host name GARDENA- plus six hex digits, or the
+      address from the router. The gateway also has a HomeKit service (_hap._tcp, port 8001), but many products
+      announce that type.
+  setup:
+    required: true
+    confidence: medium
+    notes: Port 8443 stays closed until you turn on "Local API" in the web page of the gateway. The switch and
+      the service are in firmware 10.14.1, and the service is also in 10.10.0. The first version is not known.
+    methods:
+      - type: cloud_account
+        name: GARDENA app
+        role: primary
+        description: Set the gateway up once in the app. Local control works next to it.
+        verified: false
+        issues_credentials:
+          gateway_password:
+            user_entered: true
+            notes: The first 8 characters of the ID printed on the back of the gateway.
+        cloud:
+          required: true
+          local_alternative: None known for the first setup. After it, local control needs no cloud.
+        steps:
+          - {action: 'Set the gateway up in the GARDENA app, and add the garden devices.', actor: user}
+          - {action: 'Open the web page of the gateway, sign in and turn on Local API.', actor: user, expect: Port
+              8443 opens.}
+          - {action: Read the ID on the back of the gateway. Its first 8 characters are the local password.,
+            actor: user}
+          - {action: Open a WebSocket to port 8443 with the user _ and that password., actor: client,
+            expect: The connection opens.}
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: Not known.
+      description: No reset steps were found.
+    rejoin:
+      requires_factory_reset: false
+      notes: Not checked. We expect that new Wi-Fi details can be given without a reset.
+    credentials:
+      wifi_passphrase_protection: unknown
+      stored_on_device: [Name and password of the home network]
+  pairing:
+    required: true
+    confidence: medium
+    security_mode: app_layer
+    bonding: "none"
+    notes: HTTP Basic login with the user _ (an underscore) and the first 8 characters of the ID on the
+      back of the gateway.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: unknown
+websocket:
+  connect:
+    port: 8443
+    scheme: wss
+    path: /
+    headers:
+      Authorization: Basic {basic_credentials}
+    tls:
+      self_signed: true
+      verification: trust_on_first_use
+  channels:
+    - name: main
+      default: true
+      encoding: text
+      frame_template: '{body}'
+      description: Each text frame is a JSON list of requests, replies or events.
+auth_schemes:
+  gateway_login:
+    type: http_basic
+    credential: gateway_password
+    username: "_"
+    password: '{gateway_password}'
+    description: The password is the first 8 characters of the ID printed on the back of the gateway.
+commands:
+  list_devices_gen1:
+    description: List the devices of the first generation with all their values.
+    channel: main
+    body: '[{"entity":{"path":"devices","service":"lemonbeatd"},"op":"read","request_id":"{request_id}"}]'
+    body_encoding: json
+    parameters:
+      request_id: {type: string, description: 'Any new text, for example a UUID. The answer repeats it.'}
+    verification: reported
+    auth: [gateway_login]
+  list_devices_gen2:
+    description: List the devices of the second generation with all their values.
+    channel: main
+    body: '[{"entity":{"path":"devices","service":"lwm2mserver"},"op":"read","request_id":"{request_id}"}]'
+    body_encoding: json
+    parameters:
+      request_id: {type: string, description: 'Any new text, for example a UUID. The answer repeats it.'}
+    verification: reported
+    auth: [gateway_login]
+  open_valve_gen1:
+    description: Open a valve for some time (first generation).
+    channel: main
+    body: '[{"entity":{"path":"lemonbeat/0/watering_timer_{valve}","service":"lemonbeatd","device":"{device_id}"},"op":"write","payload":{"vi":{seconds}},"request_id":"{request_id}"}]'
+    body_encoding: json
+    parameters:
+      device_id: {type: string, description: The 24-digit device id from the answer to list_devices.}
+      request_id: {type: string, description: 'Any new text, for example a UUID. The answer repeats it.'}
+      valve: {type: uint8, min: 1, max: 6, description: Valve number. Single-valve devices use 1.}
+      seconds: {type: uint32, min: 1, max: 36000, unit: s, description: How long. The top of the range
+          is our choice.}
+    advanced: true
+    advanced_reason: Water flows.
+    verification: reported
+    auth: [gateway_login]
+  close_valve_gen1:
+    description: Close a valve (first generation).
+    channel: main
+    body: '[{"entity":{"path":"lemonbeat/0/watering_timer_{valve}","service":"lemonbeatd","device":"{device_id}"},"op":"write","payload":{"vi":0},"request_id":"{request_id}"}]'
+    body_encoding: json
+    parameters:
+      device_id: {type: string, description: The 24-digit device id from the answer to list_devices.}
+      request_id: {type: string, description: 'Any new text, for example a UUID. The answer repeats it.'}
+      valve: {type: uint8, min: 1, max: 6, description: Valve number. Single-valve devices use 1.}
+    verification: reported
+    auth: [gateway_login]
+  open_valve_gen2:
+    description: Open a valve for some time (second generation).
+    channel: main
+    body: '[{"entity":{"path":"actuator/{valve}/start","service":"lwm2mserver","device":"{device_id}"},"op":"execute","payload":{"as":["0=''18'',1=''{seconds}''"]},"request_id":"{request_id}"}]'
+    body_encoding: json
+    parameters:
+      device_id: {type: string, description: The 24-digit device id from the answer to list_devices.}
+      request_id: {type: string, description: 'Any new text, for example a UUID. The answer repeats it.'}
+      valve: {type: uint8, min: 0, max: 5, description: 'Valve number, counted from 0.'}
+      seconds: {type: uint32, min: 1, max: 36000, unit: s, description: How long. The top of the range
+          is our choice.}
+    advanced: true
+    advanced_reason: Water flows.
+    verification: reported
+    notes: 18 names the source of the command.
+    auth: [gateway_login]
+  close_valve_gen2:
+    description: Close a valve (second generation).
+    channel: main
+    body: '[{"entity":{"path":"actuator/{valve}/stop","service":"lwm2mserver","device":"{device_id}"},"op":"execute","payload":{"as":["0=''18''"]},"request_id":"{request_id}"}]'
+    body_encoding: json
+    parameters:
+      device_id: {type: string, description: The 24-digit device id from the answer to list_devices.}
+      request_id: {type: string, description: 'Any new text, for example a UUID. The answer repeats it.'}
+      valve: {type: uint8, min: 0, max: 5, description: 'Valve number, counted from 0.'}
+    verification: reported
+    auth: [gateway_login]
+  close_all_valves_gen2:
+    description: Close every valve of a device (second generation).
+    channel: main
+    body: '[{"entity":{"path":"sg_common/0/stop_all_actuators","service":"lwm2mserver","device":"{device_id}"},"op":"execute","payload":{"as":["0=''18''"]},"request_id":"{request_id}"}]'
+    body_encoding: json
+    parameters:
+      device_id: {type: string, description: The 24-digit device id from the answer to list_devices.}
+      request_id: {type: string, description: 'Any new text, for example a UUID. The answer repeats it.'}
+    verification: reported
+    auth: [gateway_login]
+  power_on:
+    description: Turn the smart Power Adapter on for some time.
+    channel: main
+    body: '[{"entity":{"path":"lemonbeat/0/power_timer","service":"lemonbeatd","device":"{device_id}"},"op":"write","payload":{"vi":{seconds}},"request_id":"{request_id}"}]'
+    body_encoding: json
+    parameters:
+      device_id: {type: string, description: The 24-digit device id from the answer to list_devices.}
+      request_id: {type: string, description: 'Any new text, for example a UUID. The answer repeats it.'}
+      seconds: {type: uint32, min: 1, max: 36000, unit: s, description: How long. The top of the range
+          is our choice.}
+    verification: reported
+    auth: [gateway_login]
+  power_off:
+    description: Turn the smart Power Adapter off.
+    channel: main
+    body: '[{"entity":{"path":"lemonbeat/0/power_timer","service":"lemonbeatd","device":"{device_id}"},"op":"write","payload":{"vi":0},"request_id":"{request_id}"}]'
+    body_encoding: json
+    parameters:
+      device_id: {type: string, description: The 24-digit device id from the answer to list_devices.}
+      request_id: {type: string, description: 'Any new text, for example a UUID. The answer repeats it.'}
+    verification: reported
+    auth: [gateway_login]
+  mow_gen1:
+    description: Start mowing for some time (SILENO, first generation without LONA).
+    channel: main
+    body: '[{"entity":{"path":"lemonbeat/0/mower_timer","service":"lemonbeatd","device":"{device_id}"},"op":"write","payload":{"vi":{seconds}},"request_id":"{request_id}"}]'
+    body_encoding: json
+    parameters:
+      device_id: {type: string, description: The 24-digit device id from the answer to list_devices.}
+      request_id: {type: string, description: 'Any new text, for example a UUID. The answer repeats it.'}
+      seconds: {type: uint32, min: 1, max: 36000, unit: s, description: How long. The top of the range
+          is our choice.}
+    advanced: true
+    advanced_reason: The mower starts to drive and cut. Check the lawn first.
+    verification: reported
+    auth: [gateway_login]
+  park_gen1:
+    description: Park until further notice (first generation).
+    channel: main
+    body: '[{"entity":{"path":"lemonbeat/0/action_paused_until_1","service":"lemonbeatd","device":"{device_id}"},"op":"write","payload":{"vo":"+gcMHxYA"},"request_id":"{request_id}"}]'
+    body_encoding: json
+    parameters:
+      device_id: {type: string, description: The 24-digit device id from the answer to list_devices.}
+      request_id: {type: string, description: 'Any new text, for example a UUID. The answer repeats it.'}
+    verification: reported
+    notes: The value is the date 2042-12-31 22:00 as year (16 bits, low byte first), month, day, hour,
+      minute, in base64.
+    auth: [gateway_login]
+  mow_gen2:
+    description: Start mowing for some time (second generation).
+    channel: main
+    body: '[{"entity":{"path":"smart_system_mower_api/0/manual_start","service":"lwm2mserver","device":"{device_id}"},"op":"execute","payload":{"as":["0=''{seconds}''"]},"request_id":"{request_id}"}]'
+    body_encoding: json
+    parameters:
+      device_id: {type: string, description: The 24-digit device id from the answer to list_devices.}
+      request_id: {type: string, description: 'Any new text, for example a UUID. The answer repeats it.'}
+      seconds: {type: uint32, min: 1, max: 36000, unit: s, description: How long. The top of the range
+          is our choice.}
+    advanced: true
+    advanced_reason: The mower starts to drive and cut. Check the lawn first.
+    verification: reported
+    auth: [gateway_login]
+  park_gen2:
+    description: Park until further notice (second generation).
+    channel: main
+    body: '[{"entity":{"path":"smart_system_mower_api/0/park_until_further_notice","service":"lwm2mserver","device":"{device_id}"},"op":"execute","request_id":"{request_id}"}]'
+    body_encoding: json
+    parameters:
+      device_id: {type: string, description: The 24-digit device id from the answer to list_devices.}
+      request_id: {type: string, description: 'Any new text, for example a UUID. The answer repeats it.'}
+    verification: reported
+    auth: [gateway_login]
+  pause_gen2:
+    description: Stop the mower where it is (second generation).
+    channel: main
+    body: '[{"entity":{"path":"mower_app/0/pause","service":"lwm2mserver","device":"{device_id}"},"op":"execute","request_id":"{request_id}"}]'
+    body_encoding: json
+    parameters:
+      device_id: {type: string, description: The 24-digit device id from the answer to list_devices.}
+      request_id: {type: string, description: 'Any new text, for example a UUID. The answer repeats it.'}
+    verification: reported
+    auth: [gateway_login]
+protocol_details:
+  request: A JSON list. Each item has entity (path, service, device), op (read, write or execute), request_id,
+    and payload for a write.
+  reply: A JSON list. Each item repeats request_id and has success true or false. On an error, payload.vs
+    holds the text.
+  event: A JSON list with op update, overwrite or delete. payload maps each value name to a value and
+    ts, the time in seconds since 1970.
+  value_keys:
+    vb: true or false
+    vi: whole number
+    vf: number with decimals
+    vs: text
+    vo: bytes in base64
+    ai: list of numbers
+    as: 'list of texts, written as one text: 0=''a'',1=''b'''
+  services:
+    lemonbeatd: First generation
+    lwm2mserver: Second generation
+  useful_values:
+    lemonbeat/0/battery_level: Battery in percent, first generation
+    device/0/battery_level: Battery in percent, second generation
+    lemonbeat/0/watering_timer_1: Seconds of watering left. 0 is closed
+    lemonbeat/0/power_timer: Seconds of power left. 0 is off
+    lemonbeat/0/ambient_temperature, soil_temperature, soil_humidity, soil_moisture, light: smart Sensor
+      values
+    temperature/0/sensor_value: Temperature in Celsius, second-generation water controls
+    connection_status/0/online: true when the device answers
+  example_event: '[{"entity":{"device":"<device id>","path":"lemonbeat/0"},"op":"update","payload":{"battery_level":{"ts":1772008398,"vi":65}}}]'
+helpful_urls:
+  - title: cloudless-garden/gardena-smart-local-api
+    url: https://github.com/cloudless-garden/gardena-smart-local-api
+    kind: implementation
+    description: Python library with the message format and a list of values for each device.
+evidence:
+  artifacts:
+    - {type: reference_implementation, artifact: gardena-smart-local-api, revision: "f0ea6468aebbef76e0bef65fc9429e6b0770b7ce",
+      files: [gardena_smart_local_api/messages.py, gardena_smart_local_api/devices/irrigation.py, gardena_smart_local_api/devices/mowers.py,
+        gardena_smart_local_api/examples/app.py]}
+  open_questions:
+    - Which firmware was the first with the Local API switch?
+remaining_unknowns:
+  - The first firmware with the local interface.
+  - The unit of the light and soil values. The library gives them as they are.
+  - How to reset the gateway.

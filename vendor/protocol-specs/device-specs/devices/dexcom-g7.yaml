@@ -1,0 +1,103 @@
+# Dexcom G7 glucose sensor — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only):
+#   - Static read of the vendor app com.dexcom.g7 2.11.2 (XAPK SHA-256
+#     a366cf8d2625a2cf9c44592f4cf851f49f50e412cd9a4103479aa500aaa9f51d).
+#     No app code or names are reproduced.
+#   - Bluetooth SIG member UUID list (febc is assigned to Dexcom Inc)
+#   - Abbott FreeStyle Libre 2 and Libre 3 user manuals
+
+device:
+  name: "Dexcom G7 Continuous Glucose Monitor"
+  manufacturer: "Dexcom"
+  manufacturer_status: "active"
+  model: "G7"
+  protocol: "ble"
+  transport: "ble-gatt"
+  integration: "identify_only"
+  category: "health"
+  category_hierarchy: ["measurement", "health", "metabolic"]
+  type: "glucose-monitor"
+  testing:
+    status: untested
+    notes: "Read from the vendor app only. No sensor was used and no reading was decoded."
+  notes: >
+    A glucose sensor worn on the body. It sends a reading to the vendor's app
+    over an authenticated and encrypted Bluetooth link. This spec says how to
+    recognise it and names the parts of the protocol. It cannot read glucose,
+    and it has no byte layout, because none was recovered.
+
+    Abbott's FreeStyle Libre sensors are a different product. What is known of
+    them is in protocol_details.freestyle_libre.
+  openness: {status: "hostile", reverse_engineered: true, notes: "The link needs certificates. This spec does not describe a way round them."}
+  safety_advisory:
+    severity: "danger"
+    summary: "Never use this spec to decide on insulin, food or treatment."
+    detail: "A wrong or missing glucose value can kill. Use the maker's app or receiver. A second client may also take the connection away from the app and stop its alarms. Do not connect to a sensor that someone relies on."
+    acknowledge_required: true
+  companion_apps:
+    - {name: "Dexcom G7", package: "com.dexcom.g7", platform: "android", role: "primary"}
+  identification:
+    service_uuids: ["0000febc-0000-1000-8000-00805f9b34fb"]
+    notes: "febc belongs to Dexcom in the Bluetooth SIG list, so it can mean any Dexcom product. That the G7 advertises it is probable, not checked. The advertised name was not recovered."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["0000febc-0000-1000-8000-00805f9b34fb"]}
+        notes: "Hypothesis. Listen only. Do not connect to a worn sensor."
+    identity: {stable_keys: ["address"], display: "local_name", notes: "The address may change. Do not log what a worn sensor sends."}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Listening for the advertisement needs no setup. A glucose reading needs the vendor's app or receiver."
+    methods:
+      - type: "ble_direct"
+        description: "The vendor app pairs with the sensor using the code that comes with it. No other client can do this from this spec."
+        verified: false
+        ble: {pairing_required: true}
+        steps:
+          - {action: "Put on the sensor and pair it in the Dexcom app, as the guide says.", actor: "user"}
+    factory_reset: {effect: "Nothing to clear. The sensor is used once.", applicable: false, confidence: low, description: "The sensor is used once and thrown away."}
+    rejoin: {in_place_supported: false, requires_factory_reset: false, notes: "Not known for another client."}
+    credentials: {wifi_passphrase_protection: not_applicable, stored_on_device: ["Glucose history", "Bond with the phone"]}
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "required"
+    notes: "The app uses a password-based key exchange (EC-JPAKE), exchanges certificates, proves that it holds its key, and then bonds."
+    exclusivity: {single_connection: true, single_bond: false, recovery: "Use the vendor's app."}
+    enter_pairing_mode: {required: false}
+
+protocol_details:
+  verification: "reported"
+  gatt_roles: ["one service", "control: write and indicate", "authentication", "authentication data", "stored readings"]
+  gatt_note: "The app builds these UUIDs at run time, and they were not recovered. UUID lists from a plain text search of the app are library and sample IDs, not Bluetooth ones."
+  control_messages: {"0x09": "disconnect", "0x0d": "authentication state", "0x0f": "encryption state", "0x32": "calibration limits", "0x38": "encryption information", "0x4a": "version", "0x4e": "glucose reading", "0x51": "diagnostics", "0x52": "longer version", "0x59": "stored readings", "0xea": "Bluetooth control"}
+  never_send: {"0x28": "ends the sensor session. It cannot be started again.", "0x34": "calibration. It changes every later reading."}
+  reading: "A glucose reading has a value, a time, a trend, a prediction and a state. The offsets, the scale and the byte order are not known, so no unit is given."
+  freestyle_libre:
+    source: "Abbott user manuals"
+    libre_3: "Sends a reading over Bluetooth LE each minute. One sensor works with one device."
+    libre_2: "Started and scanned by NFC (13.56 MHz). Bluetooth carries the alarms."
+    unknown: "No UUID, name or layout was found."
+
+evidence:
+  artifacts:
+    - {type: "app_static_analysis", artifact: "com.dexcom.g7 2.11.2", sha256: "a366cf8d2625a2cf9c44592f4cf851f49f50e412cd9a4103479aa500aaa9f51d", description: "Vendor app, read for identification."}
+  open_questions:
+    - "Does the G7 advertise febc?"
+    - "What name does it advertise?"
+
+remaining_unknowns:
+  - "Advertised name and data."
+  - "GATT UUIDs."
+  - "The layout, unit and scale of a glucose reading."
+  - "Everything about the FreeStyle Libre radio protocol."
+
+helpful_urls:
+  - {title: "Dexcom G7 User Guide", url: "https://dexcompdf.s3.us-west-2.amazonaws.com/en-us/G7-CGM-Users-Guide.pdf", kind: "manual", description: "User guide for the Dexcom G7."}
+  - {title: "Dexcom G7 15 Day User Guide", url: "https://dexcompdf.s3.us-west-2.amazonaws.com/en-us/G7-15-CGM-Users-Guide.pdf", kind: "manual", description: "User guide for the Dexcom G7 15 Day."}

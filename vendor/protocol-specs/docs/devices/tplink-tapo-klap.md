@@ -154,6 +154,26 @@ Energy monitoring is **advertised only**. Method names such as
 not claim their per-model response fields or V/A/W/kWh scaling and exposes no
 meter entity.
 
+## Schedules and timers
+
+The P100, P105, P110, P110M and P115 keep their own rules. The methods go inside
+the encrypted session.
+
+| Method | Use |
+|--------|-----|
+| `get_schedule_rules` | Read rules, page by page with `start_index` |
+| `add_schedule_rule`, `edit_schedule_rule` | Write one rule |
+| `remove_schedule_rules` | Delete by id, or all |
+| `add_countdown_rule`, `get_countdown_rules`, `remove_countdown_rules` | The one-shot timer |
+
+Off at 23:30 every day is `s_min: 1410`, `week_day: 127`, `mode: "repeat"` and
+`desired_states: {"on": false}`. The days are bits, with Sunday as 1 and Saturday
+as 64. The spec lists every field.
+
+**How sure are we?** The vendor app and the open `tapo` library agree on the
+fields. Less sure: a P110 is reported to hold 32 rules and to ignore the date
+fields. Nobody has recorded whether rules still fire with the internet blocked.
+
 ## Setup, reset, and replacing a router
 
 Initial setup uses the Tapo app and a TP-Link ID. A reset plug may advertise

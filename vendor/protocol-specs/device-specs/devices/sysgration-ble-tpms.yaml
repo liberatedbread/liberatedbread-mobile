@@ -1,0 +1,204 @@
+# Sysgration Bluetooth tyre pressure sensors — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Multi Wheel BLE TPMS app for Android, static analysis: iBeacon frames.
+#   - ra6070/BLE-TPMS, VincentMasselis/TPMS-advanced and bkbilly/tpms_ble: valve cap frame.
+
+device:
+  name: "Sysgration Bluetooth tyre pressure sensors"
+  manufacturer: "Sysgration"
+  manufacturer_status: "active"
+  aliases: ["Multi Wheel BLE TPMS", "ZEEPIN TPMS", "TP630"]
+  testing:
+    status: "untested"
+    notes: "Written from the vendor's app and three open decoders. Not tried on a sensor by this project."
+  protocol: "ble"
+  type: "tire-pressure-sensor"
+  category: "sensor"
+  notes: "Tyre pressure sensors that broadcast their readings. There are two kinds of frame: an iBeacon with the\
+    \ reading packed into its numbers (Multi Wheel BLE TPMS app), and a longer one used by valve cap sensors sold\
+    \ as ZEEPIN, TP630 and others."
+  safety_advisory:
+    severity: "caution"
+    acknowledge_required: false
+    summary: "Tyre pressure readings help you notice a leak. They do not replace a gauge."
+    detail: "A sensor that goes silent looks the same as one out of range, so show how old each reading is. Check\
+      \ with a gauge before driving on a doubtful tyre."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The maker publishes no protocol."
+  identification:
+    service_uuids: ["0000fbb0-0000-1000-8000-00805f9b34fb"]
+    manufacturer_data:
+      company_id: 256
+      company_id_hex: "0x0100"
+      description: "The valve cap frame: 16 bytes, with ea ca at bytes 1 and 2. The other kind is an iBeacon,\
+        \ company 0x004C, and only its UUID tells it apart."
+    notes: "Low confidence on the service or the company number alone. AiCare sensors advertise the same fbb0\
+      \ number."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["0000fbb0-0000-1000-8000-00805f9b34fb"]
+          manufacturer_data:
+            company_id: 256
+            description: "Valve cap frame."
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 76
+            match: "prefix"
+            pattern: "0215b54adc0067f911d996690800200c9a"
+            description: "iBeacon. The last UUID byte, 66, 67 or 6a, picks the scale."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to set up. Scan and decode the manufacturer data. No connection."
+    methods:
+      - type: "ble_direct"
+        name: "Listen for broadcasts"
+        verified: false
+        basis: "The vendor's app and open decoders."
+        description: "Nothing to set up. Scan and decode the manufacturer data. No connection."
+        steps:
+          - action: "Screw the sensor onto the valve, or move the wheel, so it wakes up."
+            actor: "user"
+          - action: "Scan and decode the manufacturer data."
+            actor: "client"
+            expect: "A frame that passes the checks."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Nothing is stored. Scan again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "The readings are broadcast."
+
+services:
+  - uuid: "00001800-0000-1000-8000-00805f9b34fb"
+    name: "Generic Access (standard)"
+    notes: "Broadcast only."
+    characteristics:
+      - uuid: "00002a00-0000-1000-8000-00805f9b34fb"
+        name: "Device name"
+        properties: ["read"]
+
+payload_formats:
+  BeaconReading:
+    description: "The iBeacon major and minor numbers, 4 bytes after the UUID. The example is made up: 25 C and\
+      \ 230 kPa with scale 66."
+    fields:
+      - {"index": 0, "length": 2, "name": "sensor_id_low", "type": "uint16", "endianness": "big", "role": "identity",
+        description: "The rest of the five-character sensor ID."}
+      - {"index": 2, "length": 1, "name": "flags_and_temperature", "type": "uint8", "description": "Top bit: first\
+          \ digit of the sensor ID. The rest depends on the UUID."}
+      - {"index": 3, "length": 1, "name": "pressure", "type": "uint8", "scale": 2.5, "unit": "kPa", "device_class": "pressure"}
+    parse_rules:
+      - "UUID ends 66: temperature = low 7 bits - 40. 126 means a faulty temperature sensor, 127 a low battery."
+      - "UUID ends 67: temperature = low 6 bits x 2 - 40, and bit 6 adds 256 to the pressure number. 62 is a fault,\
+        \ 63 a low battery."
+      - "UUID ends 6a: temperature = low 6 bits x 3 - 40, and bit 6 adds 256 to the pressure number. 62 is a fault,\
+        \ 63 a low battery."
+      - "With a low battery the temperature is missing. Keep the last one."
+      - "Sensor ID = top bit as 0 or 1, then the major number as four hex digits."
+    example: "12 34 41 5c"
+  CapFrame:
+    description: "Manufacturer data after the company number, 16 bytes. The example is made up: wheel 1, 230 kPa,\
+      \ 21.5 C, 91 %."
+    fields:
+      - {"index": 0, "length": 1, "name": "wheel", "type": "uint8", "description": "80 front left, 81 front right,\
+          \ 82 rear left, 83 rear right."}
+      - {"index": 1, "length": 2, "name": "maker_mark", "type": "bytes", "role": "framing", "description": "ea ca."}
+      - {"index": 3, "length": 3, "name": "sensor_id", "type": "bytes", "role": "identity"}
+      - {"index": 6, "length": 4, "name": "pressure", "type": "int32", "endianness": "little", "scale": 0.001, "unit": "kPa",
+        device_class: "pressure"}
+      - {"index": 10, "length": 4, "name": "temperature", "type": "int32", "endianness": "little", "scale": 0.01,
+        unit: "C", "device_class": "temperature"}
+      - {"index": 14, "length": 1, "name": "battery", "type": "uint8", "unit": "%", "device_class": "battery"}
+      - {"index": 15, "length": 1, "name": "alarm", "type": "uint8", "description": "1 means no pressure."}
+    example: "80 ea ca 01 02 03 70 82 03 00 66 08 00 00 5b 00"
+
+entities:
+  - platform: "sensor"
+    name: "Tyre Pressure"
+    device_class: "pressure"
+    unit: "kPa"
+    notes: "BeaconReading or CapFrame pressure."
+  - platform: "sensor"
+    name: "Tyre Temperature"
+    device_class: "temperature"
+    unit: "C"
+    notes: "BeaconReading or CapFrame temperature."
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    notes: "CapFrame battery. Beacons only tell when it is low."
+  - platform: "binary_sensor"
+    name: "Pressure Alarm"
+    notes: "CapFrame alarm."
+
+protocol_details:
+  verification: "reported"
+  voice_dongle:
+    verification: "reported"
+    description: "The same app connects to a separate voice dongle: service 0000ed01-0000-1000-8000-00805f9b34fb,\
+      \ notify 0000fd01-0000-1000-8000-00805f9b34fb, write 0000fd02-0000-1000-8000-00805f9b34fb. Its messages are\
+      \ not mapped."
+
+remaining_unknowns:
+  - "Which product uses which iBeacon UUID. The larger scales are likely for trucks."
+  - "Whether the valve cap sensors are really made by Sysgration. One open project says so."
+  - "The voice dongle messages."
+
+helpful_urls:
+  - title: "TPMS Advanced, an open Android app"
+    url: "https://github.com/VincentMasselis/TPMS-advanced"
+    kind: "implementation"
+    description: "Decodes the valve cap frame."
+  - title: "BLE-TPMS, an ESP32 reader"
+    url: "https://github.com/ra6070/BLE-TPMS"
+    kind: "protocol_writeup"
+    description: "Explains the valve cap frame byte by byte."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Multi Wheel BLE TPMS for Android, com.sysgration.tpms.app"
+      sha256: "b759d86136f812d280ff7f9c0cc39829bcd0e15f9911eba369a203e9a61ee985"
+      description: "iBeacon UUIDs and the three scales."
+    - type: "static_analysis"
+      artifact: "iTPMS for Android, aicare.net.cn.itpms"
+      sha256: "ce05be6e931599d0fca4375c2b034dc40e166ef264a90898218ce5ccb6488b2a"
+      description: "Decodes the 66 beacon with the same numbers."
+    - type: "public_implementation"
+      artifact: "ra6070/BLE-TPMS, commit 67066cae96a988d34dccfe7693a6f1b42bb5ef33"
+      url: "https://github.com/ra6070/BLE-TPMS/tree/67066cae96a988d34dccfe7693a6f1b42bb5ef33"
+      description: "Valve cap frame."
+    - type: "public_implementation"
+      artifact: "VincentMasselis/TPMS-advanced, commit 64e5ecf16a9c94b4c5765a90e02b7025ac2d9492"
+      url: "https://github.com/VincentMasselis/TPMS-advanced/tree/64e5ecf16a9c94b4c5765a90e02b7025ac2d9492"
+      description: "Valve cap frame, wheel numbers and maker mark."

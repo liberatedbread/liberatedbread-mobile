@@ -1,0 +1,316 @@
+# Vitruvian V-Form and Trainer+ — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Vitruvian for Android 2.3.4, static analysis.
+#   - Project Phoenix at df49d338 and Cable at 04014862, both MIT.
+
+device:
+  name: "Vitruvian V-Form and Trainer+"
+  manufacturer: "Vitruvian"
+  manufacturer_status: "active"
+  aliases: ["V-Form Trainer", "Vitruvian Trainer+", "Vee"]
+  testing:
+    status: "untested"
+    notes: >-
+      The vendor app and two open apps agree on the sample layout. People use the open apps with real
+      trainers. Nothing was tried here.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "fitness"
+  type: "cable-strength-trainer"
+  companion_apps:
+    - {name: "Vitruvian", package: "com.vitruvian", role: "primary", platform: "android", notes: "2.3.4\
+        \ was read."}
+  notes: >-
+    A platform with two motor-driven cables that make resistance. It sends the position, speed and
+    force of each cable, and counts repetitions, over Bluetooth LE. Two open apps run it without an
+    account.
+  safety_advisory:
+    severity: "danger"
+    summary: >-
+      The motors pull on cables a person is holding. Keep the vendor's app or the power switch in
+      reach, and start with a low weight.
+    detail: >-
+      The commands that start a set were copied from open apps and were not tried here. A wrong program
+      frame can set a load far from the one you meant.
+    acknowledge_required: true
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - {url: "https://github.com/9thLevelSoftware/VitruvianProjectPhoenix", title: "Project Phoenix",
+        covers: "Cable data, repetitions, sets."}
+      - {url: "https://github.com/NielsNotsmurf/Cable-4-Vitruvian", title: "Cable", covers: "The same,\
+          \ with tests."}
+    notes: "Both open apps are MIT licensed."
+  identification:
+    local_name_prefixes: ["Vee_", "Vee"]
+    notes: >-
+      The service is the common Nordic serial one, so match the name as well. One open app also accepts
+      names that start with Vitruvian.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "prefix", value: "Vee_"}
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    confidence: "medium"
+    notes: "Connect and read. The trainer also joins Wi-Fi for updates; how that is set up was not\
+      \ worked out."
+    methods:
+      - type: "ble_direct"
+        description: "Connect over Bluetooth. No account is needed."
+        verified: false
+        basis: "Two open apps."
+        steps:
+          - {action: "Switch the trainer on and close the vendor's app.", actor: "user"}
+          - {action: "Connect, subscribe to the repetition characteristic and poll the sample characteristic.",
+            actor: "client"}
+    credentials: {wifi_passphrase_protection: "unknown", stored_on_device: ["Wi-Fi name and password,\
+          \ if set"], issued_to_client: []}
+    required: false
+    factory_reset: {applicable: "unknown", confidence: "low", effect: "Not recorded."}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Nothing to rejoin: there\
+        \ is no network setup."}
+  pairing:
+    enter_pairing_mode: {required: false}
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    notes: "The open apps connect without pairing."
+
+services:
+  - uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "Trainer"
+    notes: "The vendor's own characteristics are probably in this service. Look for them by UUID."
+    characteristics:
+      - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Commands"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        commands:
+          stop: {description: "Stop the set.", value: [0x05, 0x00, 0x00, 0x00], verification: "reported"}
+          stop_keep_reporting: {description: "Stop the set the way the vendor's app does. The trainer\
+              \ keeps sending data.", value: [0x50, 0x00], verification: "reported"}
+          reset:
+            description: "Reset the trainer. The open apps send this first, and again at the end of\
+              \ a workout."
+            value: [0x0A, 0x00, 0x00, 0x00]
+            verification: "reported"
+          start:
+            description: "Start the set that was loaded before."
+            value: [0x03, 0x00, 0x00, 0x00]
+            advanced: true
+            advanced_reason: "The motors take up the load at once. Be in position, and send stop to\
+              \ end it."
+            verification: "reported"
+      - uuid: "90e991a6-c548-44ed-969b-eb541014eae3"
+        name: "Sample"
+        properties: ["read"]
+        notes: "Poll it. It does not notify. Firmware that sends more than 18 bytes adds a danger level and an intensity, then force, speed and power averages. Check the length first."
+        format:
+          - offset: 0
+            length: 4
+            name: "ticks"
+            type: "uint32"
+            endianness: "little"
+            role: "timestamp"
+            notes: "A running count. Unit not known."
+          - {offset: 4, length: 2, name: "left_position", type: "int16", endianness: "little", scale: 0.1,
+            unit: "mm"}
+          - {offset: 6, length: 2, name: "left_velocity", type: "int16", endianness: "little", scale: 0.1,
+            notes: "Unit not known."}
+          - offset: 8
+            length: 2
+            name: "left_force"
+            type: "uint16"
+            endianness: "little"
+            scale: 0.01
+            notes: >-
+              Two sources disagree: one app calls this kilograms, the other percent. The vendor app
+              only accepts 0 to 100.
+          - {offset: 10, length: 2, name: "right_position", type: "int16", endianness: "little", scale: 0.1,
+            unit: "mm"}
+          - {offset: 12, length: 2, name: "right_velocity", type: "int16", endianness: "little", scale: 0.1,
+            notes: "Unit not known."}
+          - {offset: 14, length: 2, name: "right_force", type: "uint16", endianness: "little", scale: 0.01,
+            notes: "Same doubt as left_force."}
+          - {offset: 16, length: 2, name: "status", type: "uint16", endianness: "little", notes: "Bits,\
+              \ from the vendor app: 0001 top of the repetition ready, 0002 bottom ready, 0004 above your range,\
+              \ 0008 below your range, 0010 unloading, 0020 spotter active, 0040 load about to drop, 8000\
+              \ load dropped."}
+          - {offset: 18, length: 1, name: "danger", type: "uint8", notes: "Raw. Only on messages of 20 bytes\
+              \ or more."}
+          - {offset: 19, length: 1, name: "intensity", type: "uint8", notes: "Raw. Only on messages of 20 bytes\
+              \ or more."}
+          - {offset: 20, length: 2, name: "average_force", type: "uint16", endianness: "little", notes: "Raw.\
+              \ Only on messages of 26 bytes or more."}
+          - {offset: 22, length: 2, name: "average_velocity", type: "int16", endianness: "little", notes: "Raw.\
+              \ Only on messages of 26 bytes or more."}
+          - {offset: 24, length: 2, name: "average_power", type: "uint16", endianness: "little", notes: "Raw.\
+              \ Only on messages of 26 bytes or more."}
+      - uuid: "8308f2a6-0875-4a94-a86f-5c5c5e1b068a"
+        name: "Repetitions"
+        properties: ["notify"]
+        role: "notify"
+        notes: >-
+          24 bytes on current firmware. Older firmware sends 6 bytes: up count at 0 and down count
+          at 4, each 16 bits, little endian. Check the length first.
+        format:
+          - {offset: 0, length: 4, name: "up_count", type: "int32", endianness: "little"}
+          - {offset: 4, length: 4, name: "down_count", type: "int32", endianness: "little"}
+          - {offset: 8, length: 4, name: "range_top", type: "float32", endianness: "little"}
+          - {offset: 12, length: 4, name: "range_bottom", type: "float32", endianness: "little"}
+          - offset: 16
+            length: 2
+            name: "warmup_count"
+            type: "uint16"
+            endianness: "little"
+            notes: "Probably the repetitions used to learn your range of motion."
+          - {offset: 20, length: 2, name: "set_count", type: "uint16", endianness: "little"}
+      - {uuid: "bc4344e9-8d63-4c89-8263-951e2d74f744", name: "Left cable", properties: ["read", "notify"],
+        notes: "Layout not known."}
+      - {uuid: "92ef83d6-8916-4921-8172-a9919bc82566", name: "Right cable", properties: ["read", "notify"],
+        notes: "Layout not known."}
+      - {uuid: "67d0dae0-5bfc-4ea2-acc9-ac784dee7f29", name: "Mode", properties: ["notify"], notes: "4\
+          \ bytes. Meaning not known."}
+      - {uuid: "74e994ac-0e80-4c02-9cd0-76cb31d3959b", name: "Version", properties: ["read"], notes: "Variable\
+          \ length."}
+      - uuid: "a7d06ce0-2e84-485f-9c25-3d4ba6fe7319"
+        name: "Wi-Fi state"
+        properties: ["read"]
+        notes: "74 bytes. It may hold the network name, so treat it as private."
+      - {uuid: "383f7276-49af-4335-9072-f01b0f8acad6", name: "Update state", properties: ["read",
+          "notify"]}
+      - {uuid: "ef0e485a-8749-4314-b1be-01e57cd1712e", name: "Update request", properties: ["write"],
+        notes: "Starts an update. Leave it alone."}
+      - {uuid: "c7b73007-b245-4503-a1ed-9e4e97eb9802", name: "Heuristic data", properties: ["read",
+          "notify"], notes: "Layout not known."}
+      - uuid: "5fa538ec-d041-42f6-bbd6-c30d475387b7"
+        name: "Faults"
+        properties: ["read"]
+        notes: >-
+          At least 18 bytes, little endian. 0 to 3 is a count of seconds. 4 to 11 is four 16-bit
+          fault numbers, all zero when nothing is wrong. 12 on is six or eight temperature bytes.
+      - uuid: "36e6c2ee-21c7-404e-aa9b-f74ca4728ad4"
+        name: "Unknown"
+        properties: ["read"]
+        notes: "Probably to do with sign-in. Nobody has worked it out."
+
+entities:
+  - platform: "sensor"
+    name: "Left Cable Position"
+    unit: "mm"
+    state_characteristic: "90e991a6-c548-44ed-969b-eb541014eae3"
+    state_mapping: {value: "left_position"}
+  - platform: "sensor"
+    name: "Right Cable Position"
+    unit: "mm"
+    state_characteristic: "90e991a6-c548-44ed-969b-eb541014eae3"
+    state_mapping: {value: "right_position"}
+  - platform: "sensor"
+    name: "Repetitions Up"
+    state_characteristic: "8308f2a6-0875-4a94-a86f-5c5c5e1b068a"
+    state_mapping: {value: "up_count"}
+  - platform: "button"
+    name: "Stop"
+    key: "stop"
+    command_characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+    commands: {press: "stop"}
+
+local_access: {status: "native", internet_block_safe: true, summary: "Two open apps run it with no\
+    \ account."}
+
+protocol_details:
+  program_frame:
+    verification: "reported"
+    warning: "Sets the load. Copied from an open app and not tried here."
+    size: 96
+    numbers: "All little endian. f32 is a 32-bit float."
+    fields:
+      "00": "04"
+      "04": "repetitions plus warm-ups, or ff for no limit"
+      "05": "03"
+      "06": "03"
+      "08": "f32 5.0"
+      "0c": "f32 5.0"
+      "14": "fa"
+      "16": "fa"
+      "18": "c8"
+      "1a": "1e"
+      "1c": "f32 5.0"
+      "24": "fa"
+      "26": "fa"
+      "28": "c8"
+      "2a": "1e"
+      "2c": "fa"
+      "2e": "50"
+      "30-4f": "load profile"
+      "54": "f32 weight per cable in kg plus 10"
+      "58": "f32 weight per cable in kg"
+      "5c": "f32 kg added per repetition"
+    weight_note: "When weight is added per repetition, the first weight is sent lower by that step."
+    load_profile: >-
+      Four groups of two 16-bit numbers and a float. Plain weight training is 0, 20, 3.0, 75, 600,
+      50.0, -1300, -1200, 100.0, -260, -110, 0.0.
+  echo_frame:
+    verification: "reported"
+    size: 32
+    fields:
+      "00": "4e"
+      "04": "warm-ups"
+      "05": "repetitions, or ff"
+      "08": "u16 lowering load in percent"
+      "0a": "u16 50"
+      "0c": "f32 0.1"
+      "10": "f32 gain: 1.0, 1.25, 1.667 or 3.333"
+      "14": "f32 cap: 50, 40, 30 or 15"
+      "18": "f32 0"
+      "1c": "f32 -100"
+  light_frame:
+    verification: "reported"
+    size: 34
+    fields: {"00": "11", "0c": "f32 brightness, 0 to 1", "10-18": "three colours, red green blue",
+      "19-21": "the same three again"}
+    example: "110000000000000000000000cdcccc3e00a8dd00cffc5ddffc00a8dd00cffc5ddffc"
+  test_vectors:
+    notes: "Made by the open app's own tests, not captured from a trainer."
+    sample:
+      bytes: "7011010085ff0000f609d711000032000080"
+      ticks: 70000
+      left_position: -12.3
+      left_force: 25.5
+      right_position: 456.7
+      right_force: 0.5
+      status: 32768
+
+evidence:
+  artifacts:
+    - type: "android_app"
+      artifact: "com.vitruvian 2.3.4"
+      sha256: "17131b89c5cf09cf55044f16fe367cb2f0b77e310cbfcc9de7059f2b23bb768b"
+      description: "Sample layout and byte order, UUIDs."
+    - type: "public_implementation"
+      artifact: "Project Phoenix at df49d338"
+      url: "https://github.com/9thLevelSoftware/VitruvianProjectPhoenix"
+      description: "UUID roles and sample layout."
+    - type: "public_implementation"
+      artifact: "Cable at 04014862"
+      url: "https://github.com/NielsNotsmurf/Cable-4-Vitruvian"
+      description: "Commands, program frames, repetition layouts and test vectors."
+  open_questions: ["Is the force in kilograms or percent?", "The scale of the averages after byte 20."]
+
+helpful_urls:
+  - title: "Project Phoenix"
+    url: "https://github.com/9thLevelSoftware/VitruvianProjectPhoenix"
+    kind: "implementation"
+    description: "Open Android app for the trainer."
+  - {title: "Cable", url: "https://github.com/NielsNotsmurf/Cable-4-Vitruvian", kind: "implementation",
+    description: "Open Android and web app."}
+
+remaining_unknowns: ["Whether force is in kilograms or percent.", "The unit of velocity.", "The status\
+    \ bits.", "How Wi-Fi is set up."]

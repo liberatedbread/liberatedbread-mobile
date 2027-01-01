@@ -1,0 +1,193 @@
+# Eve Matter accessories (Energy, Door & Window, Motion, Weather, Thermostat…) — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: the Connectivity Standards Alliance Matter 1.x core and cluster specifications, the
+# Eve Matter device certificates (CSA), and community reverse-engineering of Eve's history/log
+# feature (the Matter successor to Eve's HomeKit "E863F..." characteristics). No hardware by
+# this project. Identify-only: control is the Matter standard (use a Matter controller); this
+# spec records the Eve manufacturer-specific cluster and the history record formats.
+
+device:
+  name: "Eve Matter accessory"
+  manufacturer: "Eve Systems"
+  manufacturer_status: "active"
+  aliases: ["Eve Energy (Matter)", "Eve Door & Window (Matter)", "Eve Motion (Matter)", "Eve Weather", "Eve Thermo (Matter)", "Eve Water Guard", "Elgato Eve"]
+  companion_apps:
+    - {name: "Eve for Matter", package: "com.evehome.Eve", role: "primary", platform: "ios", notes: "Eve's own app is iOS-first; on Matter the devices also work with any Matter controller."}
+  openness:
+    status: "documented_api"
+    reverse_engineered: true
+    notes: >
+      Core control is the open Matter standard. The history/log feature uses an Eve
+      manufacturer-specific cluster whose record layout is community-reverse-engineered, not
+      published by Eve.
+  testing:
+    status: untested
+    notes: >
+      Not run against hardware by this project. The Matter clusters are from the CSA spec; the
+      Eve manufacturer cluster (0x130AFC01) attribute ids and the history record formats are
+      from community RE and should be confirmed per model and firmware.
+  protocol: "wifi"
+  integration: "identify_only"
+  category: "other"
+  type: "matter-accessory-family"
+  notes: >
+    Eve's Matter line spans several device types (smart plug with metering, contact sensor,
+    motion sensor, weather/room sensor, radiator thermostat, water-leak sensor). They run on
+    Thread or Wi-Fi depending on model and are commissioned and controlled through the Matter
+    standard, so a home needs a Matter controller (and a Thread border router for the Thread
+    models). The protocol field says 'wifi' because the spec format has no 'Matter' or 'Thread'
+    value; the operational network is Thread or Wi-Fi per model.
+
+    This entry recognises the family and documents Eve's MANUFACTURER-SPECIFIC cluster
+    (vendor 0x130A, cluster 0x130AFC01) used for on-device history and configuration, plus the
+    record formats needed to read that history. Standard control (on/off, metering, sensor
+    reads) is plain Matter and is not re-documented here.
+
+  identification:
+    notes: >
+      Eve's Matter vendor id is 0x130A. On a commissioned device, read the Basic Information
+      cluster (0x0028) VendorID == 0x130A and ProductID against the PID table below. A device
+      waiting to be commissioned advertises Matter service data (service 0xfff6) with its VID/PID;
+      service 0xfff6 alone means 'some Matter device', so it is not offered as a lone matcher.
+
+  discovery:
+    none: >
+      A commissioned Eve device is found through the Matter fabric (operational discovery by the
+      controller), not by a vendor-specific scan. While waiting to be commissioned it advertises
+      Matter commissionable service data (0xfff6) carrying VID 0x130A and its PID; that is standard
+      Matter, handled by the controller, so no vendor matcher is given here.
+    identity:
+      stable_keys: ["node_id"]
+      display: "vendor_label"
+      notes: "Identify by the Matter operational Node ID on the fabric; the BLE address rotates and is not stable."
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      Commissioned with the Matter setup code (an 11-digit numeric code or the QR payload on the
+      device / in the app) by any Matter controller. Thread models need a Thread border router.
+    methods:
+      - type: "ble_provisioning"
+        name: "Matter commissioning"
+        role: "primary"
+        verified: false
+        description: "Standard Matter commissioning over BLE, then operation on Thread or Wi-Fi."
+        steps:
+          - action: "Scan the Matter QR / enter the setup code in a Matter controller."
+            actor: "user"
+          - action: "Controller commissions the device onto the fabric (and Thread network if applicable)."
+            actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "Removes the device from its Matter fabric and clears local configuration and stored history."
+      procedures:
+        - name: "Vendor reset gesture"
+          verified: false
+          basis: "Eve documents a per-model button/press reset; the exact gesture varies by device and was not confirmed here."
+          effect: "Removes the device from its Matter fabric and clears local config."
+          steps:
+            - action: "Follow the model's reset gesture in Eve's support docs (typically a press-and-hold that blinks the LED)."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Re-commission to a new fabric; multi-admin allows adding a second controller without reset."
+    credentials:
+      wifi_passphrase_protection: "device_encrypted"
+      stored_on_device: ["Matter fabric credentials", "Thread network key (Thread models)", "On-device history"]
+      issued_to_client: ["Matter operational certificate"]
+      notes: "Credentials are handled by the Matter commissioning flow; nothing Eve-specific."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: true
+      indicator: "Per-model LED while commissionable; a factory-fresh device is commissionable on first power-up."
+      notes: "Pairing is Matter commissioning (PASE with the setup code, then CASE); no Eve-specific pairing."
+    notes: "Security is the Matter standard (SPAKE2+ with the setup code). The Eve manufacturer cluster is read over the established operational (CASE) session."
+
+protocol_details:
+  matter:
+    verification: "reported"
+    vendor_id: "0x130A"
+    matter_version: "1.x"
+    network: "Thread or Wi-Fi (per model)"
+    endpoint: "Read the Descriptor cluster (0x001D); do not assume endpoint 1. Metering/sensor clusters sit on the functional endpoint."
+    standard_clusters:
+      summary: "Control and telemetry use standard Matter clusters; not re-documented here."
+      examples: ["0x0006 On/Off (Eve Energy)", "0x0B04 Electrical Measurement / 0x0090 Electrical Energy Measurement (metering)", "0x0045 Boolean State (contact/leak)", "0x0406 Occupancy Sensing (motion)", "0x0402 Temperature, 0x0405 Humidity, 0x0403 Pressure (Weather)", "0x0201 Thermostat (Thermo)", "0x002F Power Source (battery)"]
+  eve_manufacturer_cluster:
+    verification: "reported"
+    cluster_id: "0x130AFC01"
+    note: "Manufacturer-specific cluster under Eve's vendor id 0x130A. Used for on-device history/logging and some configuration, the Matter successor to Eve's HomeKit E863F... characteristics. Attribute ids and TLV layouts are community-reverse-engineered; confirm per model/firmware."
+    attributes:
+      summary: "Community-observed attribute roles. Exact ids vary; treat unconfirmed ones as reported, not certain."
+      roles: ["history time / Eve epoch reference", "history status (metadata: fields present, interval)", "history entries (the packed records)", "history request (set a start index/time to read from)", "configuration TLV (per-device settings)"]
+    history:
+      summary: "Eve stores periodic samples on the device and streams them back as packed records."
+      epoch: "Eve timestamps count seconds from 2001-01-01 00:00:00 UTC. Add 978307200 to convert to Unix epoch."
+      record_framing: >
+        Records are read in pages via the history-request attribute. Each record begins with a
+        sequence/index and a type/length, then the field values declared by the history-status
+        metadata (e.g. power in W, energy in Wh, contact open/closed, temperature). A record whose
+        type byte has the high bit set (>= 0x80) is a SPECIAL/metadata record (e.g. a gap or a
+        config marker), not a normal sample; mask 0x80 to distinguish.
+      caution: "Field order and scaling come from the metadata record, not a fixed layout; do not assume a fixed column set across models."
+      verification: "reported"
+  pid_table:
+    summary: "Eve Matter product ids seen in certificates/community lists. Treat as a guide; a device's true PID is in Basic Information (0x0028)."
+    entries:
+      "Eve Energy (Matter)": "plug with metering"
+      "Eve Door & Window (Matter)": "contact sensor"
+      "Eve Motion (Matter)": "motion sensor"
+      "Eve Weather": "temperature/humidity/pressure"
+      "Eve Thermo (Matter)": "radiator thermostat"
+      "Eve Water Guard": "leak sensor"
+    ambiguity: "At least one PID (community lists cite PID 125 / 0x7D) is reported against more than one product; do not rely on PID alone to name the model, cross-check the device type from the Descriptor."
+    verification: "hypothesis"
+  legacy_homekit:
+    summary: >
+      On HomeKit (pre-Matter Eve/Elgato devices), the same history/energy data was exposed through
+      Eve's custom characteristics in the E863F... UUID range. These UUIDs are NOT advertised by
+      the Eve app and are known only from community work. Matter devices use the 0x130AFC01 cluster
+      instead; the E863F... range is noted only for older HomeKit units.
+    verification: "hypothesis"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Matter is fully local; no Eve cloud is needed for control. The Eve app adds convenience but the fabric runs without it."
+  covers: ["Standard Matter control and telemetry", "On-device history (via the Eve cluster)"]
+  not_covered: ["Firmware update mechanism", "Exact per-model history field layouts"]
+  software:
+    - {name: "Matter controllers (chip-tool, Home Assistant Matter, Apple/Google/Amazon)", role: "controller", verification: "reported"}
+
+cloud:
+  required: false
+  vendor_service: "Eve has no required cloud for Matter control; remote access is via the Matter controller ecosystem (e.g. an Apple Home hub)."
+  failure_mode: "Local Matter control is unaffected by loss of internet."
+
+evidence:
+  artifacts:
+    - {type: "standard", artifact: "Matter core + cluster specifications (CSA)", description: "Standard clusters, commissioning, Descriptor-driven endpoint discovery."}
+    - {type: "certificate", artifact: "Eve Matter device certificates (CSA)", description: "Vendor id 0x130A and product ids."}
+    - {type: "reverse_engineering", artifact: "Community RE of the Eve history feature", description: "The 0x130AFC01 cluster roles, Eve epoch, and history record framing."}
+  open_questions: >
+    Exact attribute ids in 0x130AFC01 and their TLV schemas per model; the precise history record
+    column sets; whether PID 125 maps to one model or several; the firmware-update path.
+
+remaining_unknowns:
+  - "Exact attribute ids and TLV schemas of the Eve manufacturer cluster per model/firmware."
+  - "Per-model history field layouts and scaling."
+  - "Definitive PID-to-model mapping."
+
+helpful_urls:
+  - {title: "Matter specifications (CSA)", url: "https://csa-iot.org/developer-resource/specifications-download-request/", kind: "standard", description: "The Matter core and cluster library specifications."}

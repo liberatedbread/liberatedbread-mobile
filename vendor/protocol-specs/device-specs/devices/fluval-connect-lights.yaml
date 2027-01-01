@@ -1,0 +1,268 @@
+# Fluval lights (FluvalConnect app) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - FluvalConnect Android app
+#   - open client hass-fluval-connect at 2d691b51
+#   - open client fluval-plant-pro-4-homeassistant at 5a428946
+
+device:
+  name: Fluval aquarium light (FluvalConnect generation)
+  manufacturer: Fluval (Hagen)
+  manufacturer_status: active
+  protocol: ble
+  transport: ble-gatt
+  category: light
+  testing:
+    status: untested
+    notes: From the FluvalConnect app and two open clients, which their authors use with a Plant Pro 4.0
+      and a Roma & Shaker 2.0. This project used no light.
+  notes: |
+    Newer Fluval lights. They take plain CBOR messages over Bluetooth, with no scrambling and no pairing. Older lights use fluval-smart-lights.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: aquarium-light
+  variants:
+    - model: Plant Pro 4.0
+    - model: Roma & Shaker 2.0
+    - model: Wi-Fi models
+      notes: They use another service, listed last. Nobody has tested it.
+  companion_apps:
+    - {name: FluvalConnect, platform: android, role: primary}
+  identification:
+    local_name_prefixes: [PlantPro, Roma, Shaker]
+    notes: The service fff0 is used by many products. Go by the name, then check for fff0.
+  discovery:
+    methods:
+      - type: ble_scan
+        ble:
+          local_name: {match: prefix, value: PlantPro}
+        notes: Also names that start with Roma or Shaker.
+    identity:
+      stable_keys: [ble_address]
+      display: local_name
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: medium
+    notes: No account or login was seen on the Bluetooth side.
+    methods:
+      - type: ble_direct
+        name: Connect over Bluetooth
+        role: primary
+        description: Connect directly over Bluetooth.
+        verified: false
+        steps:
+          - {action: Close the vendor app on every phone nearby., actor: user}
+          - {action: Scan for the device and connect., actor: client}
+          - {action: Turn on notifications., actor: client}
+          - {action: Send read_all., actor: client, expect: Notifications that start with d2.}
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: Not known.
+      description: No reset steps were found.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Nothing ties the device to one phone as far as we know.
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+  pairing:
+    required: false
+    confidence: medium
+    security_mode: "none"
+    bonding: unknown
+    notes: The open clients connect without pairing. The light takes one connection at a time.
+    exclusivity:
+      single_connection: true
+      single_bond: unknown
+      recovery: Close the vendor app.
+    enter_pairing_mode:
+      required: unknown
+services:
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: Light control
+    characteristics:
+      - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
+        name: Status
+        properties: [notify]
+        notes: d2, then a CBOR map. Long answers arrive in pieces.
+        verification: reported
+      - uuid: "0000fff2-0000-1000-8000-00805f9b34fb"
+        name: Command
+        properties: [write, write_without_response]
+        role: command
+        notes: d1, then a CBOR map with only the keys you want to change.
+        verification: reported
+        commands:
+          "on":
+            description: Turn the light on.
+            value: [0xd1, 0xa1, 0x02, 0xf5]
+            verification: reported
+          "off":
+            description: Turn the light off.
+            value: [0xd1, 0xa1, 0x02, 0xf4]
+            verification: reported
+          mode_manual:
+            description: Manual mode.
+            value: [0xd1, 0xa1, 0x01, 0x00]
+            verification: reported
+          mode_auto:
+            description: Automatic mode.
+            value: [0xd1, 0xa1, 0x01, 0x01]
+            verification: reported
+          mode_pro:
+            description: Pro mode.
+            value: [0xd1, 0xa1, 0x01, 0x02]
+            verification: reported
+          read_all:
+            description: Ask for everything.
+            value: [0xd0, 0xff]
+            verification: reported
+          effect_off:
+            description: Stop the effect.
+            value: [0xd1, 0xa1, 0x0e, 0x00]
+            verification: reported
+          effect_1:
+            description: Start effect 1.
+            value: [0xd1, 0xa1, 0x0e, 0x01]
+            notes: 'The name depends on the model. Plant Pro: thunderstorm. Roma: storm.'
+            verification: reported
+          effect_2:
+            description: Start effect 2.
+            value: [0xd1, 0xa1, 0x0e, 0x02]
+            notes: 'The name depends on the model. Plant Pro: lightning. Roma: passing storm.'
+            verification: reported
+          effect_3:
+            description: Start effect 3.
+            value: [0xd1, 0xa1, 0x0e, 0x03]
+            notes: 'The name depends on the model. Plant Pro: sun and lightning. Roma: cloudy.'
+            verification: reported
+          effect_4:
+            description: Start effect 4.
+            value: [0xd1, 0xa1, 0x0e, 0x04]
+            notes: 'The name depends on the model. Plant Pro: colour cycle. Roma: moonlight.'
+            verification: reported
+          set_levels:
+            description: Set all five channels of a Plant Pro and stop any effect. Shows only in manual mode.
+            template: [0xd1, 0xa6, 0x03, 0x18, '{c1}', 0x04, 0x18, '{c2}', 0x05, 0x18, '{c3}', 0x06, 0x18,
+              '{c4}', 0x07, 0x18, '{c5}', 0x0e, 0x00]
+            parameters:
+              "c1": {type: uint8, min: 0, max: 100, unit: '%', description: Level of channel 1. Plant Pro red.}
+              "c2": {type: uint8, min: 0, max: 100, unit: '%', description: Level of channel 2. Plant Pro blue.}
+              "c3": {type: uint8, min: 0, max: 100, unit: '%', description: Level of channel 3. Plant Pro cool white.}
+              "c4": {type: uint8, min: 0, max: 100, unit: '%', description: Level of channel 4. Plant Pro warm white.}
+              "c5": {type: uint8, min: 0, max: 100, unit: '%', description: Level of channel 5. Plant Pro amber.}
+            notes: Probably. Roma and Shaker lights have four channels, and we do not know what they do with a
+              fifth. The open clients send numbers below 24 in one byte. Here every number has
+              the longer two-byte form, so that the length is fixed. A strict decoder in the light may
+              refuse that for small numbers.
+            verification: hypothesis
+          find:
+            description: Make the light flash so that you can find it.
+            value: [0xd1, 0xa1, 0x18, 0x34, 0x64, 0x66, 0x69, 0x6e, 0x64]
+            verification: reported
+          set_clock:
+            description: Set the clock.
+            template: [0xcd, '{year}', '{month}', '{day}', '{weekday}', '{hour}', '{minute}', '{second}']
+            parameters:
+              year: {type: uint8, min: 0, max: 99, description: Year minus 2000.}
+              month: {type: uint8, min: 1, max: 12}
+              day: {type: uint8, min: 1, max: 31}
+              weekday: {type: uint8, min: 1, max: 7, description: 1 is Monday.}
+              hour: {type: uint8, min: 0, max: 23}
+              minute: {type: uint8, min: 0, max: 59}
+              second: {type: uint8, min: 0, max: 59}
+            verification: reported
+      - uuid: "0000fff3-0000-1000-8000-00805f9b34fb"
+        name: Module data
+        properties: [notify, write]
+        notes: Holds data of the Bluetooth module. Not used for control.
+        verification: hypothesis
+      - uuid: "0000fff6-0000-1000-8000-00805f9b34fb"
+        name: Module text commands
+        properties: [write, notify]
+        notes: Probably a serial console of the Bluetooth module. Do not use it.
+        verification: hypothesis
+  - uuid: "facebd00-7261-6262-6974-696f74626c65"
+    name: 'Wi-Fi models: control'
+    characteristics:
+      - uuid: "facebd80-7261-6262-6974-696f74626c65"
+        name: Command and reply
+        properties: [write, notify]
+        notes: From the app only.
+        verification: hypothesis
+      - uuid: "facebd01-7261-6262-6974-696f74626c65"
+        name: Write
+        properties: [write]
+        notes: Probably used during set-up.
+        verification: hypothesis
+      - uuid: "facebd02-7261-6262-6974-696f74626c65"
+        name: Read
+        properties: [read]
+        notes: Probably used during set-up.
+        verification: hypothesis
+entities:
+  - platform: light
+    name: Light
+    commands:
+      turn_on: "on"
+      turn_off: "off"
+protocol_details:
+  cbor_keys:
+    "0": Probably the firmware version. One client says so; the other calls it a count of settings.
+    "1": 'Mode: 0 manual, 1 auto, 2 pro'
+    "2": Power, true or false
+    3 to 7: Channel levels, 0 to 100 %. Plant Pro red, blue, cool white, warm white, amber. Roma red, green,
+      blue, white, with no key 7
+    "8": 'Sunrise: hour, minute, ramp in minutes'
+    "9": 'Sunset: hour, minute, ramp in minutes'
+    "10": 'Sleep: hour, minute. ff ff means not used'
+    "11": Day levels
+    "12": Night levels
+    "13": 'Pro points: count (4 to 12), then hour, minute and levels for each (5 on Plant Pro, 4 on Roma)'
+    "14": Effect, 0 for none
+    "15": Timed effects, 6 bytes each
+    "51": Preview
+    "52": Find the light. The value is the text find
+  wifi_model_keys:
+    "99": Daylight saving
+    "101": Time zone
+    "102": Time in milliseconds
+    "103": Mode
+    "104": Probably power
+    "109": Probably weather
+    114 to 122: Schedules
+  product_numbers:
+    "564": Roma & Shaker 2.0 (seen with firmware 15)
+  advertisement: The app tells lights apart by fixed places in the raw advertisement, counted from 0. Bytes
+    17 and 18 are ff ff or ff 01, byte 20 is the version, and bytes 27 and 28 are the product number, high
+    byte first. Wi-Fi models have the version at 17 and the product number at 18 and 19.
+  test_vectors:
+    - {hex: "d1 a1 02 f5", meaning: "on"}
+    - {hex: "d1 a2 03 18 64 0e 00", meaning: 'channel 1 at 100 %, no effect'}
+    - {hex: "d1 a1 01 02", meaning: pro mode}
+helpful_urls:
+  - title: hass-fluval-connect
+    url: https://github.com/LordOfPolls/hass-fluval-connect
+    kind: implementation
+    description: Home Assistant client, used with a Roma & Shaker 2.0.
+  - title: fluval-plant-pro-4-homeassistant
+    url: https://github.com/cryystyy/fluval-plant-pro-4-homeassistant
+    kind: implementation
+    description: Home Assistant client, used with a Plant Pro 4.0.
+evidence:
+  artifacts:
+    - {type: app_static_analysis, artifact: FluvalConnect 1.0.15, description: 'The vendor''s Android
+        app, read for interoperability.'}
+    - {type: reference_implementation, artifact: hass-fluval-connect, revision: "2d691b51"}
+    - {type: reference_implementation, artifact: fluval-plant-pro-4-homeassistant, revision: "5a428946"}
+  open_questions:
+    - How does a Roma react to a fifth channel?
+remaining_unknowns:
+  - Everything about the Wi-Fi models beyond key names.
+  - The pumps, feeders, sockets and hubs that the same app controls.

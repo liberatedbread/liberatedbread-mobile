@@ -1,0 +1,424 @@
+# Cosmo Connected helmet and bike lights — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - Cosmo Connected Android app (static analysis)
+
+device:
+  name: "Cosmo Connected helmet and bike lights"
+  manufacturer: "Cosmo Connected"
+  manufacturer_status: "active"
+  aliases: ["Cosmo Moto", "Cosmo Bike", "Cosmo Ride", "Cosmo Vision"]
+  testing:
+    status: "untested"
+    notes: "Not tried by this project. Everything was read from the Android app."
+  companion_apps:
+    - name: "Cosmo Connected"
+      package: "com.cosmoconnected.cosmo.connected"
+      role: "primary"
+      platform: "android"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "light"
+  notes: "Brake and turn lights for helmets and bikes, with an optional remote on the handlebar. An app\
+    \ on the phone changes their settings."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No vendor protocol document was found."
+  identification:
+    manufacturer_data:
+      company_id: 48224
+      company_id_hex: "0xBC60"
+      additional_company_ids: [48217, 48225, 48226, 56058]
+      description: "48217 (0xBC59) Moto, 48224 (0xBC60) Bike, 48225 (0xBC61) remote, 48226 (0xBC62) Ride, 56058 (0xDAFA)\
+        \ Vision. They are not Cosmo's own."
+    notes: "The app finds lights by company number only. The services below are seen after connecting; whether they are\
+      \ advertised is not known."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          manufacturer_data: {company_id: 48217}
+        verification: "reported"
+        notes: "Cosmo Moto."
+      - type: "ble_scan"
+        ble:
+          manufacturer_data: {company_id: 48224, additional_company_ids: [48226, 56058]}
+        verification: "reported"
+        notes: "Cosmo Bike, Ride and Vision. The app also wants the first six bytes to match a mask, which it leaves at zero."
+      - type: "ble_scan"
+        ble:
+          manufacturer_data: {company_id: 48225}
+        verification: "reported"
+        notes: "The remote."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to set up."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        basis: "Cosmo Connected Android app (static analysis)"
+        description: "Turn the light on."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Turn the light on."
+            actor: "user"
+          - action: "Connect and read the battery."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably. Nothing in the sources says a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The sources do not say whether a bond is needed."
+
+services:
+  - uuid: "b1651550-9379-cf1b-b299-58593a6a721d"
+    name: "Moto light"
+    characteristics:
+      - uuid: "b1651234-9379-cf1b-b299-58593a6a721d"
+        name: "Command"
+        properties: ["write", "notify"]
+        role: "command"
+        format:
+          - offset: 0
+            length: 1
+            name: "state"
+            type: "uint8"
+            notes: "In notifications. 1 charging, 4 on, 5 watching, 6 hazard, 7 crash. See protocol_details.moto_states."
+        commands:
+          moto_position_on:
+            description: "Position light on."
+            value: [15]
+            encoding: "bytes"
+            verification: "reported"
+          moto_position_off:
+            description: "Position light off."
+            value: [16]
+            encoding: "bytes"
+            verification: "reported"
+          moto_hazard_on:
+            description: "Hazard light on."
+            value: [6]
+            encoding: "bytes"
+            verification: "reported"
+          moto_hazard_off:
+            description: "Hazard light off."
+            value: [4]
+            encoding: "bytes"
+            verification: "reported"
+          moto_brake_smooth:
+            description: "Brake light setting: smooth."
+            value: [22, 1]
+            encoding: "bytes"
+            verification: "reported"
+          moto_brake_normal:
+            description: "Brake light setting: normal."
+            value: [22, 2]
+            encoding: "bytes"
+            verification: "reported"
+          moto_brake_sport:
+            description: "Brake light setting: sport."
+            value: [22, 3]
+            encoding: "bytes"
+            verification: "reported"
+      - uuid: "b1654321-9379-cf1b-b299-58593a6a721d"
+        name: "Name"
+        properties: ["read", "write"]
+      - uuid: "b1651557-9379-cf1b-b299-58593a6a721d"
+        name: "Settings"
+        properties: ["read"]
+        format:
+          - offset: 13
+            length: 1
+            name: "brake_setting"
+            type: "uint8"
+            notes: "1 smooth, 2 normal, 3 sport. The app expects at least 21 bytes."
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Moto battery"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery level"
+        properties: ["read", "notify"]
+        format:
+          - offset: 0
+            length: 1
+            name: "battery_percent"
+            type: "uint8"
+            unit: "%"
+  - uuid: "b2651552-9379-cf1b-0061-74696b6f794b"
+    name: "Bike light reports"
+    characteristics:
+      - uuid: "b2651000-9379-cf1b-0061-74696b6f794b"
+        name: "Battery"
+        properties: ["read", "notify"]
+        role: "notify"
+        format:
+          - offset: 0
+            length: 1
+            name: "battery_percent"
+            type: "uint8"
+            unit: "%"
+      - uuid: "b2652000-9379-cf1b-0061-74696b6f794b"
+        name: "State"
+        properties: ["read", "notify"]
+        role: "notify"
+        format:
+          - offset: 0
+            length: 1
+            name: "machine_state"
+            type: "uint8"
+            notes: "2 is a crash. Other values are not known."
+          - offset: 1
+            length: 1
+            name: "brake"
+            type: "uint8"
+          - offset: 2
+            length: 1
+            name: "hazard"
+            type: "uint8"
+          - offset: 3
+            length: 1
+            name: "position_light"
+            type: "uint8"
+          - offset: 4
+            length: 1
+            name: "turn_signal"
+            type: "int8"
+      - uuid: "b2653000-9379-cf1b-0061-74696b6f794b"
+        name: "Settings"
+        properties: ["read", "notify"]
+        format:
+          - offset: 0
+            length: 1
+            name: "helmet_mode"
+            type: "bool"
+          - offset: 1
+            length: 1
+            name: "light_inverted"
+            type: "bool"
+          - offset: 4
+            length: 1
+            name: "brake_enabled"
+            type: "bool"
+          - offset: 5
+            length: 1
+            name: "brake_sensitivity"
+            type: "uint8"
+            unit: "%"
+          - offset: 7
+            length: 1
+            name: "auto_brightness"
+            type: "bool"
+          - offset: 8
+            length: 1
+            name: "brightness"
+            type: "uint8"
+            unit: "%"
+          - offset: 9
+            length: 1
+            name: "sleep_delay"
+            type: "uint8"
+            unit: "min"
+  - uuid: "b2651551-9379-cf1b-0061-74696b6f794b"
+    name: "Bike light commands"
+    characteristics:
+      - uuid: "b2650200-9379-cf1b-0061-74696b6f794b"
+        name: "Command"
+        properties: ["write"]
+        role: "command"
+        commands:
+          position_on:
+            description: "Position light on."
+            value: [21]
+            encoding: "bytes"
+            verification: "reported"
+          position_off:
+            description: "Position light off."
+            value: [22]
+            encoding: "bytes"
+            verification: "reported"
+          hazard_on:
+            description: "Hazard light on."
+            value: [19]
+            encoding: "bytes"
+            verification: "reported"
+          hazard_off:
+            description: "Hazard light off."
+            value: [20]
+            encoding: "bytes"
+            verification: "reported"
+          auto_brightness_on:
+            description: "Automatic brightness on."
+            value: [85, 1]
+            encoding: "bytes"
+            verification: "reported"
+          auto_brightness_off:
+            description: "Automatic brightness off."
+            value: [85, 0]
+            encoding: "bytes"
+            verification: "reported"
+          set_brightness:
+            description: "Brightness, 0 to 100 percent."
+            template: [0x56, "{percent}"]
+            parameters:
+              percent: {type: "uint8", min: 0, max: 100, unit: "%"}
+            verification: "reported"
+          set_brake_sensitivity:
+            description: "Brake sensitivity, 0 to 200 percent."
+            template: [0x53, "{percent}"]
+            parameters:
+              percent: {type: "uint8", min: 0, max: 200, unit: "%"}
+            verification: "reported"
+          set_sleep_delay:
+            description: "Minutes until the light sleeps."
+            template: [0x40, "{minutes}"]
+            parameters:
+              minutes: {type: "uint8", min: 0, max: 255, unit: "min", description: "The app also allows -1, which is sent as 255. Probably never."}
+            verification: "reported"
+          set_turn_signal_mode:
+            description: "How the turn signals look."
+            template: [0x39, "{mode}"]
+            parameters:
+              mode: {type: "uint8", min: 0, max: 4, description: "See protocol_details.turn_signal_modes."}
+            verification: "reported"
+          turn_left:
+            description: "Left turn signal."
+            value: [18]
+            encoding: "bytes"
+            verification: "reported"
+          turn_right:
+            description: "Right turn signal."
+            value: [17]
+            encoding: "bytes"
+            verification: "reported"
+          turn_off_signal:
+            description: "Turn signal off."
+            value: [16]
+            encoding: "bytes"
+            verification: "reported"
+          brake_on:
+            description: "Brake light on."
+            value: [82, 1]
+            encoding: "bytes"
+            verification: "reported"
+          brake_off:
+            description: "Brake light off."
+            value: [82, 0]
+            encoding: "bytes"
+            verification: "reported"
+            advanced: true
+            advanced_reason: "The light no longer shows braking."
+          stop_crash_alert:
+            description: "Stop the crash alert."
+            value: [32]
+            encoding: "bytes"
+            verification: "reported"
+          reset:
+            description: "Reset the light."
+            value: [253]
+            encoding: "bytes"
+            verification: "reported"
+            advanced: true
+            advanced_reason: "May clear its settings."
+      - uuid: "b2650100-9379-cf1b-0061-74696b6f794b"
+        name: "Name"
+        properties: ["write"]
+  - uuid: "b2651550-9379-cf1b-0061-74696b6f794b"
+    name: "Bike light information"
+    characteristics:
+      - uuid: "b2650020-9379-cf1b-0061-74696b6f794b"
+        name: "Firmware version"
+        properties: ["read"]
+      - uuid: "b2650010-9379-cf1b-0061-74696b6f794b"
+        name: "Hardware version"
+        properties: ["read"]
+      - uuid: "b2650001-9379-cf1b-0061-74696b6f794b"
+        name: "Firmware update mode"
+        properties: ["write"]
+        notes: "Recorded so clients leave it alone."
+  - uuid: "b3651552-9379-cf1b-0061-74696b6f794b"
+    name: "Remote reports"
+    characteristics:
+      - uuid: "b3651000-9379-cf1b-0061-74696b6f794b"
+        name: "Remote battery"
+        properties: ["read", "notify"]
+        format:
+          - offset: 0
+            length: 1
+            name: "battery_percent"
+            type: "uint8"
+            unit: "%"
+      - uuid: "b3652000-9379-cf1b-0061-74696b6f794b"
+        name: "Button"
+        properties: ["notify"]
+
+entities:
+  - platform: "switch"
+    name: "Position light"
+    command_characteristic: "b2650200-9379-cf1b-0061-74696b6f794b"
+    commands:
+      turn_on: "position_on"
+      turn_off: "position_off"
+    notes: "Bike, Ride and Vision."
+  - platform: "switch"
+    name: "Hazard light"
+    command_characteristic: "b2650200-9379-cf1b-0061-74696b6f794b"
+    commands:
+      turn_on: "hazard_on"
+      turn_off: "hazard_off"
+    notes: "Bike, Ride and Vision."
+  - platform: "sensor"
+    name: "Battery"
+    state_characteristic: "b2651000-9379-cf1b-0061-74696b6f794b"
+    state_mapping:
+      value: "battery_percent"
+    device_class: "battery"
+    unit: "%"
+
+protocol_details:
+  company_numbers:
+    '48217': "Moto"
+    '48224': "Bike"
+    '48225': "remote"
+    '48226': "Ride. Byte 6 of the data is below 0x30 for Ride, and 0x30 or more for Ride Lite"
+    '56058': "Vision"
+  moto_states: {0: "sleep", 1: "charging", 2: "advertising", 3: "starting", 4: "on", 5: "watching", 6: "hazard", 7: "crash", 8: "stop", 9: "update", 17: "turning off"}
+  turn_signal_modes:
+    '0': "default"
+    '1': "left only"
+    '2': "right only"
+    '3': "full left"
+    '4': "full right"
+
+remaining_unknowns: ["Meaning of the values in the State report, apart from a crash.", "Whether a bond is needed."]
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "com.cosmoconnected.cosmo.connected"
+      description: "Read from the Android app. No device was contacted."

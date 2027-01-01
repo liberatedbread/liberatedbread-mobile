@@ -1,0 +1,185 @@
+# GoPoint BT1 — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - GoPoint BT1 app for Android 1.01, static analysis (first look only).
+#   - GoPoint's 2014 brochure.
+#   - The Torque adapter wiki and the Harry's LapTimer compatibility page.
+
+device:
+  name: "GoPoint BT1 OBD-II Adapter"
+  manufacturer: "GoPoint Technology"
+  manufacturer_status: "unsupported"
+  integration: "identify_only"
+  aliases: ["GoPoint BT1", "GoPoint BT1A"]
+  testing:
+    status: untested
+    notes: "The transport is known. The protocol is not: nobody has published how to talk to it."
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  category: "vehicle"
+  type: "obd-adapter"
+  companion_apps:
+    - name: "BT1"
+      package: "com.gopoint.bt1"
+      role: "historical"
+      platform: "android"
+      notes: "1.01 was read. It is no longer on Google Play."
+    - name: "BT1"
+      package: "com.gopointtech.bt1"
+      role: "primary"
+      platform: "ios"
+      url: "https://apps.apple.com/us/app/bt1/id471892883"
+    - name: "GoPoint"
+      package: "com.gopointtech.gopoint"
+      role: "alternative"
+      platform: "ios"
+      url: "https://apps.apple.com/us/app/gopoint/id458001202"
+      notes: "Names the BT1 and the BT1A."
+  notes: >
+    A plug for a car's OBD-II socket, for cars sold in the USA from 1996 on. It is NOT
+    ELM327-compatible. Do not send it AT commands or plain OBD requests: it has its own
+    protocol, and nothing says what it does with bytes it does not expect.
+
+    Android and PCs use the Bluetooth serial port. iPhones use Apple's accessory (MFi)
+    route instead. Whether the BT1A speaks the same protocol is not known.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: false
+    notes: "GoPoint once offered an API to app makers. No copy was found."
+
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: >-
+      This plugs into a car's diagnostic bus. Do not experiment with it while driving.
+    detail: >-
+      Unknown bytes could clear fault codes or disturb the car's computers. Test only
+      with the car parked, or on a bench simulator.
+
+  identification:
+    notes: "No Bluetooth name, address prefix or other mark was found. The serial port UUID is shared by thousands of products, so it identifies nothing. Ask the user."
+
+  discovery:
+    none: "No name or other identifying mark is recorded, so a scan cannot tell a BT1 from another serial adapter. The user has to choose it from the paired devices."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Only pairing is known."
+    methods:
+      - type: "bt_classic_pairing"
+        verified: false
+        basis: "The app, the brochure and our research note."
+        description: "Plug it in and pair."
+        steps:
+          - action: "Plug the adapter into the car's OBD-II socket."
+            actor: "user"
+          - action: "Press the pairing button on the adapter and pair in the Bluetooth settings."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "The brochure says it connects to the last paired Apple device by itself."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["The Bluetooth bond"]
+      issued_to_client: []
+
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "required"
+    enter_pairing_mode:
+      required: true
+      procedures:
+        - name: "Pairing button"
+          verified: false
+          basis: "Our research note. How long to press is not recorded."
+          steps:
+            - action: "Press the pairing button on the adapter."
+              actor: "user"
+    notes: "No PIN is documented. Do not assume 0000 or 1234."
+
+  host_compatibility:
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "vendor_mfi"
+      verification: "reported"
+      basis: "The brochure says it is MFi certified, and iPhones use that route."
+
+bluetooth_classic:
+  profiles:
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      role: "control"
+      secure: false
+      verification: "reported"
+      notes: "From the Android app. Whether the app asks for encryption was not recorded."
+  serial:
+    profile_uuid: "00001101-0000-1000-8000-00805f9b34fb"
+    encoding: "binary"
+    correlation: "none"
+    framing:
+      checksum: "unknown"
+      notes: "Not known. That it is binary is a guess from the app having no AT commands."
+    verification: "hypothesis"
+  verification: "reported"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Bluetooth only. It never used a server."
+
+protocol_details:
+  application_protocol: "Not known. It is not ELM327."
+  car_buses: ["ISO 9141", "J1850 VPW", "J1850 PWM", "CAN 11-bit and 29-bit at 500, 250 and 125 kbit/s"]
+  hardware:
+    bluetooth: "2.1 + EDR"
+    supply: "8-18 V DC"
+    sleep_current: "Under 1 mA"
+    firmware: "Upgradeable, per the brochure. How is not known."
+  works_with: "Harry's LapTimer has its own support for it, so the protocol can be learned. Its code is not public."
+
+remaining_unknowns:
+  - "The whole protocol. A capture of a working app reading one value would be the place to start."
+  - "The Bluetooth name."
+  - "Whether the BT1A is the same inside."
+
+helpful_urls:
+  - title: "BT1 on the App Store"
+    url: "https://apps.apple.com/us/app/bt1/id471892883"
+    description: "GoPoint's app."
+  - title: "Torque: Bluetooth adapters"
+    url: "https://wiki.torque-bhp.com/view/Bluetooth_Adapters"
+    description: "Lists the BT1 as not ELM327."
+  - title: "Harry's LapTimer compatibility"
+    url: "http://legacy.gps-laptimer.de/Compatibility.html"
+    description: "Lists the BT1 and BT1A as supported."
+  - title: "GoPoint BT1 brochure"
+    url: "https://manuals.plus/m/c8aa35b40df9a958300516421970f0fb790b124efd6b885d9436a2de6e7f57dd.pdf"
+    kind: "manual"
+    description: "2014 brochure for the GoPoint BT1."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "BT1 for Android, com.gopoint.bt1 1.01 (7)"
+      sha256: "dbacd1ea45f0bd0ea63d3ed89d8732dbe04c990779f2e2c4e2cfddec1ce61821"
+      description: "Hash of the APK. The serial port UUID, and no AT commands."
+  open_questions:
+    - "No capture is available."

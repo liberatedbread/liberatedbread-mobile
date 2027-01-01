@@ -1,0 +1,406 @@
+# Yamaha AV receivers (YNCA) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: Yamaha's own 2011 YNCA document for the RX-A and RX-V receivers,
+# the open-source library mvdwetering/ynca, and our reading of the vendor's
+# AV Controller app for the XML interface. No unit was used.
+
+device:
+  name: "Yamaha AV receiver (YNCA)"
+  manufacturer: "Yamaha"
+  manufacturer_status: "active"
+  aliases:
+    - "RX-V receivers from 2010, such as RX-V473, RX-V475, RX-V671, RX-V867 and RX-V685"
+    - "RX-A (AVENTAGE) receivers from 2010, such as RX-A700, RX-A810 and RX-A3010"
+    - "HTR and TSR receivers, such as HTR-4065, HTR-8063 and TSR-700"
+    - "CX-A5000 / CX-A5100 / CX-A5200"
+    - "R-N500 / RX-S600D / RX-S601D / WXC-50"
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - url: "https://github.com/neutmute/swimbait/files/490848/Yamaha-YNCA-Receivers.pdf"
+        title: "Yamaha Network Command Alias (YNCA) for receivers, 2011"
+        covers: "The line format, timing, errors and every function of the 2010 and 2011 receivers."
+    notes: "Yamaha wrote the document for installers. The manuals do not say that a receiver has YNCA."
+  testing:
+    status: untested
+    notes: >
+      The line format and functions come from Yamaha's own document and agree
+      with a maintained open-source library that many owners use. This project
+      sent nothing to a receiver.
+  protocol: "wifi"
+  transport: "tcp"
+  category: "speaker"
+  companion_apps:
+    - {platform: "android", name: "AV Controller", package: "com.yamaha.av.avcontroller"}
+  notes: >
+    Plain text commands on TCP port 50000, or on the RS-232 port at 9600 baud,
+    8 data bits, no parity, 1 stop bit. A line is @SUBUNIT:FUNCTION=VALUE and
+    ends with CR LF. A question mark as the value reads. The receiver also
+    sends a line by itself when something changes.
+
+    Only one YNCA client can connect at a time. Leave at least 100 ms between
+    commands. The receiver closes a connection that is silent for about 40
+    seconds, so read the model name every 30 seconds.
+
+    In standby most functions answer @RESTRICTED. Network Standby must be on,
+    or the receiver is not on the network at all in standby.
+
+    The commands here carry the whole line with its CR LF. Receivers from
+    before 2010, such as the RX-V3900, use something else.
+  identification:
+    lan_protocols: ["yamaha-ynca"]
+    default_port: 50000
+    notes: "YNCA has no discovery. Find a Yamaha receiver with SSDP (MediaRenderer, manufacturer Yamaha Corporation), then open TCP 50000 and send @SYS:MODELNAME=?. A reply that starts with @SYS:MODELNAME= confirms it. This opens the one client slot, so close it again."
+  discovery:
+    none: "YNCA has no discovery of its own. Use the address from the user, or from the UPnP search in the notes of identification."
+    identity:
+      stable_keys: ["host"]
+      display: "model_name"
+      notes: "The protocol gives a model name but no serial number."
+    static_ip_required: true
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Put the receiver on the network and turn on Network Standby. There is no switch for YNCA itself."
+    methods:
+      - type: "wired"
+        name: "Ethernet"
+        role: "primary"
+        verified: false
+        description: "Plug in a network cable. The receiver takes an address by DHCP."
+        steps:
+          - {action: "Connect the receiver to the router and turn it on.", actor: "user"}
+          - {action: "Turn on Network Standby in the Setup menu.", actor: "user", notes: "Without it the receiver cannot be turned on over the network."}
+          - {action: "Open TCP 50000 and send the model name query.", actor: "client", request: {command: "get_model"}, expect: "A line @SYS:MODELNAME=<model>."}
+      - type: "wired"
+        name: "RS-232"
+        role: "alternative"
+        verified: false
+        description: "For models with an RS-232 port. 9600 baud, 8N1. Yamaha says a crossed cable is assumed."
+        steps:
+          - {action: "Connect the serial cable.", actor: "user"}
+          - {action: "Send each command twice if the receiver was idle for ten seconds in standby. The first one only wakes the port.", actor: "client"}
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "All settings go back to the defaults."
+      procedures:
+        - name: "ADVANCED SETUP menu"
+          verified: false
+          applies_to: ["RX-V685"]
+          basis: "Vendor manual for the RX-V685. Other models of the family have a menu with the same name."
+          steps:
+            - {action: "Put the receiver in standby. Hold STRAIGHT and press the power key.", actor: "user"}
+            - {action: "Choose INIT in the menu and confirm.", actor: "user"}
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Change the network in the Setup menu, or move the cable."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Network settings"]
+      issued_to_client: []
+      notes: "YNCA has no login."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    exclusivity: {single_connection: true, single_bond: false, recovery: "Close the other program that holds TCP 50000. A silent connection ends by itself after about 40 seconds."}
+    notes: "One YNCA client at a time. The vendor app uses the XML interface, so both can run. A receiver can also hold a MAC address filter."
+
+http_endpoints:
+  - {method: "POST", path: "/YamahaRemoteControl/ctrl", name: "xml_control", description: "The older XML interface on port 80, next to YNCA. Body and reply are text/xml. See protocol_details.xml_interface."}
+  - {method: "GET", path: "/YamahaRemoteControl/desc.xml", name: "xml_description", description: "Lists the XML commands of this model."}
+
+commands:
+  get_model:
+    description: "Read the model name. Also the keep-alive."
+    transport: "tcp-json"
+    body: "@SYS:MODELNAME=?\r\n"
+    returns:
+      - {name: "MODELNAME", type: "string", description: "Reply line @SYS:MODELNAME=<model>."}
+    notes: "Send every 30 seconds. After a long pause the first command can be lost, so send it twice."
+    verification: "reported"
+  get_version:
+    description: "Read the firmware version."
+    transport: "tcp-json"
+    body: "@SYS:VERSION=?\r\n"
+    returns:
+      - {name: "VERSION", type: "string", description: "Reply line @SYS:VERSION=<version>."}
+    notes: "There is no marker for the end of a bulk read. Send this after one: when its reply comes, the bulk read is done."
+    verification: "reported"
+  get_basic:
+    description: "Read the main state of the main zone in one go."
+    transport: "tcp-json"
+    body: "@MAIN:BASIC=?\r\n"
+    returns:
+      - {name: "lines", type: "string", description: "Several lines, such as PWR, VOL, MUTE, INP, SOUNDPRG and STRAIGHT."}
+    verification: "reported"
+  get_zone2_basic:
+    description: "Read the main state of zone 2 in one go."
+    transport: "tcp-json"
+    body: "@ZONE2:BASIC=?\r\n"
+    notes: "@RESTRICTED means the receiver has no zone 2."
+    verification: "reported"
+  get_input_names:
+    description: "Read the names of the inputs."
+    transport: "tcp-json"
+    body: "@SYS:INPNAME=?\r\n"
+    notes: "One line for each input. Some 2014 models answer @UNDEFINED."
+    verification: "reported"
+  get_scene_names:
+    description: "Read the names of the scenes."
+    transport: "tcp-json"
+    body: "@MAIN:SCENENAME=?\r\n"
+    notes: "Some 2014 models answer @UNDEFINED."
+    verification: "reported"
+  power_on:
+    description: "Turn the main zone on."
+    transport: "tcp-json"
+    body: "@MAIN:PWR=On\r\n"
+    notes: "From RS-232 standby, send it twice."
+    verification: "reported"
+  power_standby:
+    description: "Put the main zone in standby."
+    transport: "tcp-json"
+    body: "@MAIN:PWR=Standby\r\n"
+    verification: "reported"
+  get_power:
+    description: "Read the power state of the main zone."
+    transport: "tcp-json"
+    body: "@MAIN:PWR=?\r\n"
+    returns:
+      - {name: "PWR", type: "string", description: "On or Standby."}
+    verification: "reported"
+  system_power_standby:
+    description: "Put every zone in standby."
+    transport: "tcp-json"
+    body: "@SYS:PWR=Standby\r\n"
+    verification: "reported"
+  set_volume:
+    description: "Set the main zone volume in dB."
+    transport: "tcp-json"
+    body: "@MAIN:VOL={volume_db}\r\n"
+    parameters:
+      volume_db: {type: "string", required: true, description: "dB with one decimal, from -80.5 to 16.5 in steps of 0.5. Example: -40.0. The step must be right, or the receiver refuses."}
+    notes: "0.0 dB is already loud. The top of the range is lower if the owner set a maximum volume."
+    verification: "reported"
+  get_volume:
+    description: "Read the main zone volume."
+    transport: "tcp-json"
+    body: "@MAIN:VOL=?\r\n"
+    returns:
+      - {name: "VOL", type: "number", description: "dB with one decimal."}
+    verification: "reported"
+  volume_up:
+    description: "Main zone louder by 0.5 dB."
+    transport: "tcp-json"
+    body: "@MAIN:VOL=Up\r\n"
+    verification: "reported"
+  volume_down:
+    description: "Main zone quieter by 0.5 dB."
+    transport: "tcp-json"
+    body: "@MAIN:VOL=Down\r\n"
+    verification: "reported"
+  mute_on:
+    description: "Mute the main zone."
+    transport: "tcp-json"
+    body: "@MAIN:MUTE=On\r\n"
+    verification: "reported"
+  mute_off:
+    description: "Unmute the main zone."
+    transport: "tcp-json"
+    body: "@MAIN:MUTE=Off\r\n"
+    verification: "reported"
+  mute_attenuate:
+    description: "Turn the main zone down by 20 or 40 dB in place of a full mute."
+    transport: "tcp-json"
+    body: "@MAIN:MUTE={mode}\r\n"
+    parameters:
+      mode: {type: "string", required: true, enum: ["Att -20 dB", "Att -40 dB"]}
+    notes: "Not on every model."
+    verification: "reported"
+  set_input:
+    description: "Choose the input of the main zone."
+    transport: "tcp-json"
+    body: "@MAIN:INP={input}\r\n"
+    parameters:
+      input: {type: "string", required: true, enum: ["HDMI1", "HDMI2", "HDMI3", "HDMI4", "HDMI5", "HDMI6", "HDMI7", "AV1", "AV2", "AV3", "AV4", "AV5", "AV6", "AV7", "AUDIO", "AUDIO1", "AUDIO2", "AUDIO3", "AUDIO4", "AUDIO5", "COAXIAL1", "COAXIAL2", "OPTICAL1", "OPTICAL2", "LINE1", "LINE2", "LINE3", "CD", "TV", "V-AUX", "PHONO", "MULTI CH", "TUNER", "NET RADIO", "SERVER", "USB", "iPod", "iPod (USB)", "AirPlay", "Spotify", "Bluetooth", "Pandora", "Rhapsody", "Napster", "TIDAL", "Deezer", "UAW", "SIRIUS", "SIRIUS InternetRadio", "SiriusXM", "PC", "DOCK", "MusicCast Link", "Main Zone Sync"]}
+    notes: "A model has only some of these. Use the names exactly, with capitals and spaces. They are the fixed names, not the names the owner gave."
+    verification: "reported"
+  set_sound_program:
+    description: "Choose a sound program."
+    transport: "tcp-json"
+    body: "@MAIN:SOUNDPRG={program}\r\n"
+    parameters:
+      program: {type: "string", required: true, enum: ["Hall in Munich", "Hall in Vienna", "Hall in Amsterdam", "Church in Freiburg", "Church in Royaumont", "Church in Tokyo", "Hall in Frankfurt", "Hall in Stuttgart", "Hall in Munich A", "Hall in Munich B", "Hall in USA A", "Hall in USA B", "Chamber", "Arena", "Disco", "Pavilion", "Village Gate", "Enhanced", "Village Vanguard", "Warehouse Loft", "Cellar Club", "The Roxy Theatre", "The Bottom Line", "Sports", "Action Game", "Roleplaying Game", "Music Video", "Recital/Opera", "Standard", "Spectacle", "Sci-Fi", "Adventure", "Drama", "Mono Movie", "Surround Decoder", "2ch Stereo", "5ch Stereo", "7ch Stereo", "9ch Stereo", "11ch Stereo", "All-Ch Stereo"]}
+    notes: "A model has only some of these."
+    verification: "reported"
+  straight_on:
+    description: "Turn Straight on, so no sound program is used."
+    transport: "tcp-json"
+    body: "@MAIN:STRAIGHT=On\r\n"
+    verification: "reported"
+  straight_off:
+    description: "Turn Straight off."
+    transport: "tcp-json"
+    body: "@MAIN:STRAIGHT=Off\r\n"
+    verification: "reported"
+  enhancer_on:
+    description: "Turn the compressed music enhancer on."
+    transport: "tcp-json"
+    body: "@MAIN:ENHANCER=On\r\n"
+    verification: "reported"
+  enhancer_off:
+    description: "Turn the compressed music enhancer off."
+    transport: "tcp-json"
+    body: "@MAIN:ENHANCER=Off\r\n"
+    verification: "reported"
+  recall_scene:
+    description: "Recall a scene."
+    transport: "tcp-json"
+    body: "@MAIN:SCENE=Scene {num}\r\n"
+    parameters:
+      num: {type: "integer", required: true, min: 1, max: 12, description: "Small models have 4 scenes."}
+    notes: "The RX-V475 answers @RESTRICTED to this."
+    verification: "reported"
+  set_sleep:
+    description: "Set the sleep timer."
+    transport: "tcp-json"
+    body: "@MAIN:SLEEP={time}\r\n"
+    parameters:
+      time: {type: "string", required: true, enum: ["Off", "30 min", "60 min", "90 min", "120 min"]}
+    verification: "reported"
+  playback:
+    description: "Control playback of the current source."
+    transport: "tcp-json"
+    body: "@MAIN:PLAYBACK={action}\r\n"
+    parameters:
+      action: {type: "string", required: true, enum: ["Play", "Pause", "Stop", "Skip Fwd", "Skip Rev"]}
+    verification: "reported"
+  tune_fm:
+    description: "Tune the radio to an FM frequency."
+    transport: "tcp-json"
+    body: "@TUN:FMFREQ={mhz}\r\n"
+    parameters:
+      mhz: {type: "string", required: true, description: "MHz with two decimals, such as 100.10."}
+    verification: "reported"
+  tuner_preset:
+    description: "Tune to a saved station."
+    transport: "tcp-json"
+    body: "@TUN:PRESET={num}\r\n"
+    parameters:
+      num: {type: "integer", required: true, min: 1, max: 40}
+    verification: "reported"
+  zone2_on:
+    description: "Turn zone 2 on."
+    transport: "tcp-json"
+    body: "@ZONE2:PWR=On\r\n"
+    verification: "reported"
+  zone2_standby:
+    description: "Put zone 2 in standby."
+    transport: "tcp-json"
+    body: "@ZONE2:PWR=Standby\r\n"
+    verification: "reported"
+  send_remote_code:
+    description: "Act as if the remote sent this code."
+    transport: "tcp-json"
+    body: "@SYS:REMOTECODE={code}\r\n"
+    parameters:
+      code: {type: "string", required: true, min_length: 8, max_length: 8, description: "Eight hex digits."}
+    verification: "reported"
+  set_ynca_port:
+    description: "Change the TCP port. It applies after a power cycle."
+    transport: "tcp-json"
+    body: "@SYS:YNCAPORT={port}\r\n"
+    parameters:
+      port: {type: "integer", required: true, min: 50000, max: 65535}
+    advanced: true
+    advanced_reason: "Clients that expect port 50000 stop working."
+    verification: "reported"
+
+entities:
+  - platform: "switch"
+    name: "Power"
+    key: "power"
+    icon: "mdi:power"
+    commands: {turn_on: "power_on", turn_off: "power_standby"}
+  - platform: "switch"
+    name: "Mute"
+    key: "mute"
+    icon: "mdi:volume-off"
+    commands: {turn_on: "mute_on", turn_off: "mute_off"}
+  - platform: "button"
+    name: "Volume Up"
+    key: "volume_up"
+    icon: "mdi:volume-plus"
+    commands: {press: "volume_up"}
+  - platform: "button"
+    name: "Volume Down"
+    key: "volume_down"
+    icon: "mdi:volume-minus"
+    commands: {press: "volume_down"}
+  - platform: "switch"
+    name: "Straight"
+    icon: "mdi:arrow-right-bold"
+    commands: {turn_on: "straight_on", turn_off: "straight_off"}
+  - platform: "switch"
+    name: "Enhancer"
+    icon: "mdi:music-note-plus"
+    commands: {turn_on: "enhancer_on", turn_off: "enhancer_off"}
+  - platform: "switch"
+    name: "Zone 2"
+    icon: "mdi:speaker-multiple"
+    commands: {turn_on: "zone2_on", turn_off: "zone2_standby"}
+
+protocol_details:
+  line_format:
+    frame: "@SUBUNIT:FUNCTION=VALUE, then CR LF. Text is case sensitive."
+    read: "Use ? as the value. The reply is the same line with the value."
+    write: "The receiver answers only if the value changed, so no reply is not an error."
+    push: "Changes from the remote or the panel arrive as the same kind of line."
+    errors:
+      "@UNDEFINED": "The receiver does not know this command."
+      "@RESTRICTED": "The command is right, but not possible now or not on this model."
+    no_reply: "A write to a read-only function gives no answer."
+  timing:
+    minimum_gap_ms: 100
+    idle_disconnect_seconds: 40
+    keepalive: "@SYS:MODELNAME=? every 30 seconds"
+    clients: 1
+  subunits:
+    SYS: "The whole receiver: MODELNAME, VERSION, PWR, INPNAME, REMOTECODE, YNCAPORT, PARTY."
+    "MAIN, ZONE2, ZONE3, ZONE4": "Zones: PWR, VOL, MUTE, INP, SOUNDPRG, STRAIGHT, ENHANCER, SCENE, SLEEP, PLAYBACK, BASIC, ZONENAME. Zones after MAIN have fewer."
+    TUN: "Radio: BAND, AMFREQ (kHz), FMFREQ (MHz), PRESET, SEARCHMODE, RDSINFO."
+    "NETRADIO, SERVER, USB, SPOTIFY, AIRPLAY, PANDORA and others": "Sources: AVAIL, PLAYBACKINFO, ARTIST, ALBUM, SONG, STATION, REPEAT, SHUFFLE. @<SUBUNIT>:AVAIL=? tells if the source is there."
+  wake_on_lan:
+    note: "The vendor app sends a normal magic packet to UDP port 9, three times to the wired and three times to the wireless MAC address. It reads both from the UPnP description (yamaha:X_macAddressWired and X_macAddressWireless). Which models wake is not known. Network Standby is the sure way."
+    verification: "reported"
+  xml_interface:
+    note: "The older Yamaha Network Control (YNC). The vendor app uses it, and it can run next to YNCA. HTTP POST, port 80."
+    request: "POST /YamahaRemoteControl/ctrl with Content-Type text/xml"
+    read_body: '<YAMAHA_AV cmd="GET"><Main_Zone><Basic_Status>GetParam</Basic_Status></Main_Zone></YAMAHA_AV>'
+    write: 'The same with cmd="PUT" and a value in place of GetParam.'
+    reply: 'The root has RC="0" on success.'
+    description_file: "/YamahaRemoteControl/desc.xml lists the commands of the model."
+    verification: "reported"
+
+evidence:
+  confirmed: []
+  reported:
+    - "Line format, port, serial settings, timing and errors: Yamaha's YNCA document."
+    - "One client, lost first command, quiet writes, model list and quirks: mvdwetering/ynca."
+  open_questions:
+    - "Yamaha's document covers 2010 and 2011 models. Newer models are known only from owner reports."
+    - "Which models have scenes, attenuated mute and wake on LAN?"
+
+helpful_urls:
+  - {title: "Yamaha YNCA document for receivers", url: "https://github.com/neutmute/swimbait/files/490848/Yamaha-YNCA-Receivers.pdf", kind: "standard", description: "Yamaha's own document for the 2010 and 2011 receivers."}
+  - {title: "ynca", url: "https://github.com/mvdwetering/ynca", kind: "implementation", description: "Python library with a list of receivers that work."}
+  - {title: "yamaha_ynca", url: "https://github.com/mvdwetering/yamaha_ynca", kind: "implementation", description: "Home Assistant integration on that library."}
+  - {title: "RX-V685 owner's manual", url: "https://usa.yamaha.com/files/download/other_assets/3/1161703/web_AV17-0164_RX-V685_om_UCRABGLFH_En_D0.pdf", kind: "manual", description: "RX-V685 only. Has the Network Standby setting and the ADVANCED SETUP menu."}

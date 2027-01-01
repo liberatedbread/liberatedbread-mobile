@@ -1,0 +1,268 @@
+# ZWO Seestar smart telescopes — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - smart-underworld/seestar_alp at 14236814.
+#   - Seestar for Android, static analysis.
+#   - Seestar S50 user manual.
+
+device:
+  name: "ZWO Seestar smart telescopes"
+  manufacturer: "ZWO"
+  manufacturer_status: "active"
+  aliases: ["Seestar S50", "Seestar S30", "Seestar S30 Pro", "Seestar S50 Pro"]
+  testing:
+    status: "untested"
+    notes: >-
+      An open client uses these commands on real telescopes. The Bluetooth part was only read in the
+      vendor app. Nothing was tried here.
+  protocol: "wifi"
+  transport: "tcp"
+  category: "camera"
+  type: "smart-telescope"
+  companion_apps:
+    - {name: "Seestar", package: "com.zwo.seestar", role: "primary", platform: "android"}
+  notes: >-
+    A telescope with a built-in camera and motor mount. It runs its own hotspot or joins your Wi-Fi.
+    Control is JSON over a plain TCP socket. Since firmware 7.18 the telescope ignores commands from
+    a client that has not signed a challenge, and since 10.03 it wants commands encrypted. ZWO's ASIAIR
+    controllers are related but use other commands and are not covered here.
+  safety_advisory: {severity: "warning", summary: "Never point it at the sun without the maker's sun\
+      \ filter. Keep the tube clear while it moves."}
+  openness:
+    status: "hostile"
+    reverse_engineered: true
+    upstream_docs:
+      - {url: "https://github.com/smart-underworld/seestar_alp", title: "seestar_alp", covers: "Commands,\
+          \ events, signing and encryption."}
+    notes: >-
+      The maker added signing and then encryption in firmware updates. The signing key sits in the
+      vendor's app; the open client lets you supply it yourself.
+  identification:
+    lan_protocols: ["seestar-udp"]
+    default_port: 4700
+    ssid_prefix: "S50_"
+    service_uuids: ["850e1701-6ecf-49f1-a13f-f5c2d9174f9f"]
+    notes: >-
+      The hotspot is named S50_xxxxxx, S30_xxxxxx, S30 Pro_xxxxxx or S50 Pro_xxxxxx, by model. The Bluetooth service
+      is used for set-up.
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 4720
+          broadcast_address: "255.255.255.255"
+          probe_template: "{\"id\":1,\"method\":\"scan_iscope\",\"params\":\"\"}"
+          passive_ok: false
+          response_format: "json"
+          response_match:
+            - {source: "json:method", match: "exact", value: "scan_iscope"}
+          identity_mapping:
+            stable_keys:
+              - {source: "json:result.sn", key: "serial_number"}
+        verification: "reported"
+        notes: >-
+          Both the app and an open client send this. The app reads sn, ssid, bssid and the model names
+          from result.
+      - type: "ble_scan"
+        ble: {service_uuids: ["850e1701-6ecf-49f1-a13f-f5c2d9174f9f"]}
+        notes: "Set-up service."
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "The hotspot works at once. To use your own network, set it in the app."
+    methods:
+      - type: "softap_http"
+        name: "Join its hotspot"
+        role: "primary"
+        verified: false
+        basis: "Seestar S50 user manual."
+        description: "No set-up page is needed. Join the hotspot and connect."
+        softap: {ssid_prefix: "S50_"}
+        steps:
+          - {action: "Switch the telescope on and wait for the yellow light.", actor: "user"}
+          - {action: "Join the Wi-Fi network S50_ (or the name of your model) and the end of its serial number, with the password 12345678.",
+            actor: "user"}
+          - {action: "Connect to TCP port 4700.", actor: "client"}
+      - type: "ble_provisioning"
+        name: "Bluetooth, then Wi-Fi"
+        role: "alternative"
+        verified: false
+        basis: "Seestar app and the S50 user manual."
+        description: "The app finds the telescope over Bluetooth, and gets the hotspot name and password\
+          \ from it."
+        steps:
+          - {action: "Connect over Bluetooth within 5 metres and write the connect message.", actor: "client"}
+          - {action: "Press the button under the telescope to confirm.", actor: "user"}
+          - {action: "The telescope answers with its Wi-Fi details.", actor: "device"}
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Only the Wi-Fi settings go back to the start."
+      procedures:
+        - name: "Wi-Fi reset button"
+          verified: false
+          basis: "Seestar S50 user manual."
+          steps:
+            - {action: "Hold the Wi-Fi reset button for 3 seconds until the light blinks.", actor: "user"}
+    credentials: {wifi_passphrase_protection: "unknown", stored_on_device: ["Wi-Fi name and password"],
+      issued_to_client: []}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not recorded. Probably\
+        \ by running the setup again."}
+  pairing:
+    enter_pairing_mode: {required: false}
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    notes: "No Bluetooth bond was seen. On newer firmware the client must sign a challenge on every\
+      \ connection."
+
+services:
+  - uuid: "850e1701-6ecf-49f1-a13f-f5c2d9174f9f"
+    name: "Set-up"
+    characteristics:
+      - uuid: "850e1702-6ecf-49f1-a13f-f5c2d9174f9f"
+        name: "Messages"
+        properties: ["write", "notify"]
+        role: "command"
+        notes: "JSON text. See protocol_details.bluetooth."
+      - {uuid: "850e1703-6ecf-49f1-a13f-f5c2d9174f9f", name: "Result", properties: ["read"], notes: "JSON\
+          \ with a code. 1000 means success."}
+
+commands:
+  get_state:
+    description: "Ask for everything: battery, temperature, network, mount."
+    transport: "tcp-json"
+    body: "{\"id\":1,\"method\":\"get_device_state\"}"
+    verification: "reported"
+  get_view: {description: "Ask what it is doing now.", transport: "tcp-json", body: "{\"id\":2,\"\
+      method\":\"get_view_state\"}", verification: "reported"}
+  get_position:
+    description: "Ask where it points: right ascension in hours and declination in degrees."
+    transport: "tcp-json"
+    body: "{\"id\":3,\"method\":\"scope_get_equ_coord\"}"
+    verification: "reported"
+  keep_alive:
+    description: "Send something at least every 15 seconds or the telescope hangs up."
+    transport: "tcp-json"
+    body: "{\"id\":4,\"method\":\"test_connection\"}"
+    verification: "reported"
+  stop:
+    description: "Stop the current view or recording."
+    transport: "tcp-json"
+    body: "{\"id\":5,\"method\":\"iscope_stop_view\"}"
+    verification: "reported"
+  park:
+    description: "Close the arm."
+    transport: "tcp-json"
+    body: "{\"id\":6,\"method\":\"scope_park\"}"
+    advanced: true
+    advanced_reason: "The arm moves. Keep fingers clear."
+    verification: "reported"
+  go_to:
+    description: "Point at a place in the sky."
+    transport: "tcp-json"
+    body: "{\"id\":7,\"method\":\"scope_goto\",\"params\":[{ra},{dec}]}"
+    parameters:
+      ra: {type: "number", min: 0, max: 24, description: "Right ascension in hours."}
+      dec: {type: "number", min: -90, max: 90, description: "Declination in degrees."}
+    advanced: true
+    advanced_reason: "The tube moves, and it must never point at the sun without a filter. Send stop\
+      \ to end."
+    verification: "reported"
+  start_stack:
+    description: "Start recording and adding up frames."
+    transport: "tcp-json"
+    body: "{\"id\":8,\"method\":\"iscope_start_stack\",\"params\":{\"restart\":true}}"
+    verification: "reported"
+  shut_down:
+    description: "Switch the telescope off."
+    transport: "tcp-json"
+    body: "{\"id\":9,\"method\":\"pi_shutdown\"}"
+    advanced: true
+    advanced_reason: "You need to press its button to switch it on again."
+    verification: "reported"
+
+entities:
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_command: "get_state"
+    notes: "pi_status.battery_capacity in the result."
+  - platform: "sensor"
+    name: "Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_command: "get_state"
+    notes: "pi_status.temp in the result."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: >-
+    Everything runs on the local network. Firmware 7.18 and later needs a signature made with a key
+    from the vendor's app.
+
+protocol_details:
+  ports:
+    4700 tcp: "control, one JSON message per line, each ending in CR LF"
+    4720 udp: "finding telescopes"
+    4800 tcp: "pictures"
+    4554 tcp: "live video, RTSP, path /stream"
+  messages: >-
+    An answer repeats id and method and has result and code. Code 0 is success. Messages with an Event
+    field come without being asked.
+  sign_in:
+    verification: "reported"
+    from_firmware: "7.18"
+    steps:
+      - "Send get_verify_str. The result has a text, str."
+      - "Sign that text with the key from the vendor's app: RSA, PKCS#1 v1.5, SHA-1, written in base64."
+      - "Send verify_client with sign and data, where data is the text."
+    without: "The telescope still sends events but ignores commands."
+  encryption:
+    verification: "reported"
+    from_firmware: "10.03"
+    line: >-
+      rpc1: and then base64 of: session number (16) | counter (8, high byte first) | nonce (12) |
+      data | tag (16)
+    notes: >-
+      AES-128-GCM. The keys come from a 48-byte secret that the telescope sends after sign-in, by
+      HKDF-SHA256, one for each direction. The full recipe is in device/rpc_crypto.py of the open
+      client.
+  bluetooth:
+    verification: "reported"
+    connect: "{\"ble_sn\":\"<any id>\",\"ble_method\":\"ble_connect\",\"nfc_trig\":false,\"wifi_country\"\
+      :\"US\"}"
+    methods: ["ble_connect", "set_wifi_country", "set_wifi_frequency", "get_log_size", "start_log_download",
+      "send_to_air_reply"]
+    notes: "send_to_air_reply carries a normal control message in ble_data."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "smart-underworld/seestar_alp at 14236814"
+      url: "https://github.com/smart-underworld/seestar_alp"
+      description: "Commands, ports, signing and encryption. Used with real telescopes."
+    - {type: "android_app", artifact: "com.zwo.seestar", description: "Bluetooth service and messages."}
+    - type: "vendor_documentation"
+      artifact: "Seestar S50 user manual"
+      url: "https://i.seestar.com/owe__prod/static/manuals/SeestarManualEN.pdf"
+      description: "Hotspot, password, reset."
+  open_questions: ["The commands of ASIAIR controllers."]
+
+helpful_urls:
+  - title: "Seestar user manual"
+    url: "https://i.seestar.com/owe__prod/static/manuals/SeestarManualEN.pdf"
+    kind: "manual"
+    description: "User manual of the Seestar S50."
+  - title: "seestar_alp"
+    url: "https://github.com/smart-underworld/seestar_alp"
+    kind: "implementation"
+    description: "Open control program and protocol notes."
+
+remaining_unknowns: ["The commands of ASIAIR controllers."]

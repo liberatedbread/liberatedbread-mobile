@@ -1,0 +1,291 @@
+# Tacx Neo and Flux smart trainers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: the qdomyos-zwift Tacx Neo 2 driver at afd4f90, and vendor app
+# analysis. Nothing here was run by this project.
+
+device:
+  name: "Tacx Neo and Flux smart trainers"
+  manufacturer: "Garmin (Tacx)"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: >-
+      The open qdomyos-zwift driver for the Neo, which people use, and the service table
+      in the vendor app. A public capture of a Flux S shows the standard service.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "fitness"
+  notes: >-
+    Indoor bike trainers. They report power, cadence and speed through standard Bluetooth
+    services. The Neo 2 and 2T also have a maker's own service for control; its frames
+    look like ANT+ messages sent over Bluetooth. Older Tacx trainers with USB or ANT only
+    (Flow, Fortius, Vortex, Bushido) are not covered.
+  safety_advisory:
+    severity: "caution"
+    summary: "Changing the resistance suddenly can make a rider lose balance."
+  identification:
+    local_name_prefixes: ["TACX", "Tacx"]
+    local_name_advisory: true
+    notes: >-
+      The vendor app knows names such as Tacx Flux, Tacx Flux-2 and Tacx Satori. It also
+      accepts Garmin in place of Tacx. It finds the Neo family by service, not by name.
+      Check the services after connecting.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            values: ["TACX", "Tacx"]
+        verification: "reported"
+        notes: "From the vendor app and the open driver. Newer units may say Garmin instead."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Connect from the client. Only one app at a time can control it."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect and subscribe to the power."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Plug the trainer in and turn the pedals."
+            actor: "user"
+          - action: "Connect and look for services 1826, 1818 and the one with characteristic\
+              \ 6e40fec3."
+            actor: "client"
+          - action: "Subscribe to 2a63."
+            actor: "client"
+            expect: "Power while the pedals turn."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not established."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "The open driver connects without pairing."
+  variants:
+    - model: "Neo 2"
+    - model: "Neo 2T"
+    - model: "Flux S"
+
+services:
+  - uuid: "00001826-0000-1000-8000-00805f9b34fb"
+    name: "Fitness Machine"
+    verification: "reported"
+    notes: "Standard Bluetooth service. See the ftms-fitness-machine-service spec for\
+      \ the fields."
+    characteristics:
+      - uuid: "00002ad2-0000-1000-8000-00805f9b34fb"
+        name: "Indoor Bike Data"
+        properties: ["notify"]
+        verification: "reported"
+      - uuid: "00002ad9-0000-1000-8000-00805f9b34fb"
+        name: "Control Point"
+        properties: ["write", "indicate"]
+        verification: "reported"
+  - uuid: "00001818-0000-1000-8000-00805f9b34fb"
+    name: "Cycling Power"
+    verification: "reported"
+    characteristics:
+      - uuid: "00002a63-0000-1000-8000-00805f9b34fb"
+        name: "Cycling Power Measurement"
+        properties: ["notify"]
+        verification: "reported"
+        format:
+          - offset: 2
+            length: 2
+            name: "power"
+            type: "int16"
+            endianness: "little"
+            unit: "W"
+            device_class: "power"
+  - uuid: "00001816-0000-1000-8000-00805f9b34fb"
+    name: "Cycling Speed and Cadence"
+    verification: "reported"
+    characteristics:
+      - uuid: "00002a5b-0000-1000-8000-00805f9b34fb"
+        name: "CSC Measurement"
+        properties: ["notify"]
+        verification: "reported"
+        notes: "Counts of wheel and crank turns. Event times count in 1/1024 s and roll\
+          \ over."
+  - uuid: "6e40fec1-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "Tacx control (Neo 2, 2T)"
+    verification: "reported"
+    notes: "The vendor app uses this service for the Neo family. Each frame holds one page\
+      \ of the ANT+ fitness standard."
+    characteristics:
+      - uuid: "6e40fec2-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Messages"
+        properties: ["notify"]
+        verification: "reported"
+        notes: "One ANT+ fitness page per frame. See protocol_details.pages."
+        format_match: {offset: 4, value: 25, notes: "Trainer data page."}
+        format:
+          - {offset: 4, length: 1, name: "page", type: "uint8", role: "framing"}
+          - {offset: 5, length: 1, name: "update_count", type: "uint8"}
+          - {offset: 6, length: 1, name: "cadence", type: "uint8", unit: "rpm", notes: "255 is no value in ANT+."}
+          - {offset: 7, length: 2, name: "accumulated_power", type: "uint16", endianness: "little", unit: "W"}
+          - {offset: 9, length: 2, name: "power", type: "uint16", endianness: "little", mask: 0x0fff, unit: "W", device_class: "power", notes: "The high 4 bits are flags."}
+      - uuid: "6e40fec3-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Control"
+        properties: ["write"]
+        verification: "reported"
+        commands:
+          set_target_power:
+            description: "Set the power that the trainer holds. 0 releases it."
+            template:
+              - 0xA4
+              - 0x09
+              - 0x4E
+              - 0x05
+              - 0x31
+              - 0xFF
+              - 0xFF
+              - 0xFF
+              - 0xFF
+              - 0xFF
+              - "{quarter_watts}"
+              - "{checksum}"
+            parameters:
+              quarter_watts:
+                type: "uint16"
+                endianness: "little"
+                min: 0
+                max: 65532
+                description: "Watts times 4. 200 W is 800."
+              checksum:
+                type: "uint8"
+                auto: "xor_checksum"
+                checksum_start: 0
+                description: "XOR of all bytes before it."
+            advanced: true
+            advanced_reason: "It changes how hard the pedals are while somebody rides."
+            verification: "reported"
+          set_slope:
+            description: "Set the slope that the trainer imitates."
+            template: [0xA4, 0x09, 0x4E, 0x05, 0x33, 0xFF, 0xFF, 0xFF, 0xFF, "{slope}", 0xFF, "{checksum}"]
+            parameters:
+              slope:
+                type: "uint16"
+                endianness: "little"
+                min: 17500
+                max: 22500
+                description: "(percent + 200) times 100. 20000 is flat. The limits here are a careful -25 % to +25 %."
+              checksum:
+                type: "uint8"
+                auto: "xor_checksum"
+                checksum_start: 0
+                description: "XOR of all bytes before it."
+            notes: "The vendor app uses the XOR. The open driver sends a sum here; see protocol_details.slope."
+            advanced: true
+            advanced_reason: "It changes how hard the pedals are while somebody rides."
+            verification: "reported"
+          set_slope_flat:
+            description: "Set a slope of 0 %."
+            value: [0xA4, 0x09, 0x4E, 0x05, 0x33, 0xFF, 0xFF, 0xFF, 0xFF, 0x20, 0x4E, 0xFF, 0x44]
+            advanced: true
+            advanced_reason: "It changes how hard the pedals are while somebody rides."
+            verification: "reported"
+          set_basic_resistance:
+            description: "Set the brake as a share of its maximum."
+            template: [0xA4, 0x09, 0x4E, 0x05, 0x30, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, "{half_percent}", "{checksum}"]
+            parameters:
+              half_percent:
+                type: "uint8"
+                min: 0
+                max: 200
+                description: "Percent times 2. 200 is 100 %."
+              checksum:
+                type: "uint8"
+                auto: "xor_checksum"
+                checksum_start: 0
+                description: "XOR of all bytes before it."
+            advanced: true
+            advanced_reason: "It changes how hard the pedals are while somebody rides."
+            verification: "reported"
+          start_calibration:
+            description: "Start a spin-down calibration. The rider speeds up, then stops pedalling."
+            value: [0xA4, 0x09, 0x4E, 0x05, 0x01, 0xC0, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xD8]
+            advanced: true
+            advanced_reason: "It starts a calibration that changes the power readings. The rider must speed up."
+            notes: "Not every model needs it. Progress comes back as page 02 and the result as page 01."
+            verification: "reported"
+
+entities:
+  - platform: "sensor"
+    name: "Power"
+    state_characteristic: "00002a63-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "power"
+    device_class: "power"
+    unit: "W"
+
+protocol_details:
+  slope:
+    bytes: "a4 09 4e 05 33 ff ff ff ff, value (2 bytes, low byte first), ff, checksum"
+    value: "(percent + 200) times 100"
+    checksum: "XOR of all bytes before it, as in the vendor app."
+    checksum_in_driver: "Sum of bytes 1 to 11, plus 1, lowest 8 bits. People use this driver, so the trainer may not check the last byte."
+    verification: "reported"
+  frame: >-
+    a4, length 09, message type, channel 05, then 8 bytes of an ANT+ fitness page, then
+    the XOR of everything before. The message type is 4e in the open driver. The vendor
+    app writes 4f, the kind that asks for an acknowledgement. Two-byte values are low
+    byte first.
+  pages:
+    verification: "reported"
+    from_trainer:
+      "01": "Calibration result. Byte 1 bit 7 set means the spin-down worked. Bytes 6 and 7 are the spin-down time."
+      "02": "Calibration progress. Byte 2 top 2 bits are the speed: 1 too low, 2 fast enough, 3 too high."
+      "10": "General data. Bytes 4 and 5 are the speed in mm/s. Byte 6 is the heart rate, 255 for none."
+      "19": "Trainer data. Byte 2 is the cadence. Byte 5 and the low half of byte 6 are the power in watts."
+      "36": "Abilities. Bytes 5 and 6 are the maximum resistance. Byte 7 bit 0 basic resistance, bit 1 target power, bit 2 slope."
+      "47": "Answer to a command. Byte 1 is the page it answers, byte 3 the result: 0 passed, 1 failed, 2 not supported, 3 rejected, 4 pending."
+    to_trainer: {"30": "basic resistance", "31": "target power", "32": "wind", "33": "slope", "37": "rider and bike weight", "46": "ask for a page"}
+    notes: "Byte numbers count from the page number, which is byte 4 of the frame."
+  flux_service:
+    verification: "reported"
+    service: "669aa605-0c08-969e-e211-86ad5062675f"
+    write: "669aab01-0c08-969e-e211-86ad5062675f"
+    notify: "669aab02-0c08-969e-e211-86ad5062675f"
+    notes: "The vendor app uses this service for the Flux and Flux 2. Its messages were not decoded here."
+
+remaining_unknowns:
+  - "If the trainer checks the last byte of a frame."
+  - "The exact advertised names of the Neo family."
+
+helpful_urls:
+  - title: "qdomyos-zwift Tacx Neo 2 driver"
+    url: >-
+      https://github.com/cagnulein/qdomyos-zwift/tree/afd4f90db35ed7ee29c76a6c19b84de4cf558922/src/devices/tacxneo2
+    kind: "implementation"
+    description: "Open driver for the Neo 2 and 2T."
+  - title: "FortiusANT"
+    url: "https://github.com/WouterJD/FortiusANT"
+    kind: "implementation"
+    description: "For the older USB and ANT trainers, which are not in this spec."

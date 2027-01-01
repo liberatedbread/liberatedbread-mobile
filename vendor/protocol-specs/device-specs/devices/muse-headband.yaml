@@ -1,0 +1,450 @@
+# Muse EEG headbands — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - urish/muse-js and DominiqueMakowski/MuseLSL2 (Muse 2016, 2 and S).
+#   - DominiqueMakowski/OpenMuse (Muse S Athena).
+#   - Our own static reading of the Muse Android app 55.0 and its native library.
+
+device:
+  name: "Muse EEG headband"
+  manufacturer: "InteraXon"
+  manufacturer_status: "active"
+  aliases: ["Muse 2", "Muse S", "Muse S Athena", "Muse 2016", "MU-02", "MU-03", "MU-04", "MU-05", "MU-06", "MS-03"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/urish/muse-js"
+    notes: "The headband needs no account to stream. Only the vendor app does."
+  testing:
+    status: untested
+    notes: >
+      No headband was used by this project. For the Muse 2016, 2 and S, three
+      working open clients and the vendor app agree on the channels, commands
+      and scales. For the Athena there is one open client, and the vendor app
+      agrees with it on packet sizes but not on two header fields.
+  companion_apps:
+    - name: "Muse"
+      package: "com.interaxon.muse"
+      role: "primary"
+      platform: "android"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "wearable"
+  type: "eeg-headband"
+  integration: "supported"
+  notes: >
+    A headband that streams brain-wave (EEG), motion and, on most models, pulse
+    sensor data. How well the sensors touch the skin is worked out by the app,
+    not sent by the headband.
+
+    The first Muse (2014, MU-01) uses Bluetooth Classic and other commands. It
+    is not covered here.
+  safety_advisory:
+    severity: "caution"
+    summary: "This is a wellness gadget, not a medical EEG."
+    detail: "Do not use the data to diagnose or treat anything."
+    acknowledge_required: false
+  identification:
+    local_name_prefixes: ["Muse-", "MuseS-"]
+    service_uuids: ["0000fe8d-0000-1000-8000-00805f9b34fb"]
+    notes: "fe8d is registered to InteraXon. The name ends with the last two bytes of the address."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["0000fe8d-0000-1000-8000-00805f9b34fb"]
+        verification: "reported"
+        notes: "The app scans for this. In the manufacturer data, after the company number, the second byte is the generation: 5 and 6 Muse S, 7 Athena. 4 is probably Muse 2."
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "^MuseS?-"
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "The steps come from working open clients. Nobody here has run them."
+    methods:
+      - type: "ble_direct"
+        name: "Connect and stream"
+        role: "primary"
+        verified: false
+        basis: "Three open clients and the vendor app's order of steps."
+        description: "No pairing. Ask for a large MTU, subscribe, pick a preset, start."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Turn the headband on. Close the Muse app."
+            actor: "user"
+          - action: "Connect and ask for an MTU of 512. The Athena needs a large one."
+            actor: "client"
+          - action: "Subscribe to 273e0001-4c4d-454d-96be-f03bac821358 and to the data channels you want."
+            actor: "client"
+          - action: "Send halt, then a preset, then start. Wait for the reply to each one."
+            actor: "client"
+            expect: "JSON text with rc 0 for each command, then data."
+          - action: "Send keep_alive every few seconds. Send halt when done."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known. No source says what a reset clears."
+      description: "Not covered by the research."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: false
+    notes: "The vendor app never pairs. Anyone nearby can connect to a headband that is on and free."
+  variants:
+    - model: "Muse 2016"
+      identification: {local_name_prefix: "Muse-"}
+      notes: "MU-02. EEG and motion. No pulse sensor."
+    - model: "Muse 2"
+      identification: {local_name_prefix: "Muse-"}
+      notes: "MU-03 and MU-06. Adds the pulse sensor. The app uses preset p51."
+    - model: "Muse S"
+      identification: {local_name_prefix: "MuseS-"}
+      notes: "MU-04 and MU-05. Adds a temperature sensor. The app uses preset p63."
+    - model: "Muse S Athena"
+      identification: {local_name_prefix: "MuseS-"}
+      notes: "MS-03. All data comes mixed on one channel, 273e0013. The app uses p1034 when awake and p1035 for sleep."
+
+keep_alive:
+  - characteristic: "273e0001-4c4d-454d-96be-f03bac821358"
+    command: "keep_alive"
+    every_ms: 2500
+    notes: "The app has the number 2500, probably milliseconds. Open clients stream without it."
+
+services:
+  - uuid: "0000fe8d-0000-1000-8000-00805f9b34fb"
+    name: "Muse"
+    characteristics:
+      - uuid: "273e0001-4c4d-454d-96be-f03bac821358"
+        name: "Control"
+        properties: ["write_without_response", "notify"]
+        role: "command"
+        notes: >
+          Commands are text. Send one length byte, the text, and a newline (0a).
+          The length counts the text and the newline. At most 19 bytes may
+          follow the length. Replies are JSON, cut into pieces that each start
+          with a length byte. Join them until you get a closing brace. Send one
+          command at a time.
+        commands:
+          start:
+            description: "Start streaming."
+            value: [0x06, 0x64, 0x63, 0x30, 0x30, 0x31, 0x0a]
+            encoding: "bytes"
+            verification: "reported"
+            notes: "The text is dc001. The vendor app and OpenMuse use it. OpenMuse sends it twice to an Athena."
+          start_old:
+            description: "Start streaming on older firmware."
+            value: [0x02, 0x64, 0x0a]
+            encoding: "bytes"
+            verification: "reported"
+            notes: "The text is d. muse-js uses it. Newer firmware may not accept it."
+          halt:
+            description: "Stop streaming."
+            value: [0x02, 0x68, 0x0a]
+            encoding: "bytes"
+            verification: "reported"
+          keep_alive:
+            description: "Tell the headband that someone is still listening."
+            value: [0x02, 0x6b, 0x0a]
+            encoding: "bytes"
+            verification: "reported"
+          get_status:
+            description: "Ask for name, battery, serial number and preset."
+            value: [0x02, 0x73, 0x0a]
+            encoding: "bytes"
+            verification: "reported"
+            notes: "JSON keys: hn name, sn serial, ma address, bp battery percent, id chip, ps preset, rc result."
+          get_version:
+            description: "Ask for firmware and hardware versions."
+            value: [0x03, 0x76, 0x37, 0x0a]
+            encoding: "bytes"
+            verification: "reported"
+            notes: "The text is v7, as in the vendor app. Older clients send v1, and OpenMuse sends v6."
+          preset_21:
+            description: "EEG and motion, no pulse sensor."
+            value: [0x04, 0x70, 0x32, 0x31, 0x0a]
+            encoding: "bytes"
+            verification: "reported"
+            notes: "Halt first. A preset cannot change while streaming."
+          preset_50:
+            description: "EEG, motion and pulse sensor."
+            value: [0x04, 0x70, 0x35, 0x30, 0x0a]
+            encoding: "bytes"
+            verification: "reported"
+          preset_51:
+            description: "The preset the vendor app uses for the Muse 2."
+            value: [0x04, 0x70, 0x35, 0x31, 0x0a]
+            encoding: "bytes"
+            verification: "reported"
+          preset_63:
+            description: "The preset the vendor app uses for the Muse S."
+            value: [0x04, 0x70, 0x36, 0x33, 0x0a]
+            encoding: "bytes"
+            verification: "reported"
+          preset_1034:
+            description: "The preset the vendor app uses for the Athena when awake."
+            value: [0x06, 0x70, 0x31, 0x30, 0x33, 0x34, 0x0a]
+            encoding: "bytes"
+            verification: "reported"
+          preset_1035:
+            description: "The preset the vendor app uses for the Athena during sleep."
+            value: [0x06, 0x70, 0x31, 0x30, 0x33, 0x35, 0x0a]
+            encoding: "bytes"
+            verification: "reported"
+          l1:
+            description: "Two sources disagree: the vendor app uses L1 to turn on the indicator light. OpenMuse calls it low-latency mode."
+            value: [0x03, 0x4c, 0x31, 0x0a]
+            encoding: "bytes"
+            verification: "hypothesis"
+          l0:
+            description: "Two sources disagree: the vendor app uses L0 to turn off the indicator light."
+            value: [0x03, 0x4c, 0x30, 0x0a]
+            encoding: "bytes"
+            verification: "hypothesis"
+          leave_bootloader:
+            description: "Leave the bootloader and start normally."
+            value: [0x03, 0x2a, 0x31, 0x0a]
+            encoding: "bytes"
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Restarts the headband. Use it only if the version reply says ap is bootloader."
+          enter_bootloader:
+            description: "Restart into the bootloader, which is for firmware updates."
+            value: [0x03, 0x2a, 0x30, 0x0a]
+            encoding: "bytes"
+            verification: "reported"
+            advanced: true
+            advanced_reason: "The headband stops working normally until you send leave_bootloader."
+      - uuid: "273e0003-4c4d-454d-96be-f03bac821358"
+        name: "EEG TP9 (left ear)"
+        properties: ["notify"]
+        role: "stream"
+        notes: "See payload_formats.Eeg. Twelve 12-bit samples, so only the counter is laid out here."
+        format:
+          - {offset: 0, length: 2, name: "sequence", type: "uint16", endianness: "big", role: "framing"}
+      - uuid: "273e0004-4c4d-454d-96be-f03bac821358"
+        name: "EEG AF7 (left forehead)"
+        properties: ["notify"]
+        role: "stream"
+        notes: "See payload_formats.Eeg. Twelve 12-bit samples, so only the counter is laid out here."
+        format:
+          - {offset: 0, length: 2, name: "sequence", type: "uint16", endianness: "big", role: "framing"}
+      - uuid: "273e0005-4c4d-454d-96be-f03bac821358"
+        name: "EEG AF8 (right forehead)"
+        properties: ["notify"]
+        role: "stream"
+        notes: "See payload_formats.Eeg. Twelve 12-bit samples, so only the counter is laid out here."
+        format:
+          - {offset: 0, length: 2, name: "sequence", type: "uint16", endianness: "big", role: "framing"}
+      - uuid: "273e0006-4c4d-454d-96be-f03bac821358"
+        name: "EEG TP10 (right ear)"
+        properties: ["notify"]
+        role: "stream"
+        notes: "See payload_formats.Eeg. Twelve 12-bit samples, so only the counter is laid out here."
+        format:
+          - {offset: 0, length: 2, name: "sequence", type: "uint16", endianness: "big", role: "framing"}
+      - uuid: "273e0002-4c4d-454d-96be-f03bac821358"
+        name: "EEG left extra input"
+        properties: ["notify"]
+        role: "stream"
+        notes: "See payload_formats.Eeg. Twelve 12-bit samples, so only the counter is laid out here."
+        format:
+          - {offset: 0, length: 2, name: "sequence", type: "uint16", endianness: "big", role: "framing"}
+      - uuid: "273e0007-4c4d-454d-96be-f03bac821358"
+        name: "EEG right extra input"
+        properties: ["notify"]
+        role: "stream"
+        notes: "See payload_formats.Eeg. Twelve 12-bit samples, so only the counter is laid out here."
+        format:
+          - {offset: 0, length: 2, name: "sequence", type: "uint16", endianness: "big", role: "framing"}
+      - uuid: "273e0008-4c4d-454d-96be-f03bac821358"
+        name: "Reference and ground"
+        properties: ["notify"]
+        notes: "Layout not known."
+      - uuid: "273e0009-4c4d-454d-96be-f03bac821358"
+        name: "Gyroscope"
+        properties: ["notify"]
+        role: "stream"
+        notes: "Two more x, y, z sets follow, at 8 and 14. The vendor app uses the same scale with a minus sign."
+        format:
+          - {offset: 0, length: 2, name: "sequence", type: "uint16", endianness: "big", role: "framing"}
+          - {offset: 2, length: 2, name: "rate_x", type: "int16", endianness: "big", scale: 0.007476806640625, unit: "°/s"}
+          - {offset: 4, length: 2, name: "rate_y", type: "int16", endianness: "big", scale: 0.007476806640625, unit: "°/s"}
+          - {offset: 6, length: 2, name: "rate_z", type: "int16", endianness: "big", scale: 0.007476806640625, unit: "°/s"}
+      - uuid: "273e000a-4c4d-454d-96be-f03bac821358"
+        name: "Accelerometer"
+        properties: ["notify"]
+        role: "stream"
+        notes: "Two more x, y, z sets follow, at 8 and 14."
+        format:
+          - {offset: 0, length: 2, name: "sequence", type: "uint16", endianness: "big", role: "framing"}
+          - {offset: 2, length: 2, name: "acceleration_x", type: "int16", endianness: "big", scale: 0.000061035156250, unit: "g"}
+          - {offset: 4, length: 2, name: "acceleration_y", type: "int16", endianness: "big", scale: 0.000061035156250, unit: "g"}
+          - {offset: 6, length: 2, name: "acceleration_z", type: "int16", endianness: "big", scale: 0.000061035156250, unit: "g"}
+      - uuid: "273e000b-4c4d-454d-96be-f03bac821358"
+        name: "Battery"
+        properties: ["notify"]
+        role: "notify"
+        notes: "Not on the Athena. The voltage scale may be 4.4 on some models; the app has both."
+        format:
+          - {offset: 0, length: 2, name: "sequence", type: "uint16", endianness: "big", role: "framing"}
+          - {offset: 2, length: 2, name: "battery_level", type: "uint16", endianness: "big", scale: 0.001953125, unit: "%", device_class: "battery"}
+          - {offset: 4, length: 2, name: "battery_voltage", type: "uint16", endianness: "big", scale: 2.2, unit: "mV"}
+          - {offset: 6, length: 2, name: "adc", type: "uint16", endianness: "big", notes: "Raw."}
+          - {offset: 8, length: 2, name: "temperature", type: "uint16", endianness: "big", notes: "Raw. Probably whole degrees C."}
+      - uuid: "273e000f-4c4d-454d-96be-f03bac821358"
+        name: "Pulse sensor, ambient"
+        properties: ["notify"]
+        role: "stream"
+        variants: ["Muse 2", "Muse S"]
+        notes: "Six raw samples, 64 a second. The first is laid out here; the others follow every 3 bytes."
+        format:
+          - {offset: 0, length: 2, name: "sequence", type: "uint16", endianness: "big", role: "framing"}
+          - {offset: 2, length: 3, name: "sample_1", type: "uint24", endianness: "big"}
+      - uuid: "273e0010-4c4d-454d-96be-f03bac821358"
+        name: "Pulse sensor, infrared"
+        properties: ["notify"]
+        role: "stream"
+        variants: ["Muse 2", "Muse S"]
+        notes: "Six raw samples, 64 a second. The first is laid out here; the others follow every 3 bytes."
+        format:
+          - {offset: 0, length: 2, name: "sequence", type: "uint16", endianness: "big", role: "framing"}
+          - {offset: 2, length: 3, name: "sample_1", type: "uint24", endianness: "big"}
+      - uuid: "273e0011-4c4d-454d-96be-f03bac821358"
+        name: "Pulse sensor, red"
+        properties: ["notify"]
+        role: "stream"
+        variants: ["Muse 2", "Muse S"]
+        notes: "Six raw samples, 64 a second. The first is laid out here; the others follow every 3 bytes."
+        format:
+          - {offset: 0, length: 2, name: "sequence", type: "uint16", endianness: "big", role: "framing"}
+          - {offset: 2, length: 3, name: "sample_1", type: "uint24", endianness: "big"}
+      - uuid: "273e0012-4c4d-454d-96be-f03bac821358"
+        name: "Temperature sensor"
+        properties: ["notify"]
+        variants: ["Muse S"]
+        notes: "Probably 12-bit readings from a thermistor. Not decoded."
+      - uuid: "273e0013-4c4d-454d-96be-f03bac821358"
+        name: "Mixed data (Athena)"
+        properties: ["notify"]
+        role: "stream"
+        variants: ["Muse S Athena"]
+        notes: "See payload_formats.AthenaPacket."
+      - uuid: "273e0014-4c4d-454d-96be-f03bac821358"
+        name: "Second data channel (Athena)"
+        properties: ["notify"]
+        variants: ["Muse S Athena"]
+        notes: "Two sources disagree: the vendor app calls it debug. OpenMuse reads it as data."
+      - uuid: "273e0015-4c4d-454d-96be-f03bac821358"
+        name: "Time sync (Athena)"
+        properties: ["notify"]
+        variants: ["Muse S Athena"]
+        notes: "Not decoded. Its properties were not recorded."
+
+payload_formats:
+  Eeg:
+    description: "One EEG channel, 20 bytes, 256 samples a second."
+    fields:
+      - {index: 0, length: 2, name: "sequence", description: "uint16, high byte first. Goes up by one each time."}
+      - {index: 2, length: 18, name: "samples", unit: "µV", description: "Twelve unsigned 12-bit numbers, high bits first. Microvolts = 0.48828125 x (raw - 2048)."}
+    example: "00 01 80 08 00 and so on: the first two samples are 800 (hex), which is 0 µV."
+  AthenaPacket:
+    description: "One notification on 273e0013 holds one or more packets. From OpenMuse."
+    parse_rules:
+      - "Header, 14 bytes: length of the whole packet, counter, uint32 little-endian time in 1/256000 s, 3 unknown, tag, 3 unknown, 1 unknown."
+      - "Two sources disagree on the header: the vendor app speaks of a 16-bit counter and a 48-bit time."
+      - "The data for the first tag follows the header. Then each further block has a tag, a counter, 3 unknown bytes and its data."
+      - "Tag 11: EEG, 4 channels x 4 samples, 28 bytes. Tag 12: 8 channels x 2 samples, 28 bytes. 14-bit numbers, low bits first. Microvolts = raw x 1450 / 16383, with no offset removed."
+      - "Tags 34, 35, 36: light sensors. 4 x 3 samples in 30 bytes, 8 x 2 in 40, 16 x 1 in 40. 20-bit numbers, low bits first, divided by 32768. 64 a second."
+      - "Tag 47: motion, 36 bytes. Three sets of accelerometer x, y, z and gyroscope x, y, z. int16, low byte first. Scales 1/16384 g and -0.0074768 degrees per second. 52 a second."
+      - "Tag 98: battery, 20 bytes. Tag 88: battery on newer firmware, 188 to 230 bytes. The first two bytes are a uint16, low byte first; divide by 256 for percent."
+      - "Tag 53: 24 bytes, unknown."
+
+entities:
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    variants: ["Muse 2016", "Muse 2", "Muse S"]
+    state_characteristic: "273e000b-4c4d-454d-96be-f03bac821358"
+    state_mapping: {value: "battery_level"}
+  - platform: "button"
+    name: "Start streaming"
+    command_characteristic: "273e0001-4c4d-454d-96be-f03bac821358"
+    commands: {press: "start"}
+  - platform: "button"
+    name: "Stop streaming"
+    command_characteristic: "273e0001-4c4d-454d-96be-f03bac821358"
+    commands: {press: "halt"}
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["vendor_ble"]
+      image: {signing: "unknown", source: "vendor_cloud", notes: "The app checks only a CRC. Images need an account."}
+      enter: {how: "command", command: "enter_bootloader"}
+      verification: "reported"
+      notes: "Pages are sent as text on the control channel. Do not try it."
+
+protocol_details:
+  other_presets: ["10", "12", "14", "20", "22", "23", "31", "32", "52", "53", "54", "55", "60", "61", "1021 to 102A", "1031 to 1036", "1041 to 1046"]
+  other_commands:
+    "F1": "Starts a licence exchange. The consumer app never uses it."
+    "Q": "Clock sync, sent every 5 seconds or so. Probably only for the Athena. Form: Q, a number, a space, C, a comma, 6 hex bytes."
+  sensor_contact: "Worked out by the app from the EEG. The headband sends no such value."
+  not_covered: "Channels 273e000c, 000d and 000e (magnetometer, pressure, UV) belong to a pair of glasses with the same protocol."
+
+evidence:
+  open_questions: "How wide are the counter and time in an Athena packet? What does L1 do?"
+  artifacts:
+    - type: "source_code"
+      artifact: "urish/muse-js"
+      url: "https://github.com/urish/muse-js"
+      description: "Commands, EEG, motion, pulse and battery layouts."
+    - type: "source_code"
+      artifact: "DominiqueMakowski/OpenMuse"
+      url: "https://github.com/DominiqueMakowski/OpenMuse"
+      description: "Athena packets."
+    - type: "android_app"
+      artifact: "com.interaxon.muse 55.0"
+      description: "Channel map, commands, presets and scales."
+
+remaining_unknowns:
+  - "The company number in the manufacturer data."
+  - "The Athena header, tag 53, and channels 0014 and 0015."
+  - "Which firmware still accepts the short start command."
+  - "The reference and temperature channels."
+
+helpful_urls:
+  - title: "muse-js"
+    url: "https://github.com/urish/muse-js"
+    kind: "implementation"
+    description: "Streams in a web browser."
+  - title: "MuseLSL2"
+    url: "https://github.com/DominiqueMakowski/MuseLSL2"
+    kind: "implementation"
+    description: "Python client for the Muse 2016, 2 and S."
+  - title: "OpenMuse"
+    url: "https://github.com/DominiqueMakowski/OpenMuse"
+    kind: "implementation"
+    description: "Python client for the Athena."

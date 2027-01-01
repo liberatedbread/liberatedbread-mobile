@@ -1,0 +1,321 @@
+# Lascar EasyLog EL-BT-2 temperature and humidity logger — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static reading of Lascar's own Android app, EasyLog BT 1.30.
+#   - The EL-BT-2 datasheet, issue 4 (2015-11).
+# No logger was used. Everything on the wire is the app's half of the conversation.
+
+device:
+  name: "Lascar EasyLog EL-BT-2"
+  manufacturer: "Lascar Electronics"
+  manufacturer_status: "unsupported"
+  aliases: ["EL-BT-2", "EasyLog BT"]
+  companion_apps:
+    - {name: "EasyLog BT", package: "com.LascarElectronics.EasyLogBT", role: "primary", platform: "android"}
+  type: "temperature-humidity-logger"
+  protocol: "bluetooth_classic"
+  category: "sensor"
+  category_hierarchy: ["measurement", "temperature"]
+  pictogram: "temperature"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Lascar sells it with an app that works without an account. It has published no protocol."
+  testing:
+    status: untested
+    notes: "From static reading of the vendor app 1.30. No logger was used."
+  host_compatibility:
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "none_known"
+      verification: "hypothesis"
+      basis: "The link is a Bluetooth Classic serial port, which iOS does not offer to apps. Nobody has checked whether the logger also has BLE."
+  notes: >
+    A wall-mounted logger with a screen. It stores up to 500,000 pairs of temperature and
+    humidity. Range -20 to 60 °C and 0 to 100 %RH, IP55, rechargeable.
+
+    A client can read the present values and the settings without touching the recording.
+    Getting the recorded values means stopping the recording first.
+
+    In power-save mode, the default, Bluetooth switches off after two minutes. Press the
+    button on the logger to wake it.
+
+  identification:
+    notes: >
+      The Bluetooth name is not recorded. The owner can give the logger a name of up to 20
+      characters, and it may be that. The vendor app goes by the class of device alone.
+
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          class_of_device:
+            value: "0x00eb70"
+            notes: "The app accepts 00eb70 and 00eb71 and nothing else. An unusual value, so it says more than the serial-port UUID does."
+          requires_discoverable_mode: true
+        verification: "reported"
+        notes: "Read /RC after connecting: an answer of exactly 85 bytes confirms that it is this logger."
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          class_of_device:
+            value: "0x00eb71"
+            notes: "The second value the app accepts."
+          requires_discoverable_mode: true
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Pair once. No account."
+    methods:
+      - type: "bt_classic_pairing"
+        name: "Pair and open the serial port"
+        verified: false
+        basis: "The vendor app's text and its connection code."
+        description: "Pair in the host's Bluetooth settings, then open the serial port."
+        steps:
+          - action: "Press the button on the logger to switch Bluetooth on."
+            actor: "user"
+          - action: "Pair with it. The code is 1234 unless someone changed it."
+            actor: "user"
+          - action: "Open serial port 00001101-0000-1000-8000-00805f9b34fb and send /RC."
+            actor: "client"
+            expect: "85 bytes."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Puts the code back to 1234. What else it clears, such as stored readings, is not known: download them first if you can."
+      procedures:
+        - name: "Hold the button"
+          verified: false
+          basis: "Text in the vendor app."
+          hold_seconds: 10
+          steps:
+            - action: "Hold the button on the logger for 10 seconds, until the screen shows CLR."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Pair another host with the same code."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Four-digit code", "Bluetooth link keys"]
+      issued_to_client: []
+      notes: "No other login."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "legacy_pin"
+    bonding: "required"
+    pin:
+      source: "fixed_default"
+      value: "1234"
+      length: 4
+      notes: "The vendor app states this default twice. The owner can change it."
+    enter_pairing_mode:
+      required: true
+      notes: "Press the button on the logger. In power-save mode it listens for two minutes."
+    notes: "The app asks Android for an ordinary, secure serial socket, so Android pairs first."
+
+bluetooth_classic:
+  dual_mode: "unknown"
+  wake_required: true
+  profiles:
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      role: "control"
+      secure: true
+      verification: "reported"
+  serial:
+    profile_uuid: "00001101-0000-1000-8000-00805f9b34fb"
+    encoding: "binary"
+    correlation: "in_order"
+    max_in_flight: 1
+    response_timeout_ms: 1000
+    framing:
+      checksum: "none"
+      notes: "No length field and no start marker. Commands are ASCII with nothing after them: no CR and no LF. Each answer has a fixed length, so send one command at a time and count the bytes. Only a download uses a checksum. See protocol_details.download."
+    verification: "reported"
+  notes: "The app waits 1000 ms for an answer, and goes on waiting while bytes still arrive."
+
+commands:
+  read_current:
+    description: "Read the present temperature and humidity."
+    transport: "rfcomm"
+    value: [0x2F, 0x47, 0x44]
+    notes: "ASCII /GD. Older notes call this the download command. The app uses it only for the present values and takes exactly four bytes."
+    response: &reading
+      length: 4
+      timeout_ms: 1000
+      format:
+        - {offset: 0, length: 2, name: "temperature", type: "int16", endianness: "big", scale: 0.01, value_offset: -40, unit: "C"}
+        - {offset: 2, length: 2, name: "humidity", type: "int16", endianness: "big", scale: 0.01, unit: "%"}
+      notes: "Temperature is (raw - 4000) / 100 in °C, whatever scale the logger shows."
+    verification: "reported"
+  read_config:
+    description: "Read the settings and state."
+    transport: "rfcomm"
+    value: [0x2F, 0x52, 0x43]
+    notes: "ASCII /RC."
+    response:
+      length: 85
+      timeout_ms: 1000
+      format: &config
+        - {offset: 0, length: 1, name: "state", type: "uint8", notes: "1 recording, 3 was recording, 4 waits for its start time, 5 waits for the button. 0 and 2 not recording."}
+        - {offset: 1, length: 20, name: "logger_name", type: "string", role: "identity", notes: "Padded with zeros."}
+        - {offset: 21, length: 1, name: "start_hour", type: "uint8", role: "timestamp", unit: "h", notes: "These six are the logger's local time at which the recording was set up."}
+        - {offset: 22, length: 1, name: "start_minute", type: "uint8", role: "timestamp", unit: "min"}
+        - {offset: 23, length: 1, name: "start_second", type: "uint8", role: "timestamp", unit: "s"}
+        - {offset: 24, length: 1, name: "start_day", type: "uint8", role: "timestamp"}
+        - {offset: 25, length: 1, name: "start_month", type: "uint8", role: "timestamp", notes: "1 is January."}
+        - {offset: 26, length: 1, name: "start_year", type: "uint8", role: "timestamp", notes: "Add 2000."}
+        - {offset: 27, length: 4, name: "reading_count", type: "uint32", endianness: "big", unit: "readings"}
+        - {offset: 31, length: 4, name: "sample_interval", type: "uint32", endianness: "big", unit: "s"}
+        - {offset: 35, length: 1, name: "fahrenheit", type: "uint8", notes: "1 shows °F. Values on the wire stay in °C."}
+        - {offset: 36, length: 2, name: "high_temperature_alarm", type: "int16", endianness: "big", scale: 0.01, value_offset: -40, unit: "C"}
+        - {offset: 38, length: 2, name: "low_temperature_alarm", type: "int16", endianness: "big", scale: 0.01, value_offset: -40, unit: "C"}
+        - {offset: 40, length: 2, name: "high_humidity_alarm", type: "int16", endianness: "big", scale: 0.01, unit: "%"}
+        - {offset: 42, length: 2, name: "low_humidity_alarm", type: "int16", endianness: "big", scale: 0.01, unit: "%"}
+        - {offset: 44, length: 1, name: "alarms_on", type: "uint8", notes: "Bits: 1 high temperature, 2 low temperature, 4 high humidity, 8 low humidity."}
+        - {offset: 45, length: 2, name: "highest_temperature", type: "int16", endianness: "big", scale: 0.01, value_offset: -40, unit: "C"}
+        - {offset: 47, length: 2, name: "lowest_temperature", type: "int16", endianness: "big", scale: 0.01, value_offset: -40, unit: "C"}
+        - {offset: 49, length: 2, name: "highest_humidity", type: "int16", endianness: "big", scale: 0.01, unit: "%"}
+        - {offset: 51, length: 2, name: "lowest_humidity", type: "int16", endianness: "big", scale: 0.01, unit: "%"}
+        - {offset: 53, length: 1, name: "bluetooth_mode", type: "uint8", notes: "0 off after two minutes, 1 always on."}
+        - {offset: 54, length: 1, name: "screen_mode", type: "uint8", notes: "0 power save, 1 always on, 2 always on and alternating."}
+        - {offset: 55, length: 1, name: "start_mode", type: "uint8", notes: "0 at once, 1 by button, 2 after a delay."}
+        - {offset: 56, length: 4, name: "start_delay", type: "uint32", endianness: "big", unit: "s"}
+        - {offset: 60, length: 8, name: "calibration_raw", type: "bytes", notes: "Four 2-byte numbers: slope and offset of temperature, then of humidity. The app always writes 1, 0, 1, 0."}
+        - {offset: 68, length: 5, name: "firmware_version", type: "string", role: "identity"}
+        - {offset: 73, length: 1, name: "battery_level", type: "uint8", notes: "A step number. 0 to 1 critical, 2 to 4 low, 5 to 7 fine, 8 to 10 full, 11 charging, 12 charged, 13 too hot or cold to charge."}
+        - {offset: 74, length: 1, name: "memory_wrapped_raw", type: "uint8", notes: "Probably whether old readings were overwritten. The app reads it and never uses it."}
+        - {offset: 75, length: 9, name: "serial_number", type: "string", role: "identity", notes: "Do not publish it."}
+        - {offset: 84, length: 1, name: "unread", type: "uint8", role: "framing", notes: "The app does not read the last byte."}
+    verification: "reported"
+  stop_logging:
+    description: "Stop the recording and begin a download."
+    transport: "rfcomm"
+    value: [0x2F, 0x45, 0x4C]
+    notes: "ASCII /EL. The download goes on as in protocol_details.download."
+    advanced: true
+    advanced_reason: "Ends the recording. It does not resume by itself: a new one has to be set up with /BL, which probably overwrites the old readings."
+    response:
+      length: 85
+      timeout_ms: 1000
+      format: *config
+    verification: "reported"
+  change_pin:
+    description: "Change the pairing code."
+    transport: "rfcomm"
+    template: [0x53, 0x50, 0x2C, "{d1}", "{d2}", "{d3}", "{d4}"]
+    parameters:
+      d1: {type: "uint8", min: 48, max: 57, description: "ASCII digit."}
+      d2: {type: "uint8", min: 48, max: 57}
+      d3: {type: "uint8", min: 48, max: 57}
+      d4: {type: "uint8", min: 48, max: 57}
+    notes: "ASCII SP, a comma and four digits."
+    advanced: true
+    advanced_reason: "Whoever forgets the new code is locked out until the logger is reset at its button."
+    response:
+      expected: "unknown"
+      notes: "The app shows success without waiting for an answer."
+    verification: "reported"
+
+entities:
+  - platform: "sensor"
+    name: "Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_command: "read_current"
+    state_mapping: {state: "temperature"}
+  - platform: "sensor"
+    name: "Humidity"
+    device_class: "humidity"
+    unit: "%"
+    state_command: "read_current"
+    state_mapping: {state: "humidity"}
+  - platform: "sensor"
+    name: "Stored readings"
+    state_command: "read_config"
+    state_mapping: {state: "reading_count"}
+
+protocol_details:
+  download:
+    verification: "reported"
+    warning: "This stops the recording."
+    steps:
+      - "Send /EL and read 85 bytes, as for /RC. Take reading_count and sample_interval."
+      - "Send four bytes: 00 00 and a checksum. The logger answers with the first 1000 readings, or with all that are left if fewer. A reading is four bytes, as in read_current."
+      - "Send the checksum of what came, again as 00 00 and two bytes, and read the next 1000."
+      - "After the last reading send one more checksum. The answer is one byte, 01 for good."
+    times: "Reading n is at the start time plus n times the interval, counting from 0. With start_mode 1 or 2, add start_delay."
+    checksum:
+      algorithm: "CRC-16, polynomial 0x1021, start 0xffff, not reflected, no final XOR, high byte first. Also known as CRC-16/CCITT-FALSE."
+      check: {input_ascii: "123456789", bytes_to_send: "00 00 29 b1"}
+      covers: >
+        The app keeps one buffer of 4000 bytes and always takes the checksum of all of it.
+        Before the first full block, the rest is zeros. After it, a short last block leaves
+        older bytes behind it, and they count too. The app throws the download away when the
+        final answer is not 01, so the logger probably does the same sum.
+      first_checksum: >
+        The first one covers the app's own copy of the settings block, with the phone's clock
+        and zeros in some places. That cannot equal the block the logger sent, so the logger
+        probably does not check it.
+    test_vector:
+      reading: "19 64 11 94"
+      decoded: {temperature_c: 25.0, humidity: 45.0}
+  start_recording:
+    command: "/BL, then an 85-byte settings block in the same layout up to byte 67. 0b comes back when it worked, within 4 seconds."
+    block: "State 1, count 0, the host's clock in bytes 21 to 26, zeros for highest and lowest values, calibration 1, 0, 1, 0. Then the app differs from /RC: four zeros (bytes 68 to 71), the serial number at bytes 72 to 80, and zeros to the end. The logger probably ignores those bytes."
+    intervals_s: [10, 15, 20, 30, 60, 120, 300, 600, 900, 1200, 1800, 3600]
+    danger: "It starts a new recording and probably overwrites the old one. Download first. Not declared as a command because its block has to be built from the last /RC answer."
+  firmware:
+    commands: "/WH sends a header, /WF sends 32 bytes at a time, /RS restarts."
+    danger: "Do not send these. A wrong image could leave the logger dead, and no recovery is known."
+  dew_point: "The logger shows a dew point, but the app works it out from the other two. It is not sent."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Bluetooth only. The logger has no internet connection."
+  covers: ["present values", "settings", "recorded values"]
+  not_covered: ["continuous reading of old values while it records"]
+
+evidence:
+  artifacts:
+    - type: "app_analysis"
+      artifact: "EasyLog BT 1.30 (versionCode 47)"
+      sha256: "c8c01d3b427efbef6aa158b88477f2e3da146b9134b6e0b88d15704931581893"
+      description: "Commands, answer lengths, settings layout, scaling, checksum, class of device, default code. Static reading only."
+    - type: "vendor_documentation"
+      artifact: "EL-BT-2 datasheet, issue 4"
+      url: "https://www.itm.com/pdfs/cache/www.itm.com/el-bt-2/datasheet/el-bt-2-datasheet.pdf"
+      description: "Ranges, memory, protection class."
+  open_questions: "Nothing was tried on a logger. The download's checksum over a short last block and the effect of /EL on a stopped logger matter most."
+
+remaining_unknowns:
+  - "The Bluetooth name the logger shows."
+  - "What the logger does when a checksum is wrong, and whether it checks the first one."
+  - "Whether /BL erases the old readings at once, and what the 10-second reset clears."
+  - "The last byte of the settings."
+
+helpful_urls:
+  - title: "EL-BT-2 datasheet (PDF)"
+    url: "https://www.itm.com/pdfs/cache/www.itm.com/el-bt-2/datasheet/el-bt-2-datasheet.pdf"
+    kind: "manual"
+    description: "Data sheet of the EL-BT-2."
+  - title: "EasyLog BT software"
+    url: "https://lascarelectronics.com/software/easylog-software/easylog-bt/"
+    kind: "vendor_support"
+    description: "Lascar's page for the app."

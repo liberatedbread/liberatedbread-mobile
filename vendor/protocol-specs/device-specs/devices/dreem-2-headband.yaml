@@ -1,0 +1,150 @@
+# Dreem 2 EEG headband — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only):
+#   - jabituyaben/DreemEEG, commit 084172e1565e75327eaf80e44b949602da585cf6:
+#     a proof of concept run on a Dreem 1. It has no licence file, so only
+#     facts are taken from it.
+#   - "A closer look at the Dreem EEG Headband" (teardown article, 2022)
+#   - Dreem 1 / Dreem 2 user manual
+
+device:
+  name: "Dreem 2 EEG Headband"
+  manufacturer: "Dreem (Beacon Biosignals)"
+  manufacturer_status: "unsupported"
+  aliases: ["Dreem 1", "Dreem headband"]
+  testing:
+    status: untested
+    notes: "The only Bluetooth evidence comes from one person's Dreem 1. Nobody in our sources has shown it on a Dreem 2."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "health"
+  type: "eeg-headband"
+  integration: "identify_only"
+  notes: >
+    A sleep headband with EEG electrodes, bone-conduction sound, Bluetooth and
+    Wi-Fi. What is known locally is small: a low-quality live brain-wave
+    stream used for the fitting screen. Night recordings went over Wi-Fi to
+    the maker's servers, and no local way to read them is known. Control is
+    not known either.
+
+    Current apps from Beacon Biosignals are for approved clinical studies and
+    need study credentials.
+  safety_advisory:
+    severity: "warning"
+    summary: "Not a medical measurement. Do not use the stream to judge sleep or health."
+    detail: "The stream is 8-bit, has no known scale and no electrode map. It is not the recording the product used for sleep analysis."
+    acknowledge_required: false
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "One proof of concept for a Dreem 1."
+  discovery:
+    none: >
+      No advertised name or manufacturer data is recorded. The service
+      number 0000d300-0000-1000-8000-00805f9b34fb is a short, unregistered
+      one that other products could also use, and whether it is advertised is
+      not known. Pick the headband by hand.
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Setup in the original app needed an account and Wi-Fi. Whether a headband that was never set up will stream is unknown."
+    methods:
+      - type: "ble_direct"
+        name: "Open the live stream"
+        verified: false
+        description: "As done on a Dreem 1. Likely incomplete for anyone else's headband."
+        ble: {pairing_required: false}
+        steps:
+          - action: "Press the power button briefly."
+            actor: "user"
+          - action: "Connect and look for characteristic 0000d301-0000-1000-8000-00805f9b34fb."
+            actor: "client"
+          - action: "Send the start-up writes the headband expects. They are not published here. See protocol_details.start_up."
+            actor: "client"
+          - action: "Enable notifications on 0000d301."
+            actor: "client"
+            expect: "A steady stream. A drop after about 20 seconds probably means the start-up writes were not accepted."
+    factory_reset:
+      applicable: true
+      confidence: medium
+      effect: "Puts the headband back to its factory system. The manual warns that it must then be updated, and that it may not work at all without the update."
+      description: "Do not do this without a working app: the update came from the maker's service. One owner also lost Bluetooth and Wi-Fi for a while."
+      procedures:
+        - name: "Long press"
+          verified: false
+          basis: "manual"
+          hold_seconds: 30
+          steps:
+            - action: "Hold the button for 30 seconds."
+              hold_seconds: 30
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "The manual says to forget the headband in the app before it pairs with another."
+    credentials:
+      wifi_passphrase_protection: unknown
+      stored_on_device: ["Wi-Fi network", "Account link", "Recordings not yet sent"]
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    exclusivity: {single_connection: "unknown", single_bond: "unknown"}
+    enter_pairing_mode:
+      required: true
+      notes: "From the manual. Bluetooth turns off while the headband records."
+      procedures:
+        - name: "Power button"
+          verified: false
+          basis: "manual"
+          steps:
+            - action: "Press the power button briefly."
+    unpair: {supported: "unknown"}
+    notes: "The manual says the app can switch between Bluetooth Low Energy and Bluetooth Classic."
+
+services:
+  - uuid: "0000d300-0000-1000-8000-00805f9b34fb"
+    name: "Live stream (seen on a Dreem 1)"
+    characteristics:
+      - uuid: "0000d301-0000-1000-8000-00805f9b34fb"
+        name: "EEG fitting stream"
+        properties: ["notify"]
+        role: "stream"
+        notes: "See payload_formats.Stream."
+
+payload_formats:
+  Stream:
+    description: "Probably a run of four-byte records. A guess by the proof of concept's author, not a known format."
+    fields:
+      - {name: "values", description: "Bytes 0-2: three unsigned 8-bit samples. Scale unknown."}
+      - {name: "channel", description: "Byte 3: probably a channel number. The author plots 195. Values from 59 to 71 and 186 to 200 were also seen."}
+    parse_rules:
+      - "Zero bytes are skipped between records. How to find a record boundary after a lost packet is unknown."
+      - "The author reports four channels at about 150 samples a second, estimated from mains hum."
+
+protocol_details:
+  start_up: >
+    On the author's Dreem 1, seven writes came before the stream started. They
+    carried that owner's identity, location and server settings, so they are
+    not repeated here. They were sent by handle number, which can change with
+    the firmware. Record what the official app sends to your own headband
+    instead.
+
+evidence:
+  open_questions:
+    - "Does a Dreem 2 have this service?"
+    - "Which start-up writes are needed, and may they be made up?"
+    - "What is the record format?"
+
+remaining_unknowns:
+  - "Everything about the Dreem 2's own Bluetooth interface."
+  - "Advertised name."
+  - "Control, sound and recording download."
+
+helpful_urls:
+  - {title: "jabituyaben/DreemEEG", url: "https://github.com/jabituyaben/DreemEEG", kind: "implementation", description: "Proof of concept for live EEG from a Dreem 1."}
+  - {title: "A closer look at the Dreem EEG Headband", url: "https://www.majorinput.co.uk/post/a-closer-look-at-the-dreem-eeg-headband", kind: "teardown", description: "Teardown and notes on both generations."}
+  - {title: "Dreem headband user manual", url: "https://manuals.plus/m/8635fa041221102adcc5648106c8ba77439d978b4aa37d2507f335a80cb190d4.pdf", kind: "manual", description: "User manual for the Dreem 1 and Dreem 2: pairing, Wi-Fi, LED and the 30-second reset."}

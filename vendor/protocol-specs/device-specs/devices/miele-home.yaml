@@ -1,0 +1,175 @@
+# Miele@home Appliances — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - MieleRESTServer, an open-source local client
+
+device:
+  name: "Miele@home Appliances"
+  manufacturer: "Miele"
+  manufacturer_status: "active"
+  protocol: "wifi"
+  type: "home-appliance"
+  category: "appliance"
+  notes: >-
+    Washing machines, dryers, ovens and other Miele appliances with Wi-Fi. They speak signed HTTP on the home network,
+    and a client can enrol itself without the Miele cloud while the appliance is unclaimed.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "From an open client used on real appliances. Not tried by this project."
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: "These appliances heat, spin and hold water."
+    detail: >-
+      Read only, unless somebody is at the appliance. Remote start also has to be allowed on the appliance itself.
+  identification:
+    ssid_prefix: "Miele@home"
+    mdns_service_type: "_mieleathome._tcp.local."
+    notes: "The Miele app looks for this service type. Semi-professional machines use _mielesemiprof._tcp.local. instead."
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_mieleathome._tcp.local."
+          identity_mapping:
+            stable_keys:
+              - source: "mdns:name"
+                key: "id"
+        verification: "reported"
+        notes: "The type is in the Miele app. The instance names and the record's fields were not written down."
+    identity:
+      stable_keys: ["ip"]
+      display: "ip"
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "softap_http"
+        name: "Enrol without the cloud"
+        verified: false
+        basis: "MieleRESTServer documentation."
+        description: >-
+          The appliance opens its own network, takes the home Wi-Fi details, then takes a key from the client.
+        steps:
+          - action: "Start Miele@home setup on the appliance."
+            actor: "user"
+          - action: >-
+              Join the network Miele@home with the password secured-by-tls. If the name has a suffix, the password
+              is the serial number on the type plate.
+            actor: "client"
+          - action: "PUT /WLAN with {\"SSID\":\"<name>\",\"Sec\":\"WPA2\",\"Key\":\"<password>\"}."
+            actor: "client"
+          - action: >-
+              On the home network PUT /Security/Commissioning with {"GroupID":"<16 hex>","GroupKey":"<128 hex>"}
+              and the header Authorization: MielePairing:Pairing.
+            actor: "client"
+            expect: "A 200 answer. 403 means the appliance already has a key."
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "Forgets the Wi-Fi details and the group key."
+      procedures:
+        - name: "Reset Miele@home in the settings menu"
+          verified: false
+          basis: >-
+            MieleRESTServer notes say a reset is needed before enrolling again. The menu place differs by model.
+          description: "Look for the Miele@home or network entry in the appliance settings and choose reset."
+          steps:
+            - action: "Open the appliance settings, find the Miele@home or network entry and choose reset."
+              actor: "user"
+    rejoin:
+      in_place_supported: false
+      requires_factory_reset: true
+      notes: "A claimed appliance refuses a second key."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Wi-Fi details", "Group id", "Group key"]
+      issued_to_client: ["Group id", "Group key"]
+      notes: >-
+        The client makes both up: 16 hex digits and 128 hex digits. Keep them, since a new pair needs a reset.
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing button was found in the sources."
+
+http_endpoints:
+  - method: "GET"
+    path: "/Devices"
+    name: "Device list"
+  - method: "GET"
+    path: "/Devices/{serial}/State"
+    name: "State"
+  - method: "GET"
+    path: "/Devices/{serial}/Ident"
+    name: "Identity"
+  - method: "PUT"
+    path: "/Devices/{serial}/State"
+    name: "Command"
+    description: "Starts, stops or switches the appliance."
+    advanced: true
+    advanced_reason: "It can start an appliance nobody is watching."
+  - method: "PUT"
+    path: "/WLAN"
+    name: "Wi-Fi details"
+    description: "Setup network only."
+  - method: "PUT"
+    path: "/Security/Commissioning"
+    name: "Give the group key"
+    description: "Once, on an unclaimed appliance."
+
+protocol_details:
+  paths:
+    "GET /Devices": "list"
+    "GET /Devices/<serial>/State": "state"
+    "GET /Devices/<serial>/Ident": "identity"
+    "GET /Devices/<serial>/DOP2/<unit>/<attribute>?idx1=0&idx2=0": "detailed data in a binary form"
+    "PUT /Devices/<serial>/State": "commands. They start or stop the appliance: advanced"
+  serial: "Filled with zeros in front to 12 digits."
+  signature:
+    text: >-
+      Method, newline, host/path, newline, content type, newline, accept, newline, date, newline, then the filled-up
+      body before it is encrypted. Example: 192.168.1.50/Devices/.
+    sign: "HMAC-SHA256 with the 64-byte group key, as upper-case hex"
+    header: "Authorization: MieleH256 <group id>:<signature>"
+    other_headers: "Host, Date, Accept and Content-Type exactly as signed"
+    test_vector:
+      key_hex: >-
+        00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+      method: "GET"
+      host: "192.168.1.50"
+      path: "Devices/"
+      content_type: ""
+      accept: "application/vnd.miele.v1+json"
+      date: "Fri, 01 Jan 2027 00:00:00 GMT"
+      signature: "1896CB75B0D53331C304EB1DBA9A6D63CDAA55E768BC2ABD8D51BD65423C5540"
+      note: "Computed here from the rule. Not from an appliance."
+  body_encryption: >-
+    AES-256 in CBC mode. Key: first 32 bytes of the group key. IV: first 16 bytes of the signature. A request uses
+    its own signature, a reply the one in its X-Signature header. Requests are filled with spaces to a multiple of 16 bytes. The open client puts them before the last brace.
+
+helpful_urls:
+  - title: "MieleRESTServer"
+    url: "https://github.com/akappner/MieleRESTServer"
+    description: "Open local client."
+
+evidence:
+  documentation_review: "MieleRESTServer, an open-source local client. The mDNS types are from the Miele app, de.miele.infocontrol."
+  open_questions:
+    - "Which appliances refuse local enrolment from the factory."
+    - "Meaning of most DOP2 attributes."
+
+remaining_unknowns:
+  - "The fields of the mDNS record."
+  - "Which appliances refuse local enrolment from the factory."
+  - "Meaning of most DOP2 attributes."

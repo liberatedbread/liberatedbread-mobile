@@ -1,0 +1,168 @@
+# LaserPecker engravers — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The maker's Android app LaserPecker Design Space 5.12.2 (static analysis).
+# Nothing here was run on a device by this project.
+
+device:
+  name: "LaserPecker Engravers"
+  aliases: ["LP1", "LP2", "LP2 Plus", "LP3", "LP4", "LP5", "LX1", "LX2"]
+  manufacturer: "LaserPecker (Shenzhen Hingin Technology)"
+  manufacturer_status: "active"
+  openness: {status: "undocumented", reverse_engineered: true}
+  testing: {status: untested, notes: "Read from the vendor app. No engraver was used."}
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "tool"
+  type: "laser-engraver"
+  companion_apps:
+    - {name: "LaserPecker Design Space", package: "com.hingin.lp1.hiprint", role: "primary", platform: "android"}
+  notes: "Desktop laser engravers and cutters. This spec finds one and reads its state. It leaves out every command that fires the laser or moves the machine."
+  safety_advisory:
+    severity: "danger"
+    summary: "A class 4 laser can blind and start fires. Do not send bytes that are not in this spec, and never run an engraver without its shield and someone beside it."
+  identification:
+    local_name_prefixes: ["LaserPecker-"]
+    notes: "LaserPecker-I to -V are LP1 to LP5, LaserPecker-CI and LaserPecker-LX1 are the LX1. The app also takes names that start LP1, LP2, LP3, LP4, LP5, LX1 or LX2, which are too short to trust alone."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {local_name_prefix: "LaserPecker-"}
+        verification: "reported"
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Taken from the sources named below. We have not done it."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "The vendor app."
+        description: "Connect, subscribe and send read_version."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      requires_factory_reset: false
+      notes: "The LP5 takes new Wi-Fi details over Bluetooth. The other models need no network."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Wi-Fi name and password, on models with Wi-Fi"]
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The app was not seen to ask for a bond."
+services:
+  - uuid: "0000abf0-0000-1000-8000-00805f9b34fb"
+    name: "LP5 link"
+    initialization:
+      - {characteristic: "0000abf2-0000-1000-8000-00805f9b34fb", subscribe: true}
+    characteristics:
+      - uuid: "0000abf1-0000-1000-8000-00805f9b34fb"
+        name: "To the engraver"
+        properties: ["write_without_response"]
+        role: "command"
+        framing: {description: "aa bb, length (1 byte), data, sum (2 bytes, high byte first). The length counts data and sum. The sum adds up the data bytes only."}
+        commands: &questions
+          read_state: {description: "What the engraver is doing. Changes nothing.", value: [0xAA, 0xBB, 0x0A, 0x00, 0x00, 0x13, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0x04, 0x10], verification: "reported"}
+          read_settings: {description: "Its settings. The answer is not decoded here.", value: [0xAA, 0xBB, 0x0A, 0x00, 0x02, 0x13, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0x04, 0x12], verification: "reported"}
+          read_version: {description: "Firmware and hardware version.", value: [0xAA, 0xBB, 0x0A, 0x00, 0x03, 0x13, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0x04, 0x13], verification: "reported"}
+      - uuid: "0000abf2-0000-1000-8000-00805f9b34fb"
+        name: "From the engraver"
+        properties: ["notify"]
+        role: "notify"
+        format: &state
+          - {offset: 0, length: 2, name: "start", type: "bytes", role: "framing", notes: "aa bb."}
+          - {offset: 2, length: 1, name: "length", type: "uint8", role: "framing"}
+          - {offset: 3, length: 1, name: "function", type: "uint8", role: "framing", notes: "00 for a question."}
+          - {offset: 4, length: 1, name: "mode", type: "uint8", notes: "Answer to read_state. 1 engraving, 2 preview, 6 idle."}
+          - {offset: 5, length: 1, name: "work_state", type: "uint8", notes: "Low 4 bits. While engraving 4 is finished, probably."}
+          - {offset: 6, length: 1, name: "progress", type: "uint8", unit: "%", notes: "Probably percent."}
+          - {offset: 7, length: 1, name: "laser_power", type: "uint8", notes: "Raw."}
+          - {offset: 8, length: 1, name: "speed", type: "uint8", notes: "Raw."}
+          - {offset: 9, length: 1, name: "error", type: "uint8", notes: "0 is none. The other numbers are not listed here."}
+          - {offset: 10, length: 1, name: "state", type: "uint8", notes: "Meaning not traced."}
+          - {offset: 11, length: 4, name: "job", type: "uint32", endianness: "big", notes: "Number of the file being engraved."}
+          - {offset: 15, length: 1, name: "temperature", type: "int8", notes: "Probably °C."}
+          - {offset: 16, length: 1, name: "echo", type: "uint8", role: "framing", notes: "13, as in the question. Drop an answer where it differs."}
+      - uuid: "0000abf3-0000-1000-8000-00805f9b34fb"
+        name: "Wi-Fi setup, to the engraver"
+        properties: ["write"]
+        notes: 'Text: A1="network name","password".'
+      - uuid: "0000abf4-0000-1000-8000-00805f9b34fb"
+        name: "Wi-Fi setup, from the engraver"
+        properties: ["notify"]
+        notes: "Text. B1.1 means it failed. Otherwise the engraver's IP address starts at the sixth character."
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: "LP1, LP3 and LP4 link"
+    notes: "Same frames as the LP5. Many other products use this service number, so check the name first."
+    initialization:
+      - {characteristic: "0000fff1-0000-1000-8000-00805f9b34fb", subscribe: true}
+    characteristics:
+      - uuid: "0000fff2-0000-1000-8000-00805f9b34fb"
+        name: "To the engraver"
+        properties: ["write_without_response"]
+        role: "command"
+        commands: *questions
+      - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
+        name: "From the engraver"
+        properties: ["notify"]
+        role: "notify"
+        format: *state
+  - uuid: "49535343-fe7d-4ae5-8fa9-9fafd205e455"
+    name: "LP2 link"
+    notes: "Same frames as the LP5. This is the serial service of a common Bluetooth chip, so check the name first."
+    initialization:
+      - {characteristic: "49535343-1e4d-4bd9-ba61-23c647249616", subscribe: true}
+    characteristics:
+      - uuid: "49535343-8841-43f4-a8d4-ecbe34729bb3"
+        name: "To the engraver"
+        properties: ["write_without_response"]
+        role: "command"
+        commands: *questions
+      - uuid: "49535343-1e4d-4bd9-ba61-23c647249616"
+        name: "From the engraver"
+        properties: ["notify"]
+        role: "notify"
+        format: *state
+entities:
+  - platform: "sensor"
+    name: "Mode"
+    state_characteristic: "0000abf2-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "mode"}
+    commands: {poll: "read_state"}
+  - platform: "sensor"
+    name: "Engraving progress"
+    unit: "%"
+    state_characteristic: "0000abf2-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "progress"}
+    commands: {poll: "read_state"}
+  - platform: "sensor"
+    name: "Error"
+    state_characteristic: "0000abf2-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "error"}
+    commands: {poll: "read_state"}
+protocol_details:
+  more_state_bytes: "After byte 16, one byte each: Z axis connected, times to print, angle, module state, rotary connected, slide connected, rail connected, USB connected, stop, safety key, then 2 bytes cover, then cover connected. Older models probably send fewer."
+  version_answer: "Offset 4: software version (2 bytes, high byte first). Offset 6: hardware version (4 bytes). Offset 10: 13. Offset 11: state."
+  version_to_model: {"LP1": "100-289", "LP2": "300-399 and 3000-3799", "LP3": "550-599 and 5500-5599", "LP4": "650-699 and 6500-6599", "LP5": "800-899 and 8000-8499", "LX1": "700-749 and 7000-7099", "LX2": "9000-9100", "LP2 Plus": "10300-10399 and 20300-20399"}
+  wifi:
+    ap_ip: "192.168.4.1"
+    tcp_port: 1111
+    verification: "reported"
+    notes: "For the LP5 and LP2 Plus. The app opens this TCP port and sends the same frames. It finds the engraver by _http._tcp or by trying every address. The LP5 also has a setup hotspot with a web page at ap_ip."
+local_access: {status: "native", internet_block_safe: true, summary: "Bluetooth, and TCP on models with Wi-Fi. The status questions need no account."}
+evidence:
+  app_static_analysis: "Names, frame, sum, questions and answer order from LaserPecker Design Space 5.12.2."
+  open_questions: ["Which service do the LX models and the LP2 Plus use?"]
+remaining_unknowns: ["Error numbers.", "Settings answer.", "The web page of the setup hotspot."]
+helpful_urls:
+  - {title: "LP5 user manual", url: "https://cdn.shopify.com/s/files/1/0782/4015/3922/files/LP5-user-manual-EN-online.pdf", kind: "manual", description: "Manual for the LaserPecker LP5."}

@@ -16,6 +16,7 @@ device:
   manufacturer_status: "active"
   companion_apps:
     - {name: "嘉佰达BMS (JBD BMS)", package: "com.jiabaida.xiaoxiangcloud", role: "primary", platform: "android", notes: "Version 1.11.4 (versionCode 222) was read for this spec."}
+    - {name: "Lossigy", package: "io.LSG.com", role: "alternative", platform: "android", notes: "For Lossigy batteries. Its code uses the same service and the same DD A5 frames."}
   testing:
     status: untested
     notes: >
@@ -257,6 +258,12 @@ services:
             notes: "Counter order is in protocol_details.protection_counters_response. Seen in a third-party capture of a real JBD-SP04S034 board."
 
 protocol_details:
+  lossigy:
+    verification: "reported"
+    notes: >
+      Lossigy batteries use this protocol. Their app reads and writes on ff01 and ff02 with DD A5
+      requests, and asks for the kind of chip with DD A5 00 00 00 00 77. BMS_BLE-HA
+      (github.com/patman15/BMS_BLE-HA) lists Lossigy too. The advertised names are not recorded.
   response_status:
     verification: "reported"
     notes: >

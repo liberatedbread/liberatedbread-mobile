@@ -1,0 +1,249 @@
+# Hubspace (Afero) fans, lights and plugs: the wires inside — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: Afero's own developer guide for its radio module, a static reading
+# of the Hubspace Android app, and the esphome-afero project's recordings of
+# one ceiling fan. We turned those recordings into bytes ourselves. No device
+# was opened or driven here.
+
+device:
+  name: "Hubspace (Afero) fans, lights and plugs"
+  manufacturer: "Afero (radio and cloud); sold by The Home Depot"
+  manufacturer_status: "active"
+  aliases: ["Hubspace", "Afero Secure Radio", "Hampton Bay Hubspace", "Home Decorators Collection Hubspace", "Defiant Hubspace", "Commercial Electric Hubspace", "Tager 52 in. ceiling fan", "DHSK-AF20"]
+  openness:
+    status: "hostile"
+    reverse_engineered: true
+    source_code: "https://github.com/dresslerc/esphome-afero"
+    notes: "No local network API was found. The app goes through Afero's cloud. Afero did publish how its radio module talks to the board it sits on."
+  testing:
+    status: untested
+    notes: >
+      The fan bytes are from one person's recordings of one ceiling fan. The
+      status request worked for them when sent from their own chip. They had
+      not yet tried the speed commands. Every one of the 38 recorded messages
+      has a correct check byte, so the bytes themselves are solid.
+  protocol: "uart"
+  category: "appliance"
+  type: "smart-fan"
+  integration: "identify_only"
+  companion_apps:
+    - {platform: "android", name: "Hubspace", package: "io.afero.partner.hubspace", notes: "Read for the Bluetooth part only."}
+  safety_advisory:
+    severity: "danger"
+    summary: "The wires described here are inside a mains-powered device."
+    detail: "Switch the circuit off at the breaker before you open a fan, light or plug. Never connect a computer to the board while it is on the mains. The low-voltage side may not be isolated. A fan can start by itself."
+    acknowledge_required: true
+  notes: >
+    Hubspace products have a small Afero radio module on a main board. The
+    module talks to the cloud. It talks to the board over two serial wires.
+    Taking the module's place on those wires gives local control without the
+    cloud. That is the only local way in that is known.
+
+    There are two serial protocols. The fan in the recordings uses a short
+    one with a 20 hex start byte: that is the bus block. Afero's guide
+    describes another one, called afPro: that is protocol_details.afpro. The
+    fan does not use afPro. Which other products use which is not known.
+
+    Over Bluetooth the app looks for company number d202 hex. What is said
+    after connecting is encrypted in the app's native code and was not
+    worked out.
+  identification:
+    manufacturer_data:
+      company_id: 53762
+      company_id_hex: "0xd202"
+      description: "The number the Hubspace app filters its Bluetooth scan on. The data after it is not decoded."
+    notes: "Bluetooth is used to set the device up, and as a path to the cloud through the phone."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 53762
+            company_id_hex: "0xd202"
+        verification: "reported"
+        notes: "This only says that an Afero device is near. There is no known way to control it over Bluetooth."
+    identity:
+      stable_keys: ["address"]
+      display: "address"
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Serial needs no setup. Normal use needs the Hubspace app and an account."
+    methods:
+      - type: "wired"
+        verified: false
+        description: "With the mains off, take the Afero module out of the board and connect your own 3.3 V serial device in its place. esphome-afero uses an ESP32 and has not finished this work."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known."
+      description: "No reset steps were found in our notes."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "The serial wires do not depend on a network."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Wi-Fi settings and cloud keys, in the Afero module"]
+      issued_to_client: []
+      notes: "The serial wires have no password."
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "none"
+    bonding: "none"
+    exclusivity:
+      single_connection: true
+      recovery: "Take the Afero module out. Two talkers on one wire spoil each other's messages."
+    enter_pairing_mode:
+      required: false
+    notes: "This is about the serial wires. The Bluetooth link has its own security, not worked out."
+  variants:
+    - {model: "Tager 52 in. ceiling fan", notes: "Home Decorators Collection. The fan in the recordings. Uses the 20 hex messages."}
+    - {model: "Other Hubspace products", notes: "Serial protocol not known. It may be afPro or the fan's."}
+
+bus:
+  link:
+    type: "uart"
+    baud: 9600
+    framing: "8N1"
+    logic_level: "TTL, probably 3.3 V"
+    verification: "reported"
+    wiring:
+      - {signal: "module TX to board RX", notes: "Pin not written down in the project. See its photos.", verification: "hypothesis"}
+      - {signal: "board TX to module RX", notes: "Pin not written down.", verification: "hypothesis"}
+      - {signal: "ground", verification: "hypothesis"}
+  style: "request_response"
+  checksum:
+    algorithm: "other"
+    scope: "XOR of every byte before it. The last byte of each message."
+    notes: "It is right in all 38 recorded messages."
+    verification: "reported"
+  messages:
+    - name: "status_request"
+      description: "Ask the fan board for its state. The module sends it once a second."
+      direction: "to_device"
+      request: "20 01 00 00 21"
+      response: "20 01 00 08"
+      length: 5
+      verification: "reported"
+      notes: "This one worked from the project's own chip."
+    - name: "status_reply"
+      description: "The fan board's answer, 12 bytes."
+      direction: "from_device"
+      response: "20 01 00 08 ?? 00 00 00 00 00 ?? ??"
+      length: 12
+      verification: "reported"
+      fields:
+        - {offset: 0, length: 1, name: "start", type: "uint8", notes: "20."}
+        - {offset: 1, length: 1, name: "command", type: "uint8", notes: "01, as in the request."}
+        - {offset: 3, length: 1, name: "count", type: "uint8", notes: "Probably how many bytes follow, with the check byte.", verification: "hypothesis"}
+        - {offset: 4, length: 1, name: "speed", type: "uint8", unit: "%", notes: "0 to 100. The nine speeds are 20, 30 and so on to 100."}
+        - {offset: 10, length: 1, name: "direction", type: "uint8", notes: "00 when the fan blows down, 80 when it blows up. The low bits were always 0."}
+        - {offset: 11, length: 1, name: "check", type: "uint8", notes: "XOR of bytes 0 to 10."}
+    - name: "set_speed"
+      description: "Set the fan speed. 0 is off."
+      direction: "to_device"
+      request: "20 02 ?? 00 ??"
+      length: 5
+      writes: true
+      verification: "reported"
+      advanced: true
+      advanced_reason: "Starts a ceiling fan. Make sure nobody is near the blades."
+      fields:
+        - {offset: 2, length: 1, name: "speed", type: "uint8", unit: "%", notes: "0, or 20 to 100 in tens."}
+        - {offset: 4, length: 1, name: "check", type: "uint8", notes: "XOR of bytes 0 to 3."}
+      notes: "Recorded from the module. The same bytes were sent whether the fan blew up or down, so the direction is set by another message that was not recorded."
+  notes: "If nothing answers the status request, the module stops passing on commands from the app. This matters to someone who keeps the module and replaces the board."
+
+protocol_details:
+  decoding_note: "The project wrote its recordings down as remote-control timings. Read as serial at 9600 baud, each one gives whole bytes with right stop bits and a right check byte. The project itself does not say this."
+  examples:
+    fan_off: "20 02 00 00 22"
+    speed_20_percent: "20 02 14 00 36"
+    speed_100_percent: "20 02 64 00 46"
+    status_20_percent_down: "20 01 00 08 14 00 00 00 00 00 00 3d"
+    status_100_percent_up: "20 01 00 08 64 00 00 00 00 00 80 cd"
+    afpro_request_to_send_11_bytes: "30 0b 00 00 00 3b"
+  afpro:
+    verification: "reported"
+    basis: "Afero's developer guide and its UART note 1.1 from 2017. Not seen on a Hubspace product."
+    roles: "The main board's chip leads. The radio module follows."
+    link: "9600 baud, 8N1, no flow control, in Afero's examples. SPI does the same with an interrupt wire in place of the ready byte."
+    byte_order: "Low byte first."
+    ready_byte: "32. Only the module sends it: when it is done with a step, and once a second when it has something to say."
+    sync_message: {length: 6, layout: "type, bytes the board will send (2), bytes the module will send (2), check", types: {"30": "request and answer", "31": "confirm"}, check: "Sum of the other bytes, low 8 bits"}
+    start_up:
+      - "The board holds the module's reset wire for at least 250 ms."
+      - "Module: 32."
+      - "Board: 30 00 00 00 00 30. Module: the same, then 32."
+      - "Board: 31 00 00 00 00 31. Module: 32."
+      - "The board waits for attribute 65013 to be 4 before it sends anything."
+    board_sends: "30 with its count. Module answers 30, then 32. Board confirms with 31. Module: 32. Board sends the message. Module: 32."
+    module_sends: "Module: 32. Board: 30 with zero counts. Module: 30 with its count, then 32. Board: 31 with that count. Module: 32, the message, 32."
+    both_at_once: "The board wins. It sends its request again after the next 32."
+    no_answer: "Reset the module after 10 seconds."
+    message:
+      layout: "length (2, without itself), type, request number, then the fields"
+      types:
+        "0b": "set: attribute (2), value length (2), value"
+        "0c": "get: attribute (2)"
+        "0d": "update: attribute (2), state, reason, value length (2), value"
+        "29": "update refused: attribute (2), state, reason"
+        "2a": "set default: attribute (2), value length (2), value"
+      update_states: {0: "updated", 1: "interrupted", 2: "unknown attribute", 3: "too long", 4: "conflict", 5: "timeout", 6: "forbidden", 7: "queue full"}
+      update_reasons: {0: "unknown", 1: "by itself, for example a button", 2: "the cloud set it", 3: "the board set it", 4: "link done", 5: "a tied attribute changed", 6: "forbidden", 7: "the module restarted", 8: "set by a schedule", 9: "restart", 10: "check failed", 11: "answer to a get"}
+      rule: "The board must answer every set with an update that has the same request number. If it does not, the cloud cannot set that attribute again until the module restarts."
+    attributes:
+      "1-1023": "the product's own. Each product has its own list."
+      "1201": "time"
+      "1202": "device ID"
+      "1205": "online: 0 or 1; 1 Bluetooth or 2 Wi-Fi; signal bars"
+      "2003": "module firmware version"
+      "65004": "Wi-Fi name"
+      "65005": "signal bars"
+      "65006": "Wi-Fi state: 0 off, 1 trying, 2 connected, 3 to 8 errors"
+      "65012": "module command. 1 restarts it. 2 erases it. Do not send these from a control client."
+      "65013": "module state: 0 restarted, 1 linked, 2 updating, 3 update ready, 4 ready, 5 linked again, 6 factory reset"
+  bluetooth:
+    company_id: "0xd202"
+    gatt: "The app picks characteristics by number in native code. No service UUID was found."
+    false_lead: "Our first note listed 242d88b5-e964-4aae-a03c-a493c3bfb4c4 and 95ed6082-b8e9-46e8-a73f-ff56f00f5d9d as Hubspace UUIDs. The second is a marker in Google's AndroidX library and has nothing to do with Bluetooth. The first was not found again in the app. Do not match on either."
+  module: "FCC ID 2AGLL-2EGEN2 (DHSK-AF20) is Afero's own Wi-Fi module."
+
+cloud:
+  required: true
+  vendor_service: "Afero"
+  notes: "The app, and the Hubspace plugins for Home Assistant and Homebridge, use the cloud with the owner's login. It is not described here."
+
+local_access:
+  status: "replacement_hardware"
+  summary: "No local network control is known. The radio module can be replaced by your own chip on the serial wires."
+  covers: ["Fan speed and state on one ceiling fan"]
+  not_covered: ["Fan direction command", "Lights, plugs and other fans"]
+  software:
+    - {name: "esphome-afero", url: "https://github.com/dresslerc/esphome-afero", role: "reference_implementation", language: "ESPHome YAML", notes: "Early work. Holds the recordings."}
+
+evidence:
+  recordings: "esphome-afero at fa967ae: 38 messages between the module and the board of one fan."
+  vendor: "aferodeveloper/afero-devdocs: serial, SPI, message and attribute pages."
+  app: "Hubspace for Android: the Bluetooth scan filter."
+  open_questions: "How is the direction set, and do lights on the same board use the same messages?"
+  artifacts:
+    - {type: "public_implementation", artifact: "dresslerc/esphome-afero", url: "https://github.com/dresslerc/esphome-afero", description: "Recordings of a Hubspace fan."}
+    - {type: "vendor_documentation", artifact: "Afero developer guide", url: "https://github.com/aferodeveloper/afero-devdocs", description: "How the Afero module talks to a board."}
+
+remaining_unknowns:
+  - "Whether the fan board obeys set_speed from another chip."
+  - "The message that sets the direction, and the one for the fan's light."
+  - "Which pins carry the signals, and their voltage."
+  - "Which Hubspace products use afPro."
+  - "Everything after connecting over Bluetooth."
+
+helpful_urls:
+  - {title: "esphome-afero", url: "https://github.com/dresslerc/esphome-afero", kind: "implementation", description: "Photos and recordings of a Hubspace ceiling fan."}
+  - {title: "Afero developer guide", url: "https://github.com/aferodeveloper/afero-devdocs", kind: "protocol_writeup", description: "Source of Afero's old developer site."}
+  - {title: "Afero UART note", url: "https://raw.githubusercontent.com/aferodeveloper/afero-devdocs/main/docs/files/TechNote-AferoUARTProtocol.pdf", kind: "manual", description: "Afero Secure Radio: the afPro serial protocol, version 1.1."}
+  - {title: "DHSK-AF20 filing", url: "https://fccid.co/fcc/2AGLL-2EGEN2", kind: "other", description: "Radio filing for the Afero module."}

@@ -1,0 +1,312 @@
+# QiCYCLE electric bikes and iRiding sensors — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - QiCYCLE Android app, read statically
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "QiCYCLE electric bikes and iRiding sensors"
+  aliases: ["QiCYCLE EC2", "QiCYCLE EF1", "QiCYCLE T2", "Xiaomi QiCYCLE"]
+  manufacturer: "iRiding"
+  manufacturer_status: "active"
+  companion_apps:
+  - {name: "QiCYCLE", package: "com.global.iriding.mobile", platform: "android", role: "primary"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "Numbers and layouts come from the vendor app. Nothing was run on a bike."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "vehicle"
+  type: "electric-bike"
+  notes: >-
+    Folding and city bikes with a motor, sold under the Xiaomi QiCYCLE name. The C2 sends its battery level.
+    The T2 needs a short handshake, and then also takes the support level and the lights.
+  safety_advisory:
+    severity: "caution"
+    summary: "Do not use this while riding."
+    detail: "Read and change values when you stand still. The support level changes how the motor pushes."
+    acknowledge_required: false
+  identification:
+    local_names: ["C2-J"]
+    service_uuids: ["aa210001-2a75-43c8-9d6f-d757468c80e9"]
+    manufacturer_data:
+      company_id: 850
+      company_id_hex: "0x0352"
+      description: "QiCYCLE T2. The data starts with ffff0a02, ffff0b02, ffff0c02 or ffffff02, by model."
+    notes: "The EC2 is called C2, or C2-J in Japan. C2 is too short to match alone."
+  discovery:
+    methods:
+    - type: "ble_scan"
+      ble:
+        manufacturer_data:
+          company_id: 850
+          match: "prefix"
+          pattern: "ffff"
+      verification: "reported"
+      notes: "The T2 models."
+    - type: "ble_scan"
+      ble:
+        local_name:
+          match: "exact"
+          value: "C2-J"
+      verification: "reported"
+      notes: "The EC2 for Japan. Other EC2 bikes are just called C2."
+    - type: "ble_scan"
+      ble:
+        service_uuids: ["aa210001-2a75-43c8-9d6f-d757468c80e9"]
+      verification: "hypothesis"
+      notes: "Probably. We do not know if the bike advertises these."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "ble_direct"
+      name: "Connect directly"
+      verified: false
+      description: "Connect over Bluetooth LE. No network or account step is known to be needed."
+      ble:
+        pairing_required: false
+      steps:
+      - action: "Wake the device and bring it close."
+        actor: "user"
+      - action: "Connect and discover services."
+        actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not found in our sources."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The sources do not show whether the device asks for a bond."
+
+services:
+- uuid: "aa210001-2a75-43c8-9d6f-d757468c80e9"
+  name: "QiCYCLE bike"
+  notes: "Used by the C2 and T2 bikes. See protocol_details.frame for the frames."
+  characteristics:
+  - uuid: "aa210002-2a75-43c8-9d6f-d757468c80e9"
+    name: "Login"
+    properties: ["write", "indicate"]
+    notes: "T2 only, as far as the app shows."
+    commands:
+      t2_handshake_start:
+        description: "T2: start the handshake. Write it to the login characteristic."
+        encoding: "bytes"
+        value: [0x00, 0x00, 0x01, 0xa0, 0x02, 0x1b, 0xc0]
+        verification: "reported"
+      t2_version:
+        description: "T2: ask for the Bluetooth version. Last step of the handshake. Write it to the login characteristic."
+        encoding: "bytes"
+        value: [0x00, 0x00, 0x01, 0xa2, 0x22, 0x59, 0xc0]
+        verification: "reported"
+  - uuid: "aa210003-2a75-43c8-9d6f-d757468c80e9"
+    name: "Firmware files"
+    properties: ["write", "indicate"]
+    notes: "Firmware updates. Do not write here."
+  - uuid: "aa210004-2a75-43c8-9d6f-d757468c80e9"
+    name: "Commands and status"
+    properties: ["write", "notify"]
+    notes: "See payload_formats."
+    commands:
+      t2_status:
+        description: "T2: read all settings and the battery. See T2Settings."
+        encoding: "bytes"
+        value: [0x00, 0x00, 0x01, 0x8d, 0xf7, 0xd4, 0xc0]
+        verification: "reported"
+      t2_serials:
+        description: "T2: ask for the part serials and versions. Private to the owner."
+        encoding: "bytes"
+        value: [0x00, 0x00, 0x01, 0x22, 0xb3, 0xd1, 0xc0]
+        verification: "reported"
+      t2_assist_0:
+        description: "T2: support level 0. No help from the motor."
+        encoding: "bytes"
+        value: [0x00, 0x00, 0x02, 0x30, 0x00, 0x7a, 0xf9, 0xc0]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Changes how the motor helps. Do it only when the bike stands still."
+      t2_assist_1:
+        description: "T2: support level 1."
+        encoding: "bytes"
+        value: [0x00, 0x00, 0x02, 0x30, 0x01, 0x6a, 0xd8, 0xc0]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Changes how the motor helps. Do it only when the bike stands still."
+      t2_assist_2:
+        description: "T2: support level 2."
+        encoding: "bytes"
+        value: [0x00, 0x00, 0x02, 0x30, 0x02, 0x5a, 0xbb, 0xc0]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Changes how the motor helps. Do it only when the bike stands still."
+      t2_assist_3:
+        description: "T2: support level 3."
+        encoding: "bytes"
+        value: [0x00, 0x00, 0x02, 0x30, 0x03, 0x4a, 0x9a, 0xc0]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Changes how the motor helps. Do it only when the bike stands still."
+      t2_light_auto:
+        description: "T2: lights on automatic."
+        encoding: "bytes"
+        value: [0x00, 0x00, 0x02, 0x80, 0x01, 0x74, 0xd5, 0xc0]
+        verification: "reported"
+      t2_light_on:
+        description: "T2: lights on."
+        encoding: "bytes"
+        value: [0x00, 0x00, 0x02, 0x80, 0x02, 0x44, 0xb6, 0xc0]
+        verification: "reported"
+      t2_light_off:
+        description: "T2: lights off."
+        encoding: "bytes"
+        value: [0x00, 0x00, 0x02, 0x80, 0x03, 0x54, 0x97, 0xc0]
+        verification: "reported"
+      t2_unit_km:
+        description: "T2: show km."
+        encoding: "bytes"
+        value: [0x00, 0x00, 0x02, 0x81, 0x01, 0x47, 0xe4, 0xc0]
+        verification: "reported"
+      t2_unit_miles:
+        description: "T2: show miles."
+        encoding: "bytes"
+        value: [0x00, 0x00, 0x02, 0x81, 0x00, 0x57, 0xc5, 0xc0]
+        verification: "reported"
+      t2_factory_reset:
+        description: "T2: restore factory settings. Finish the handshake (see t2_handshake) first."
+        encoding: "bytes"
+        value: [0x00, 0x00, 0x02, 0x88, 0x01, 0xfd, 0x7c, 0xc0]
+        verification: "reported"
+        advanced: true
+        advanced_reason: >-
+          Restores the bike's factory settings and clears its configuration, so the rider has to set
+          it up again. Send it only while the bike stands still, never while riding.
+      c2_serials:
+        description: "C2: ask for the part serials and versions. Private to the owner."
+        encoding: "bytes"
+        value: [0x00, 0x22, 0x19, 0x2f, 0xc0]
+        verification: "reported"
+      c2_unit_km:
+        description: "C2: show km."
+        encoding: "bytes"
+        value: [0x00, 0x81, 0x01, 0xf4, 0x14, 0xc0]
+        verification: "reported"
+      c2_unit_miles:
+        description: "C2: show miles."
+        encoding: "bytes"
+        value: [0x00, 0x81, 0x00, 0xe4, 0x35, 0xc0]
+        verification: "reported"
+      c2_rides:
+        description: "C2: ask if there are stored rides. The answer is 01 83 00 01 for yes and 01 83 00 00 for no."
+        encoding: "bytes"
+        value: [0x00, 0x83, 0x00, 0x01, 0xf6, 0xeb, 0xc0]
+        verification: "reported"
+
+payload_formats:
+  C2Battery:
+    description: "C2 notification after unpacking. Byte 1 is 86. The bike sends it by itself."
+    fields:
+    - {index: 1, length: 1, name: "command", type: "uint8", description: "86."}
+    - {index: 2, length: 1, name: "battery", type: "uint8", unit: "%"}
+  T2Status:
+    description: "T2 notification after unpacking. Byte 3 is 87. The bike sends it by itself after the handshake."
+    fields:
+    - {index: 4, length: 1, name: "battery", type: "uint8", unit: "%"}
+    - {index: 5, length: 1, name: "battery_temperature", type: "int8", unit: "C"}
+    - {index: 6, length: 2, name: "charge_time_left", type: "uint16", endian: "big", description: "Unit not known."}
+    - {index: 8, length: 2, name: "speed", type: "uint16", endian: "big", description: "Scale not known."}
+    - {index: 10, length: 1, name: "cadence", type: "uint8"}
+    - {index: 19, length: 2, name: "range", type: "uint16", endian: "big", scale: 0.1, unit: "km", description: "Probably km."}
+    - {index: 21, length: 1, name: "flags", type: "uint8", description: "80 charger in, 40 battery full, 20 battery lock closed, 10 handlebar lock closed. The low 4 bits are the support level."}
+    - {index: 22, length: 1, name: "flags_2", type: "uint8", description: "01 stored rides waiting, 04 speaker on, 08 bike unlocked."}
+  T2Settings:
+    description: "Answer to t2_status after unpacking. Byte 3 is 8d and byte 4 is 01."
+    fields:
+    - {index: 5, length: 1, name: "horn_sound", type: "uint8", description: "0 to 3."}
+    - {index: 7, length: 1, name: "support_level", type: "uint8", description: "0 to 3."}
+    - {index: 8, length: 1, name: "gear_mode", type: "uint8", description: "1 manual, 3 mountain road, 4 flat road."}
+    - {index: 9, length: 1, name: "lights", type: "uint8", description: "1 automatic, 2 on, 3 off."}
+    - {index: 10, length: 2, name: "wheel", type: "uint16", endian: "big", unit: "mm"}
+    - {index: 12, length: 1, name: "battery", type: "uint8", unit: "%"}
+    - {index: 13, length: 1, name: "battery_temperature", type: "int8", unit: "C"}
+    - {index: 14, length: 2, name: "range", type: "uint16", endian: "big", scale: 0.1, unit: "km", description: "Probably km."}
+    - {index: 16, length: 1, name: "flags", type: "uint8", description: "01 bike unlocked, 02 battery lock closed, 04 handlebar lock closed."}
+
+protocol_details:
+  frame:
+    source: "The vendor app. No bike was tried."
+    c2: "Direction (00 from the app, 01 in an answer), command, data, CRC."
+    t2: "Direction, length of command and data as 2 bytes, command, data, CRC. An answer has 01 after the command when it worked."
+    crc: "CRC-16/CCITT-FALSE over everything before it: start ffff, polynomial 1021. High byte first."
+    packing: "SLIP. Replace c0 by db dc and db by db dd, then add one c0 at the end. There is no c0 at the start."
+    numbers: "High byte first."
+  t2_handshake:
+  - "Ask for a larger MTU. The app asks for 512."
+  - "Turn on indications on the login characteristic, then notifications on the command characteristic."
+  - "Write t2_handshake_start. The answer is command a0, 01 and then 8 random bytes."
+  - "Write command a1 with the MD5 of those 8 bytes, 16 bytes long. The answer is a1 01 01."
+  - "Write t2_version. Then set the clock with command 82. After that the bike takes commands."
+  - "Clock data: time zone, year from 2000, month, weekday (0 is Sunday), day, hour, minute, second. The time zone is hours plus 12, or the plain number of hours for zones west of Greenwich."
+  - "The app waits 100 ms between commands, and repeats one up to 3 times when no answer comes."
+  c2_rides:
+  - "After c2_rides says yes, command 84 brings records: a 2-byte count, then 13 bytes each."
+  - "Record: year, month, weekday, day, hour, minute, second, then 2 bytes of minutes times 10, then 2 bytes of km times 10."
+  - "Answer 01 84 and the count as 2 bytes to get the next group."
+  lock_commands:
+    verification: "reported"
+    note: >-
+      The T2 also opens and closes its two locks over the command characteristic. They ride on the
+      same channel as the assist and light commands, and that channel's only gate is the handshake,
+      which is a plain MD5 of the 8-byte challenge the bike sends, with no shared secret or key. So any
+      client in range that completes the handshake can work the locks. For that reason the exact unlock
+      bytes are not written out; only the roles: command 0x3a sets the handlebar lock and command 0x3b
+      the battery lock, each with one data byte for the state. The status notification marks the two
+      locks closed with flags 0x10 (handlebar) and 0x20 (battery). Never send a lock or unlock command
+      to a moving bike.
+    one_click_unlock: >-
+      A separate one-click unlock (ask for its state with command 0x50, unlock with command 0x51)
+      carries 16 bytes of AES/ECB over a timestamp, under a SHA-256 key the app derives, so that path
+      needs the key and is not a keyless open.
+    usage_reset: "Any command that only rewrites recorded usage, such as an odometer, is out of scope and omitted."
+  wheel: "The app uses a wheel size of 1558 mm for the EC2 and 2168 mm for the T2."
+  old_library:
+    verification: "hypothesis"
+    summary: >-
+      The app also holds unused code for a service 46ac8170-71a9-4209-8f73-83b1622ee802, probably from
+      older iRiding sensors or bikes. The app never uses it for a C2 or T2. Its characteristic ending in
+      8173 sends battery records that start with 06, where item 8 is a temperature in tenths of a kelvin.
+
+evidence:
+  artifacts:
+  - type: "android_app"
+    artifact: "com.global.iriding.mobile"
+    description: "Names, services and record layouts."
+  open_questions:
+  - "Do the EF1 and other models use the C2 frames?"
+
+remaining_unknowns:
+- "The scale of the T2 speed and charge time."
+- "How to change anything but the units on a C2."
+- "Whether the bike needs a bond."

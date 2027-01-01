@@ -1,0 +1,284 @@
+# VOX Adio amplifiers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - VOX Adio GT/BS MIDI implementation, revision 1.00.
+#   - VOX Adio Air Bluetooth MIDI guide.
+#   - VOX Adio Air GT owner's manual.
+
+device:
+  name: "VOX Adio amplifiers"
+  manufacturer: "VOX (KORG)"
+  manufacturer_status: "active"
+  aliases: ["VOX Adio Air GT", "VOX Adio Air BS", "VOX Adio GT", "VOX Adio BS"]
+  testing: {status: "untested", notes: "VOX publishes the messages. The Bluetooth packing follows\
+      \ the MIDI standard. Nothing was tried here."}
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "speaker"
+  type: "guitar-amplifier"
+  companion_apps:
+    - {name: "Tone Room", package: "com.voxamps.toneroom_beta", role: "primary", platform: "android"}
+  notes: >-
+    Guitar and bass amplifiers with eight stored sounds. All controls can be set with MIDI messages.
+    The Adio Air takes them over Bluetooth, all models over USB. VOX publishes the messages. The Valvetronix
+    X amplifiers (VT20X, VT40X, VT100X) have a similar set over USB only, which is not described here.
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - url: "https://voxamps.com/wp-content/uploads/support/Adio_GTBS_MIDIimp.txt"
+        title: "Adio GT/BS MIDI implementation"
+        covers: "All messages and values."
+  identification:
+    local_name_prefixes: ["Adio Air GT MIDI", "Adio Air BS MIDI"]
+    service_uuids: ["03b80e5a-ede8-4b33-a751-6ce34ec4c700"]
+    require_name_and_service: true
+    notes: >-
+      The service is standard Bluetooth MIDI and many instruments have it. The name decides. The name
+      of the BS is inferred from the GT.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "prefix", value: "Adio Air GT MIDI"}
+          service_uuids: ["03b80e5a-ede8-4b33-a751-6ce34ec4c700"]
+          require_name_and_service: true
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "prefix", value: "Adio Air BS MIDI"}
+          service_uuids: ["03b80e5a-ede8-4b33-a751-6ce34ec4c700"]
+          require_name_and_service: true
+        verification: "hypothesis"
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    confidence: "medium"
+    notes: "Pair once. Sound over Bluetooth is a separate connection."
+    methods:
+      - type: "ble_direct"
+        description: "Pair for MIDI over Bluetooth."
+        verified: false
+        basis: "VOX Adio Air Bluetooth MIDI guide."
+        ble: {pairing_required: true}
+        steps:
+          - {action: "Switch the amplifier on and check that the Bluetooth MIDI light is off.", actor: "user"}
+          - {action: "Connect to Adio Air GT MIDI and allow pairing.", actor: "client"}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: >-
+        The manual has a reset that clears the stored sounds, settings and pairings. The buttons were
+        not recorded here.
+    required: false
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Nothing to rejoin: there\
+        \ is no network setup."}
+    credentials: {wifi_passphrase_protection: "not_applicable", stored_on_device: [], issued_to_client: []}
+  pairing:
+    enter_pairing_mode: {required: "unknown"}
+    required: true
+    confidence: "medium"
+    security_mode: "just_works"
+    bonding: "required"
+    notes: "No code for MIDI. The separate speaker connection may ask for 0000. Android can ask twice."
+
+services:
+  - uuid: "03b80e5a-ede8-4b33-a751-6ce34ec4c700"
+    name: "Bluetooth MIDI"
+    characteristics:
+      - uuid: "7772e5db-3868-4112-a1a9-f2669d106bf3"
+        name: "MIDI messages"
+        properties: ["read", "write_without_response", "notify"]
+        role: "command"
+        notes: >-
+          Each message starts with two time bytes, and one stands before the closing f7. The value
+          80 works as a time of zero. Long answers are split over several packets.
+        commands:
+          read_mode:
+            description: "Ask which sound is active."
+            value: [0x80, 0x80, 0xF0, 0x42, 0x30, 0x00, 0x01, 0x41, 0x12, 0x80, 0xF7]
+            verification: "reported"
+            notes: "The answer has 42, then 0 for a stored sound or 2 for manual, then the number."
+          read_sound:
+            description: "Ask for all settings of the current sound."
+            value: [0x80, 0x80, 0xF0, 0x42, 0x30, 0x00, 0x01, 0x41, 0x10, 0x80, 0xF7]
+            verification: "reported"
+            notes: "The answer has 40 and packed data."
+          select_sound:
+            description: "Switch to a stored sound."
+            template: [0x80, 0x80, 0xF0, 0x42, 0x30, 0x00, 0x01, 0x41, 0x4E, 0x00, "{sound}", 0x80,
+              0xF7]
+            parameters:
+              sound: {type: "uint8", min: 0, max: 7, description: "0 is the first of eight."}
+            verification: "reported"
+          manual_mode: {description: "Use the knobs as they stand.", value: [0x80, 0x80, 0xF0, 0x42,
+              0x30, 0x00, 0x01, 0x41, 0x4E, 0x02, 0x00, 0x80, 0xF7], verification: "reported"}
+          set_gain:
+            description: "Set the gain."
+            template: [0x80, 0x80, 0xF0, 0x42, 0x30, 0x00, 0x01, 0x41, 0x41, 0x04, 0x00, "{level}",
+              0x00, 0x80, 0xF7]
+            parameters:
+              level: {type: "uint8", min: 0, max: 100, description: "0 to 100 stands for 0.0 to 10.0."}
+            verification: "reported"
+          set_treble:
+            description: "Set the treble."
+            template: [0x80, 0x80, 0xF0, 0x42, 0x30, 0x00, 0x01, 0x41, 0x41, 0x04, 0x01, "{level}",
+              0x00, 0x80, 0xF7]
+            parameters:
+              level: {type: "uint8", min: 0, max: 100, description: "0 to 100 stands for 0.0 to 10.0."}
+            verification: "reported"
+          set_middle:
+            description: "Set the middle."
+            template: [0x80, 0x80, 0xF0, 0x42, 0x30, 0x00, 0x01, 0x41, 0x41, 0x04, 0x02, "{level}",
+              0x00, 0x80, 0xF7]
+            parameters:
+              level: {type: "uint8", min: 0, max: 100, description: "0 to 100 stands for 0.0 to 10.0."}
+            verification: "reported"
+          set_bass:
+            description: "Set the bass."
+            template: [0x80, 0x80, 0xF0, 0x42, 0x30, 0x00, 0x01, 0x41, 0x41, 0x04, 0x03, "{level}",
+              0x00, 0x80, 0xF7]
+            parameters:
+              level: {type: "uint8", min: 0, max: 100, description: "0 to 100 stands for 0.0 to 10.0."}
+            verification: "reported"
+          set_volume:
+            description: "Set the volume of the sound."
+            template: [0x80, 0x80, 0xF0, 0x42, 0x30, 0x00, 0x01, 0x41, 0x41, 0x04, 0x04, "{level}",
+              0x00, 0x80, 0xF7]
+            parameters:
+              level: {type: "uint8", min: 0, max: 100, description: "0 to 100 stands for 0.0 to 10.0."}
+            verification: "reported"
+          effect_1_on: {description: "Switch effect 1 on.", value: [0x80, 0x80, 0xF0, 0x42, 0x30,
+              0x00, 0x01, 0x41, 0x41, 0x02, 0x01, 0x01, 0x00, 0x80, 0xF7], verification: "reported"}
+          effect_1_off: {description: "Switch effect 1 off.", value: [0x80, 0x80, 0xF0, 0x42, 0x30,
+              0x00, 0x01, 0x41, 0x41, 0x02, 0x01, 0x00, 0x00, 0x80, 0xF7], verification: "reported"}
+          effect_2_on: {description: "Switch effect 2 on.", value: [0x80, 0x80, 0xF0, 0x42, 0x30,
+              0x00, 0x01, 0x41, 0x41, 0x02, 0x02, 0x01, 0x00, 0x80, 0xF7], verification: "reported"}
+          effect_2_off: {description: "Switch effect 2 off.", value: [0x80, 0x80, 0xF0, 0x42, 0x30,
+              0x00, 0x01, 0x41, 0x41, 0x02, 0x02, 0x00, 0x00, 0x80, 0xF7], verification: "reported"}
+          store_sound:
+            description: "Store the current sound in a place."
+            template: [0x80, 0x80, 0xF0, 0x42, 0x30, 0x00, 0x01, 0x41, 0x11, 0x00, "{sound}", 0x80,
+              0xF7]
+            parameters:
+              sound: {type: "uint8", min: 0, max: 7, description: "0 is the first of eight."}
+            advanced: true
+            advanced_reason: "The sound that was there is lost."
+            verification: "reported"
+
+entities:
+  - platform: "number"
+    name: "Gain"
+    command_characteristic: "7772e5db-3868-4112-a1a9-f2669d106bf3"
+    min: 0
+    max: 100
+    step: 1
+    commands: {set_value: "set_gain"}
+  - platform: "number"
+    name: "Treble"
+    command_characteristic: "7772e5db-3868-4112-a1a9-f2669d106bf3"
+    min: 0
+    max: 100
+    step: 1
+    commands: {set_value: "set_treble"}
+  - platform: "number"
+    name: "Middle"
+    command_characteristic: "7772e5db-3868-4112-a1a9-f2669d106bf3"
+    min: 0
+    max: 100
+    step: 1
+    commands: {set_value: "set_middle"}
+  - platform: "number"
+    name: "Bass"
+    command_characteristic: "7772e5db-3868-4112-a1a9-f2669d106bf3"
+    min: 0
+    max: 100
+    step: 1
+    commands: {set_value: "set_bass"}
+  - platform: "number"
+    name: "Volume"
+    command_characteristic: "7772e5db-3868-4112-a1a9-f2669d106bf3"
+    min: 0
+    max: 100
+    step: 1
+    commands: {set_value: "set_volume"}
+  - platform: "button"
+    name: "Manual mode"
+    command_characteristic: "7772e5db-3868-4112-a1a9-f2669d106bf3"
+    commands: {press: "manual_mode"}
+
+local_access: {status: "native", internet_block_safe: true, summary: "Plain MIDI over Bluetooth or\
+    \ USB. No account."}
+
+protocol_details:
+  message:
+    verification: "reported"
+    layout: "f0 42 30 00 01 41 | function | data | f7"
+    channel: "30 is MIDI channel 1. The last digit is the channel minus one."
+  functions:
+    "12": "ask for the mode"
+    "42": "mode"
+    "10": "ask for the current sound"
+    "40": "current sound"
+    "1c": "ask for a stored sound: 00 and its number"
+    "0e": "ask for the global settings"
+    "51": "global settings"
+    "11": "store the sound"
+    "4e": "change the mode"
+    "41": "change one setting"
+    "23": "accepted"
+    "24": "refused"
+    "26": "bad message"
+    "21": "stored"
+    "22": "not stored"
+  settings:
+    layout: "group | setting | low 7 bits | high 7 bits"
+    list:
+      01 00: "noise reduction, 0 to 4"
+      02 01: "effect 1 on"
+      02 02: "effect 2 on"
+      03 00: "amplifier model"
+      03 01: "effect 1 kind, 0 to 13"
+      03 02: "effect 2 kind, 0 to 7"
+      04 00: "gain"
+      04 01: "treble"
+      04 02: "middle"
+      04 03: "bass"
+      04 04: "volume"
+      04 05: "presence"
+      04 06: "resonance"
+      04 07: "bright switch"
+      04 08: "low cut"
+      04 09: "mid boost"
+  packed_data: >-
+    MIDI only allows 7 bits per byte. Each group of 7 bytes is sent as 8: first the top bits, then
+    the 7 bytes without them.
+  identify: >-
+    The standard question f0 7e 00 06 01 f7 gives maker 42, family 41 01 and the model: 00 GT, 08
+    BS, 10 Air GT, 18 Air BS.
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "Adio GT/BS MIDI implementation 1.00"
+      url: "https://voxamps.com/wp-content/uploads/support/Adio_GTBS_MIDIimp.txt"
+      description: "All messages."
+    - type: "vendor_documentation"
+      artifact: "Adio Air Bluetooth MIDI guide"
+      url: "https://voxamps.com/wp-content/uploads/2024/02/Adio_Air_BT_MIDI_G_E1.pdf"
+      description: "Name and pairing."
+  open_questions: ["The exact Bluetooth name of the Adio Air BS."]
+
+helpful_urls:
+  - title: "Adio Air GT owner's manual"
+    url: "https://voxamps.com/wp-content/uploads/support/Adio_Air_Adio_GT_OM_EFGSJ2.pdf"
+    kind: "manual"
+    description: "Manual of the Adio Air GT and Adio GT."
+  - title: "Adio Air Bluetooth MIDI guide"
+    url: "https://voxamps.com/wp-content/uploads/2024/02/Adio_Air_BT_MIDI_G_E1.pdf"
+    kind: "manual"
+    description: "Connecting the Adio Air to a computer or phone."
+
+remaining_unknowns: ["The exact Bluetooth name of the Adio Air BS.", "The buttons for a factory reset.",
+  "Whether VX II, VX50 and Cambridge50 use similar messages."]

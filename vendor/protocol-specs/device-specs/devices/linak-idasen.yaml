@@ -1,0 +1,315 @@
+# LINAK Bluetooth desks, sold by IKEA as IDÅSEN — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - rhyst/linak-controller, an open-source client, and its protocol notes.
+#   - LINAK's desk panel manual and IKEA's IDÅSEN manual.
+#   - Home Assistant's idasen_desk documentation.
+
+device:
+  name: "IKEA IDÅSEN and LINAK Bluetooth Desks"
+  manufacturer: "LINAK"
+  manufacturer_status: "active"
+  distributors:
+    - name: "IKEA"
+      role: "retailer"
+  aliases: ["IKEA IDASEN", "IDÅSEN", "LINAK DPG1C", "LINAK DPG1M", "LINAK Desk Control"]
+  testing:
+    status: untested
+    notes: >
+      Not tried by this project. The protocol comes from an open-source client that many
+      people use with an IDÅSEN. Other LINAK panels are reported to work, with fewer
+      reports.
+  protocol: "ble"
+  type: "standing-desk"
+  category: "motor"
+  companion_apps:
+    - name: "LINAK Desk Control"
+      package: "com.linak.LinakControl"
+      role: "primary"
+      platform: "ios"
+      url: "https://apps.apple.com/us/app/id1203254365"
+  notes: >
+    Sit-stand desks with a LINAK control box and a Bluetooth panel. Heights on the wire
+    are measured from the lowest position, in 0.1 mm. Add the base height to get the
+    height above the floor. For an IDÅSEN that is about 620 mm.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - url: "https://github.com/rhyst/linak-controller"
+        title: "rhyst/linak-controller"
+        covers: "Services, movement commands, height, the DPG panel and its set-up messages."
+    notes: "LINAK publishes manuals and an app, but no protocol."
+
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: true
+    summary: >-
+      This moves a heavy desk. Move it only when someone can see it.
+    detail: >-
+      A moving desk can crush hands, pets and children, tip things over and pull
+      cables out. Keep Stop within reach. The desk's own collision detection is not a
+      safety device. Do not move the desk on a schedule or from another room.
+
+  identification:
+    service_uuids: ["99fa0001-338a-1024-8a49-009c0215f78a"]
+    notes: >
+      LINAK's manual says the panel shows up as DESK and a four-digit number. Whether
+      the advertised name is written DESK or Desk is not settled, and neither is
+      whether the service is in the advertisement. Without the service, a name such as
+      Desk 1234 is only a hint, so check the services after connecting.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["99fa0001-338a-1024-8a49-009c0215f78a"]
+        verification: "hypothesis"
+        notes: "That the service is advertised is a guess."
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "(?i)^desk \\d{4}$"
+        verification: "hypothesis"
+        notes: "The name is from LINAK's manual. Connect and check for the service before moving anything."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No setup beyond pairing. Pair once in the operating system. There is no account."
+    methods:
+      - type: "ble_direct"
+        name: "Pair with the panel button"
+        verified: false
+        basis: "LINAK's panel manual, Home Assistant's documentation and the community client."
+        description: "Hold the Bluetooth button on the panel, pair, connect and read the height."
+        ble:
+          pairing_required: true
+        steps:
+          - action: "Hold the Bluetooth button on the panel for 2 to 3 seconds."
+            actor: "user"
+            expect: "The light flashes blue."
+          - action: "Pair and bond."
+            actor: "client"
+          - action: "Turn on notifications on 99fa0011, send get_user_id and then get_base_offset."
+            actor: "client"
+            expect: "A reply whose first byte is 01."
+          - action: "If the first byte of the user ID is not 1, write it back with set_user_id_first_byte. The client's notes say a DPG1C panel needs it."
+            actor: "client"
+          - action: "Read 99fa0021."
+            actor: "client"
+            expect: "The height."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Deletes all paired phones and computers. IKEA's manual calls this a factory reset. Whether it also clears saved positions is not stated."
+      procedures:
+        - name: "Hold the Bluetooth button"
+          verified: false
+          basis: "LINAK's and IKEA's manuals."
+          steps:
+            - action: "Hold the Bluetooth button on the panel for 10 seconds."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "A paired device just connects."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Bluetooth bonds, up to eight"]
+      issued_to_client: ["A Bluetooth bond"]
+      notes: "A ninth device replaces the one unused for longest."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "required"
+    enter_pairing_mode:
+      required: true
+      procedures:
+        - name: "Bluetooth button"
+          verified: false
+          basis: "LINAK's manual says 2 seconds, Home Assistant says about 3."
+          steps:
+            - action: "Hold the Bluetooth button on the panel for 2 to 3 seconds."
+              actor: "user"
+              expect: "The light flashes blue."
+    notes: "Ordinary Bluetooth bonding. No PIN was recorded."
+
+services:
+  - uuid: "99fa0001-338a-1024-8a49-009c0215f78a"
+    name: "Control"
+    characteristics:
+      - uuid: "99fa0002-338a-1024-8a49-009c0215f78a"
+        name: "Command"
+        properties: ["write", "write_without_response"]
+        notes: "Two bytes, low byte first. One up or down command moves the desk for about a second, so repeat it to keep going."
+        commands:
+          move_up:
+            description: "Move up for about a second."
+            advanced: true
+            advanced_reason: "Moves the desk. Look at the desk first, and keep Stop ready."
+            value: [0x47, 0x00]
+            verification: "reported"
+          move_down:
+            description: "Move down for about a second."
+            advanced: true
+            advanced_reason: "Moves the desk down, where it can crush what is under it. Look first, and keep Stop ready."
+            value: [0x46, 0x00]
+            verification: "reported"
+          stop:
+            description: "Stop moving. After a collision the desk ignores other commands until this is sent."
+            value: [0xFF, 0x00]
+            verification: "reported"
+          wake:
+            description: "Wake the control box. Send it before moving to a height."
+            value: [0xFE, 0x00]
+            verification: "reported"
+      - uuid: "99fa0003-338a-1024-8a49-009c0215f78a"
+        name: "Error"
+        properties: ["read", "notify"]
+        notes: "What the values mean is not known."
+  - uuid: "99fa0010-338a-1024-8a49-009c0215f78a"
+    name: "Desk panel (DPG)"
+    characteristics:
+      - uuid: "99fa0011-338a-1024-8a49-009c0215f78a"
+        name: "Panel messages"
+        properties: ["read", "write", "write_without_response", "notify"]
+        notes: "Read: 7f, command, 00. Write: 7f, command, 80, data. The reply is a notification: 01 if valid, a byte to skip, then the data. It does not repeat the command, so ask one thing at a time."
+        commands:
+          get_capabilities:
+            description: "What the panel can do. See protocol_details."
+            value: [0x7F, 0x80, 0x00]
+            verification: "reported"
+          get_user_id:
+            description: "User ID. Its first byte should be 1."
+            value: [0x7F, 0x86, 0x00]
+            verification: "reported"
+          get_base_offset:
+            description: "Height of the lowest position. See protocol_details."
+            value: [0x7F, 0x81, 0x00]
+            verification: "reported"
+          set_user_id_first_byte:
+            description: "Write the user ID back with its first byte set to 1."
+            template: [0x7F, 0x86, 0x80, 0x01, "{rest}"]
+            parameters:
+              rest: {type: "bytes", min_length: 0, max_length: 15, description: "The bytes after the first one, as read with get_user_id."}
+            verification: "reported"
+  - uuid: "99fa0020-338a-1024-8a49-009c0215f78a"
+    name: "Position"
+    characteristics:
+      - uuid: "99fa0021-338a-1024-8a49-009c0215f78a"
+        name: "Height and speed"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 2, name: "height", type: "uint16", endianness: "little", scale: 0.1, unit: "mm", notes: "Above the lowest position. Add the base height."}
+          - {offset: 2, length: 2, name: "speed", type: "int16", endianness: "little", scale: 0.01, unit: "mm/s", notes: "Negative means down. 0 means stopped."}
+      - uuid: "99fa0029-338a-1024-8a49-009c0215f78a"
+        name: "Mask"
+        properties: ["read"]
+        notes: "Meaning not known."
+      - uuid: "99fa002a-338a-1024-8a49-009c0215f78a"
+        name: "Detect mask"
+        properties: ["read"]
+        notes: "Meaning not known."
+  - uuid: "99fa0030-338a-1024-8a49-009c0215f78a"
+    name: "Target"
+    characteristics:
+      - uuid: "99fa0031-338a-1024-8a49-009c0215f78a"
+        name: "Target height"
+        properties: ["write", "write_without_response"]
+        commands:
+          move_to:
+            description: "Move towards a height. Send wake and stop first, then this every 0.4 seconds until the speed is 0."
+            advanced: true
+            advanced_reason: "Moves the desk, possibly a long way. Look at the desk first, and stop repeating it to let the desk halt."
+            template: ["{height}"]
+            parameters:
+              height: {type: "uint16", endianness: "little", min: 0, max: 6500, scale: 0.1, unit: "mm", description: "Above the lowest position, in 0.1 mm. 6500 is the highest seen on an IDÅSEN. An older note calls the number signed; the values are the same in this range."}
+            verification: "reported"
+
+protocol_details:
+  other_linak_products:
+    verification: "reported"
+    description: >
+      LINAK's own apps use the same numbers for beds and recliners, see linak-bed-control. All have the
+      suffix -338a-1024-8a49-009c0215f78a. The up and down codes of a desk are not the codes of a bed part.
+    more_positions: "99fa0021 to 99fa0028 are the positions of motor groups 1 to 8. 99fa0031 to 99fa0034 are the targets of groups 1 to 4."
+    masks: "99fa0029 is a mask of motor groups. 99fa002a is a mask of detected ones, probably. The bits were not checked."
+    timer: "99fa0051 in service 99fa0050 is a timer event, for panels that remind you to stand."
+    battery: "99fa0061 is a battery state, seen for recliners."
+    wifi: "Service ffff0010 scans Wi-Fi networks (0011 version, 0012 control, 0013 to 0017 results, ten each). Service ffff0020 joins one (0021 version, 0022 control, 0023 settings)."
+    firmware: "Service ffff0030 holds the firmware version (0031) and update control (0034). Do not write it."
+    pairing: "Service ffff0100 holds the connection status (0101) and pairing control (0110)."
+  height: "Height above the floor in mm = raw / 10 + base height."
+  base_offset_reply: "01, a byte to skip, a status byte, then uint16 low byte first in 0.1 mm."
+  capabilities_reply: >
+    The first data byte: bits 0-2 number of memory positions, 3 auto up, 4 auto down,
+    5 Bluetooth allowed, 6 display, 7 light. The second byte counts reference channels,
+    probably.
+  target_moves: "LINAK's panels may need automatic movement turned on in LINAK's app before they move to a height."
+  vectors:
+    move_to_800_mm: {base_mm: 620, raw: 1800, bytes: "08 07"}
+    get_base_offset: "7f 81 00"
+    set_user_id_first_byte: "7f 86 80 01"
+
+entities:
+  - platform: "cover"
+    name: "Desk"
+    state_characteristic: "99fa0021-338a-1024-8a49-009c0215f78a"
+    state_mapping:
+      value: "height"
+    command_characteristic: "99fa0002-338a-1024-8a49-009c0215f78a"
+    commands:
+      open_cover: "move_up"
+      close_cover: "move_down"
+      stop_cover: "stop"
+    notes: "Open is up. Each press moves the desk for about a second."
+  - platform: "sensor"
+    name: "Height Above Lowest"
+    unit: "mm"
+    device_class: "distance"
+    state_characteristic: "99fa0021-338a-1024-8a49-009c0215f78a"
+    state_mapping:
+      value: "height"
+  - platform: "sensor"
+    name: "Speed"
+    unit: "mm/s"
+    state_characteristic: "99fa0021-338a-1024-8a49-009c0215f78a"
+    state_mapping:
+      value: "speed"
+
+remaining_unknowns:
+  - "The exact advertised name, and whether the service is advertised."
+  - "What the error characteristic and the two masks say."
+  - "How far panels other than IKEA's differ."
+
+helpful_urls:
+  - title: "rhyst/linak-controller"
+    url: "https://github.com/rhyst/linak-controller"
+    description: "Open-source client and protocol notes."
+  - title: "Home Assistant: IKEA Idasen Desk"
+    url: "https://www.home-assistant.io/integrations/idasen_desk/"
+    description: "Pairing steps and limits."
+  - title: "LINAK desk panel manual"
+    url: "https://cdn.linak.com/-/media/files/user-manual-source/en/deskline-dpg-desk-panels-and-desk-control-app-user-manual-eng.pdf"
+    kind: "manual"
+    description: "Manual for the LINAK DPG panels (DPG1C and others) and the Desk Control app."
+  - title: "IDÅSEN manual"
+    url: "https://www.ikea.com/us/en/manuals/idasen-sit-stand-underframe-for-table-top__AA-2108387-1_pub.pdf"
+    kind: "manual"
+    description: "Manual for the IKEA IDÅSEN sit-stand underframe."
+
+evidence:
+  documentation_review: "Read from the open-source client, its notes, and the two makers' manuals."
+  open_questions:
+    - "No capture of our own."

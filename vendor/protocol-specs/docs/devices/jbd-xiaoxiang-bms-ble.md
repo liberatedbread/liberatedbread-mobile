@@ -23,6 +23,11 @@ There are two password schemes. Registers 0x06 (pair) and 0x07 (change) take six
 
 See `device-specs/devices/jbd-xiaoxiang-bms-ble.yaml` for the full machine-readable spec.
 
+## Lossigy batteries
+
+Lossigy batteries speak this protocol too. This is from the Lossigy app's code and a community list. We have not
+tried one.
+
 ## References
 
 - <https://gitlab.com/bms-tools/bms-tools/-/blob/master/JBD_REGISTER_MAP.md>

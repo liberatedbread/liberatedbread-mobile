@@ -1,0 +1,156 @@
+# HPE Networking Instant On access points and switches — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - HPE Networking Instant On Android app 3.4.2.0, static reading
+#   - avivsinai/instantctl, for the health page
+
+device:
+  name: "HPE Networking Instant On access points and switches"
+  manufacturer: "HPE (Aruba)"
+  manufacturer_status: "active"
+  aliases: ["Aruba Instant On", "AP11", "AP12", "AP15", "AP17", "AP21", "AP22", "AP25", "AP27", "AP32",
+    "1930", "1960", "SG1004"]
+  testing:
+    status: "untested"
+    notes: "Read in the Instant On app. Nothing was sent to a device."
+  protocol: "lan"
+  transport: "http"
+  category: "network"
+  type: "access-point"
+  notes: >-
+    Access points, switches and gateways that are managed in the Instant On cloud. Before setup they show
+    their address, state and run time in a coded Bluetooth name. An access point also has one local health
+    page. There is no local control.
+  openness: {status: "undocumented", reverse_engineered: true}
+  identification:
+    default_port: 8080
+    default_scheme: "http"
+    notes: >-
+      The Bluetooth name has 20, 25 or 29 characters in a base-85 code and no fixed start. Decode it as
+      protocol_details.bluetooth_name says.
+  companion_apps:
+    - name: "HPE Networking Instant On"
+      package: "com.hpe.InstantOn"
+      platform: "android"
+  discovery:
+    none: >-
+      The Bluetooth name has no fixed start, only a length of 20, 25 or 29 characters. Decode every name
+      of that length and check the address. Otherwise look for the device in the router.
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "cloud_account"
+        cloud: {local_alternative: "None known for setup."}
+        name: "Instant On app"
+        verified: false
+        description: "The normal way."
+        steps:
+          - {action: "Connect the device to the internet.", actor: "user"}
+          - {action: "Add it in the HPE Instant On app.", actor: "user"}
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Puts the access point back to factory default settings."
+      description: "From the AP22 installation guide. Other models were not checked."
+      procedures:
+        - name: "Reset button while running (AP22)"
+          verified: false
+          basis: "AP22 installation guide."
+          glyph: "generic/pinhole-reset.svg"
+          duration_seconds: 10
+          steps:
+            - {action: "Hold the reset button on the bottom with a paper clip for more than 10 seconds.", actor: "user"}
+        - name: "Reset button at power-on (AP22)"
+          verified: false
+          basis: "AP22 installation guide."
+          glyph: "generic/pinhole-reset.svg"
+          duration_seconds: 15
+          steps:
+            - {action: "Unplug the power. Hold the reset button on the bottom with a paper clip.", actor: "user"}
+            - {action: "Plug the power back in and keep holding for 15 seconds, then let go.", actor: "user"}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Cloud registration"]
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode: {required: false}
+    notes: "Nothing connects over Bluetooth. The device only sends its name."
+
+local_access:
+  status: "none_known"
+  internet_block_safe: false
+  summary: "Only a health page. Settings need the Instant On cloud."
+
+http_endpoints:
+  - method: "GET"
+    path: "/swarm.cgi?opcode=smb_debug_info"
+    name: "Get health"
+    description: >-
+      Read the health page of an access point. The reply is XML with data elements under the root. The name
+      attribute is the field and the text is the value. Known names: AP Model, Serial Number, Cloudconnect
+      Status, NTP Status, CLI Swarm State and Election Stats (text that includes AP CPU usage and the uplink
+      flap count).
+
+commands:
+  get_health:
+    description: "Read the health page of an access point."
+    transport: "http"
+    method: "GET"
+    path: "/swarm.cgi?opcode=smb_debug_info"
+    notes: "Known from instantctl. Port 8080."
+    verification: "reported"
+
+protocol_details:
+  bluetooth_name:
+    steps: >-
+      With 29 characters, drop the first 4. Split the rest in groups of 5. Each group is a base-85 number
+      of 4 bytes, high byte first.
+    alphabet: >-
+      0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+-;<=>?@^_`{|}~
+    fields:
+      major: "Bytes 0 and 1, low byte first."
+      minor: "Bytes 2 and 3, low byte first."
+      address: >-
+        Six bytes in reverse order. They start at byte 5, or at byte 4 for a name of 20 characters.
+      uptime: "Bytes 11 to 14, low byte first, in seconds."
+    state: >-
+      Low byte of minor: 0 connected to the cloud, 1 starting, 2 no IP address, 3 no internet. 0x8000
+      means set up. 0x4000 means a mesh point.
+    app_rules: "The app ignores major 1000 and run times under 60 seconds."
+    example:
+      note: "Made up from the description. Not captured."
+      name: "0RRGk00C0~UH||P4gdfE00000"
+      address: "00:00:5e:00:53:01"
+      major: 1
+      minor: 32770
+      uptime: 3600
+
+evidence:
+  artifacts:
+    - type: "apk"
+      artifact: "com.hpe.InstantOn 3.4.2.0"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. Not redistributed."
+  open_questions: ["Which models send the Bluetooth name?"]
+
+remaining_unknowns: ["Meaning of major.", "First 4 characters of the long name."]
+
+helpful_urls:
+  - title: "HPE Instant On access points"
+    url: "https://www.arubainstanton.com/products/access-points/"
+    kind: "vendor_support"
+    description: "Product list."
+  - title: "avivsinai/instantctl"
+    url: "https://github.com/avivsinai/instantctl"
+    kind: "implementation"
+    description: "Client for the cloud portal, with one local health page."

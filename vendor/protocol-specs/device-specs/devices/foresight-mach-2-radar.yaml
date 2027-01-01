@@ -1,0 +1,265 @@
+# Foresight Mach 2 speed radar — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - Mach 2 Android app 1.0.0
+
+device:
+  name: Foresight Mach 2 speed radar
+  manufacturer: Foresight Sports
+  manufacturer_status: active
+  protocol: ble
+  transport: ble-gatt
+  category: sensor
+  testing:
+    status: untested
+    notes: From the Mach 2 app 1.0.0. This project used no device.
+  notes: |
+    A radar for the speed of balls and cars. It sends each speed as plain text over Bluetooth.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: speed-radar
+  companion_apps:
+    - {name: Mach 2, platform: android, role: primary, package: com.foresightsports.mach2, notes: Version
+        1.0.0 was read.}
+  identification:
+    service_uuids: ["00001948-1000-8000-0080-5f9b34fb3100"]
+    notes: The middle of this UUID is in an odd order. The app has it that way. The last 7 hex digits
+      of the manufacturer data are the serial number.
+  discovery:
+    methods:
+      - type: ble_scan
+        ble:
+          service_uuids: ["00001948-1000-8000-0080-5f9b34fb3100"]
+        notes: ''
+    identity:
+      stable_keys: [ble_address]
+      display: local_name
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: low
+    notes: No account or login was seen on the Bluetooth side.
+    methods:
+      - type: ble_direct
+        name: Connect over Bluetooth
+        role: primary
+        description: Connect directly over Bluetooth.
+        verified: false
+        steps:
+          - {action: Close the vendor app on every phone nearby., actor: user}
+          - {action: Scan for the device and connect., actor: client}
+          - {action: Turn on notifications., actor: client}
+          - {action: Read text from the speed characteristic., actor: client, expect: Numbers with spaces
+              between them.}
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: Not known.
+      description: No reset steps were found.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Nothing ties the device to one phone as far as we know.
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+  pairing:
+    required: false
+    confidence: low
+    security_mode: "none"
+    bonding: unknown
+    notes: No pairing step was seen in the code we read. It may still happen on a real device.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: unknown
+services:
+  - uuid: "9f3f46a7-fcc2-4562-83a3-716e06a38bc9"
+    name: Car or ball
+    characteristics:
+      - uuid: "9f3f46a7-fcc2-4562-83a3-716e06a38bc9"
+        name: Car or ball
+        properties: [read, write, indicate]
+        verification: reported
+        commands:
+          car_mode:
+            description: Measure cars.
+            value: [0x31]
+            verification: reported
+          ball_mode:
+            description: Measure balls.
+            value: [0x30]
+            verification: reported
+  - uuid: "9f3f46a7-fcc2-4562-83a3-716e06a38bc5"
+    name: Live speed
+    characteristics:
+      - uuid: "0dd92622-b3cc-458b-9093-0e842dd41bcd"
+        name: Live speed
+        properties: [notify]
+        notes: 'Text. Remove zero bytes at the end. Parts have a space between them: highest speed, direction,
+          exit speed, lowest speed. Older firmware sends the first two. The app writes this UUID without its
+          first zero, and Android reads it as the number given here.'
+        verification: reported
+  - uuid: "39a9c7b9-961e-4600-b35c-5854713359df"
+    name: Display
+    characteristics:
+      - uuid: "5d4abc40-fd8a-43f6-a382-e656c2df6283"
+        name: Display
+        properties: [read, write]
+        notes: Values not known.
+        verification: reported
+  - uuid: "39a9c7b9-961e-4600-b35c-5854713359de"
+    name: Units
+    characteristics:
+      - uuid: "5d4abc40-fd8a-43f6-a382-e656c2df6281"
+        name: Units
+        properties: [read, write, indicate]
+        verification: reported
+        commands:
+          use_mph:
+            description: Show miles per hour.
+            value: [0x31]
+            verification: reported
+          use_kmh:
+            description: Show kilometres per hour.
+            value: [0x30]
+            verification: reported
+  - uuid: "9f3f46a7-fcc2-4562-83a3-716e06a38bc7"
+    name: Radar version
+    characteristics:
+      - uuid: "9f3f46a7-fcc2-4562-83a3-716e06a38bc7"
+        name: Radar version
+        properties: [read]
+        verification: reported
+  - uuid: "9f3f46a7-fcc2-4562-83a3-716e06a38bc6"
+    name: History 1
+    characteristics:
+      - uuid: "9f3f46a7-fcc2-4562-83a3-716e06a38bc6"
+        name: History 1
+        properties: [indicate]
+        notes: One older speed, as text in the same form as the live speed.
+        verification: reported
+  - uuid: "9f3f46a7-fcc2-4562-83a3-716e06a38bd1"
+    name: History 2
+    characteristics:
+      - uuid: "9f3f46a7-fcc2-4562-83a3-716e06a38bd1"
+        name: History 2
+        properties: [indicate]
+        notes: One older speed, as text in the same form as the live speed.
+        verification: reported
+  - uuid: "9f3f46a7-fcc2-4562-83a3-716e06a38bd2"
+    name: History 3
+    characteristics:
+      - uuid: "9f3f46a7-fcc2-4562-83a3-716e06a38bd2"
+        name: History 3
+        properties: [indicate]
+        notes: One older speed, as text in the same form as the live speed.
+        verification: reported
+  - uuid: "9f3f46a7-fcc2-4562-83a3-716e06a38bd3"
+    name: History 4
+    characteristics:
+      - uuid: "9f3f46a7-fcc2-4562-83a3-716e06a38bd3"
+        name: History 4
+        properties: [indicate]
+        notes: One older speed, as text in the same form as the live speed.
+        verification: reported
+  - uuid: "9f3f46a7-fcc2-4562-83a3-716e06a38bd4"
+    name: History 5
+    characteristics:
+      - uuid: "9f3f46a7-fcc2-4562-83a3-716e06a38bd4"
+        name: History 5
+        properties: [indicate]
+        notes: One older speed, as text in the same form as the live speed.
+        verification: reported
+  - uuid: "39a9c7b9-961e-4600-b35c-5854713359e0"
+    name: Remote trigger
+    characteristics:
+      - uuid: "39a9c7b9-961e-4600-b35c-5854713359e0"
+        name: Remote trigger
+        properties: [read, write, indicate]
+        notes: One text digit. 0 is off, 1 is a single measurement, 2 is measuring all the time. The app
+          writes only 0 and 2.
+        verification: reported
+        commands:
+          start_measuring:
+            description: Measure all the time without the trigger.
+            value: [0x32]
+            verification: reported
+          stop_measuring:
+            description: Stop measuring from the app.
+            value: [0x30]
+            verification: reported
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: Battery
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: Battery level
+        properties: [read, notify]
+        verification: reported
+        format:
+          - {offset: 0, length: 1, name: battery, type: uint8, unit: '%'}
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: Device information
+    characteristics:
+      - uuid: "00002a25-0000-1000-8000-00805f9b34fb"
+        name: Serial number
+        properties: [read]
+        notes: Keep it private.
+        verification: reported
+      - uuid: "00002a28-0000-1000-8000-00805f9b34fb"
+        name: Software version
+        properties: [read]
+        verification: reported
+  - uuid: "8d53dc1d-1db7-4cd3-868b-8a527460aa84"
+    name: Firmware update
+    characteristics:
+      - uuid: "da2e7828-fbce-4e01-ae9e-261174997c48"
+        name: Firmware update
+        properties: [write, notify]
+        notes: Do not write to it.
+        verification: reported
+entities:
+  - platform: button
+    name: Start measuring
+    commands:
+      press: start_measuring
+  - platform: button
+    name: Stop measuring
+    commands:
+      press: stop_measuring
+  - platform: sensor
+    name: Battery
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: battery
+    unit: '%'
+    device_class: battery
+  - platform: button
+    name: Measure cars
+    commands:
+      press: car_mode
+  - platform: button
+    name: Measure balls
+    commands:
+      press: ball_mode
+  - platform: button
+    name: Use mph
+    commands:
+      press: use_mph
+  - platform: button
+    name: Use km/h
+    commands:
+      press: use_kmh
+evidence:
+  artifacts:
+    - {type: app_static_analysis, artifact: Mach 2 1.0.0, description: 'The vendor''s Android app, read
+        for interoperability.'}
+  open_questions:
+    - Do older radars have the same services?
+remaining_unknowns:
+  - The unit of the live speed. It probably follows the unit setting.
+  - The display values.

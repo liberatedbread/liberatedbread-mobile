@@ -1,0 +1,302 @@
+# Plejd lighting mesh — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - thomasloven/pyplejd (MIT), commit 36e719a
+#   - Plejd Android app, read statically
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "Plejd lighting mesh"
+  aliases: ["Plejd DIM", "Plejd CTR", "Plejd REL", "Plejd JAL", "Plejd TRM"]
+  manufacturer: "Plejd"
+  manufacturer_status: "active"
+  companion_apps:
+  - {name: "Plejd", package: "com.plejd.plejdapp", platform: "android", role: "primary"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "The cited client is in daily use by others. We have not run it."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "light"
+  type: "smart-dimmer-mesh"
+  notes: >-
+    Swedish in-wall dimmers, relays, blind and heating controllers. They form one Bluetooth mesh. Connect
+    to any one of them to control all. Messages are encrypted with a key that belongs to the site. The
+    key comes from the Plejd account, once.
+  safety_advisory:
+    severity: "caution"
+    summary: "Relays and heating are on this mesh."
+    detail: "A relay may feed anything. Check what it is wired to first."
+    acknowledge_required: false
+  identification:
+    service_uuids: ["31ba0001-6085-4726-be45-040c957391b5"]
+  discovery:
+    methods:
+    - type: "ble_scan"
+      ble:
+        service_uuids: ["31ba0001-6085-4726-be45-040c957391b5"]
+      verification: "reported"
+      notes: "Every mains-powered Plejd device advertises it."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "cloud_account"
+      name: "Plejd app"
+      verified: false
+      description: >-
+        Install the devices in the Plejd app. The app makes the site key. A client reads the key and the
+        addresses from the account once. After that it works without the internet.
+      cloud:
+        account_required: true
+        local_alternative: "After one login the key is stored by the client and no account is needed."
+      steps:
+      - action: "Create the site in the Plejd app."
+        actor: "user"
+      - action: "Read the site key and the device addresses from the account."
+        actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not found in our sources."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device:
+      - "Site key"
+      issued_to_client:
+      - "site_key"
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "No Bluetooth bond. The client proves that it has the site key. See protocol_details."
+
+services:
+- uuid: "31ba0001-6085-4726-be45-040c957391b5"
+  name: "Plejd mesh"
+  characteristics:
+  - uuid: "31ba0003-6085-4726-be45-040c957391b5"
+    name: "Light levels"
+    properties: ["write", "notify"]
+    commands:
+      poll_levels:
+        description: "Ask for the state of every output."
+        encoding: "bytes"
+        value: [0x01]
+        verification: "reported"
+    notes: "Write 01 to ask for all states. Not encrypted."
+  - uuid: "31ba0004-6085-4726-be45-040c957391b5"
+    name: "Mesh command"
+    properties: ["write"]
+    commands:
+      turn_on:
+        description: "Switch an output on. Bytes before encryption. See protocol_details."
+        encoding: "bytes"
+        template: ["{addr}", 0x01, 0x10, 0x00, 0x97, 0x01]
+        parameters:
+          addr: {type: "uint8", description: "Mesh address of the output, from the Plejd site data."}
+        verification: "reported"
+      turn_off:
+        description: "Switch an output off. Bytes before encryption. See protocol_details."
+        encoding: "bytes"
+        template: ["{addr}", 0x01, 0x10, 0x00, 0x97, 0x00]
+        parameters:
+          addr: {type: "uint8", description: "Mesh address of the output, from the Plejd site data."}
+        verification: "reported"
+      set_level:
+        description: "Switch on and set the level. Bytes before encryption. See protocol_details."
+        encoding: "bytes"
+        template: ["{addr}", 0x01, 0x10, 0x00, 0x98, 0x01, "{level}", "{level}"]
+        parameters:
+          addr: {type: "uint8", description: "Mesh address of the output, from the Plejd site data."}
+          level: {type: "uint8", min: 0, max: 255, description: "255 is full."}
+        verification: "reported"
+      set_color_temperature:
+        description: "Set the white tone. Bytes before encryption. See protocol_details."
+        encoding: "bytes"
+        template: ["{addr}", 0x01, 0x10, 0x04, 0x20, 0x03, 0x01, 0x11, "{mired}"]
+        parameters:
+          addr: {type: "uint8", description: "Mesh address of the output, from the Plejd site data."}
+          mired: {type: "uint16", endianness: "big", unit: "mired", description: "1000000 divided by the\
+              \ kelvin value."}
+        verification: "reported"
+      cover_position:
+        description: "Move a blind. Bytes before encryption. See protocol_details."
+        encoding: "bytes"
+        template: ["{addr}", 0x01, 0x10, 0x04, 0x20, 0x03, 0x08, 0x27, 0x01, "{level}", "{level}"]
+        parameters:
+          addr: {type: "uint8", description: "Mesh address of the output, from the Plejd site data."}
+          level: {type: "uint8", min: 0, max: 255, description: "Percent times 2.55. Opens with higher\
+              \ values in the cited client."}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the blind."
+      cover_stop:
+        description: "Stop a blind. Bytes before encryption. See protocol_details."
+        encoding: "bytes"
+        template: ["{addr}", 0x01, 0x10, 0x04, 0x20, 0x03, 0x08, 0x07, 0x00]
+        parameters:
+          addr: {type: "uint8", description: "Mesh address of the output, from the Plejd site data."}
+        verification: "reported"
+      run_scene:
+        description: "Run a scene. Bytes before encryption. See protocol_details."
+        encoding: "bytes"
+        template: [0x00, 0x01, 0x10, 0x00, 0x21, "{scene}"]
+        parameters:
+          scene: {type: "uint8", description: "Scene number, from the Plejd site data."}
+        verification: "reported"
+      set_target_temperature:
+        description: "Set the target of a thermostat that controls by temperature. Bytes before encryption. See protocol_details."
+        encoding: "bytes"
+        template: ["{addr}", 0x01, 0x10, 0x04, 0x5c, "{temp}"]
+        parameters:
+          addr: {type: "uint8", description: "Mesh address of the output, from the Plejd site data."}
+          temp: {type: "uint16", endianness: "little", unit: "C", scale: 0.1, description: "21.5 degrees is 215. Keep to the limits in the site data."}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Changes heating."
+      set_thermostat_mode:
+        description: "Set the mode of a thermostat. Bytes before encryption. See protocol_details."
+        encoding: "bytes"
+        template: ["{addr}", 0x01, 0x10, 0x04, 0x5f, "{mode}"]
+        parameters:
+          addr: {type: "uint8", description: "Mesh address of the output, from the Plejd site data."}
+          mode: {type: "uint8", allowed: [0, 2, 3, 4, 5, 6, 7], labels: ["Service (off)", "Vacation", "Boost", "Frost protection", "Night", "Low", "Normal (on)"]}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Changes heating."
+      read_color_temperature:
+        description: "Ask an output for its white tone. The answer is 0101 with the mired value, little-endian. Bytes before encryption."
+        encoding: "bytes"
+        template: ["{addr}", 0x01, 0x02, 0x01, 0x01, 0x00]
+        parameters:
+          addr: {type: "uint8", description: "Mesh address of the output, from the Plejd site data."}
+        verification: "reported"
+    notes: "Encrypt every message first."
+  - uuid: "31ba0005-6085-4726-be45-040c957391b5"
+    name: "Mesh events"
+    properties: ["read", "notify"]
+    notes: "Encrypted in the same way."
+  - uuid: "31ba0009-6085-4726-be45-040c957391b5"
+    name: "Login"
+    properties: ["read", "write"]
+    commands:
+      start_login:
+        description: "Ask for a challenge. Then read 16 bytes."
+        encoding: "bytes"
+        value: [0x00]
+        verification: "reported"
+    notes: "See protocol_details."
+  - uuid: "31ba000a-6085-4726-be45-040c957391b5"
+    name: "Ping"
+    properties: ["read", "write"]
+    notes: "Write one byte. Read it back. It must be one higher."
+
+payload_formats:
+  LightLevel:
+    description: "Notification of the light level characteristic: one or two records of 10 bytes."
+    fields:
+    - {index: 0, length: 1, name: "address", type: "uint8"}
+    - {index: 1, length: 1, name: "on", type: "uint8"}
+    - {index: 5, length: 2, name: "level", type: "uint16", description: "Lights only. Little-endian.\
+        \ The high byte is the 0 to 255 level. For blinds and thermostats see the rules."}
+    parse_rules:
+    - "Blind: byte 5 bits 0-6 are the position and byte 6 bits 0-6 the target, both 0 to 127. Byte 5 bit 7 is moving up. On means moving."
+    - "Thermostat: join byte 1, byte 5 and byte 6 into one number, high byte first. Bits 14-16 are the mode, bit 13 an error, bits 6-12 the target and bits 0-5 the temperature now. Take 10 from both for degrees C. Byte 7 bit 7 is heating."
+  MeshMessage:
+    description: "A command or event after decryption."
+    fields:
+    - {index: 0, length: 1, name: "address", type: "uint8", description: "0 is all, 1 is time, 2 is scenes."}
+    - {index: 1, length: 1, name: "version", type: "uint8", description: "1."}
+    - {index: 2, length: 1, name: "kind", type: "uint8", description: "0 write, 1 answer, 2 read, 16 write\
+        \ with no answer."}
+    - {index: 3, length: 2, name: "command", type: "uint16", description: "Big-endian."}
+    - {index: 5, name: "data", type: "bytes"}
+    parse_rules:
+    - "0016: a button was pressed. Data is the address and the button number. A third byte of 0 means\
+      \ released."
+    - "To hear about buttons, send 00 01 10 00 15 after login, after every 0016 and with every ping."
+    - "0021: a scene ran. Data is the scene number."
+    - "0097: on or off. 0098 and 00c8: on or off, then a little-endian 16-bit level."
+    - "For a blind or thermostat the two bytes after on or off are packed as bytes 5 and 6 of a LightLevel record."
+    - >-
+      0420: small tagged items. The low 4 bits of the first byte are the tag and the next 3 bits are the
+      length minus 1. A tag of 15 adds the next byte to it.
+    - >-
+      Tags: 1 white tone in mired, 3 source (1 by hand, 3 motion, 8 app), 6 brightness, 7 blind, 22 battery,
+      24 tilt.
+
+entities:
+- platform: "light"
+  name: "Light"
+  commands: {turn_on: "turn_on", turn_off: "turn_off", set_brightness: "set_level"}
+  notes: "One for each output address."
+
+protocol_details:
+  login:
+  - "Write 00 to the login characteristic and read a 16-byte challenge."
+  - "XOR the challenge with the 16-byte site key. Take SHA-256 of the result."
+  - "XOR the first 16 bytes of the hash with the last 16 bytes. Write these 16 bytes back."
+  - "Ping once. A wrong key shows as a failed ping."
+  encryption:
+  - "Take the 6-byte Bluetooth address of the device you are connected to, in reverse order."
+  - "Repeat it to fill 16 bytes: twice in full, then its first 4 bytes."
+  - "Encrypt this block with AES-128 ECB and the site key."
+  - "XOR the message with the result, starting again after 16 bytes. Decryption is the same."
+  test_vector:
+    site_key: "00112233445566778899aabbccddeeff"
+    gateway_address: "aa:bb:cc:dd:ee:ff"
+    challenge: "0102030405060708090a0b0c0d0e0f10"
+    login_answer: "90fd9dc72d0710bc8a94b2d01ebf5c32"
+    plain: "0b01100098018080"
+    encrypted: "2065f92018bf376e"
+  keep_alive: "Ping regularly. The cited client also asks for states after each ping."
+  time: "The clock command is 00 01 10 00 1b and then the local time as Unix seconds in 5 bytes, little-endian."
+
+evidence:
+  artifacts:
+  - type: "public_repository"
+    artifact: "thomasloven/pyplejd"
+    url: "https://github.com/thomasloven/hass-plejd"
+    description: "Client library with login, encryption and messages."
+  open_questions:
+  - "Do all devices accept the older 0098 command?"
+
+remaining_unknowns:
+- "How the site key is put into a new device."
+- "The messages of the Plejd gateway on the network."
+
+helpful_urls:
+- title: "hass-plejd"
+  url: "https://github.com/thomasloven/hass-plejd"
+  kind: "implementation"
+  description: "Home Assistant client that uses the cited library."
+- title: "hassio-plejd"
+  url: "https://github.com/icanos/hassio-plejd"
+  kind: "implementation"
+  description: "Older MQTT bridge."
+- title: "homebridge-plejd"
+  url: "https://github.com/blommegard/homebridge-plejd"
+  kind: "implementation"
+  description: "Homebridge plugin."
+- title: "ha-plejd"
+  url: "https://github.com/klali/ha-plejd"
+  kind: "implementation"
+  description: "First public Plejd client."

@@ -1,0 +1,285 @@
+# LifeScan OneTouch Select Plus Flex blood glucose meter — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (all public; clean-room — derived facts only):
+#   - Gadgetbridge (AGPL-3.0), commit 9a8273f40c71ad64ee72a071e5e277a16fa64944:
+#     OneTouchMessage.kt (framing, CRC, requests, record decode),
+#     OneTouchSupport.kt (UUIDs, chunk acknowledgement, sync order),
+#     OneTouchCoordinator.kt (name matcher, bonding) and
+#     OneTouchMessageTest.kt (the published frames used as vectors here)
+#   - Gadgetbridge device page; OneTouch Select Plus Flex owner's booklet
+#   Derived layouts only; no Gadgetbridge code is copied.
+
+device:
+  name: "OneTouch Select Plus Flex Blood Glucose Meter"
+  manufacturer: "LifeScan"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. Every read request and
+      reply comes from Gadgetbridge's code and from frames in its unit
+      tests. The setters come from the same code, but it never sends them:
+      a comment there says the meter ignores them.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "health"
+  category_hierarchy: ["measurement", "health", "metabolic"]
+  type: "glucose-meter"
+  notes: >
+    A fingerstick glucose meter that stores readings and syncs them over
+    BLE. A client can read the clock, the low and high range limits, the
+    number of stored readings and each reading. It uses a LifeScan service,
+    not the standard Bluetooth Glucose Profile (0x1808).
+
+    Only the Select Plus Flex is evidenced. Other OneTouch Bluetooth meters
+    (Verio Flex, Verio Reflect, Ultra Plus Flex, Verio Sync) may share the
+    service, but no source here shows it.
+  safety_advisory:
+    severity: "warning"
+    summary: "Synced readings are a log. Never use them to decide an insulin or other medication dose."
+    detail: >
+      The record carries no unit flag. The open client treats the value as
+      mg/dL, while some regional meters display mmol/L. Show the unit as
+      unconfirmed until one reading has been compared with the meter's own
+      screen. Five bytes of each record are not understood and could mark
+      control-solution tests or meal tags, so a synced value may not be a
+      blood reading. Do not write the clock or the range limits.
+    acknowledge_required: false
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/Freeyourgadget/Gadgetbridge"
+    license: "AGPL-3.0"
+    notes: "One open client. No second independent source for the frames."
+  identification:
+    local_name_prefix: "OneTouch "
+    service_uuids: ["af9df7a1-e595-11e3-96b4-0002a5d5c51b"]
+    notes: >
+      The full name is "OneTouch " plus the last four characters of the
+      serial number. The open client matches on the name only. Whether the
+      service UUID is in the advertisement is not shown.
+  companion_apps:
+    - name: "OneTouch Reveal"
+      package: "com.lifescan.reveal"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.lifescan.reveal"
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "^OneTouch [A-Z0-9]{4}$"
+        notes: "The last four characters come from the serial number, so treat the name as an identifier of the unit."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to provision. The meter must be bonded first; see pairing. No account is needed for the local protocol."
+    methods:
+      - type: "ble_direct"
+        name: "Bond, then sync"
+        verified: false
+        description: "The order the open client uses."
+        ble:
+          pairing_required: true
+        steps:
+          - action: "Turn on Bluetooth on the meter and start pairing from the phone."
+            actor: "user"
+            expect: "The meter shows a six-digit PIN."
+          - action: "Enter the PIN on the phone."
+            actor: "user"
+          - action: "Enable notifications on af9df7a3-e595-11e3-96b4-0002a5d5c51b."
+            actor: "client"
+          - action: "Write get_time, get_low_threshold, get_high_threshold and get_record_count, one at a time. Acknowledge every reply chunk."
+            actor: "client"
+          - action: "Read records from offset 0 (newest) upwards. Stop at a record already held."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: low
+      effect: "Unknown."
+      description: "No reset step is recorded in this project's sources."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "The open client's page says several phones can be paired with one meter."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Stored glucose readings with date and time", "Bluetooth bonds"]
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "passkey_entry"
+    bonding: "required"
+    pin:
+      source: "device_screen"
+      length: 6
+      notes: "The meter shows a new PIN for the pairing."
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: false
+    enter_pairing_mode:
+      required: true
+      notes: "Bluetooth has to be on in the meter's settings."
+      procedures:
+        - name: "Pair from the phone"
+          verified: false
+          basis: "manual"
+          steps:
+            - action: "Turn on the meter's Bluetooth setting."
+            - action: "Pick the meter on the phone and type the PIN the meter shows."
+    unpair:
+      supported: "unknown"
+
+services:
+  - uuid: "af9df7a1-e595-11e3-96b4-0002a5d5c51b"
+    name: "LifeScan meter service"
+    characteristics:
+      - uuid: "af9df7a2-e595-11e3-96b4-0002a5d5c51b"
+        name: "Request (write)"
+        properties: ["write"]
+        role: "command"
+        notes: >
+          Each write is one chunk byte plus a message of at most 19 bytes.
+          Byte 0 is 0x01 for a single-chunk request. See protocol_details
+          for the frame and for the chunk acknowledgement, which is also
+          written here. The write type (with or without response) is not
+          stated in the source.
+        commands:
+          get_time:
+            description: "Read the meter clock. Reply: u32 little-endian seconds since 2000-01-01."
+            encoding: "bytes"
+            value: [0x01, 0x02, 0x09, 0x00, 0x04, 0x20, 0x02, 0x03, 0xf9, 0xc3]
+            verification: "reported"
+          get_record_count:
+            description: "Read how many readings are stored. Reply: u16 little-endian."
+            encoding: "bytes"
+            value: [0x01, 0x02, 0x09, 0x00, 0x04, 0x27, 0x00, 0x03, 0x0b, 0x20]
+            verification: "reported"
+          get_low_threshold:
+            description: "Read the low range limit. Reply: u32 little-endian."
+            encoding: "bytes"
+            value: [0x01, 0x02, 0x0a, 0x00, 0x04, 0x0a, 0x02, 0x09, 0x03, 0xe0, 0x48]
+            verification: "reported"
+          get_high_threshold:
+            description: "Read the high range limit. Reply: u32 little-endian."
+            encoding: "bytes"
+            value: [0x01, 0x02, 0x0a, 0x00, 0x04, 0x0a, 0x02, 0x0a, 0x03, 0xb3, 0x1d]
+            verification: "reported"
+          get_newest_record:
+            description: >
+              Read the record at offset 0, the newest. For other offsets
+              build the frame with the offset as u16 little-endian at bytes
+              7-8 and a fresh CRC (protocol_details.record_request).
+            encoding: "bytes"
+            value: [0x01, 0x02, 0x0c, 0x00, 0x04, 0x31, 0x02, 0x00, 0x00, 0x00, 0x03, 0xa9, 0x55]
+            verification: "reported"
+          set_low_threshold_70:
+            description: "Probably sets the low range limit to 70. The open client has this frame but does not use it, because the meter appeared to ignore it."
+            encoding: "bytes"
+            value: [0x01, 0x02, 0x0e, 0x00, 0x03, 0x0a, 0x01, 0x09, 0x46, 0x00, 0x00, 0x00, 0x03, 0x5c, 0x71]
+            verification: "hypothesis"
+            advanced: true
+            advanced_reason: "Changes a limit on a medical device, and is not known to work."
+          set_high_threshold_180:
+            description: "Probably sets the high range limit to 180. Not used by the open client, for the same reason."
+            encoding: "bytes"
+            value: [0x01, 0x02, 0x0e, 0x00, 0x03, 0x0a, 0x01, 0x0a, 0xb4, 0x00, 0x00, 0x00, 0x03, 0x69, 0xc4]
+            verification: "hypothesis"
+            advanced: true
+            advanced_reason: "Changes a limit on a medical device, and is not known to work."
+      - uuid: "af9df7a3-e595-11e3-96b4-0002a5d5c51b"
+        name: "Reply (notify)"
+        properties: ["notify"]
+        role: "notify"
+        notes: >
+          Replies arrive in chunks. Every chunk has to be acknowledged by a
+          write to af9df7a2. Layouts are in payload_formats.
+
+payload_formats:
+  TimeReply:
+    description: "Answer to get_time."
+    fields:
+      - {name: "status", description: "Payload byte 0: 06 on a good reply."}
+      - {name: "seconds", description: "Payload bytes 1-4, u32 little-endian: seconds since 2000-01-01 00:00:00 (add 946684800 for Unix time). The open client treats it as UTC."}
+    parse_rules:
+      - "01 02 0c 00 04 06 6e 6b ed 30 03 ab 80 = 2026-01-04 18:18:22."
+    example: "01 02 0c 00 04 06 6e 6b ed 30 03 ab 80"
+  CountReply:
+    description: "Answer to get_record_count."
+    fields:
+      - {name: "status", description: "Payload byte 0: 06."}
+      - {name: "count", description: "Payload bytes 1-2, u16 little-endian."}
+    example: "01 02 0a 00 04 06 3e 00 03 8e 0d"
+  ThresholdReply:
+    description: "Answer to the two range-limit reads. The reply does not say which limit it is; match it to the request."
+    fields:
+      - {name: "status", description: "Payload byte 0: 06."}
+      - {name: "limit", description: "Payload bytes 1-4, u32 little-endian. Probably mg/dL."}
+    example: "01 02 0c 00 04 06 b4 00 00 00 03 df 51"
+  RecordReply:
+    description: "One stored reading. It takes more than one chunk; the example is shown after joining, with the first chunk byte (02 = two chunks) kept."
+    fields:
+      - {name: "status", description: "Payload byte 0: 06."}
+      - {name: "offset", description: "Payload bytes 1-2, u16 little-endian: the offset asked for."}
+      - {name: "unknown_3", description: "Payload byte 3. Meaning unknown; 00 in both published records."}
+      - {name: "index", description: "Payload bytes 4-5, u16 little-endian: record number. Newer readings have higher numbers, while offsets count back from the newest."}
+      - {name: "seconds", description: "Payload bytes 6-9, u32 little-endian: seconds since 2000-01-01."}
+      - {name: "value", description: "Payload bytes 10-11, u16 little-endian. The open client reads mg/dL. Not confirmed for meters that display mmol/L."}
+      - {name: "unknown_12", description: "Payload bytes 12-16. Not decoded. May hold meal tags or a control-solution flag."}
+    parse_rules:
+      - "The example is offset 61, record 3, 2018-12-18, value 92."
+      - "02 02 18 00 04 06 3a 00 00 06 00 14 e3 ac 23 dd 00 00 00 fd 0a 00 03 98 66 is offset 58, record 6, 2018-12-19, value 221."
+    example: "02 02 18 00 04 06 3d 00 00 03 00 2c f5 ab 23 5c 00 00 00 2d 0b 00 03 f8 4d"
+
+protocol_details:
+  frame:
+    layout: "chunk | 02 | length u16le | type | payload | 03 | crc u16le"
+    length_rule: "Length counts from 02 to the last CRC byte, so it is the full write length minus the chunk byte."
+    type: "04 on reads and on the clock write, 03 on range-limit writes. All replies seen use 04."
+    crc: "CRC-16/CCITT-FALSE: polynomial 0x1021, start 0xffff, no reflection, over byte 1 (02) to the 03 byte. Sent low byte first."
+  chunks:
+    first_chunk: "Byte 0 is the number of chunks. 01 means the message is complete."
+    later_chunks: "Byte 0 is 0x40 | index, where index starts at 1. Drop it and append the rest."
+    acknowledgement: "After each chunk from the meter, write one byte, 0x80 | index, to af9df7a2. The meter does the same for chunks it receives; wait for it before the next request."
+    limit: "The open client never sends a request longer than 20 bytes, so split requests are untested."
+  record_request:
+    payload: "31 02 | offset u16le | 00"
+    examples:
+      offset_1: "01 02 0c 00 04 31 02 01 00 00 03 1d 23"
+      offset_61: "01 02 0c 00 04 31 02 3d 00 00 03 c6 40"
+  clock_write:
+    status: "hypothesis"
+    payload: "20 01 | seconds u32le, with type 04"
+    example: "01 02 0d 00 04 20 01 e4 a7 ed 30 03 7b 06"
+    notes: "Present in the open client with a note that the meter ignores it. Do not send it: a wrong clock misdates every later reading."
+
+evidence:
+  open_questions:
+    - "Which unit does the value use on a meter that displays mmol/L?"
+    - "What do record bytes 3 and 12-16 mean?"
+    - "Is the service UUID advertised?"
+    - "Do other OneTouch Bluetooth meters use this service?"
+
+remaining_unknowns:
+  - "Value unit on mmol/L meters. The record has no unit flag that is understood."
+  - "Six record payload bytes, including any control-solution or meal flag."
+  - "Whether the clock and range-limit writes ever work."
+  - "Whether other OneTouch models speak this protocol."
+
+helpful_urls:
+  - title: "Gadgetbridge: LifeScan blood glucose meters"
+    url: "https://gadgetbridge.org/gadgets/blood-monitors/lifescan/"
+    kind: "implementation"
+    description: "Supported model, pairing notes and feature list for the open client."
+  - title: "OneTouch Select Plus Flex owner's booklet"
+    url: "https://www.myonetouch.co.uk/document/en/1555/onetouch-select-plus-flex-owners-booklet"
+    kind: "manual"
+    description: "Owner's booklet for the OneTouch Select Plus Flex: Bluetooth setting, pairing PIN and range limits."

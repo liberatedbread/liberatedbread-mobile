@@ -1,0 +1,187 @@
+# OASE InScenio FM-Master EGC — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - berkinet/oase-fm, commit c402695, protocol notes and client
+#   - mr-suw/ioBroker.oasecontrol (MIT), cited by that project
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "OASE InScenio FM-Master EGC"
+  aliases: ["InScenio FM-Master Home", "InScenio FM-Master Cloud", "OASE Easy Garden Control", "AquaMax\
+      \ Eco EGC"]
+  manufacturer: "OASE"
+  manufacturer_status: "active"
+  companion_apps:
+  - {name: "OASE Control", package: "com.oase.easycontrol", platform: "android", role: "primary"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: >-
+      The author of oase-fm reports switching sockets and an AquaMax pump on a real FM-Master EGC. We
+      have not run it.
+  protocol: "wifi"
+  transport: "tls"
+  category: "switch"
+  type: "garden-power-strip"
+  notes: >-
+    An outdoor power strip with three switched sockets and one dimmer. It can also control pumps on its
+    EGC cable. Control is local. The client asks over UDP, and the strip then calls back to the client
+    over TLS.
+  safety_advisory:
+    severity: "warning"
+    summary: "These commands switch mains power by a pond."
+    detail: "A pump that is off for long can harm fish. A light or pump may start while someone is in\
+      \ the water."
+    acknowledge_required: false
+  identification:
+    default_port: 5959
+    notes: "UDP port 5959. The answer to the discovery request holds a long name that starts with FM-Master\
+      \ EGC."
+  discovery:
+    none: >-
+      Send the discovery request to UDP port 5959 at the address of the strip. Whether it answers a broadcast
+      is not recorded.
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "softap_http"
+      name: "OASE app"
+      verified: false
+      description: >-
+        The strip makes its own Wi-Fi network at first. The app can move it to the home network. The requests
+        for that step are not known.
+      steps:
+      - action: "Set up the strip in the OASE app and set an app password."
+        actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not found in our sources."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Not recorded."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+      - "Name and password of the home network"
+      issued_to_client:
+      - "app_password"
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: >-
+      The client sends the app password inside TLS. It is the password set in the OASE app, padded with
+      zeros to 64 bytes.
+
+cloud:
+  required: false
+  notes: "The Cloud model can also be reached through the OASE account. Local control does not need it."
+
+payload_formats:
+  Packet:
+    description: "The same packet goes over UDP and TLS."
+    fields:
+    - {index: 0, length: 4, name: "start", type: "bytes", description: "5c 23 4f 41."}
+    - {index: 4, length: 4, name: "body_length", type: "uint32", description: "Little-endian."}
+    - {index: 8, length: 1, name: "version", type: "uint8", description: "2."}
+    - {index: 9, length: 1, name: "counter", type: "uint8", description: "The answer repeats it."}
+    - {index: 10, length: 2, name: "packet_type", type: "uint16", description: "Little-endian."}
+    - {index: 12, length: 1, name: "parts", type: "uint8"}
+    - {index: 13, length: 1, name: "part", type: "uint8"}
+    - {index: 14, length: 2, name: "reserved", type: "uint16"}
+    - {index: 16, name: "body", type: "bytes"}
+    parse_rules:
+    - "There is no checksum."
+  SetSocket:
+    description: "Body of packet type c400."
+    fields:
+    - {index: 0, length: 1, name: "target_kind", type: "uint8", description: "4, the sockets."}
+    - {index: 1, length: 4, name: "target", type: "uint32", description: "0."}
+    - {index: 5, length: 4, name: "countdown", type: "uint32", description: "0."}
+    - {index: 9, length: 1, name: "scene_kind", type: "uint8", description: "100."}
+    - {index: 10, length: 1, name: "value_length", type: "uint8", description: "2."}
+    - {index: 11, length: 1, name: "socket", type: "uint8", description: "0, 1 and 2 are the sockets,\
+        \ 3 is the dimmer switch, 4 the dimmer level."}
+    - {index: 12, length: 1, name: "value", type: "uint8", description: "Switch: 0 off, 255 on. Level:\
+        \ percent times two, with 255 for 100 percent."}
+    example: "5c 23 4f 41 0d 00 00 00 02 01 00 c4 00 00 00 00 04 00 00 00 00 00 00 00 00 64 02 00 ff"
+  SocketState:
+    description: >-
+      Answer to packet type c500, which has the body 04 00 00 00 00. Byte 10 is the length. Then five
+      bytes: three sockets, the dimmer switch and the dimmer level.
+  Discovery:
+    description: "Answer to packet type 1000 over UDP. At least 324 bytes."
+    fields:
+    - {index: 0, length: 1, name: "hardware_type", type: "uint8"}
+    - {index: 2, length: 32, name: "name", type: "string"}
+    - {index: 34, length: 12, name: "serial_number", type: "string", description: "Treat it as private."}
+    - {index: 66, length: 64, name: "long_name", type: "string"}
+    - {index: 130, length: 4, name: "order_number", type: "uint32", description: "Little-endian."}
+    - {index: 196, length: 1, name: "wifi_channel", type: "uint8"}
+
+protocol_details:
+  connection:
+  - >-
+    Open a TLS listener on the client, by habit on port 5999. It needs its own certificate and must allow
+    TLS 1.0 and old ciphers.
+  - "Send packet type 1000 (hex) to UDP port 5959 and check the name."
+  - >-
+    Send packet type 1400 over UDP with the body: 00, the listener port as little-endian 16-bit, the Unix
+    time as little-endian 32-bit. The first answer byte is 1 if it is accepted.
+  - "The strip connects to the listener."
+  - "Send packet type 9f00 with the password, 64 bytes. The answer is 01 when it is right."
+  - "Now send the other packets on this connection."
+  packet_types_hex:
+    "1000": "discovery"
+    "1100": "still alive, with Wi-Fi strength"
+    "1400": "call me back"
+    "9f00": "check password"
+    c400: "set a socket"
+    c500: "read the sockets"
+    "7000": "find pumps on the cable"
+    "7100": "send an RDM message to a pump"
+  pumps:
+    protocol: "Standard RDM (ANSI E1.20) inside packet type 7100. The answer is type 71ff, padded to 257\
+      \ bytes."
+    on_off: "Parameter 1010 (hex): 0 off, 255 on."
+    power: "Parameter 8039 (hex): 0 to 255. Send percent times 255 divided by 100, rounded down."
+    tested_on: "AquaMax 5000"
+    sensors: "Speed, watts and temperature are standard RDM sensors. Read their list first."
+
+evidence:
+  artifacts:
+  - type: "public_repository"
+    artifact: "berkinet/oase-fm"
+    url: "https://github.com/berkinet/oase-fm"
+    description: "Working local client and protocol notes. The repository has no licence, so only facts\
+      \ are used."
+  open_questions:
+  - "Does the strip answer a UDP broadcast?"
+
+remaining_unknowns:
+- "The setup requests on the own Wi-Fi network."
+- "Whether other EGC pumps use the same power parameter."
+
+helpful_urls:
+- title: "oase-fm"
+  url: "https://github.com/berkinet/oase-fm"
+  kind: "implementation"
+  description: "Local Python client and notes."
+- title: "Indigo OASE plug-in"
+  url: "https://github.com/berkinet/Indigo-OASE-FM-Plugin"
+  kind: "implementation"
+  description: "Same protocol, for Indigo."
+- title: "pyoase"
+  url: "https://github.com/deltasystems-pl/pyoase"
+  kind: "implementation"
+  description: "Client for the OASE cloud. It wraps the same packets."

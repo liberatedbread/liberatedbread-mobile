@@ -1,0 +1,312 @@
+# Ankuoo NEO and NEO PRO Wi-Fi plugs and switch — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - mjg59/python-broadlink at 730853e5faf2cf979596662faf9def2b1f8fee6d (MIT), which lists both products.
+#   - Static reading of the vendor app NEO 1.2.2 for Android.
+#   - Ankuoo's manual for the plug.
+# No plug was used by this project.
+
+device:
+  name: "Ankuoo NEO"
+  manufacturer: "Ankuoo"
+  manufacturer_status: "unsupported"
+  aliases: ["NEO", "NEO PRO", "Ankuoo NEO PRO", "NEO Power"]
+  companion_apps:
+    - {name: "NEO", package: "com.ankuoo.eno", role: "primary", platform: "android", notes: "Gone from Google Play."}
+  type: "smart-plug"
+  protocol: "wifi"
+  transport: "udp"
+  category: "switch"
+  pictogram: "outlet"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Ankuoo published nothing. The plug is BroadLink hardware, and BroadLink's local protocol is well known from open clients."
+  testing:
+    status: untested
+    notes: "From an open client that names both products, and the vendor app. This project used no plug."
+  notes: >
+    A Wi-Fi plug and an in-wall switch from about 2015, made with BroadLink's module. NEO PRO
+    also measures power; the vendor app calls it NEO Power. The app is gone from Google Play.
+
+    The plug listens on UDP port 80. A client asks it for a key, and then sends encrypted
+    commands. No account is needed for that.
+
+    Not covered: Ankuoo REC and other Ankuoo products, which use other makers' modules, and
+    plugs with replacement firmware.
+
+  variants:
+    - model: "NEO"
+      notes: "Product number 0x2717. Plug or wall switch: the number is the same."
+    - model: "NEO PRO"
+      notes: "Product number 0x2716. Measures power."
+
+  identification:
+    lan_protocols: ["broadlink-udp"]
+    default_port: 80
+    notes: "UDP port 80, not TCP. Every answer to the search holds the product number."
+
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 80
+          broadcast_address: "255.255.255.255"
+          probe_hex: "0000000000000000000000000000000000000000000000000000000000000000b5be0000000006000000000000000000"
+          passive_ok: false
+          response_format: "binary"
+          identity_mapping:
+            stable_keys:
+              - source: "binary:mac"
+                key: "mac"
+            display:
+              source: "binary:name"
+          response_match:
+            - source: "binary:product"
+              match: "regex"
+              value: "^(10006|10007)$"
+              description: "0x2716 or 0x2717, as a decimal number. Without this check every BroadLink device matches."
+        verification: "reported"
+        notes: >
+          The layout of the answer is in payload_formats.SearchReply. python-broadlink puts the
+          time of day into the probe; here those bytes are zero, and nobody has shown that a
+          NEO answers that too. If nothing comes back, build the probe as in
+          protocol_details.search. A locked plug may answer only a probe sent to its own
+          address.
+    identity:
+      stable_keys: ["mac"]
+      display: "name"
+    static_ip_required: true
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "2.4 GHz Wi-Fi."
+    methods:
+      - type: "softap_udp"
+        name: "From a program"
+        role: "primary"
+        verified: false
+        basis: "python-broadlink. Its author tried it on another BroadLink device only."
+        description: "Works without the vendor app, if the NEO behaves like its relatives."
+        softap:
+          ssid_examples: ["BroadlinkProv"]
+          open_network: true
+          port: 80
+          credential_encryption:
+            algorithm: "none"
+        steps:
+          - action: "Hold the button for 5 seconds and release it. The Wi-Fi light flashes fast."
+            actor: "user"
+          - action: "Hold it again until the light flashes slowly, and join the plug's own network. Other BroadLink devices call it BroadlinkProv."
+            actor: "user"
+          - action: "Send the packet from protocol_details.join_wifi."
+            actor: "client"
+            expect: "The plug joins your network. It sends no answer that anyone has recorded."
+      - type: "smartconfig"
+        name: "NEO app"
+        role: "historical"
+        verified: false
+        description: "The app is gone from Google Play."
+        steps:
+          - action: "Hold the button for 5 seconds and release it. The Wi-Fi light flashes fast."
+            actor: "user"
+          - action: "Enter the Wi-Fi password in the app."
+            actor: "user"
+            expect: "It takes 15 to 120 seconds."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Goes back to set-up mode. Whether timers are lost is not recorded."
+      procedures:
+        - name: "Hold the button"
+          verified: false
+          basis: "Ankuoo's manual."
+          hold_seconds: 5
+          description: "The same step starts the set-up."
+          steps:
+            - action: "Hold the on/off button for 5 seconds and release it."
+              actor: "user"
+              expect: "The Wi-Fi light flashes fast."
+    rejoin:
+      in_place_supported: false
+      requires_factory_reset: true
+      notes: "Set it up again after the network's name or password changes."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Name and password of the home network"]
+      issued_to_client: ["A 16-byte key and a 4-byte number, handed to anyone who asks"]
+      notes: "Anyone on the network can get a key. The lock setting stops that, and it also stops you."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "The client asks for a key with the login command and keeps it. If commands start to fail, log in again."
+
+protocol_handler: "broadlink_udp"
+
+commands:
+  turn_on:
+    description: "Switch on."
+    transport: "udp"
+    body: "02 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00"
+    body_encoding: "hex"
+    notes: "The text of a type 0x6a packet, before encryption. See protocol_details.packet."
+    verification: "reported"
+  turn_off:
+    description: "Switch off."
+    transport: "udp"
+    body: "02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"
+    body_encoding: "hex"
+    notes: "The text of a type 0x6a packet, before encryption."
+    verification: "reported"
+  get_state:
+    description: "Ask if it is on."
+    transport: "udp"
+    body: "01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"
+    body_encoding: "hex"
+    notes: "The text of a type 0x6a packet, before encryption. In the decrypted answer, byte 4 is 0 for off."
+    returns:
+      - {name: "on", type: "integer", description: "Byte 4 of the decrypted answer. See payload_formats.StateReply."}
+    verification: "reported"
+  get_power:
+    description: "NEO PRO only: ask for the power in use."
+    transport: "udp"
+    body: "04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"
+    body_encoding: "hex"
+    notes: "The text of a type 0x6a packet, before encryption. In the decrypted answer, bytes 4 to 6 are milliwatts, low byte first."
+    returns:
+      - {name: "power", type: "integer", unit: "mW", description: "Bytes 4 to 6 of the decrypted answer, low byte first."}
+    verification: "reported"
+
+payload_formats:
+  SearchReply:
+    description: "Answer to the search."
+    fields:
+      - {index: 52, length: 2, name: "product", role: "identity", description: "Low byte first. 0x2717 NEO, 0x2716 NEO PRO."}
+      - {index: 58, length: 6, name: "mac", role: "identity", description: "Last byte first."}
+      - {index: 64, name: "name", role: "identity", description: "Up to the first zero byte."}
+      - {index: 127, length: 1, name: "locked", description: "1 when locked. It then refuses a login."}
+  StateReply:
+    description: "Decrypted answer to get_state."
+    fields:
+      - {index: 4, length: 1, name: "on", description: "0 off, anything else on."}
+  PowerReply:
+    description: "Decrypted answer to get_power."
+    fields:
+      - {index: 4, length: 3, name: "power", description: "Milliwatts, low byte first. Divide by 1000 for watts."}
+
+cloud:
+  required: false
+  vendor_service: "BroadLink, through the NEO app"
+  failure_mode: "Control from outside the home and cloud schedules stop. Commands at home do not use it. The app names us.broadlink.com.cn (port 80) and eu.broadlink.com.cn (port 8080)."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "UDP on the home network, without an account."
+  covers: ["on and off", "state", "power on the NEO PRO"]
+  not_covered: ["timers", "firmware"]
+  notes: >
+    Ankuoo says the plug needs the internet and keeps schedules in its cloud. python-broadlink
+    notes that some BroadLink firmware, from version 53, restarts when it can't reach the
+    cloud, unless a client sends the packet in protocol_details.keep_awake every two minutes.
+
+protocol_details:
+  packet:
+    verification: "reported"
+    layout:
+      - {offset: 0, length: 8, name: "marker", description: "5a a5 aa 55 5a a5 aa 55"}
+      - {offset: 32, length: 2, name: "checksum", description: "Low byte first. Over the whole packet, with these two bytes zero."}
+      - {offset: 34, length: 2, name: "error", description: "In answers. 0 is good."}
+      - {offset: 36, length: 2, name: "product", description: "Low byte first. 0x2717 or 0x2716."}
+      - {offset: 38, length: 2, name: "type", description: "Low byte first. 0x65 login, 0x6a command."}
+      - {offset: 40, length: 2, name: "count", description: "Low byte first. Goes up by one, and the top bit is always set."}
+      - {offset: 42, length: 6, name: "mac", description: "Last byte first."}
+      - {offset: 48, length: 4, name: "client", description: "Low byte first. 0 until login."}
+      - {offset: 52, length: 2, name: "text_checksum", description: "The same checksum over the text before encryption, without its padding."}
+      - {offset: 56, name: "text", description: "Encrypted, and padded with zeros to a multiple of 16."}
+    zeros: "All bytes not listed are zero. The vendor app has fields for the client's address and port at 24 to 29."
+    checksum: "0xbeaf plus the sum of the bytes, low 16 bits."
+    cipher: "AES-128-CBC. The start vector is 56 2e 17 99 6d 09 3d 28 dd b3 ba 69 5a 2e 6f 58 each time."
+    answers: "The same layout. Check the checksum and the error, then decrypt from byte 56."
+    retry: "Send again after a second without an answer."
+  login:
+    verification: "reported"
+    key: "09 76 28 34 3f e9 9e 23 76 5c 15 13 ac cf 8b 02. The same in every BroadLink device, and public."
+    text: "80 bytes: 31 at 4 to 19, 01 at 30, 01 at 45, and a name for the client at 48. The rest is zero."
+    answer: "Decrypted: client number in bytes 0 to 3, new key in bytes 4 to 19. Use both from then on."
+  search:
+    verification: "reported"
+    text: "48 bytes, type 06 at byte 38, checksum at 32. python-broadlink also fills in the time zone at 8, the time and date at 12 to 19, and the client's address and port at 24 to 29."
+  join_wifi:
+    verification: "hypothesis"
+    text: "Probably 136 bytes: 14 (hex) at 38, network name at 68, password at 100, their lengths at 132 and 133, security at 134 (0 open, 1 WEP, 2 WPA, 3 WPA2, 4 both), checksum at 32. Send it to port 80 on the plug's own network. The password is readable."
+  keep_awake:
+    verification: "reported"
+    bytes: "48 bytes, all zero except 01 at byte 38"
+    notes: "For firmware 53 and later. Whether any NEO has that is not known."
+  lock: "The same type 0x6a can set a name and a lock. Not declared: a locked plug refuses new clients, and the vendor app that unlocks it is gone."
+  test_vectors:
+    - name: "search"
+      bytes: "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 b5 be 00 00 00 00 06 00 00 00 00 00 00 00 00 00"
+    - name: "on, computed with a made-up key"
+      key: "00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f"
+      client: 1
+      count: 32769
+      mac: "00:11:22:33:44:55"
+      text: "02 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00"
+      bytes: "5a a5 aa 55 5a a5 aa 55 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f5 cd 00 00 17 27 6a 00 01 80 55 44 33 22 11 00 01 00 00 00 b2 be 00 00 ea aa 0f 49 2a ac db 4c 52 76 ee 16 90 76 b6 40"
+
+entities:
+  - platform: "switch"
+    name: "Power"
+    key: "power"
+    device_class: "outlet"
+    commands:
+      turn_on: "turn_on"
+      turn_off: "turn_off"
+    state_command: "get_state"
+    state_mapping: {state: "on"}
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "python-broadlink at 730853e5faf2cf979596662faf9def2b1f8fee6d"
+      url: "https://github.com/mjg59/python-broadlink/tree/730853e5faf2cf979596662faf9def2b1f8fee6d"
+      description: "Names NEO and NEO PRO with their product numbers. Search, login, packet, cipher, power commands."
+    - type: "app_analysis"
+      artifact: "NEO for Android 1.2.2 (versionCode 14)"
+      sha256: "7eb390feb39e457fe96a088b9336e5f141e74126c686eecf58538d8d05dfcd26"
+      description: "The same header, the same checksum start and the same two product numbers. Static reading only."
+    - type: "vendor_documentation"
+      artifact: "Ankuoo NEO user manual"
+      url: "https://www.ankuoo.com/pro1/DE-and-ES/User%20Manual%20%28English%29.pdf"
+      description: "The button, the light, the time set-up takes."
+  open_questions: "No record of a NEO on the air. The open client lists it, and its users' reports were not looked up."
+
+remaining_unknowns:
+  - "Whether a NEO answers a search without the time in it."
+  - "Name of the plug's own network, and whether the second set-up mode exists on it."
+  - "Whether it keeps working for long without the internet."
+  - "How timers are set locally."
+
+helpful_urls:
+  - title: "python-broadlink"
+    url: "https://github.com/mjg59/python-broadlink"
+    kind: "implementation"
+    description: "Client for BroadLink devices. Lists Ankuoo NEO and NEO PRO."
+  - title: "Ankuoo NEO user manual (PDF)"
+    url: "https://www.ankuoo.com/pro1/DE-and-ES/User%20Manual%20%28English%29.pdf"
+    kind: "manual"
+    description: "For the NEO plug."
+  - title: "Diagonactic/Ankuoo"
+    url: "https://github.com/Diagonactic/Ankuoo"
+    kind: "protocol_writeup"
+    description: "Early notes on the NEO's packets. Incomplete."

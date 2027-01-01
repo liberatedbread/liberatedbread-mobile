@@ -1,0 +1,413 @@
+# SunPower PVS5 / PVS6 solar gateway — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: SunStrong's pypvs library and its local API document; ha-esunpower
+# and the koleson notes for older firmware. Nothing here was run by this
+# project.
+
+device:
+  name: "SunPower PVS5 / PVS6 solar gateway"
+  manufacturer: "SunPower (now run by SunStrong)"
+  manufacturer_status: "shutdown"
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+  testing:
+    status: "untested"
+    notes: >-
+      The local API document and Python library that SunStrong publishes, plus two community
+      clients. PVS5 support is described as limited, and PVS2 as unsupported.
+  protocol: "wifi"
+  transport: "https"
+  category: "energy"
+  notes: >-
+    The box on the wall that collects readings from SunPower panels, meters and SunVault
+    batteries. SunPower went bankrupt; SunStrong runs the app now. The box answers on
+    the home network. SunStrong publishes how in its pypvs library. New firmware needs
+    a login made from the serial number on the box. Old firmware only answers on the box's
+    own LAN port.
+  safety_advisory:
+    severity: "caution"
+    summary: >-
+      Two writes change how a home battery is used. Read the current value and keep it
+      before changing one.
+  identification:
+    mdns_service_type: "_pvs6._tcp.local."
+    default_port: 443
+    default_scheme: "https"
+    tls:
+      self_signed: true
+      verification: "trust_on_first_use"
+    dhcp_hostnames: ["pvs6", "pvs5"]
+    notes: "A PVS5 announces _pvs5._tcp.local. and answers as pvs5.local."
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_pvs6._tcp.local."
+          identity_mapping:
+            stable_keys:
+              - source: "name"
+                key: "service_name"
+            display:
+              source: "name"
+        verification: "reported"
+      - type: "mdns"
+        mdns:
+          service_type: "_pvs5._tcp.local."
+          identity_mapping:
+            stable_keys:
+              - source: "name"
+                key: "service_name"
+            display:
+              source: "name"
+        verification: "reported"
+    identity:
+      stable_keys: ["serial"]
+      display: "name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "A box that is already on the home network needs nothing but the login."
+    methods:
+      - type: "none"
+        name: "Use a box that is already on the network"
+        role: "primary"
+        verified: false
+        issues_credentials:
+          pvs_session:
+            command: "log_in"
+            reply_path: "session"
+        description: "Find the box and log in."
+        steps:
+          - action: "Read the serial number on the label of the box."
+            actor: "user"
+          - action: "Look for _pvs6._tcp.local. or _pvs5._tcp.local., or open pvs6.local."
+            actor: "client"
+          - action: >-
+              GET /auth?login with Basic authentication: user ssm_owner, password the
+              last five characters of the serial number.
+            actor: "client"
+            expect: "JSON with a session value, and a session cookie."
+            notes: "The documented header spells the scheme in lower case: \"basic\"."
+          - action: "Send the session cookie with every later request."
+            actor: "client"
+      - type: "softap_http"
+        name: "Join the box's own Wi-Fi"
+        role: "alternative"
+        verified: false
+        description: "The box opens its own Wi-Fi for about four hours after it is switched\
+          \ on."
+        softap:
+          ssid_prefix: "SunPower"
+          open_network: false
+          passphrase_source: "Characters 3 to 6 of the serial number followed by its last\
+            \ four characters."
+        steps:
+          - action: "Switch the box off and on."
+            actor: "user"
+          - action: >-
+              Join the Wi-Fi called SunPower, then characters 5 and 6 and the last three
+              characters of the serial number.
+            actor: "user"
+          - action: "Choose the home network in the installer pages."
+            actor: "user"
+            notes: "The requests behind those pages are not written down here."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not established."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "The network can be changed from the app or through the box's own Wi-Fi."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Name and password of the home network"]
+      issued_to_client: ["Session cookie"]
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "The password comes from the serial number, so anyone who has seen the label\
+      \ can log in."
+
+auth_schemes:
+  session:
+    type: "header"
+    credential: "pvs_session"
+    headers:
+      Cookie: "session={pvs_session}"
+    description: "The session value from GET /auth?login, sent back as the cookie."
+
+http_endpoints:
+  - method: "GET"
+    path: "/auth?login"
+    name: "Log in"
+    description: "Basic authentication. Returns the session and sets a cookie."
+    response_body:
+      content_type: "application/json"
+      fields:
+        - name: "session"
+          type: "string"
+          description: "Session value, also sent as the cookie."
+  - method: "GET"
+    path: "/auth?logout"
+    name: "Log out"
+    description: "Ends the session."
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/vars?match=livedata&fmt=obj"
+    name: "Live data"
+    description: "All live values as one object. Keys are full paths such as /sys/livedata/pv_p."
+    response_body:
+      content_type: "application/json"
+      fields:
+        - name: "/sys/livedata/pv_p"
+          type: "number"
+          description: "Solar Power, kW."
+        - name: "/sys/livedata/pv_en"
+          type: "number"
+          description: "Solar Energy, kWh."
+        - name: "/sys/livedata/net_p"
+          type: "number"
+          description: "Grid Power, kW. Negative while power is sent to the grid."
+        - name: "/sys/livedata/net_en"
+          type: "number"
+          description: "Grid Energy, kWh."
+        - name: "/sys/livedata/site_load_p"
+          type: "number"
+          description: "Home Power, kW."
+        - name: "/sys/livedata/site_load_en"
+          type: "number"
+          description: "Home Energy, kWh."
+        - name: "/sys/livedata/ess_p"
+          type: "number"
+          description: "Battery Power, kW."
+        - name: "/sys/livedata/ess_en"
+          type: "number"
+          description: "Battery Energy, kWh."
+        - name: "/sys/livedata/soc"
+          type: "number"
+          description: >-
+            Battery charge. Two sources disagree: the text says percent, the sample 0.86
+            looks like a fraction.
+        - name: "/sys/livedata/backupTimeRemaining"
+          type: "number"
+          description: "Backup time left in minutes. Not used on a PVS5."
+        - name: "/sys/livedata/midstate"
+          type: "number"
+          description: "State of the grid disconnect. Values not listed."
+        - name: "/sys/livedata/time"
+          type: "number"
+          description: "Time of the sample."
+  - method: "GET"
+    path: "/vars?match=/sys/devices/inverter&fmt=obj"
+    name: "Panels"
+    description: "Readings of every microinverter, under /sys/devices/inverter/{n}/."
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/vars?match=/sys/devices/meter&fmt=obj"
+    name: "Meters"
+    description: "Readings of every meter, under /sys/devices/meter/{n}/."
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/vars?match=/sys/devices/ess&fmt=obj"
+    name: "Batteries"
+    description: "Readings of every battery, under /sys/devices/ess/{n}/."
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/cgi-bin/dl_cgi/devices/list"
+    name: "Device list"
+    description: "The older list of panels, meters and batteries. Needs the login on new\
+      \ firmware."
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/cgi-bin/dl_cgi/supervisor/info"
+    name: "Box information"
+    description: "Model, serial number and firmware. Open without a login."
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/cgi-bin/dl_cgi/communication/interfaces"
+    name: "Network interfaces"
+    description: "State of the network interfaces. Open without a login."
+    response_body:
+      content_type: "application/json"
+
+commands:
+  log_in:
+    description: "Log in. The user is ssm_owner and the password the last five characters\
+      \ of the serial number."
+    transport: "http"
+    method: "GET"
+    path: "/auth?login"
+    headers:
+      Authorization: "basic {login_base64}"
+    parameters:
+      login_base64:
+        type: "string"
+        required: true
+        description: >-
+          Base64 of ssm_owner:<last five characters of the serial number>. The serial
+          number is on the label of the box.
+    returns:
+      - name: "session"
+        type: "string"
+        description: "The session value."
+    verification: "reported"
+  read_live:
+    description: "Read all live values. Wait a few seconds between polls."
+    transport: "http"
+    method: "GET"
+    path: "/vars?match=livedata&fmt=obj"
+    auth: ["session"]
+    verification: "reported"
+  enable_websocket:
+    description: "Switch on the one-second power feed on port 9002."
+    transport: "http"
+    advanced: true
+    advanced_reason: "It writes a setting on the box."
+    method: "GET"
+    path: "/vars?set=/sys/telemetryws/enable=1"
+    auth: ["session"]
+    verification: "reported"
+  set_battery_reserve:
+    description: "Set the part of the battery kept for outages."
+    transport: "http"
+    advanced: true
+    advanced_reason: "Changes how the home battery is used, and how much is left in an\
+      \ outage."
+    method: "GET"
+    path: "/vars?set=/ess/config/dcm/control_param/min_customer_soc={reserve}"
+    auth: ["session"]
+    parameters:
+      reserve:
+        type: "number"
+        required: true
+        min: 0
+        max: 1
+        description: "A fraction from 0 to 1. 0.2 keeps 20 percent."
+    verification: "reported"
+  set_battery_mode:
+    description: >-
+      Set the battery control mode: SELF_CONSUMPTION (self supply), ENERGY_ARBITRAGE
+      (cost savings) or BACKUP_ONLY (reserve). Read the current value first.
+    transport: "http"
+    advanced: true
+    advanced_reason: "Changes how the home battery charges and discharges."
+    method: "GET"
+    path: "/vars?set=/ess/config/dcm/mode_param/control_mode={mode}"
+    auth: ["session"]
+    parameters:
+      mode:
+        type: "string"
+        required: true
+        enum: ["SELF_CONSUMPTION", "ENERGY_ARBITRAGE", "BACKUP_ONLY"]
+        description: "Mode name. The box also reports STANDBY and TARIFF_OPTIMIZER, which are not for users to choose."
+    verification: "reported"
+
+entities:
+  - platform: "sensor"
+    name: "Solar Power"
+    device_class: "power"
+    unit: "kW"
+    state_endpoint: "/vars?match=livedata&fmt=obj"
+    notes: "Key /sys/livedata/pv_p."
+  - platform: "sensor"
+    name: "Solar Energy"
+    device_class: "energy"
+    unit: "kWh"
+    state_endpoint: "/vars?match=livedata&fmt=obj"
+    notes: "Key /sys/livedata/pv_en."
+  - platform: "sensor"
+    name: "Grid Power"
+    device_class: "power"
+    unit: "kW"
+    state_endpoint: "/vars?match=livedata&fmt=obj"
+    notes: "Key /sys/livedata/net_p."
+  - platform: "sensor"
+    name: "Grid Energy"
+    device_class: "energy"
+    unit: "kWh"
+    state_endpoint: "/vars?match=livedata&fmt=obj"
+    notes: "Key /sys/livedata/net_en."
+  - platform: "sensor"
+    name: "Home Power"
+    device_class: "power"
+    unit: "kW"
+    state_endpoint: "/vars?match=livedata&fmt=obj"
+    notes: "Key /sys/livedata/site_load_p."
+  - platform: "sensor"
+    name: "Home Energy"
+    device_class: "energy"
+    unit: "kWh"
+    state_endpoint: "/vars?match=livedata&fmt=obj"
+    notes: "Key /sys/livedata/site_load_en."
+  - platform: "sensor"
+    name: "Battery Power"
+    device_class: "power"
+    unit: "kW"
+    state_endpoint: "/vars?match=livedata&fmt=obj"
+    notes: "Key /sys/livedata/ess_p."
+  - platform: "sensor"
+    name: "Battery Energy"
+    device_class: "energy"
+    unit: "kWh"
+    state_endpoint: "/vars?match=livedata&fmt=obj"
+    notes: "Key /sys/livedata/ess_en."
+
+local_access:
+  status: "native"
+  summary: "Readings and two battery settings work on the home network without the cloud."
+
+protocol_details:
+  auth_by_firmware:
+    build_61840_and_later: "HTTPS with the login above. On a PVS5 the community integration takes build 5408 and later."
+    gateway_ip: "172.27.153.1"
+    older: >-
+      HTTP without a login at http://172.27.153.1/cgi-bin/dl_cgi?Command=DeviceList, reachable
+      from the LAN port of the box.
+  websocket:
+    port: 9002
+    scheme: "ws"
+    auth: "none"
+    rate: "About one frame a second, after enable_websocket."
+    frame: >-
+      JSON with notification = "power" and a params object holding pv_p, net_p, site_load_p,
+      ess_p and time.
+    verification: "reported"
+  vars_queries:
+    name: "/vars?name=a,b reads named values."
+    match: "/vars?match=x reads every path that contains x."
+    fmt: "&fmt=obj returns one object instead of a list."
+    cache: "&cache=id stores a query so that later calls are short."
+
+remaining_unknowns:
+  - "Whether battery charge is a fraction or a percentage."
+  - "The values of midstate."
+  - "Which of these paths a PVS5 answers."
+
+helpful_urls:
+  - title: "pypvs"
+    url: "https://github.com/SunStrong-Management/pypvs"
+    kind: "implementation"
+    description: "SunStrong's own Python library, with the local API document in doc/."
+  - title: "ha-esunpower"
+    url: "https://github.com/smcneece/ha-esunpower"
+    kind: "implementation"
+    description: "Home Assistant integration for old and new firmware."
+  - title: "pvs6-liberation"
+    url: "https://github.com/jschwerdtfeger/pvs6-liberation"
+    kind: "implementation"
+    description: "Notes and tools, including the WebSocket feed."

@@ -1,0 +1,399 @@
+# JURA Smart Connect (BLE) device spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Jutta-Proto/protocol-bt-cpp and franfrancisco9/Jura-Python-BT
+#   - Static reading of the J.O.E. Android app 4.6.15
+#   - Nothing was run on a machine.
+
+device:
+  name: "JURA Smart Connect"
+  manufacturer: "JURA"
+  manufacturer_status: "active"
+  aliases: ["BlueFrog", "TT214H", "Smart Connect"]
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "appliance"
+  type: "coffee-machine"
+  integration: "identify_only"
+  companion_apps:
+    - name: "J.O.E."
+      package: "ch.toptronic.joe"
+      role: "primary"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=ch.toptronic.joe"
+      notes: "Version 4.6.15 was read for this spec."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/Jutta-Proto/protocol-bt-cpp"
+    license: "GPL-3.0"
+  testing:
+    status: "untested"
+    notes: >-
+      The coding was checked against published samples with two open clients. The rest comes from those clients and from reading the J.O.E.
+      app. Nothing was run on a machine by this project.
+  safety_advisory:
+    severity: "warning"
+    summary: "A Bluetooth client can make this machine grind and pour hot drinks."
+    detail: >-
+      Start a drink only with someone at the machine and a cup in place. The machine’s optional PIN is the only protection.
+    acknowledge_required: true
+  notes: >-
+    A small plug-in module for JURA coffee machines. It is marked identify-only because every message is coded with a key that the module
+    advertises. A generic client cannot send a fixed command, so a client needs the small routine in protocol_details.coding. Everything
+    needed to write one is here.
+  identification:
+    local_name_prefixes: ["TT214H BlueFrog"]
+    notes: >-
+      The vendor app accepts any name containing BlueFrog, or WiFiFrog for the newer Wi-Fi module, which also shows up over Bluetooth. A
+      module waiting for firmware is called BL_TT214. A Wi-Fi module in set-up has a name starting Jura_.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {local_name: {match: "contains", value: "BlueFrog"}}
+        verification: "reported"
+        notes: "Keep the manufacturer data. Its first byte is the coding key."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+      notes: "The manufacturer data also holds the machine’s serial number."
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "The PIN is off as delivered. Range is about 3 m."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect without pairing."
+        ble: {pairing_required: false}
+        steps:
+          - action: "Plug the module into the service port of the machine."
+            actor: "user"
+            expect: "It starts advertising when the machine is on."
+          - {action: "Scan and keep the manufacturer data. Byte 0 is the key.", actor: "client"}
+          - action: "Connect. Within 10 seconds send the heartbeat on 1529, and repeat it at least that often."
+            actor: "client"
+          - {action: "If the machine has a PIN, send it on 1529.", actor: "client"}
+          - action: "Read the status from 1524 about once a second."
+            actor: "client"
+            expect: "After decoding, byte 0 equals the key."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "The J.O.E. instructions describe a reset of the module. What it clears was not recorded."
+      description: "See the J.O.E. Android instructions."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership. A new client just connects."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Optional PIN", "Drink counters"]
+      issued_to_client: []
+      notes: "A 4-digit PIN that the owner sets."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    notes: "No Bluetooth bond. The optional PIN is checked inside the protocol."
+    enter_pairing_mode: {required: false}
+    exclusivity: {single_connection: true, recovery: "Close J.O.E. on other phones. The module accepts one connection."}
+  variants:
+    - {model: "Smart Connect (Bluetooth)"}
+
+services:
+  - uuid: "5a401523-ab2e-2548-c435-08c300000710"
+    name: "Coffee machine service"
+    notes: "Everything here is coded except 1531. Read and write flags are inferred from the clients."
+    characteristics:
+      - uuid: "5a401524-ab2e-2548-c435-08c300000710"
+        name: "Machine status"
+        properties: ["read"]
+        notes: "Coded. Byte 0 is the key again. Status bits follow: payload_formats.StatusBits."
+      - uuid: "5a401525-ab2e-2548-c435-08c300000710"
+        name: "Start product"
+        properties: ["write"]
+        notes: "Coded, 16 bytes. See protocol_details.start_product."
+      - uuid: "5a401527-ab2e-2548-c435-08c300000710"
+        name: "Product progress"
+        properties: ["read"]
+        notes: "Coded. See protocol_details.progress."
+      - uuid: "5a401528-ab2e-2548-c435-08c300000710"
+        name: "Change running product"
+        properties: ["write"]
+        notes: "Coded. Payload not known. The app has it but never writes to it. It stops a drink on 1529."
+      - uuid: "5a401529-ab2e-2548-c435-08c300000710"
+        name: "Commands and heartbeat"
+        properties: ["write"]
+        notes: "Coded. See protocol_details.commands."
+      - uuid: "5a401530-ab2e-2548-c435-08c300000710"
+        name: "Front panel lock"
+        properties: ["write"]
+        notes: "Coded. key 01 locks the panel, key 00 unlocks it."
+      - uuid: "5a401531-ab2e-2548-c435-08c300000710"
+        name: "About"
+        properties: ["read"]
+        notes: "Plain text, not coded: module and machine versions."
+      - uuid: "5a401533-ab2e-2548-c435-08c300000710"
+        name: "Statistics request"
+        properties: ["read", "write"]
+        notes: "Coded. See protocol_details.statistics."
+      - uuid: "5a401534-ab2e-2548-c435-08c300000710"
+        name: "Statistics data"
+        properties: ["read"]
+        notes: "Coded. See protocol_details.statistics."
+      - uuid: "5a401538-ab2e-2548-c435-08c300000710"
+        name: "Setting value"
+        properties: ["read"]
+        notes: "Coded. The answer to a setting read on 1529."
+  - uuid: "5a401623-ab2e-2548-c435-08c300000710"
+    name: "Serial service"
+    notes: >-
+      A raw link to the machine’s service port. The open clients disagree on which characteristic sends and which receives.
+    characteristics:
+      - uuid: "5a401624-ab2e-2548-c435-08c300000710"
+        name: "Serial, probably to the machine"
+        properties: ["write"]
+        notes: "One client swaps this with 1625."
+      - uuid: "5a401625-ab2e-2548-c435-08c300000710"
+        name: "Serial, probably from the machine"
+        properties: ["notify"]
+        notes: "One client swaps this with 1624."
+
+payload_formats:
+  StatusBits:
+    description: >-
+      Bit i is in byte 1 + i // 8 of the decoded status, counted from the top bit: mask 0x80 >> (i % 8).
+    values:
+      '0': "insert tray"
+      '1': "fill water"
+      '2': "empty grounds"
+      '3': "empty tray"
+      '4': "insert coffee bin"
+      '5': "outlet missing"
+      '6': "rear cover missing"
+      '7': "milk alert"
+      '8': "fill system"
+      '9': "system filling"
+      '10': "no beans"
+      '11': "welcome"
+      '12': "heating up"
+      '13': "coffee ready"
+      '14': "no milk (milk sensor)"
+      '15': "milk sensor error"
+      '16': "no signal from milk sensor"
+      '17': "please wait"
+      '18': "coffee rinsing"
+      '19': "ventilation closed"
+      '20': "close powder cover"
+      '21': "fill powder"
+      '22': "system emptying"
+      '23': "not enough powder"
+      '24': "remove water tank"
+      '25': "press rinse"
+      '26': "goodbye"
+      '27': "accessory alert"
+      '28': "powder product"
+      '29': "programming mode"
+      '30': "error"
+      '31': "enjoy your drink"
+      '32': "filter"
+      '33': "descale"
+      '34': "clean"
+      '35': "rinse milk system"
+      '36': "energy saving"
+      '37': "radio filter active"
+      '38': "remote screen"
+      '39': "keys locked"
+      '40': "close tap"
+      '41': "clean milk system"
+      '42': "notice: clean milk system"
+      '43': "notice: clean"
+      '44': "notice: descale"
+      '45': "notice: filter used up"
+      '46': "steam ready"
+      '47': "delayed switch-off active"
+      '48': "close front cover"
+      '49': "left bean hopper"
+      '50': "right bean hopper"
+      '53': "empty grounds (timed)"
+      '54': "millilitres or ounces"
+      '55': "open tap"
+      '56': "cup detected"
+      '57': "descale warning"
+      '58': "filter warning"
+    parse_rules:
+      - >-
+        Nearly all of the app’s 90 machine files give bits 0 to 47 the same names. Higher bits exist only on some machines.
+      - "57 and 58 appear in one machine file."
+  Advertisement:
+    description: "Manufacturer data after the company ID. Numbers are little-endian."
+    parse_rules:
+      - "0: key. 1 and 2: firmware version, major and minor."
+      - "4-5: article number, which identifies the model. 6-7: machine number. 8-9: serial number."
+      - >-
+        10-11: production date. 12-13: a second date. Day = low 5 bits, month = next 4, year = top 7 + 1990. Example: 71 44 is 2024-03-17.
+      - "15: flags. Bit 4 payment system, bit 6 master PIN, bit 7 reset. From one client."
+      - >-
+        Probably, when longer than 27 bytes: 27-33 module version text, 35-49 machine version text, 51-54 a number. The app reads it this
+        way. One open client uses other offsets.
+      - >-
+        Company ID 172 (0x00AC) means the machine wants a PIN. The app tests for exactly that. The ID used without a PIN was not recorded.
+
+helpful_urls:
+  - url: "https://github.com/Jutta-Proto/protocol-bt-cpp"
+    title: "protocol-bt-cpp: C++ client and protocol notes"
+    kind: "implementation"
+  - url: "https://github.com/franfrancisco9/Jura-Python-BT"
+    title: "Jura-Python-BT: Python client"
+    kind: "implementation"
+  - url: "https://www2.jura.com/en/professional/accessories/JOE/Compatibility"
+    title: "J.O.E. compatibility list"
+    kind: "vendor_support"
+    description: "Lists the JURA machines that work with the app, by model."
+  - url: >-
+      https://us.jura.com/-/media/global/pdf/manuals-global/accessories/joe/download_manual_joe_android_us.pdf?sc_lang=en&la=en&hash=5B19497F319282A91ECA30895FA398AB
+    title: "J.O.E. instructions for Android"
+    kind: "manual"
+    description: "Owner instructions for the app and the module, including PIN and reset."
+
+protocol_details:
+  coding:
+    summary: >-
+      Each half-byte, high one first, is swapped through two tables using the key and a running count. The same routine codes and decodes.
+    table_1: [14, 4, 3, 2, 1, 13, 8, 11, 6, 15, 12, 7, 10, 5, 0, 9]
+    table_2: [10, 6, 13, 12, 14, 11, 1, 9, 15, 7, 0, 5, 3, 2, 4, 8]
+    steps:
+      - >-
+        kl = key >> 4, kr = key & 15. n counts half-bytes from 0. h = n >> 4. d is the half-byte. All sums are modulo 16.
+      - "a = table_1[d + n + kl]"
+      - "b = table_2[a + kr + h - n - kl]"
+      - "c = table_1[b + kl + n - kr - h]"
+      - "result = c - n - kl"
+    check: >-
+      Before coding, set byte 0 to the key. For some messages the last byte is the key too. After decoding, byte 0 must equal the key, otherwise
+      drop the message.
+    samples:
+      - {key: 42, plain: "2a7f80", coded: "77656d", meaning: "heartbeat"}
+      - {key: 42, plain: "2a01", coded: "77e0", meaning: "lock the panel"}
+      - {key: 42, plain: "2a00", coded: "77e1", meaning: "unlock the panel"}
+      - key: 42
+        plain: "2a03000414000001000100000000002a"
+        coded: "77e93dd55381d3dba32bfa98a4a3faf9"
+        meaning: "make a coffee, sample from the C++ project"
+  commands:
+    heartbeat: "key 7f 80. Send it at least every 10 s, or the module hangs up. The first may take up to 20 s."
+    disconnect: "key 7f 81"
+    send PIN: >-
+      key 7f 82, then the PIN as a big-endian 2-byte number. PIN 1234 is 04 d2. The write fails when it is wrong.
+    change PIN: >-
+      key 7f 83, old PIN, new PIN, each 2 bytes, ff ff for none. Advanced: it can lock the owner out. From the app, never tried.
+    stop the running step: "key 47 ff. From the app, never tried."
+    go to the next step: "key 47 01. From the app, never tried."
+    start care programme: >-
+      key 47, then 24 for cleaning, 25 for descaling or 26 for a filter change, on the one machine file looked at. Advanced: the machine
+      runs hot water and chemicals. From the app, never tried.
+    restart machine: "key 46 02. From the app, never tried."
+    start firmware mode: >-
+      key 7f a5. Dangerous: the module then waits for firmware as BL_TT214, with the Nordic legacy update service.
+    read a setting: >-
+      key 4d, setting number. Then read 1538. Setting 08 is the water unit. From the app, never tried.
+    write a setting: >-
+      key 4d, setting number and value, then a check byte: 255 - ((44 + sum of the ASCII codes of the upper-case hex text) modulo 256). From
+      the app, never tried.
+  start_product:
+    layout: >-
+      16 bytes: key, product, 00, strength, water, 00, 00, temperature, 00, 01, 00, 00, 00, 00, 00, key.
+    strength: "1 to 8 or 1 to 10, by machine."
+    water: "Steps of 5 mL, so 14 (hex) is 100 mL."
+    temperature: "0 low, 1 normal, 2 high."
+    example: >-
+      The sample in coding.samples is a 100 mL coffee at strength 4. The C++ project published it for an E6.
+    other_bytes: >-
+      From the app, never tried. Byte 2 bean mix, 5 milk, 6 milk foam, 8 stroke, 10 bypass water in steps of 5 mL, 11 milk pause, 14 milk and
+      foam temperature, one half-byte each. Byte 9 is always 01. Which ones count depends on the machine.
+    length: >-
+      The app sends 17 bytes, or 18 when the machine has a grinder fineness in byte 17, and puts the key in the last one. The open client’s
+      16-byte sample also ends in the key.
+    warning: "Pours at once. Advanced. Products and limits differ by machine."
+  progress:
+    verification: "reported"
+    basis: "J.O.E. app, read only."
+    layout: >-
+      Byte 0 key, byte 1 state, byte 2 product code. From byte 3 on, in pairs of now and target: strength, water, milk, foam or bypass
+      water. If byte 3 is 8f, these start one byte later.
+    states: >-
+      39 grinding, 3c coffee running, 3e ready, 40 hot water temperature, 41 hot water running, 31 to 37 milk drinks, 21 heating up, 0e
+      alarm, 01 to 04 tray, water and grounds messages.
+  products:
+    '01': "Ristretto"
+    '02': "Espresso"
+    '03': "Coffee"
+    '04': "Cappuccino"
+    '05': "Milk coffee"
+    '06': "Espresso macchiato"
+    '07': "Latte macchiato"
+    08: "Milk foam"
+    0A: "Milk portion"
+    0C: "Pot"
+    0D: "Hot water"
+    0F: "Ground coffee"
+    '11': "2 ristretti"
+    '12': "2 espressi"
+    '13': "2 coffees"
+    '14': "2 cappuccini"
+    '15': "2 milk coffees"
+    '16': "2 espresso macchiati"
+    '17': "2 latte macchiati"
+    '18': "2 milk foams"
+    1A: "2 milk portions"
+    1B: "Long black"
+    '28': "Americano or caffè Barista"
+    '29': "Lungo or Barista lungo"
+    2B: "Cortado"
+    2C: "Sweet latte"
+    2D: "Hot water for green tea"
+    2E: "Flat white"
+    2F: "Coffee special"
+    '30': "Espresso doppio"
+    '31': "2 espressi"
+    '36': "2 coffees"
+    3D: "Hot water for black tea"
+    3E: "2 flat whites"
+  statistics:
+    request: >-
+      Write key, 2-byte kind, 2 more bytes to 1533. Kind 0001 is totals and 0010 is today. With kind 0001 send ff ff for everything.
+    wait: >-
+      Wait about 1.2 s, then read 1533. While it still starts 0e followed by the last three bytes you sent, it is not ready. Read again,
+      up to ten times. Then read 1534.
+    conflict: >-
+      The two parts of the C++ project disagree: its notes say 0e is not ready and its code says ready. The vendor app agrees with the notes.
+    data: >-
+      3-byte big-endian counters. Counter 0 is the total. Counter n belongs to product n. ffff in the low two bytes means no such product.
+    maintenance: >-
+      Kinds 0004 and 0008 with a last byte of 01 give maintenance counters and percentages, in the order cleaning, filter, descaling, then
+      others by machine. From the app, never tried.
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "Jutta-Proto/protocol-bt-cpp commit 7dd5a31151cfb522d6c999e1332ee063ae11ee76"
+      url: "https://github.com/Jutta-Proto/protocol-bt-cpp"
+      description: "Coding, advertisement, heartbeat, statistics and the drink sample."
+    - type: "public_implementation"
+      artifact: "franfrancisco9/Jura-Python-BT commit 96c300abbfd9487eb8918e77d1aa98261de48a14"
+      url: "https://github.com/franfrancisco9/Jura-Python-BT"
+      description: "The same coding, written separately."
+    - type: "static_analysis"
+      artifact: "J.O.E., ch.toptronic.joe 4.6.15"
+      description: >-
+        Confirms the coding tables and UUIDs. Source of the PIN, settings and restart commands, and of the not-ready rule.
+  open_questions: ["The company ID of a module without a PIN.", "Which drink bytes each machine uses."]
+
+remaining_unknowns:
+  - "How to change a drink while it pours (1528)."
+  - "Direction of the two serial characteristics."

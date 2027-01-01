@@ -1,0 +1,296 @@
+# Renpho and QN-Scale body scales — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only, no code copied):
+#   - ronnnnnnnnnnnnn/renpho-escs20m (MIT), commit
+#     24d78369bed9dc3d50a12d2a548a80f9f3b27020
+#   - KristianP26/ble-scale-sync (GPL-3.0), commit
+#     ae0da1ef2aae70164fbf04bb7fb8a94d2b8ba6f5
+#   - Gadgetbridge (AGPL-3.0), commit e4a1c46d47fd8b8b06274ccb9001f0c6414c82d4
+#   - ronnnnnnnnnnnnn/renpho_fitness_scale_ble (MIT), commit
+#     1cf3b6c2f3082eeb936fa96b78556f3358704d9d
+#   - Renpho Bluetooth body fat scale manual (ES-CS20M family)
+#   - Bluetooth Core specification, the E1 function (auxiliary challenge)
+
+device:
+  name: "Renpho and QN-Scale Body Scales"
+  manufacturer: "Renpho and rebadges (QN / Chipsea hardware)"
+  manufacturer_status: "active"
+  aliases: ["Renpho ES-CS20M", "Renpho Elis 1", "Arboleaf CS20N", "GE CS 10 G", "QN-Scale"]
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. Three open clients decode
+      recordings from real scales. The short example frames here are
+      constructed from their rules.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "scale"
+  type: "body-scale"
+  notes: >
+    Bathroom scales that measure weight and body impedance. Several protocols
+    hide behind the same product names, and the model name does not tell them
+    apart. The HVIN code on the sticker under the scale does. Look at the
+    GATT services and the first frames, and choose a decoder from those.
+
+    "QN" scales use service fff0 or ffe0. The "55 AA" scales (for example
+    ESCS20MB2) use service 1a10. Some scales only broadcast. The R-MSC04 is a
+    further 55 AA relative with its own frame types, see protocol_details.r_msc04.
+  safety_advisory:
+    severity: "warning"
+    summary: "Impedance measurement passes a small current through the body. Do not use it with a pacemaker or other implant, or during pregnancy."
+    detail: "This is the manual's own warning. Body-fat and similar numbers are estimates, not medical measurements. Step on with shoes to get weight only."
+    acknowledge_required: false
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/ronnnnnnnnnnnnn/renpho-escs20m"
+    license: "MIT"
+  identification:
+    local_name_prefixes: ["QN-Scale", "Renpho-Scale"]
+    notes: >
+      Some units use an address-like text as the name, starting FF:03:00:,
+      FF:04:00: or FF:05:00:. Services fff0, ffe0 and ae00 are used by many
+      unrelated products, so never match on them alone.
+  companion_apps:
+    - {name: "RENPHO Health", package: "com.renpho.health", platform: "android", url: "https://play.google.com/store/apps/details?id=com.renpho.health&hl=en_US&gl=US"}
+    - {name: "Renpho (outdated version)", package: "com.qingniu.renpho", platform: "android", url: "https://play.google.com/store/apps/details?id=com.qingniu.renpho&hl=en_US&gl=US"}
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "prefix", values: ["QN-Scale", "Renpho-Scale"]}
+        notes: "QN protocol."
+      - type: "ble_scan"
+        ble:
+          manufacturer_data: {company_id: 65535, match: "prefix", pattern: "aabb"}
+        notes: "Broadcast-only scales. Company 65535 is a shared test number. Also require 19 bytes, and require bytes 2-7 to equal the sender's address."
+      - type: "ble_scan"
+        ble:
+          manufacturer_data: {company_id: 6672, match: "prefix", pattern: "0004"}
+        notes: "55 AA scales. Bytes 2-3 are a model number, high byte first: 0003 basic, 0030 and 0031 extended."
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No account or bond. Step on the scale to wake it."
+    methods:
+      - type: "ble_direct"
+        name: "Connect while someone steps on"
+        verified: false
+        description: "QN scales drive the conversation. Answer each frame they send."
+        ble: {pairing_required: false}
+        steps:
+          - action: "Step on the scale with bare feet."
+            actor: "user"
+          - action: "Connect at once and enable notifications."
+            actor: "client"
+            expect: "A frame starting 12."
+          - action: "Follow protocol_details.session."
+            actor: "client"
+            expect: "Frames starting 10 with the weight."
+    factory_reset:
+      applicable: "unknown"
+      confidence: low
+      effect: "Unknown."
+      description: "The manual mentions holding a reset button for five seconds on rechargeable models, as a cure for faults. What it erases is not stated."
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "No bond. Any client can connect while the scale is awake."}
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["User slots with height, age and sex", "Stored readings"]
+      issued_to_client: []
+      notes: "A registered user slot has a number from 1 to 9999 chosen by the app. Use guest mode and you do not need it."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    exclusivity: {single_connection: true, single_bond: false, recovery: "Close the vendor app."}
+    enter_pairing_mode: {required: false, notes: "The scale has to be awake."}
+    notes: "Some newer firmware asks for a fixed-key answer on service ae00 first. See protocol_details.ae00_challenge."
+  variants:
+    - {model: "QN, service fff0"}
+    - {model: "QN, service ffe0"}
+    - {model: "55 AA, service 1a10 (ES-CS20MB1, ESCS20MB2, R-A012, R-A016, ES-26BB-B)"}
+    - {model: "Broadcast only (AA BB)"}
+
+services:
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: "QN, common layout"
+    characteristics:
+      - {uuid: "0000fff1-0000-1000-8000-00805f9b34fb", name: "Frames from the scale", properties: ["notify"], role: "notify", notes: "See payload_formats."}
+      - {uuid: "0000fff2-0000-1000-8000-00805f9b34fb", name: "Frames to the scale", properties: ["write"], role: "command", notes: "Byte 2 of each frame must repeat the vendor byte from the scale's first frame. Frames are in protocol_details."}
+  - uuid: "0000ffe0-0000-1000-8000-00805f9b34fb"
+    name: "QN, other layout"
+    characteristics:
+      - {uuid: "0000ffe1-0000-1000-8000-00805f9b34fb", name: "Frames from the scale", properties: ["notify"]}
+      - {uuid: "0000ffe2-0000-1000-8000-00805f9b34fb", name: "Requests and stored readings", properties: ["indicate"]}
+      - {uuid: "0000ffe3-0000-1000-8000-00805f9b34fb", name: "Most frames to the scale", properties: ["write"]}
+      - {uuid: "0000ffe4-0000-1000-8000-00805f9b34fb", name: "Time and stored-reading frames", properties: ["write"]}
+  - uuid: "0000ae00-0000-1000-8000-00805f9b34fb"
+    name: "Challenge (some newer scales)"
+    notes: "Also present on some 55 AA scales."
+    characteristics:
+      - {uuid: "0000ae01-0000-1000-8000-00805f9b34fb", name: "Answer", properties: ["write"]}
+      - {uuid: "0000ae02-0000-1000-8000-00805f9b34fb", name: "Challenge", properties: ["notify"]}
+  - uuid: "00001a10-0000-1000-8000-00805f9b34fb"
+    name: "55 AA scales"
+    characteristics:
+      - uuid: "00002a10-0000-1000-8000-00805f9b34fb"
+        name: "Frames from the scale"
+        properties: ["notify"]
+        role: "notify"
+        notes: "The format is the basic measurement (type 14). See protocol_details.frame_55aa for the others."
+        format_match: {offset: 2, value: 0x14}
+        format:
+          - {offset: 5, length: 1, name: "status", type: "uint8", notes: "Low nibble 0 settling, 1 final. Bit 4 set: impedance is turned off on the scale."}
+          - {offset: 6, length: 4, name: "weight", type: "uint32", endianness: "big", scale: 0.01, unit: "kg", device_class: "weight"}
+          - {offset: 10, length: 2, name: "resistance", type: "uint16", endianness: "big", notes: "Ohms. 0 until the final frame."}
+      - {uuid: "00002a11-0000-1000-8000-00805f9b34fb", name: "Frames to the scale", properties: ["write"], role: "command"}
+
+entities:
+  - platform: "sensor"
+    name: "Weight"
+    variants: ["55 AA, service 1a10"]
+    device_class: "weight"
+    unit: "kg"
+    state_characteristic: "00002a10-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "weight"}
+    notes: "Also shows the weight while it settles. Extended 55 AA scales send type 18 as the final frame instead. QN scales need the session first, so nothing is bound for them."
+
+payload_formats:
+  QNLiveBasic:
+    description: "Frame 10 with length 0b (11 bytes)."
+    fields:
+      - {name: "weight", description: "Bytes 3-4, u16 big-endian. Divide by 100, or by 10 when bit 0 of byte 10 of the first frame (12) is clear."}
+      - {name: "status", description: "Byte 5: 00 settling, 11 weight fixed and impedance running, 01 final."}
+      - {name: "resistance_1", description: "Bytes 6-7, u16 big-endian. Only in the final frame."}
+      - {name: "resistance_2", description: "Bytes 8-9, u16 big-endian. Only in the final frame."}
+    parse_rules: ["The example is 80.00 kg, final, 500 and 480."]
+    example: "10 0b ff 1f 40 01 01 f4 01 e0 50"
+  QNLiveExtended:
+    description: "Frame 10 with length 0e or 0f (14 or 15 bytes). Fields are the same; the longer one has an unknown byte before the checksum."
+    fields:
+      - {name: "user", description: "Byte 3: fe guest, f0 not assigned."}
+      - {name: "status", description: "Byte 4: 0 measuring, 1 weight stable, 2 final."}
+      - {name: "weight", description: "Bytes 5-6, u16 big-endian, 0.01 kg."}
+      - {name: "resistance_1", description: "Bytes 7-8, u16 big-endian. Scrambled on some models (R-MSB01): do not show as ohms."}
+      - {name: "resistance_2", description: "Bytes 9-10, u16 big-endian."}
+      - {name: "body_fat", description: "Bytes 11-12, u16 big-endian, 0.1 percent. 0 means no value."}
+    parse_rules: ["The example is a guest at 75.00 kg with 22.5 percent body fat."]
+    example: "10 0e ff fe 02 1d 4c 01 f4 01 ea 00 e1 47"
+  QNStored:
+    description: "Frame 23, 19 bytes, a stored reading. Two sources disagree about the resistance bytes, so keep decoders apart per scale type."
+    fields:
+      - {name: "count", description: "Byte 3. 0 means none: ignore the rest."}
+      - {name: "index", description: "Byte 4, from 1."}
+      - {name: "time", description: "Basic: bytes 5-8, u32 little-endian. Extended scales put the user at byte 5 and everything one byte later. See protocol_details.clock for the epoch."}
+      - {name: "weight", description: "Basic: bytes 9-10, u16 big-endian, 0.01 kg."}
+      - {name: "resistance", description: "Basic: bytes 11-12 and 13-14, big-endian in one client. Another reads bytes 12-13 little-endian and byte 11 as a stable flag."}
+    example: "23 13 ff 01 01 80 75 e8 30 1f 40 01 f4 01 e0 00 00 00 79"
+  Broadcast:
+    description: "Manufacturer data of a broadcast-only scale, after the company number."
+    fields:
+      - {name: "marker", description: "Bytes 0-1: aa bb."}
+      - {name: "address", description: "Bytes 2-7: the scale's own address. Private."}
+      - {name: "status", description: "Byte 15. Two sources disagree about the stable flag: one uses bit 5, the other bit 0. Require both until a recording settles it. Bits 1-3 may be the unit: 1 kg, 2 lb."}
+      - {name: "weight", description: "Bytes 17-18, u16 little-endian, 0.01 kg."}
+    parse_rules: ["The example uses a made-up address. It is 72.50 kg."]
+    example: "aa bb 02 00 00 00 00 01 00 00 00 00 00 00 00 23 00 52 1c"
+
+protocol_details:
+  frame_qn:
+    numbers: "Frame types, bytes and frames are in hex here. Lengths in words are decimal."
+    layout: "type | length | vendor byte | data | checksum"
+    length: "The whole frame. Frame 25 on some scales breaks this rule."
+    checksum: "Sum of all bytes before it, modulo 256."
+    vendor_byte: "Usually ff. 15 and 00 were also seen. Copy the value from the scale."
+  session:
+    - "The scale sends 12 after you subscribe. Answer the ae00 challenge first if the scale has one."
+    - "Send 13, the display unit."
+    - "The scale sends 14. Send 20, the time."
+    - "The scale sends 21. With length 04 it needs nothing. With 05 or 06 it wants a profile: send the guest profile."
+    - "Read frames 10 until the final status."
+    - "Send 1f. Do not send it at the stable-weight frame, or the impedance reading stops."
+  frames_to_scale:
+    note: "All with vendor byte ff and the checksum worked out."
+    unit_kg: "13 09 ff 01 10 00 00 00 2c"
+    unit_lb: "13 09 ff 02 10 00 00 00 2d"
+    unit_codes: "01 kg, 02 lb, 08 stone and pounds, 10 stone. Not every scale takes all four."
+    time: "20 08 ff | seconds u32 little-endian | checksum"
+    time_example: "20 08 ff 80 75 e8 30 34"
+    guest_profile_example: "a0 0d 02 fe ff ee 00 30 06 a4 04 02 7a"
+    guest_profile: "Bytes 3-5 fe ff ee; 6 sex; 7 age; 8-9 height in mm, u16 big-endian; 10 body-fat formula (3 or 4, plus 0a for the athlete curve, 0 for none); 11 02. Sex is 0 male, 1 female."
+    end_measurement: "1f 05 ff 10 33"
+  other_qn_dialects:
+    frame_12_of_18_bytes: "Frame 10 then has user at 3, status at 4 (2 final), weight at 5-6, resistance at 7-10, all high byte first."
+    frame_12_of_19_bytes: "Frame 10 has 20 bytes: user at 2, status at 3, part at 4, weight at 5-6, high byte first. Results come in three parts, then frames 15 and 16. Ten impedance values in 0.1 ohm."
+    frame_12_of_20_bytes: "Results come as 44-byte frames. b1 is live, with weight at 5-6 low byte first. b4 is stored, with time at 7-10 and weight at 11-12, low byte first. b4 can be an earlier weigh-in."
+  clock:
+    conflict: "Three values are in use for the scale's zero time, in Unix seconds: 946684800 (2000-01-01 00:00 UTC), 946656000 (8 hours earlier) and 946702800 (5 hours later). They may reflect local time. Compare a stored time with a known weigh-in before trusting it."
+  stored_readings:
+    warning: "On the scales observed, sending a stored reading also deletes it from the scale. Save it before asking for the next."
+    request_basic: "22 04 ff 25"
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Can empty the scale's memory."
+  delete_users:
+    warning: "a0 0d 04 with a slot mask deletes users and their readings. No frame is given. Never send it as a guess."
+  ae00_challenge:
+    steps:
+      - "The scale sends 00 and 16 bytes on ae02."
+      - "Work out E1 from the Bluetooth Core specification over those 16 bytes, with the key and address below."
+      - "Write 01 and the 16-byte result to ae01."
+    key: "06 77 5f 87 91 8d d4 23 00 5d f1 d8 cf 0c 14 2b"
+    address: "11 22 33 33 22 11"
+    note: "Both are the same in every scale and come from the chip maker's library. They protect nothing about the owner."
+    example: {challenge: "4aec29cdbaabf2fbe3467cc254f81be8", answer: "b3833f209534f73681c0febecb85466d"}
+  frame_55aa:
+    layout: "55 aa | type | length u16 big-endian | data | checksum"
+    checksum: "Sum of all bytes before it, modulo 256."
+    numbers: "High byte first."
+    types:
+      "0x14": "Basic measurement: status, weight u32 in 0.01 kg, resistance u16."
+      "0x15": "Stored reading: weight u32, resistance u16, seconds since the weigh-in u32, two spare bytes."
+      "0x18": "Extended final (these scales send nothing until they get a profile): status, unknown, user, weight u32, resistance u16, BMI u16 x10, body fat u16 x10."
+      "0x19": "Extended stored reading, 20 data bytes: weight at 4-7, resistance 8-9, BMI 10-11, body fat 12-13, seconds since the weigh-in 16-19."
+      "0x90": "To the scale, display unit: unit, 00, 00, 00. Unit 1 kg, 2 lb, 3 stone and pounds, 4 stone."
+      "0x95": "To the scale. Clears every stored reading. Do not send it."
+      "0x96": "To the scale, user profile. Any slot but the guest slot 9 stores or replaces a user."
+      "0x97": "To the scale, clock: 01, Unix seconds in six bytes, west flag, whole hours."
+
+  r_msc04:
+    name: "R-MSC04"
+    status: "reported"
+    notes: "The name is R-MSC04. Same frame as the 55 AA scales, with other types. From one open client and recordings by its users."
+    characteristics: "2a10 notify: live weight. 2a12 indicate: status, final weight, records. 2a11 write. The service was not written down, so find them by these numbers."
+    pieces: "Long frames on 2a12 come in pieces. Each starts with a marker (ad, ae or af), a counter and the number of pieces left. Drop these three bytes and join the rest."
+    types:
+      "0x20": "Status. State is at byte 6: 01 measuring, 09 weight locked, 11 finished, 05 not measuring, 04 ending. Byte 8 is the number of stored readings."
+      "0x21": "Live weight. The last two bytes before the checksum, u16 in 0.01 kg."
+      "0x24": "Final weight, in the same place."
+      "0x25": "Body record, 42 bytes: weight u32 at 7 (0.01 kg), ten impedances u16 from 12 (0.1 ohm), body fat at 33, BMI at 35 and skeletal muscle at 37 (0.1), visceral fat at 39."
+      "0x26": "A stored record of an earlier weigh-in."
+      "0xb2": "To the scale, guest profile: counter, 09, height u16 (0.1 cm), last weight u16 (0.01 kg), a9 ff 02. The last three are not decoded."
+      "0xb3": "To the scale, clock: counter, 07 01 01, Unix seconds u32, minutes east of UTC u16, 00."
+
+evidence:
+  open_questions:
+    - "Which broadcast status bit means stable?"
+    - "Which zero time does each scale use?"
+    - "Which byte order do stored resistances have?"
+
+remaining_unknowns:
+  - "Which HVIN codes use which QN dialect, beyond the table in the docs page."
+  - "Scrambled resistance on some models."
+  - "The meaning of several bytes in the setup frames."
+  - "R-MSC04 details."
+
+helpful_urls:
+  - {title: "ronnnnnnnnnnnnn/renpho-escs20m", url: "https://github.com/ronnnnnnnnnnnnn/renpho-escs20m", kind: "implementation", description: "Python library (MIT) for QN, broadcast and 55 AA scales."}
+  - {title: "ronnnnnnnnnnnnn/renpho_fitness_scale_ble", url: "https://github.com/ronnnnnnnnnnnnn/renpho_fitness_scale_ble", kind: "implementation", description: "Home Assistant integration (MIT) with a table of sticker codes."}
+  - {title: "KristianP26/ble-scale-sync", url: "https://github.com/KristianP26/ble-scale-sync", kind: "implementation", description: "Independent client (GPL-3.0) with notes on the newer dialects."}
+  - {title: "Gadgetbridge: Chipsea scales", url: "https://gadgetbridge.org/gadgets/scales/chipsea/", kind: "implementation", description: "Gadgetbridge support page for QN scales."}
+  - {title: "Renpho ES-CS20M manual", url: "https://www.manualslib.com/manual/2570568/Renpho-Es-Cs20m.html", kind: "manual", description: "User manual for the Renpho ES-CS20M family: limits, batteries and safety."}

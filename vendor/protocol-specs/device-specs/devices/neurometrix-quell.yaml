@@ -1,0 +1,253 @@
+# NeuroMetrix Quell and Quell 2.0 — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only):
+#   - Static read of the vendor app com.neurometrix.quell 3.1.6 for
+#     interoperability: UUIDs, command words, byte rotation, status layout.
+#     No app code or names are reproduced.
+#   - Quell Series 5 and 6 and Quell 2.0 user manuals
+#   - Offline arithmetic checks of every vector below
+
+device:
+  name: "NeuroMetrix Quell and Quell 2.0"
+  manufacturer: "NeuroMetrix (electroCore)"
+  manufacturer_status: "unsupported"
+  testing:
+    status: untested
+    notes: "Code evidence only. No command has been sent to a unit, and no capture was available. The vectors prove the arithmetic, not that a unit accepts them."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "health"
+  type: "wearable-nerve-stimulator"
+  notes: >
+    A band worn below the knee that stimulates nerves with electrical pulses.
+    Three models are covered: QE-001 and QE-002 (Quell classic) and QE-020
+    (Quell 2.0). The prescription Quell Fibromyalgia and Quell Flex are not.
+
+    Every control and status byte is rotated by an amount that comes from the
+    last two digits of the unit's serial number, so a client has to know the
+    serial. The schema cannot apply that step, so no command is bound to a
+    control here. The plain command words and the rule are in
+    protocol_details.
+  safety_advisory:
+    severity: "danger"
+    summary: "This device passes current through the body. Do not use it with a pacemaker, defibrillator or other implanted electronic device."
+    detail: >
+      Start, intensity, dose and calibration commands change what the wearer
+      feels. Send one only when the wearer has just asked for it. Keep the
+      physical stop in reach: four clicks on a classic Quell, a firm double
+      tap on a Quell 2.0. Never send commands to explore. The manuals list
+      more contraindications and say not to use it while driving, bathing or
+      charging.
+    acknowledge_required: true
+    advisory_url: "https://www.quellrelief.com/wp-content/uploads/2018/09/Quell-2.0-User-Manual-PN2204823-Rev-A.pdf"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No open client was found."
+  identification:
+    service_uuids: ["75000d1f-1000-40f7-8204-ee627068ec88"]
+  companion_apps:
+    - name: "Quell Relief"
+      package: "com.neurometrix.quell"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.neurometrix.quell"
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["75000d1f-1000-40f7-8204-ee627068ec88"]
+        notes: "No name pattern is known. The advertisement also carries the serial number in manufacturer data, rotated like 2A25. Treat it as private."
+    identity: {stable_keys: ["serial_number"], display: "local_name"}
+    static_ip_required: false
+  variants:
+    - {model: "QE-001 / QE-002 (Quell classic)"}
+    - {model: "QE-020 (Quell 2.0)"}
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Nothing to provision for reading. A Quell 2.0 needs calibration in the app before therapy. A classic can be calibrated with its button."
+    methods:
+      - type: "ble_direct"
+        name: "Connect and read status"
+        verified: false
+        description: "Read only."
+        ble: {pairing_required: false}
+        steps:
+          - action: "Connect and discover services. 75000d1f-2001-… means a classic, 75000d1f-2003-… a Quell 2.0. Stop if both or neither exist."
+            actor: "client"
+          - action: "Get the serial number from the wearer or from 2A25, which is rotated too: see protocol_details.rotation.find_key. Keep its last two digits."
+            actor: "client"
+          - action: "Read 75000d1f-1001-…, undo the rotation and check that the state byte is a known value."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: low
+      effect: "Unknown."
+      description: "The manuals read here describe un-pairing in the app, not a factory reset."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "The manual says to un-pair in the app to move to another device."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Therapy, sleep and activity history"]
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    exclusivity: {single_connection: "unknown", single_bond: "unknown"}
+    enter_pairing_mode:
+      required: "unknown"
+      notes: "On a classic, Bluetooth can be turned off and on by holding the button for about ten seconds on the charger."
+    unpair: {supported: true, requires_factory_reset: false, notes: "In the app's settings."}
+    notes: "Both manuals list Bluetooth encryption. No bonding step was seen in the app."
+
+services:
+  - uuid: "75000d1f-1000-40f7-8204-ee627068ec88"
+    name: "Status"
+    characteristics:
+      - {uuid: "75000d1f-1001-40f7-8204-ee627068ec88", name: "Main status (rotated)", properties: ["read", "notify"], notes: "20 bytes. See payload_formats.Status. Whether it notifies is an assumption."}
+      - {uuid: "75000d1f-1008-40f7-8204-ee627068ec88", name: "Second status (rotated)", properties: ["read"], notes: "Impedance, lowest and highest temperature, two spare bytes. Longer forms add reset and fault values. Units unknown."}
+      - {uuid: "75000d1f-1002-40f7-8204-ee627068ec88", name: "Usage", properties: ["read"]}
+      - {uuid: "75000d1f-1003-40f7-8204-ee627068ec88", name: "Bedtime", properties: ["read"]}
+      - {uuid: "75000d1f-1004-40f7-8204-ee627068ec88", name: "Sleep efficiency", properties: ["read"]}
+      - {uuid: "75000d1f-1005-40f7-8204-ee627068ec88", name: "Days since first use", properties: ["read"]}
+      - {uuid: "75000d1f-1006-40f7-8204-ee627068ec88", name: "Total time on skin", properties: ["read"]}
+      - {uuid: "75000d1f-1007-40f7-8204-ee627068ec88", name: "Total therapy time", properties: ["read"]}
+  - uuid: "75000d1f-1100-40f7-8204-ee627068ec88"
+    name: "Usage history"
+    notes: "1101 wear and 1102 usage: 12 bytes for one day, two hours in each byte, the low 4 bits first. 1103 night sessions: see payload_formats.History. All rotated."
+  - uuid: "75000d1f-1200-40f7-8204-ee627068ec88"
+    name: "Sleep history"
+    notes: "1201 and 1210 sleep time, 1202 on the front, 1203 on the back, 1204 and 120a leg movements, 1205 and 120b times out of bed, 1207 position changes, 1208 on the right, 1209 on the left, 120c and 120d start and end of the sleep period, 120e therapy, 120f in bed, 1211 awake after falling asleep, 1212 and 1213 start and end in bed, 1214 status. See payload_formats.History. All rotated."
+  - uuid: "75000d1f-1300-40f7-8204-ee627068ec88"
+    name: "Activity"
+    notes: "1301 steps divided by 64, 1302 walk duration, 1303 stride duration, 1304 stride variability, 1305 lowest variation. See payload_formats.History. Units unknown."
+  - uuid: "75000d1f-2000-40f7-8204-ee627068ec88"
+    name: "Time and settings"
+    characteristics:
+      - {uuid: "75000d1f-2001-40f7-8204-ee627068ec88", name: "Time sync, classic", properties: ["write"], notes: "Nine bytes, not rotated. See protocol_details.time_sync."}
+      - {uuid: "75000d1f-2002-40f7-8204-ee627068ec88", name: "Settings", properties: ["read", "write"], notes: "Not rotated. See payload_formats.Settings. Do not write it: it changes the therapy."}
+      - {uuid: "75000d1f-2003-40f7-8204-ee627068ec88", name: "Time sync, Quell 2.0", properties: ["write"], notes: "Thirteen bytes, not rotated."}
+  - uuid: "75000d1f-3000-40f7-8204-ee627068ec88"
+    name: "Data channel"
+    notes: "3001 write, 3002 notify. Contents unknown."
+  - uuid: "75000d1f-4000-40f7-8204-ee627068ec88"
+    name: "Control"
+    characteristics:
+      - {uuid: "75000d1f-4001-40f7-8204-ee627068ec88", name: "Command word (rotated)", properties: ["write"], role: "command", notes: "Four bytes. See protocol_details.commands. Sending a plain word without the rotation gives a different, unknown word."}
+  - uuid: "75000d1f-5000-40f7-8204-ee627068ec88"
+    name: "Trace"
+    notes: "5001 and 5002. Contents unknown."
+  - uuid: "75000d1f-6000-40f7-8204-ee627068ec88"
+    name: "Firmware update"
+    notes: "6001 control, 6002 data, 6003 checksums. A vendor format, not decoded."
+
+payload_formats:
+  Status:
+    description: "Main status after the rotation is undone. Ask for the full 20 bytes: the app accepts 13, but its own layout has 20."
+    fields:
+      - {name: "battery", description: "Byte 0, bits 0-6. 127 means unknown. Probably percent."}
+      - {name: "battery_out_of_sync", description: "Byte 0, bit 7."}
+      - {name: "sessions_left", description: "Byte 1."}
+      - {name: "state", description: "Byte 2: 0 standby off, 1 standby on, 2 calibration, 3 therapy, 4 charging, 5 calibration from the app, 6 sleep mode, 7 firmware update, 254 invalid, 255 none."}
+      - {name: "flags", description: "Byte 3, bit 0 up: calibrated, on skin, reduced intensity, skin alert, lying down, user in range (meaning unclear), muscle twitch, walking."}
+      - {name: "therapy_elapsed", description: "Byte 4. Unit unknown."}
+      - {name: "codes", description: "Bytes 5 and 6: therapy code, stimulation code. Not identified."}
+      - {name: "next_therapy", description: "Byte 7. Unit unknown."}
+      - {name: "on_skin_time", description: "Byte 8. Unit unknown."}
+      - {name: "sensation_or_session", description: "Byte 9. Used for both."}
+      - {name: "intensities", description: "Bytes 10-12: sensation, applied, stimulation. Not mA and not percent, as far as is known."}
+      - {name: "position", description: "Byte 13: bit 0 toes-up set, bits 1-2 leg, bits 3-4 orientation, bit 5 lights-out received, bit 6 wake-up received, bit 7 skipped."}
+      - {name: "calibration_exit", description: "Byte 16."}
+      - {name: "time_between_therapies", description: "Byte 17. Unit unknown."}
+      - {name: "on_body", description: "Byte 18."}
+      - {name: "temperature", description: "Byte 19. Scale unknown."}
+
+  Settings:
+    description: "75000d1f-2002, at least 6 bytes, not rotated."
+    fields:
+      - {name: "switches", description: "Byte 0: bit 0 start again by itself, bits 1-2 overnight therapy, bit 3 pattern, bit 4 pause between phases, bit 5 button off, bit 6 detect sleep, bit 7 settings are valid."}
+      - {name: "sleep_sensitivity", description: "Bytes 1-4 on some units: a little-endian float. On others these bytes hold the next four fields."}
+      - {name: "phase_delay", description: "Byte 1, bits 0-4."}
+      - {name: "extended_pattern", description: "Byte 1, bits 5-7."}
+      - {name: "dose", description: "Byte 2: bits 0-1 dose, bit 2 normalized, bit 3 adjust to the time of day."}
+      - {name: "start", description: "Byte 3: bit 0 adjust to temperature, bit 1 start when on the skin."}
+      - {name: "checksum", description: "Byte 5: sum of the bytes before it, modulo 256."}
+  History:
+    description: "Usage, sleep and activity values, after the rotation is undone."
+    fields:
+      - {name: "days", description: "One byte for each day. 255 is no data. Today is first, then back in time."}
+      - {name: "times", description: "Sleep, in-bed, therapy and on-skin times count in steps of 6 minutes."}
+      - {name: "stride_variability", description: "Divide by 10."}
+      - {name: "out_of_bed_1205", description: "Low 2 bits: how often. High 6 bits: how long."}
+      - {name: "out_of_bed_120b", description: "Low 3 bits: how often. High 5 bits: how long. ff is no data."}
+
+protocol_details:
+  rotation:
+    key: "K is the last two digits of the serial number, read as a decimal number. Stop if they are missing."
+    shift: "Byte i is rotated by (K + i) mod 8 on a classic, and by (K + (i mod 20)) mod 8 on a Quell 2.0. The two are the same for the first 20 bytes."
+    direction: "Rotate left before a write, right after a read."
+    applies_to: "Status, usage, history, control, the firmware update control (6001) and the serial number in 2A25. Not the time sync, the settings, the trace, or the other device information texts."
+    find_key: "2A25 gives rotated bytes, not text. If the wearer does not know the serial number, undo the rotation with each K from 00 to 99 and keep the one where the result is plain text that ends in K."
+    examples:
+      - {key: 42, plain: "6f f6 01 38", sent: "bd b7 10 07"}
+      - {key: 42, plain: "5d ae 00 95", sent: "75 75 00 b2"}
+      - {key: 5, plain: "6f f6 01 38", sent: "ed bd 80 38"}
+  commands:
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Each one can start, stop or change electrical stimulation."
+    note: "Plain words, before the rotation. Only stop is a safe thing to send at any time."
+    words:
+      start_therapy: "6f f6 01 38"
+      stop_therapy: "5d ae 00 95"
+      intensity_up: "8d 28 03 20"
+      intensity_down: "4e 3e 02 98"
+      lights_out: "02 02 02 a0"
+      wake_up: "03 03 03 a0"
+      temporary_high_dose: "04 04 04 a0"
+      temporary_low_dose: "05 05 05 a0"
+      start_calibration: "4f 16 ad 23"
+      calibration_felt: "66 60 3d 54"
+      stop_calibration: "31 96 8a 42"
+      calibration_heartbeat: "44 00 ad be"
+      sensitivity_pattern: "06 06 06 a0"
+      toes_up_right_leg: "00 01 01 a0"
+      toes_up_left_leg: "01 01 01 a0"
+    calibration: "The app sends the heartbeat every 250 ms while calibrating. Its built-in simulator stops after a gap of more than 500 ms. Real firmware may differ."
+  time_sync:
+    classic: "seconds to the end of the day u32 LE, seconds to the end of the night u32 LE, checksum"
+    quell_2: "the same, then Unix time u32 LE before the checksum"
+    checksum: "Sum of all bytes before it, modulo 256."
+    examples:
+      - "e8 03 00 00 d0 07 00 00 c2"
+      - "e8 03 00 00 d0 07 00 00 b8 0b 00 00 85"
+
+evidence:
+  artifacts:
+    - type: "apk"
+      artifact: "com.neurometrix.quell 3.1.6 (xapk)"
+      sha256: "4dc9b79c21db5afb7d08a3b106e1c4e9aeb78f6e1d71858d6ab96038a7f1d5f3"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. Not redistributed."
+  open_questions:
+    - "Does a real unit accept the computed words?"
+    - "Is a Bluetooth bond needed?"
+    - "What are the units in the status record?"
+
+remaining_unknowns:
+  - "Any confirmation from hardware."
+  - "Pairing and bonding."
+  - "Units in the status record, and the units in the history."
+  - "The trace layout."
+  - "GATT properties: inferred from how the app uses each characteristic."
+
+helpful_urls:
+  - {title: "Quell 2.0 user manual", url: "https://www.quellrelief.com/wp-content/uploads/2018/09/Quell-2.0-User-Manual-PN2204823-Rev-A.pdf", kind: "manual", description: "User manual for the Quell 2.0 (QE-020): contraindications, app calibration and the double-tap stop."}
+  - {title: "Quell Series 6 user manual", url: "https://www.quellrelief.com/wp-content/uploads/2018/04/Quell-User-Manual-Series-6-04.05.2018.pdf", kind: "manual", description: "User manual for the Quell classic Series 6: button control and the four-click stop."}
+  - {title: "Quell Series 5 user manual", url: "https://www.quellrelief.com/wp-content/uploads/2018/04/Quell-User-Manual-Series-5-04.05.2018.pdf", kind: "manual", description: "User manual for the Quell classic Series 5."}

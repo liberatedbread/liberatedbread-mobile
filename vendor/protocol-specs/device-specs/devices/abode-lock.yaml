@@ -1,0 +1,130 @@
+# Abode Lock — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Abode app for Android, static analysis: names and characteristics only.
+
+device:
+  name: "Abode Lock"
+  manufacturer: "Abode Systems"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: "Written from the vendor's app. Not tried on a lock by this project."
+  protocol: "ble"
+  type: "smart-lock"
+  category: "lock"
+  integration: "identify_only"
+  notes: "A door lock for the Abode alarm system. Bluetooth is used to add it and to put it on Wi-Fi. No local\
+    \ lock or unlock command was found."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The maker publishes no protocol."
+  safety_advisory:
+    severity: "warning"
+    summary: "This is a door lock. Keep a key or code that works without a phone."
+    detail: "Only test a lock you own, with the door open, and keep the key or code that opens it by hand. A lock left open gives no protection, and a lock that stops answering can shut you out."
+  identification:
+    local_name_prefix: "rev"
+    local_name_advisory: true
+    manufacturer_data:
+      company_id: 2899
+      company_id_hex: "0x0B53"
+      description: "21 bytes follow. Bytes 3 to 15 are the serial number as 13 letters or digits."
+    notes: "The app wants both: a name that starts with rev, in any case, and company number 0x0B53. The name alone can match\
+      \ other products."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {"match": "regex", "value": "^[Rr][Ee][Vv]"}
+          manufacturer_data: {company_id: 2899}
+        notes: "The app checks the name and the company number."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "The app talks to the lock over Bluetooth, then the lock joins Wi-Fi."
+    methods:
+      - type: "ble_provisioning"
+        name: "Add the lock in the Abode app"
+        verified: false
+        basis: "Static analysis of the vendor's app."
+        description: "The app talks to the lock over Bluetooth, then the lock joins Wi-Fi."
+        steps:
+          - action: "Put the lock in pairing mode as its guide says."
+            actor: "user"
+          - action: "Add the lock in the Abode app."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Use the app again."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi name and password"]
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: false
+      notes: "No Bluetooth bond was seen. The app and the lock agree on keys in messages. See protocol_details.setup_messages."
+
+services:
+  - uuid: "00001800-0000-1000-8000-00805f9b34fb"
+    name: "Generic Access (standard)"
+    notes: "Stands in for the setup services, whose numbers are not known. See protocol_details for the characteristics."
+    characteristics:
+      - uuid: "00002a00-0000-1000-8000-00805f9b34fb"
+        name: "Device name"
+        properties: ["read"]
+
+protocol_details:
+  verification: "reported"
+  pairing_write: "0000ffe9-0000-1000-8000-00805f9b34fb"
+  pairing_notify: "0000ffe4-0000-1000-8000-00805f9b34fb"
+  wifi_write: "0000ffc1-0000-1000-8000-00805f9b34fb"
+  wifi_notify: "0000ffc6-0000-1000-8000-00805f9b34fb"
+  note: "Stock numbers that many products share. The service numbers are not in the app."
+  setup_messages:
+    frame: "01, step, sum of the plain data (low byte), command, then the data in AES-128-ECB with no padding."
+    key: "The 6 bytes of the lock's Bluetooth address, filled with zeros to 16 bytes. From step 2 on, bytes 12 to 15 are a 4-byte secret from the lock."
+    replies: "Byte 3 is the command. Data starts at byte 4."
+    steps:
+      - "Ask for the largest packet size (517), then subscribe to both notify characteristics."
+      - "Step 1, command 1b, pairing write: the serial number, filled with zeros to 16 bytes. Reply 08: decrypt it with the address key. Bytes 1 to 4 are secret A."
+      - "Wait about 2 seconds. Step 2, command 01, pairing write: the serial number again, with secret A in the key. Reply 08: decrypt it with the same key. Bytes 1 to 4 are secret B."
+      - "Step 3, command f0, pairing write: the account's binding key, 32 bytes, with secret B in the key. Reply f0."
+      - "Step 4, command 99, Wi-Fi write: name length, password length, name (32 bytes), password (64 bytes), 14 zeros, with secret B in the key. Reply 97: byte 4 is 00 when it worked."
+    notes: "To change the Wi-Fi later the app keeps secret A and does steps 2 and 4 only. The binding key comes from the maker's cloud."
+
+remaining_unknowns:
+  - "Whether the lock joins Wi-Fi without the binding key from the cloud."
+  - "The service numbers."
+  - "Whether the lock takes local commands after setup."
+
+helpful_urls:
+  - title: "Abode Lock setup"
+    url: "https://help.goabode.com/en/articles/8914342-abode-lock-setup"
+    kind: "vendor_support"
+    description: "How to add the Abode Lock."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Abode for Android, com.abode.abode 7.1.5"
+      sha256: "1d99b9c0f90ce3d5158dfa1dc8a6f1c60f377deaa6f32756e64d77379de873ec"
+      description: "Name check and characteristics."

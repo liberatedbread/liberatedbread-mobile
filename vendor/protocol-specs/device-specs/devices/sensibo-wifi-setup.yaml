@@ -1,0 +1,164 @@
+# Sensibo air conditioner controllers (Wi-Fi setup) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - Sensibo help pages: manual Wi-Fi setup, lights and reset
+#   - Sensibo Android app (static analysis)
+
+device:
+  name: Sensibo air conditioner controllers (Wi-Fi setup)
+  manufacturer: Sensibo
+  manufacturer_status: active
+  aliases:
+  - Sensibo Sky
+  - Sensibo Air
+  - Sensibo Air Pro
+  - Sensibo Elements
+  testing:
+    status: untested
+    notes: From the vendor's help pages and Android app. Not tried by this project.
+  companion_apps:
+  - name: Sensibo
+    package: com.sensibo.app
+    role: primary
+    platform: android
+  protocol: wifi
+  transport: http
+  type: air-conditioner-controller
+  category: climate
+  integration: identify_only
+  notes: Small boxes that control an air conditioner by infrared. This spec covers how they join Wi-Fi. After that
+    they are controlled through the maker's cloud, which has a public API. The Air Pro also works with HomeKit on
+    the home network.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+    notes: The maker documents its cloud API and the manual Wi-Fi setup. It documents no local control.
+  identification:
+    ssid_prefix: Sensibo-
+    notes: Only in setup mode.
+  discovery:
+    none: In setup mode, look for a Wi-Fi network that starts with Sensibo-. No search on the home network is known.
+    identity:
+      stable_keys:
+      - ssid
+      display: ssid
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: medium
+    notes: Needs a 2.4 GHz network. WEP does not work. To use it, the device must also be added to an account.
+    methods:
+    - type: ble_provisioning
+      name: Over Bluetooth with the app
+      verified: false
+      basis: The vendor's Android app (static analysis).
+      description: Newer models. The app has the standard Espressif setup client.
+      role: primary
+      steps:
+      - action: Plug the device in. One slow blink every 2 seconds means setup mode.
+        actor: user
+      - action: Add the device in the Sensibo app.
+        actor: user
+    - type: softap_http
+      name: On its own web page
+      verified: false
+      basis: The vendor's help page.
+      description: Works without the app.
+      role: alternative
+      softap:
+        ssid_prefix: Sensibo-
+        gateway_ip: 192.168.4.1
+        port: 80
+      steps:
+      - action: Plug the device in and wait for one slow blink every 2 seconds.
+        actor: user
+      - action: Join the network Sensibo- and four characters.
+        actor: user
+      - action: Open the setup page at http://192.168.4.1. A Sensibo Sky has another address, in protocol_details.
+        actor: user
+      - action: Enter the name and password of the home network.
+        actor: user
+        expect: The light stays on or goes off.
+    factory_reset:
+      applicable: true
+      confidence: medium
+      effect: Puts the device back in Wi-Fi setup mode.
+      procedures:
+      - name: Paperclip
+        verified: false
+        basis: The vendor's help page.
+        hold_seconds: 5
+        steps:
+        - action: With the power on, press a paperclip in the hole on the side for 5 seconds.
+          actor: user
+          expect: One slow blink every 2 seconds.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Put it back in setup mode with the paperclip and enter the new details. The help page calls this a
+        reset, and what else it erases is not said.
+    credentials:
+      wifi_passphrase_protection: unknown
+      stored_on_device:
+      - Wi-Fi name and password
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: low
+    security_mode: none
+    bonding: none
+    enter_pairing_mode:
+      required: false
+    notes: Ownership is kept in the cloud account.
+http_endpoints:
+- method: GET
+  path: /
+  name: Setup page
+  status: unverified
+  description: Web page for the Wi-Fi details, on the setup network only. One kind of page has a Configure WiFi button. The other
+    has a Profiles page with network name, security type (WPA1 or WPA2), key and priority (use 0), then an Add button.
+    After Add, take the power away and give it back.
+cloud:
+  required: true
+protocol_details:
+  verification: reported
+  sky_setup_page:
+    ap_ip: 192.168.1.1
+    note: Sensibo Sky only. Fixed by the product.
+  lights:
+    one slow blink every 2 seconds: setup mode
+    two blinks: joining the router
+    three blinks: the server cannot be reached
+    four blinks: connecting or updating
+    off or steady: connected
+  bluetooth: The app has the Espressif setup client with the endpoints prov-session, prov-scan, prov-config and
+    proto-ver, and security versions 0 and 1. The service number is made while the app runs and could not be read.
+    Which models use it is not known.
+remaining_unknowns:
+- The form field names in the setup page code.
+- The Bluetooth service number.
+- Any local control besides HomeKit on the Air Pro.
+helpful_urls:
+- title: Manual Wi-Fi setup
+  url: https://support.sensibo.com/troubleshooting/manually-connect-to-wifi
+  kind: vendor_support
+  description: Setup without the app.
+- title: Light patterns
+  url: https://support.sensibo.com/troubleshooting/led-blinking-patterns
+  kind: vendor_support
+  description: What the blinks mean.
+- title: Sensibo API
+  url: https://support.sensibo.com/api/
+  kind: vendor_support
+  description: The cloud API.
+evidence:
+  artifacts:
+  - type: vendor_documentation
+    artifact: 'Sensibo help: manually connect to Wi-Fi'
+    url: https://support.sensibo.com/troubleshooting/manually-connect-to-wifi
+    description: Setup network, addresses and steps.
+  - type: static_analysis
+    artifact: Sensibo for Android, com.sensibo.app
+    description: Espressif setup endpoints in a Flutter app.

@@ -1,0 +1,298 @@
+# Netatmo smoke alarm, CO alarm, door lock and camera — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - Netatmo Security and Home Coach Android apps, read statically
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "Netatmo smoke alarm, CO alarm, door lock and camera"
+  aliases: ["Netatmo Smart Smoke Alarm", "Netatmo Smart Carbon Monoxide Alarm", "Netatmo Smart Door Lock",
+    "Netatmo Healthy Home Coach", "NHC"]
+  manufacturer: "Netatmo"
+  manufacturer_status: "active"
+  companion_apps:
+  - {name: "Netatmo Security", package: "com.netatmo.camera", platform: "android", role: "primary"}
+  - {name: "Home Coach", package: "com.netatmo.homecoach", platform: "android", role: "alternative"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: >-
+      UUIDs, service names and roles were read from the vendor apps. No device was used. The message layouts
+      are in a native library and were not decoded.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "sensor"
+  type: "homekit-accessory"
+  integration: "identify_only"
+  notes: >-
+    Netatmo devices reach their app through the cloud. Locally, several of them are HomeKit accessories,
+    and add Netatmo services of their own to the HomeKit ones. This spec is for recognising them and for
+    naming those extra values. A HomeKit controller that holds the setup code is the way in.
+  identification:
+    manufacturer_data:
+      company_id: 341
+      company_id_hex: "0x0155"
+      description: >-
+        Netatmo's own company number. Two layouts, told apart by length: see protocol_details.advertisement.
+    service_uuids: ["00000004-4ddb-598f-a73f-006513f2db6b", "ea22ea53-6227-55ea-ac24-73acf3eea0e8"]
+    mdns_service_type: "_netcom._tcp.local."
+    notes: >-
+      Netatmo addresses start with 70:ee:50. HomeKit accessories do not put these services in the advertisement,
+      so expect to see them only after connecting. Scan for the company number.
+  discovery:
+    methods:
+    - type: "mdns"
+      mdns:
+        service_type: "_netcom._tcp.local."
+        identity_mapping:
+          stable_keys:
+          - source: "instance_name"
+            key: "instance_name"
+          display:
+            source: "instance_name"
+      verification: "reported"
+      notes: "Both apps look for this service and for _hap._tcp.local."
+    - type: "ble_scan"
+      ble:
+        manufacturer_data: {company_id: 341}
+      verification: "reported"
+      notes: "The Security app scans for this number. Some HomeKit accessories advertise only as Apple HomeKit (number\
+        \ 76, first byte 06). Those do not say who made them."
+    identity:
+      stable_keys: ["instance_name"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "cloud_account"
+      name: "Netatmo app"
+      role: "primary"
+      verified: false
+      description: "The app sets up Wi-Fi and links the device to an account."
+      cloud:
+        account_required: true
+        local_alternative: "Add it to a HomeKit controller with the setup code on the device."
+      steps:
+      - action: "Follow the Netatmo app, or add the device to a HomeKit controller with its setup code."
+        actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not found in our sources."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: >-
+      HomeKit pairing with the eight-digit setup code printed on the device. Only one owner at a time.
+      The Home Coach also opens a classic Bluetooth serial channel for setup.
+
+services:
+- uuid: "00000004-4ddb-598f-a73f-006513f2db6b"
+  name: "Netatmo values"
+  notes: "Read through HomeKit, so a paired session is needed."
+  characteristics:
+  - uuid: "00000000-4ddb-598f-a73f-006513f2db6b"
+    name: "Hush mode"
+    properties: ["read"]
+  - uuid: "00000001-4ddb-598f-a73f-006513f2db6b"
+    name: "Test mode"
+    properties: ["read"]
+  - uuid: "00000002-4ddb-598f-a73f-006513f2db6b"
+    name: "Battery alarm state"
+    properties: ["read"]
+  - uuid: "00000003-4ddb-598f-a73f-006513f2db6b"
+    name: "Detection chamber status"
+    properties: ["read"]
+  - uuid: "00000005-4ddb-598f-a73f-006513f2db6b"
+    name: "Time of last smoke"
+    properties: ["read"]
+  - uuid: "00000006-4ddb-598f-a73f-006513f2db6b"
+    name: "Wi-Fi timestamps"
+    properties: ["read"]
+  - uuid: "00000007-4ddb-598f-a73f-006513f2db6b"
+    name: "Wi-Fi status"
+    properties: ["read"]
+  - uuid: "00000008-4ddb-598f-a73f-006513f2db6b"
+    name: "Setup messages"
+    properties: ["read"]
+  - uuid: "0000000a-4ddb-598f-a73f-006513f2db6b"
+    name: "Short serial number"
+    properties: ["read"]
+  - uuid: "0000000c-4ddb-598f-a73f-006513f2db6b"
+    name: "Current test mode"
+    properties: ["read"]
+  - uuid: "00000012-4ddb-598f-a73f-006513f2db6b"
+    name: "Carbon monoxide pre-alarm"
+    properties: ["read"]
+  - uuid: "00000014-4ddb-598f-a73f-006513f2db6b"
+    name: "Battery type"
+    properties: ["read"]
+  - uuid: "00000019-4ddb-598f-a73f-006513f2db6b"
+    name: "Carbon monoxide alarm"
+    properties: ["read"]
+  - uuid: "0000001f-4ddb-598f-a73f-006513f2db6b"
+    name: "Board number"
+    properties: ["read"]
+  - uuid: "00000020-4ddb-598f-a73f-006513f2db6b"
+    name: "Firmware version"
+    properties: ["read"]
+  - uuid: "00000009-4ddb-598f-a73f-006513f2db6b"
+    name: "Setup mode"
+    properties: ["write"]
+  - uuid: "00000021-4ddb-598f-a73f-006513f2db6b"
+    name: "Diagnosis data"
+    properties: ["read"]
+- uuid: "0000180e-c77f-11e2-8b8b-0800200c9a66"
+  name: "Setup protocol"
+  notes: "On devices that set up over Bluetooth LE. No HomeKit session is needed to open it."
+  characteristics:
+  - uuid: "00002a19-c77f-11e2-8b8b-0800200c9a66"
+    name: "Setup messages, both ways"
+    properties: ["write", "notify"]
+    notes: >-
+      The app asks for an MTU of 158. Each packet has two bytes in front: 80 (hex) is set in the first one for
+      every packet after the first, and the low 3 bits with the second byte are a number, high bits first. In the
+      first packet it is the length of the whole message, later the place of this packet's data in it.
+- uuid: "00000012-4ddb-598f-a73f-006513f2db6b"
+  name: "Smart key management"
+  notes: "Door lock only. This number is also used by the carbon monoxide pre-alarm value."
+  characteristics:
+  - uuid: "0000000e-4ddb-598f-a73f-006513f2db6b"
+    name: "Smart key number"
+    properties: ["read"]
+  - uuid: "0000000f-4ddb-598f-a73f-006513f2db6b"
+    name: "Start adding a smart key"
+    properties: ["read"]
+  - uuid: "00000010-4ddb-598f-a73f-006513f2db6b"
+    name: "Smart key result"
+    properties: ["read"]
+  - uuid: "00000011-4ddb-598f-a73f-006513f2db6b"
+    name: "Block a smart key"
+    properties: ["read"]
+  - uuid: "00000016-4ddb-598f-a73f-006513f2db6b"
+    name: "Smart key list"
+    properties: ["read"]
+  - uuid: "00000017-4ddb-598f-a73f-006513f2db6b"
+    name: "Dump the key list"
+    properties: ["read"]
+  - uuid: "00000018-4ddb-598f-a73f-006513f2db6b"
+    name: "Key list check value"
+    properties: ["read"]
+- uuid: "0000001c-4ddb-598f-a73f-006513f2db6b"
+  name: "Lock management"
+  notes: "Door lock only."
+  characteristics:
+  - uuid: "00000015-4ddb-598f-a73f-006513f2db6b"
+    name: "Secured indoor handle"
+    properties: ["read"]
+  - uuid: "0000001a-4ddb-598f-a73f-006513f2db6b"
+    name: "Bolt calibration target"
+    properties: ["read"]
+  - uuid: "0000001b-4ddb-598f-a73f-006513f2db6b"
+    name: "Bolt calibration state"
+    properties: ["read"]
+  - uuid: "00000022-4ddb-598f-a73f-006513f2db6b"
+    name: "Lock activation"
+    properties: ["read"]
+  - uuid: "00000025-4ddb-598f-a73f-006513f2db6b"
+    name: "Plugged in"
+    properties: ["read"]
+  - uuid: "00000026-4ddb-598f-a73f-006513f2db6b"
+    name: "Motor calibration"
+    properties: ["read"]
+  - uuid: "00000027-4ddb-598f-a73f-006513f2db6b"
+    name: "Motor calibration state"
+    properties: ["read"]
+  - uuid: "00000028-4ddb-598f-a73f-006513f2db6b"
+    name: "Motor calibration data"
+    properties: ["read"]
+  - uuid: "00000029-4ddb-598f-a73f-006513f2db6b"
+    name: "Mechanical fault"
+    properties: ["read"]
+- uuid: "ea22ea53-6227-55ea-ac24-73acf3eea0e8"
+  name: "Installation"
+  notes: "Used while setting up."
+
+bluetooth_classic:
+  dual_mode: false
+  profiles:
+  - profile: "spp"
+    role: "control"
+    secure: false
+    uuid: "00000000-deca-fade-deca-deafdecacaff"
+    notes: "Setup channel of the Home Coach and other Wi-Fi devices."
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The app opens the channel without asking for a bond."
+  verification: "reported"
+
+protocol_details:
+  advertisement:
+    setup_form: "Company 0155 (hex), then 4 bytes. The last 3 are the end of the device's address; the start is 70:ee:50."
+    homekit_form: >-
+      Company 0155 (hex), then 19 bytes laid out as in a HomeKit advertisement, but with 80 (hex) in place of 06:
+      byte 1 is 31 (hex), byte 2 the status flags, 3 to 8 the device id, 9 to 10 the HomeKit category, 11 to 12 the
+      state number, 13 the configuration number, 14 is 02, and 15 to 18 the setup hash. Numbers are low byte first.
+  netcom:
+    description: >-
+      The setup protocol runs over Bluetooth LE, over classic Bluetooth or over TCP found with _netcom._tcp. It can ping,
+      scan for and join Wi-Fi, read firmware versions and read capabilities.
+    classic_uuids:
+    - "00000000-deca-fade-deca-deafdecacaff"
+    - "0000cafe-c77f-11e2-8b8b-0800200c9a66"
+    security: "Newer devices use a password-based key exchange (SPAKE2+). Older ones use a challenge."
+    join_security_modes:
+      open: 0
+      wep: 32
+      wpa: 64
+      wpa2: 128
+  mfi_setup: "A device waiting for Wi-Fi also announces _mfi-config._tcp.local., the Apple accessory setup\
+    \ service."
+
+evidence:
+  artifacts:
+  - type: "android_app"
+    artifact: "com.netatmo.camera"
+    description: "HomeKit service and value numbers."
+  - type: "android_app"
+    artifact: "com.netatmo.homecoach"
+    description: "Setup channel names and mDNS types."
+
+remaining_unknowns:
+- "The frame layout of the setup protocol."
+- "Which values can be written, and their number formats."
+- "Which devices announce _netcom._tcp after setup."
+
+helpful_urls:
+- title: "pyatmo"
+  url: "https://github.com/jabesq-org/pyatmo"
+  kind: "implementation"
+  description: "Python client for the Netatmo cloud. It does not work locally."
+- title: "Netatmo API documentation"
+  url: "https://dev.netatmo.com/apidocumentation"
+  kind: "other"
+  description: "The official cloud API."

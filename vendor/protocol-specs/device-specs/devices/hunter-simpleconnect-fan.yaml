@@ -1,0 +1,156 @@
+# Hunter SIMPLEconnect Wi-Fi ceiling fans (Wi-Fi setup) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - Hunter SIMPLEconnect Android app (static analysis)
+#   - Hunter help pages: pairing and Wi-Fi reset
+
+device:
+  name: Hunter SIMPLEconnect Wi-Fi ceiling fans (Wi-Fi setup)
+  manufacturer: Hunter Fan Company
+  manufacturer_status: active
+  aliases:
+  - Hunter SIMPLEconnect
+  - HunterSMART
+  testing:
+    status: untested
+    notes: From the vendor's Android app and help pages. Not tried on a fan by this project.
+  companion_apps:
+  - name: Hunter SIMPLEconnect
+    package: com.hunter.hunterWifiConnectAndroid
+    role: primary
+    platform: android
+  protocol: wifi
+  transport: http
+  type: ceiling-fan
+  category: climate
+  integration: identify_only
+  notes: Ceiling fans with Wi-Fi. This spec covers the local setup pages of the fan. After setup the vendor app
+    controls the fan through the Ayla cloud. HomeKit works on the home network on fans that have it. The older SIMPLEconnect
+    Bluetooth controller is not covered.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+    notes: No vendor protocol document was found.
+  identification:
+    notes: In setup mode the fan has a Wi-Fi network with SIMPLEconnect or SIMPLE-connect in its name.
+  discovery:
+    none: In setup mode, look for a Wi-Fi network with SIMPLEconnect or SIMPLE-connect in its name.
+    identity:
+      stable_keys:
+      - dsn
+      display: model
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: medium
+    notes: The fan gets its Wi-Fi details over its own setup network.
+    methods:
+    - type: softap_http
+      name: Over the setup network, Ayla module
+      verified: false
+      basis: The vendor's Android app (static analysis).
+      description: Plain HTTP.
+      softap:
+        gateway_ip: 192.168.1.1
+        port: 80
+      steps:
+      - action: Put the fan in Wi-Fi setup mode.
+        actor: user
+      - action: Join the SIMPLEconnect network.
+        actor: user
+      - action: GET http://192.168.1.1/wifi_status.json.
+        actor: client
+      - action: POST /wifi_connect.json with the network name and password.
+        actor: client
+      - action: GET /regtoken.json on the new address, for the account.
+        actor: client
+    factory_reset:
+      applicable: true
+      confidence: medium
+      effect: Forgets the Wi-Fi network and starts setup mode.
+      procedures:
+      - name: Button in the remote
+        verified: false
+        basis: The vendor's help page.
+        steps:
+        - action: Turn the wall switch off for 10 seconds, then on, and wait 10 to 15 seconds.
+          actor: user
+        - action: Hold the button under the back cover of the remote.
+          actor: user
+          expect: One long beep.
+      - name: Wall control
+        verified: false
+        basis: The vendor's help page.
+        hold_seconds: 5
+        steps:
+        - action: Hold fan up and fan down together for 5 seconds.
+          actor: user
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Reset only the Wi-Fi of the fan, then set it up again.
+    credentials:
+      wifi_passphrase_protection: plaintext
+      stored_on_device:
+      - Wi-Fi name and password
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: low
+    security_mode: none
+    bonding: none
+    enter_pairing_mode:
+      required: false
+    notes: Ownership is kept in the cloud account. HomeKit has its own code, printed inside the remote.
+cloud:
+  required: true
+http_endpoints:
+- method: GET
+  path: /wifi_status.json
+  name: State
+  status: unverified
+  description: dsn, model, mac, version, build, features and connection history. Keep dsn and mac private.
+- method: GET
+  path: /wifi_scan_results.json
+  name: Networks
+  status: unverified
+  description: Probably at this path. Each entry has ssid, type, chan, signal, bars, security and bssid.
+- method: POST
+  path: /wifi_connect.json?ssid={ssid}&key={key}
+  name: Join Wi-Fi
+  status: unverified
+  description: Sends the home Wi-Fi details as plain text.
+- method: GET
+  path: /regtoken.json
+  name: Registration token
+  status: unverified
+  description: Field regtoken. The cloud account needs it. Works on the home network too.
+protocol_details:
+  verification: reported
+  marvell_module:
+    ap_ip: 192.168.10.1
+    session: POST /prov/secure-session with clientPubKey and randomSig. The answer has checksum, data, devicePubKey,
+      iv and sessionId.
+    network: POST /prov/network?session_id= with checksum, data and iv. The encrypted data is ssid, key and security.
+    note: Fans with a Marvell chip. The cipher was not read.
+  newer_module: The app has a third way for newer fans. It was not read.
+remaining_unknowns:
+- The path of the network list.
+- The cipher of the Marvell setup.
+- Any local control besides HomeKit.
+helpful_urls:
+- title: Hunter Wi-Fi reset
+  url: https://support.hunterfan.com/hc/en-us/articles/4417356040983
+  kind: vendor_support
+  description: Reset with the remote and the wall control.
+- title: Hunter pairing help
+  url: https://support.hunterfan.com/hc/en-us/articles/360039101574
+  kind: vendor_support
+  description: First pairing of the fan.
+evidence:
+  artifacts:
+  - type: static_analysis
+    artifact: Hunter SIMPLEconnect for Android, com.hunter.hunterWifiConnectAndroid
+    description: Setup network names, addresses, paths and fields.

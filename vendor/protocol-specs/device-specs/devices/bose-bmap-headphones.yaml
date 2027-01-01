@@ -1,0 +1,284 @@
+# Bose headphones and SoundLink speakers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - Bose Connect and Bose Android apps (static analysis)
+#   - Denton-L/based-connect
+#   - aaronsb/bosectl
+
+device:
+  name: "Bose headphones and SoundLink speakers"
+  manufacturer: "Bose"
+  manufacturer_status: "active"
+  aliases:
+    - "QuietComfort 35"
+    - "QC35 II"
+    - "QuietComfort 45"
+    - "Noise Cancelling Headphones 700"
+    - "SoundLink Color II"
+    - "SoundLink Revolve"
+    - "SoundLink Micro"
+  testing:
+    status: "untested"
+    notes: "Not tried by this project. The commands come from the two vendor apps, and open projects for\
+      \ the QC35 and later models use the same bytes."
+  companion_apps:
+    - name: "Bose Connect"
+      package: "com.bose.monet"
+      role: "primary"
+      platform: "android"
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  category: "speaker"
+  notes: "Bose headphones, earbuds and portable speakers that use the Bose Connect or Bose app. They share\
+    \ one message format over Bluetooth Classic serial, and newer ones also over Bluetooth LE."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No vendor protocol document was found."
+  identification:
+    local_name_prefixes: ["Bose ", "LE-Bose"]
+    service_uuids: ["0000febe-0000-1000-8000-00805f9b34fb"]
+    notes: "febe is Bose's own number. The app also takes fdd2 and f4c93a79-d04f-4565-b05e-79f7ead9df8e as a sign\
+      \ of a Bose product. Ask for the product number to learn the model."
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name:
+            match: "prefix"
+            values: ["Bose", "LE-Bose"]
+        verification: "reported"
+        notes: "The name starts with Bose or LE-Bose unless the owner changed it. Check the serial service."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Pair once in the phone's Bluetooth settings."
+    methods:
+      - type: "bt_classic_pairing"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        basis: "Bose Connect and Bose Android apps (static analysis)"
+        description: "Pair in the phone's Bluetooth settings."
+        steps:
+          - action: "Pair in the phone's Bluetooth settings."
+            actor: "user"
+          - action: "Open the serial port service."
+            actor: "client"
+          - action: "Send 00 01 01 00 first."
+            actor: "client"
+            expect: "A status reply with the protocol version"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably. Nothing in the sources says a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "just_works"
+    bonding: "required"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "Ordinary Bluetooth pairing."
+  host_compatibility:
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "none_known"
+      verification: "hypothesis"
+      basis: "CoreBluetooth has no RFCOMM."
+
+helpful_urls:
+  - title: "QC35 II manual"
+    url: "https://assets.bose.com/content/dam/Bose_DAM/Web/consumer_electronics/global/products/headphones/qc35_ii/PDF/795754_og_quietcomfort-35-ii_nc_en.pdf"
+
+bluetooth_classic:
+  profiles:
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      role: "control"
+      secure: true
+      verification: "reported"
+  serial:
+    profile_uuid: "00001101-0000-1000-8000-00805f9b34fb"
+    encoding: "binary"
+    framing:
+      length_prefix: true
+      length_offset: 3
+      length_size: 1
+      length_adjust: 4
+      checksum: "none"
+
+commands:
+  get_protocol_version:
+    description: "Protocol version. Send this first."
+    transport: "rfcomm"
+    value: [0, 1, 1, 0]
+    verification: "reported"
+  get_product_id:
+    description: "Product number and variant."
+    transport: "rfcomm"
+    value: [0, 3, 1, 0]
+    verification: "reported"
+  get_firmware:
+    description: "Firmware version as text."
+    transport: "rfcomm"
+    value: [0, 5, 1, 0]
+    verification: "reported"
+  get_name:
+    description: "Name. The text starts after one flag byte."
+    transport: "rfcomm"
+    value: [1, 2, 1, 0]
+    verification: "reported"
+  get_standby_timer:
+    description: "Minutes until it turns off. 0 is never."
+    transport: "rfcomm"
+    value: [1, 4, 1, 0]
+    verification: "reported"
+  get_battery:
+    description: "Battery percent, in the first payload byte."
+    transport: "rfcomm"
+    value: [2, 2, 1, 0]
+    verification: "reported"
+  get_noise_cancelling:
+    description: "Noise cancelling mode: 0 off, 1 high, 2 wind, 3 low."
+    transport: "rfcomm"
+    value: [1, 6, 1, 0]
+    verification: "reported"
+  noise_cancelling_high:
+    description: "Noise cancelling high."
+    transport: "rfcomm"
+    value: [1, 6, 2, 1, 1]
+    verification: "reported"
+  noise_cancelling_low:
+    description: "Noise cancelling low."
+    transport: "rfcomm"
+    value: [1, 6, 2, 1, 3]
+    verification: "reported"
+  noise_cancelling_off:
+    description: "Noise cancelling off."
+    transport: "rfcomm"
+    value: [1, 6, 2, 1, 0]
+    verification: "reported"
+
+protocol_details:
+  operators:
+    '0': "set"
+    '1': "get"
+    '2': "set and get"
+    '3': "status"
+    '4': "error"
+    '5': "start"
+    '6': "result"
+    '7': "processing"
+  functions:
+    product:
+      '1': "protocol version"
+      '2': "all blocks"
+      '3': "product number"
+      '5': "firmware"
+      '6': "address"
+      '7': "serial number"
+      '10': "hardware revision"
+      '11': "parts"
+    settings:
+      '2': "name"
+      '3': "voice prompts"
+      '4': "standby timer"
+      '5': "noise cancelling level"
+      '6': "noise cancelling mode"
+      '7': "bass"
+      '8': "alerts"
+      '9': "buttons"
+      '10': "two phones at once"
+      '11': "sidetone"
+    status:
+      '2': "battery"
+      '3': "audio cable"
+      '4': "microphone level"
+      '5': "charger"
+  errors:
+    '1': "length"
+    '2': "checksum"
+    '3': "block not supported"
+    '4': "function not supported"
+    '5': "operator not supported"
+    '6': "bad data"
+    '7': "not available"
+    '8': "runtime"
+    '9': "timeout"
+    '10': "wrong state"
+    '11': "not found"
+    '12': "busy"
+    '13': "could not connect to a known phone"
+    '14': "that phone has forgotten the pairing"
+    '15': "update already running"
+    '16': "battery too low to update"
+    '17': "charger needed to update"
+    '255': "error of this block; one more byte says which"
+  product_numbers:
+    '16396': "QuietComfort 35"
+    '16416': "QuietComfort 35 II"
+    '16402': "SoundSport"
+    '16403': "SoundSport Pulse"
+    '16404': "QuietControl 30"
+    '16397': "SoundLink Color II"
+    '16400': "SoundLink Revolve"
+    '16401': "SoundLink Revolve+"
+    '16407': "SoundWear"
+    '16408': "SoundSport Free"
+    '16418': "SoundLink Micro"
+    '16420': "Noise Cancelling Headphones 700"
+    '16431': "QuietComfort Earbuds"
+    '16441': "QuietComfort 45"
+    '48217': "SoundLink Flex"
+    '16486': "QuietComfort Ultra Headphones"
+    '16498': "QuietComfort Ultra Earbuds"
+    '16514': "QuietComfort Ultra Headphones (2nd)"
+  ble:
+    service: "0000febe-0000-1000-8000-00805f9b34fb"
+    characteristics:
+      messages: "d417c028-9818-4354-99d1-2ac09d074591"
+      messages_after_pairing: "c65b8f2f-aee2-4c89-b758-bc4892d6f2d8"
+      l2cap_channel_number: "089ca084-6721-4419-9003-5e14d5ab587d"
+    verification: "reported"
+    segments: "The messages are the same, but every write and notification starts with one extra byte: number\
+      \ of segments minus one in the high four bits, segment index in the low four. A message that fits in one\
+      \ write starts with 00, so the battery request is 00 02 02 01 00."
+    note: "The app pairs before it uses the second characteristic. Newer models also take messages over an L2CAP\
+      \ channel; the third characteristic gives its number, 128 to 255."
+
+remaining_unknowns:
+  - "What the Bluetooth LE characteristics allow without a bond."
+  - "Functions in blocks above 2."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "com.bose.monet"
+      description: "Read from the Android app. No device was contacted."
+    - type: "public_implementation"
+      artifact: "Denton-L/based-connect"
+      url: "https://github.com/Denton-L/based-connect"
+      description: "Linux client for the QC35."
+    - type: "public_implementation"
+      artifact: "aaronsb/bosectl"
+      url: "https://github.com/aaronsb/bosectl"
+      description: "Client for newer models."

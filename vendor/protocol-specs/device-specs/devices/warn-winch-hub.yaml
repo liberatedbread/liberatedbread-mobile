@@ -1,0 +1,421 @@
+# WARN HUB Wireless Receiver and ZEON XP — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - WARN HUB for Android 3.8.2, static analysis.
+#   - HUB receiver owner's manual.
+
+device:
+  name: "WARN HUB Wireless Receiver and ZEON XP"
+  manufacturer: "WARN Industries"
+  manufacturer_status: "active"
+  aliases: ["WARN HUB", "WARN 103945", "WARN 103940", "WARN 103950", "ZEON XP", "VR EVO", "AXON"]
+  testing: {status: "untested", notes: "Read from the vendor app and the manual. Nobody has sent these\
+      \ bytes to a winch and written it down."}
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "motor"
+  type: "winch-controller"
+  companion_apps:
+    - {name: "WARN HUB", package: "com.warn.hub.android", role: "primary", platform: "android", notes: "3.8.2\
+        \ was read."}
+  notes: >-
+    A receiver that plugs into a WARN winch and lets a phone run it over Bluetooth LE. Some winches
+    (ZEON XP) have it built in. It reports battery voltage, motor temperature and load, and on suitable
+    winches it raises and lowers a plow. No account is needed on the wire, though the app has one.
+  safety_advisory:
+    severity: "danger"
+    summary: >-
+      These commands move a winch under load. Keep everyone clear of the rope and keep the wired remote
+      in reach.
+    detail: >-
+      Nobody has checked what happens if the phone drops out while the winch is running. Do not assume
+      it stops. The receiver's own manual has the full safety rules.
+    acknowledge_required: true
+  openness: {status: "undocumented", reverse_engineered: true, notes: "No open client was found."}
+  identification:
+    service_uuids: ["329b0100-f7f0-11e8-8274-0050c249ffff", "329b0101-f7f0-11e8-8274-0050c249ffff"]
+    notes: "0100 is the normal service. The receiver advertises 0101 while it waits to be paired."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["329b0100-f7f0-11e8-8274-0050c249ffff", "329b0101-f7f0-11e8-8274-0050c249ffff"]}
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Pair once. No network."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "HUB receiver owner's manual, and the app's scan filters."
+        description: "Pair the phone with the receiver."
+        ble: {pairing_required: true}
+        steps:
+          - {action: "Connect the receiver to the winch. Its light is yellow and flashes slowly while\
+              \ it waits for a phone.", actor: "user"}
+          - {action: "Scan for 329b0101-f7f0-11e8-8274-0050c249ffff and connect.", actor: "client"}
+          - {action: "Accept the Bluetooth pairing.", actor: "user", expect: "The light turns green."}
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "The receiver forgets its phone."
+      procedures:
+        - name: "Receiver button"
+          verified: false
+          basis: "HUB receiver owner's manual."
+          steps:
+            - {action: "Hold the button for 10 seconds until the light flashes quickly, then let go.",
+              actor: "user"}
+            - {action: "Forget the receiver in the phone's Bluetooth settings.", actor: "user"}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Reset the receiver to\
+        \ move it to another phone."}
+    credentials: {stored_on_device: ["Bluetooth bond"], wifi_passphrase_protection: "not_applicable",
+      issued_to_client: []}
+  pairing:
+    required: true
+    confidence: "medium"
+    bonding: "required"
+    exclusivity: {single_connection: "unknown", single_bond: "unknown"}
+    enter_pairing_mode: {required: true, notes: "A new or reset receiver waits for a phone by itself."}
+    unpair: {supported: false, requires_factory_reset: true, notes: "Hold the receiver's button for\
+        \ 10 seconds."}
+    security_mode: "unknown"
+
+services:
+  - uuid: "329b0100-f7f0-11e8-8274-0050c249ffff"
+    name: "Winch"
+    characteristics:
+      - uuid: "329b0111-f7f0-11e8-8274-0050c249ffff"
+        name: "Control"
+        properties: ["write"]
+        role: "command"
+        notes: >-
+          One byte. The VR EVO uses its own three values for movement. While its button is held the
+          app repeats the forward or backward byte every 200 ms, and it sends stop on release. Do the
+          same. Whether the receiver stops by itself when the repeats end is not known.
+        commands:
+          stop: {description: "Stop the winch.", value: [0x00], verification: "reported"}
+          backward:
+            description: "Wind the rope in. Repeat every 200 ms, then send stop."
+            value: [0x01]
+            advanced: true
+            advanced_reason: >-
+              The winch moves until it is told to stop, as far as is known. Have the wired remote
+              or the battery cut-off in reach.
+            verification: "reported"
+          forward:
+            description: "Wind the rope out. Repeat every 200 ms, then send stop."
+            value: [0x02]
+            advanced: true
+            advanced_reason: >-
+              The winch moves until it is told to stop, as far as is known. Have the wired remote
+              or the battery cut-off in reach.
+            verification: "reported"
+          stop_vr_evo: {description: "Stop a VR EVO.", value: [0x14], verification: "reported"}
+          backward_vr_evo:
+            description: "Wind the rope in on a VR EVO. Repeat every 200 ms, then send stop_vr_evo."
+            value: [0x15]
+            advanced: true
+            advanced_reason: >-
+              The winch moves until it is told to stop, as far as is known. Have the wired remote
+              or the battery cut-off in reach.
+            verification: "reported"
+          forward_vr_evo:
+            description: "Wind the rope out on a VR EVO. Repeat every 200 ms, then send stop_vr_evo."
+            value: [0x16]
+            advanced: true
+            advanced_reason: >-
+              The winch moves until it is told to stop, as far as is known. Have the wired remote
+              or the battery cut-off in reach.
+            verification: "reported"
+          winch_mode: {description: "Use the winch as a winch.", value: [0x03], verification: "reported"}
+          plow_mode:
+            description: "Use the winch to lift a plow."
+            value: [0x07]
+            advanced: true
+            advanced_reason: "Changes what the other controls do and how far the winch will run. Send\
+              \ winch_mode to go back."
+            verification: "reported"
+          stop_plow: {description: "Stop the plow.", value: [0x04], verification: "reported"}
+          raise_plow:
+            description: "Raise the plow."
+            value: [0x05]
+            advanced: true
+            advanced_reason: >-
+              The winch moves until it is told to stop, as far as is known. Have the wired remote
+              or the battery cut-off in reach.
+            verification: "reported"
+          lower_plow:
+            description: "Lower the plow."
+            value: [0x06]
+            advanced: true
+            advanced_reason: >-
+              The winch moves until it is told to stop, as far as is known. Have the wired remote
+              or the battery cut-off in reach.
+            verification: "reported"
+          auto_move_on:
+            description: "Turn on automatic plow movement."
+            value: [0x1B]
+            advanced: true
+            advanced_reason: >-
+              The winch moves until it is told to stop, as far as is known. Have the wired remote
+              or the battery cut-off in reach.
+            verification: "reported"
+          auto_move_off: {description: "Turn off automatic plow movement.", value: [0x18], verification: "reported"}
+          auto_move_up:
+            description: "Raise the plow to its upper limit."
+            value: [0x19]
+            advanced: true
+            advanced_reason: >-
+              The winch moves until it is told to stop, as far as is known. Have the wired remote
+              or the battery cut-off in reach.
+            verification: "reported"
+          auto_move_down:
+            description: "Lower the plow to its lower limit."
+            value: [0x1A]
+            advanced: true
+            advanced_reason: >-
+              The winch moves until it is told to stop, as far as is known. Have the wired remote
+              or the battery cut-off in reach.
+            verification: "reported"
+          set_upper_limit:
+            description: "Store the current plow height as the upper limit."
+            value: [0x0F]
+            advanced: true
+            advanced_reason: "A wrong limit lets the winch pull past the end of its travel. Clear\
+              \ it and set it again."
+            verification: "reported"
+          set_lower_limit:
+            description: "Store the current plow height as the lower limit."
+            value: [0x13]
+            advanced: true
+            advanced_reason: "A wrong limit lets the winch pull past the end of its travel. Clear\
+              \ it and set it again."
+            verification: "reported"
+          clear_upper_limit:
+            description: "Forget the upper limit."
+            value: [0x0C]
+            advanced: true
+            advanced_reason: "A wrong limit lets the winch pull past the end of its travel. Clear\
+              \ it and set it again."
+            verification: "reported"
+          clear_lower_limit:
+            description: "Forget the lower limit."
+            value: [0x10]
+            advanced: true
+            advanced_reason: "A wrong limit lets the winch pull past the end of its travel. Clear\
+              \ it and set it again."
+            verification: "reported"
+          freespool_on:
+            description: "Release the clutch so the rope can be pulled out by hand."
+            value: [0x40]
+            advanced: true
+            advanced_reason: "A loaded rope runs free when the clutch opens. Take the load off first."
+            verification: "reported"
+      - uuid: "329b01fc-f7f0-11e8-8274-0050c249ffff"
+        name: "All readings"
+        properties: ["read", "notify"]
+        notes: >-
+          The app reads and watches this one. Longer on some winches. Which bytes are valid depends
+          on the capability bits. On a ZEON XP, bytes 2 and 3 are the busbar and bytes 16 and 17 the
+          controller.
+        format:
+          - {offset: 0, length: 2, name: "voltage", type: "int16", endianness: "little", scale: 0.001,
+            unit: "V", device_class: "voltage"}
+          - offset: 2
+            length: 2
+            name: "temperature"
+            type: "int16"
+            endianness: "little"
+            scale: 0.03125
+            value_offset: -273
+            unit: "C"
+            device_class: "temperature"
+          - offset: 4
+            length: 1
+            name: "overtemperature"
+            type: "uint8"
+            mask: 0x03
+            values: {1: "too hot"}
+          - offset: 5
+            length: 1
+            name: "overload"
+            type: "uint8"
+            mask: 0xC0
+            values: {1: "overloaded"}
+          - offset: 6
+            length: 1
+            name: "overvoltage"
+            type: "uint8"
+            mask: 0x0C
+            values: {1: "voltage too high"}
+          - offset: 6
+            length: 1
+            name: "undervoltage"
+            type: "uint8"
+            mask: 0x30
+            values: {1: "voltage too low"}
+          - offset: 7
+            length: 1
+            name: "load_raw"
+            type: "uint8"
+            notes: "Load, 0 to 255. Probably percent of the rated pull, but nothing in the app confirms\
+              \ the unit."
+          - offset: 8
+            length: 1
+            name: "plow_flags"
+            type: "uint8"
+            notes: >-
+              Bit 0 upper limit set, 1 lower limit set, 2 at upper limit, 3 at lower limit, 4 in plow
+              mode, 6 automatic movement on. Bit 7 clear means a plow is possible. ff means no information.
+          - offset: 9
+            length: 1
+            name: "plow_position_raw"
+            type: "int8"
+            notes: >-
+              -1 to -5 are special codes that were not worked out. Other values are a position with
+              no known scale.
+          - {offset: 10, length: 1, name: "auto_timeout", type: "uint8", mask: 0x04, notes: "Probably:\
+              \ automatic movement gave up."}
+      - uuid: "329b0130-f7f0-11e8-8274-0050c249ffff"
+        name: "Clutch"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 1, name: "clutch_flags", type: "uint8", notes: "Bit 1 released by\
+              \ the phone, bit 3 released by hand."}
+          - offset: 1
+            length: 1
+            name: "clutch_faults"
+            type: "uint8"
+            notes: "Bit 0 too much current, bit 1 did not pull in, bit 2 too hot, bit 4 current sensor\
+              \ failed."
+          - offset: 2
+            length: 2
+            name: "clutch_counter_raw"
+            type: "int16"
+            endianness: "little"
+            notes: "Only valid while the phone holds the clutch open. Probably a time left. Unit not\
+              \ known."
+      - uuid: "329b01fa-f7f0-11e8-8274-0050c249ffff"
+        name: "Capabilities"
+        properties: ["read"]
+        notes: >-
+          Two bytes. Byte 0: 04 voltage, 01 temperature, 10 clutch. Byte 1: 40 load, 10 plow, 01 CAN.
+          Each is a two-bit field.
+      - uuid: "329b012e-f7f0-11e8-8274-0050c249ffff"
+        name: "Temperature"
+        properties: ["read", "notify"]
+        notes: "Layout not read. The same value is in All readings."
+      - uuid: "329b0124-f7f0-11e8-8274-0050c249ffff"
+        name: "Voltage"
+        properties: ["read", "notify"]
+        notes: "Layout not read. The same value is in All readings."
+      - uuid: "329b01f9-f7f0-11e8-8274-0050c249ffff"
+        name: "Name"
+        properties: ["read", "write"]
+        notes: "Probably writable, since the app can rename a winch."
+      - uuid: "329b0102-f7f0-11e8-8274-0050c249ffff"
+        name: "Winch part number and firmware"
+        properties: ["read", "write", "notify"]
+        notes: >-
+          Bytes 0-2 part number, little endian. Byte 3 revision, a letter when above 40. Bytes 5-6
+          firmware, little endian. ff in byte 0 means the winch is still being looked up. Byte 7 bits 0
+          and 1 tell whether the winch can be updated. Bytes 8-9 are the update status: see
+          protocol_details.winch_update_status. Writing here starts resets for an update, so do not
+          write it.
+      - {uuid: "329b01bc-f7f0-11e8-8274-0050c249ffff", name: "Clock", properties: ["write"], notes: "ZEON\
+          \ XP only. Time since 1970 in tenths of a second, the low 5 bytes, low byte first."}
+      - {uuid: "329b01c2-f7f0-11e8-8274-0050c249ffff", name: "Lights", properties: ["write"], notes: "Layout\
+          \ not read."}
+      - uuid: "329b01db-f7f0-11e8-8274-0050c249ffff"
+        name: "Debug port"
+        properties: ["write"]
+        notes: "Do not write it. It is listed so that nobody mistakes it for something else."
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device information"
+    characteristics:
+      - {uuid: "00002a24-0000-1000-8000-00805f9b34fb", name: "Model", properties: ["read"]}
+      - {uuid: "00002a26-0000-1000-8000-00805f9b34fb", name: "Receiver firmware", properties: ["read"]}
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["nordic_secure_dfu", "vendor_ble"]
+      transport: "ble"
+      image: {signing: "unknown", source: "bundled_in_app"}
+      enter: {how: "unknown"}
+      recovery: {interrupted: "unknown"}
+      verification: "reported"
+      notes: >-
+        Two paths: Nordic's updater for the receiver, with an image inside the app, and a second one
+        for a chip in the winch. Neither was traced.
+
+entities:
+  - platform: "sensor"
+    name: "Battery Voltage"
+    device_class: "voltage"
+    unit: "V"
+    state_characteristic: "329b01fc-f7f0-11e8-8274-0050c249ffff"
+    state_mapping: {value: "voltage"}
+  - platform: "sensor"
+    name: "Winch Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_characteristic: "329b01fc-f7f0-11e8-8274-0050c249ffff"
+    state_mapping: {value: "temperature"}
+    notes: "AXON and ZEON XP only."
+  - platform: "button"
+    name: "Stop"
+    key: "stop"
+    command_characteristic: "329b0111-f7f0-11e8-8274-0050c249ffff"
+    commands: {press: "stop"}
+    notes: >-
+      Not for a VR EVO, which has its own stop byte. The movement commands are not bound to a control:
+      nobody has checked what stops the winch if the phone drops out.
+
+local_access: {status: "native", internet_block_safe: true, summary: "Bluetooth only. The vendor's\
+    \ server keeps the garage list, not the control."}
+
+protocol_details:
+  winch_update_status:
+    verification: "reported"
+    notes: >-
+      Bytes 8 and 9 of characteristic 0102, high byte first. It reports an update of the winch's own
+      firmware and is not a winch fault. 64768 to 64868 is the transfer in percent (low byte). 64869 and
+      up is the check after it, in percent (low byte minus 100).
+    values: {65535: "not supported", 65534: "target reset asked for", 65278: "boot loader reset asked for", 65023: "boot loader transfer done", 64766: "host reset asked for", 64512: "error", 64513: "not subscribed", 64514: "refused: part number", 64515: "refused: firmware revision", 64516: "refused: chip", 64517: "refused: no image"}
+  temperature_ranges:
+    verification: "reported"
+    notes: >-
+      What the app draws as 0 to 100 %. AXON 0 to 120 °C, ZEON XP busbar -4 to 110 °C, ZEON XP controller
+      20 to 75 °C.
+
+evidence:
+  artifacts:
+    - {type: "android_app", artifact: "com.warn.hub.android 3.8.2", description: "UUIDs, command bytes,\
+        \ status layout and scales."}
+    - {type: "vendor_documentation", artifact: "HUB receiver owner's manual 103969A0", description: "Light\
+        \ colours and reset."}
+  open_questions: ["Does the winch stop when Bluetooth drops, or when the repeated bytes end?"]
+
+helpful_urls:
+  - title: "HUB receiver owner's manual"
+    url: >-
+      https://cdn.shopify.com/s/files/1/0893/1658/9939/files/103969A0_Hub_receiver_Owner_s_Manual.pdf?v=1777058653
+    kind: "manual"
+    description: "Owner's manual of the WARN HUB receiver: light colours, reset, pairing a second\
+      \ one."
+  - title: "HUB quick start, truck winches"
+    url: >-
+      https://cdn.shopify.com/s/files/1/0893/1658/9939/files/103971A0_HUB_Quick_Start_Guide_Truck.pdf?v=1777058710
+    kind: "manual"
+    description: "Quick start for the truck receiver 103945."
+  - {title: "HUB wireless help", url: "https://www.warn.com/pages/hub-wireless-help", kind: "vendor_support",
+    description: "WARN's help page."}
+
+remaining_unknowns:
+  - "Whether the winch stops when Bluetooth drops."
+  - "The unit of the load byte."
+  - "The layout of the light characteristic."

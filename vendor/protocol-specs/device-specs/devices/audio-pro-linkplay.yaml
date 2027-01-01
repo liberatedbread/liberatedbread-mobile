@@ -1,0 +1,400 @@
+# Audio Pro multiroom speakers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static analysis of the maker's legacy Android app.
+#   - Arylic HTTP API description.
+#   - Owner manuals.
+
+device:
+  name: "Audio Pro multiroom speakers"
+  manufacturer: "Audio Pro"
+  manufacturer_status: "active"
+  aliases: ["Addon C3", "Addon C5", "Addon C10", "Link 1", "Drumfire"]
+  testing:
+    status: "untested"
+    notes: "The commands come from the maker's legacy Android app and from public descriptions of LinkPlay modules.\
+      \ Nothing was tried on a speaker by this project."
+  protocol: "wifi"
+  type: "speaker"
+  category: "speaker"
+  notes: "The first Audio Pro Wi-Fi speakers: Addon C3, C5, C5A and C10, Link 1 and Drumfire. They have a LinkPlay\
+    \ module and answer plain HTTP requests on the home network, with no password. Newer LinkPlay products use HTTPS:\
+    \ see wiim-linkplay."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Arylic, another LinkPlay brand, publishes the HTTP commands."
+  identification:
+    mdns_service_type: "_linkplay._tcp.local."
+    default_port: 80
+    default_scheme: "http"
+    notes: "Other LinkPlay brands answer the same way. getStatusEx gives the project name of the model."
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_linkplay._tcp.local."
+          identity_mapping:
+            stable_keys:
+              - source: "hostname"
+                key: "hostname"
+            display:
+              source: "instance_name"
+        notes: "Confirm with getStatusEx."
+        verification: "reported"
+    identity:
+      stable_keys: ["hostname"]
+      display: "instance_name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "No account is needed. Later modules with Bluetooth Low Energy can also take the details that way.\
+      \ See protocol_details.bluetooth_setup."
+    methods:
+      - type: "softap_http"
+        name: "Send Wi-Fi details over the speaker's own network"
+        verified: false
+        basis: "Static analysis of the maker's app, and the owner manuals for the button."
+        description: "No account is needed. Later modules with Bluetooth Low Energy can also take the details\
+          \ that way. See protocol_details.bluetooth_setup."
+        softap:
+          gateway_ip: "10.10.10.254"
+          port: 80
+        steps:
+          - action: "Press the Wi-Fi Connect button on the back."
+            actor: "user"
+          - action: "Join the network of the speaker."
+            actor: "client"
+          - action: "Send join_wifi."
+            actor: "client"
+          - action: "Ask wifi_join_state until it says the speaker is connected."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Press Wi-Fi Connect again and send the new details."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Wi-Fi name and password"]
+      issued_to_client: []
+      notes: "The name and password are written as hex digits. That is not encryption."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "The HTTP commands have no password. Anyone on the network can use them."
+
+commands:
+  get_status:
+    description: "Read the name, firmware, network and ids."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=getStatusEx"
+    verification: "reported"
+  get_player:
+    description: "Read the play state, volume and position. Titles are written as hex digits."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=getPlayerStatus"
+    verification: "reported"
+  play:
+    description: "Play again after a pause."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=setPlayerCmd:resume"
+    verification: "reported"
+  pause:
+    description: "Pause."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=setPlayerCmd:pause"
+    verification: "reported"
+  toggle:
+    description: "Play or pause."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=setPlayerCmd:onepause"
+    verification: "reported"
+  stop:
+    description: "Stop."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=setPlayerCmd:stop"
+    verification: "reported"
+  next_track:
+    description: "Next track."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=setPlayerCmd:next"
+    verification: "reported"
+  previous_track:
+    description: "Previous track."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=setPlayerCmd:prev"
+    verification: "reported"
+  set_volume:
+    description: "Set the volume."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=setPlayerCmd:vol:{level}"
+    parameters:
+      level: {"type": "integer", "min": 0, "max": 100, "unit": "%", "description": "Volume."}
+    verification: "reported"
+  mute:
+    description: "Mute."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=setPlayerCmd:mute:1"
+    verification: "reported"
+  unmute:
+    description: "Unmute."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=setPlayerCmd:mute:0"
+    verification: "reported"
+  play_url:
+    description: "Play a stream."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=setPlayerCmd:play:{url}"
+    parameters:
+      url: {"type": "string", "description": "Address of the stream."}
+    verification: "reported"
+  select_input:
+    description: "Choose the input."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=setPlayerCmd:switchmode:{input}"
+    parameters:
+      input: {"type": "string", "allowed": ["wifi", "line-in", "bluetooth", "optical"], "description": "Models\
+          \ have only some of these."}
+    verification: "reported"
+  play_preset:
+    description: "Play a preset."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=MCUKeyShortClick:{preset}"
+    parameters:
+      preset: {"type": "integer", "min": 1, "max": 6, "description": "The buttons on the speaker. Models have\
+          \ 4 or more."}
+    verification: "reported"
+  get_group:
+    description: "Read which speakers follow this one."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=multiroom:getSlaveList"
+    verification: "reported"
+  leave_group:
+    description: "End the group that this speaker leads."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=multiroom:Ungroup"
+    verification: "reported"
+  remove_from_group:
+    description: "Take one speaker out of the group."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=multiroom:SlaveKickout:{address}"
+    parameters:
+      address: {"type": "string", "description": "Address of the follower, such as 192.168.1.51."}
+    verification: "reported"
+  set_follower_volume:
+    description: "Set the volume of a follower."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=multiroom:SlaveVolume:{address}:{level}"
+    parameters:
+      address: {"type": "string", "description": "Address of the follower."}
+      level: {"type": "integer", "min": 0, "max": 100, "unit": "%", "description": "Volume."}
+    verification: "reported"
+  set_name:
+    description: "Change the name of the speaker."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=setDeviceName:{name}"
+    parameters:
+      name: {"type": "string", "description": "New name. Percent-encode it."}
+    verification: "reported"
+  bluetooth_status:
+    description: "Read the Bluetooth state."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=getbtstatus"
+    verification: "reported"
+  bluetooth_history:
+    description: "List the Bluetooth devices it knows."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=getbthistory"
+    verification: "reported"
+  scan_wifi:
+    description: "List the networks the speaker sees."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=wlanGetApListEx"
+    verification: "reported"
+  wifi_join_state:
+    description: "Ask whether the speaker has joined the network."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=wlanGetConnectState"
+    verification: "reported"
+  join_wifi:
+    description: "Join a network that scan_wifi lists. This is the form the app uses for most networks. Newer firmware wants the password encrypted instead, with wlanConnectApExAES."
+    advanced: true
+    advanced_reason: "Moves the speaker to another network. With a wrong password it drops off the network. Press\
+      \ Wi-Fi Connect on the speaker to set it up again."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=wlanConnectApEx:ssid={ssid_hex}:ch={channel}:auth={auth}:encry={encry}:pwd={password_hex}:chext=1"
+    parameters:
+      ssid_hex: {"type": "string", "description": "Network name, written as hex digits."}
+      channel: {"type": "integer", "min": 1, "max": 196, "description": "Channel from scan_wifi."}
+      auth: {"type": "string", "description": "From scan_wifi, such as WPA2PSK. OPEN for a network with no password."}
+      encry: {"type": "string", "description": "From scan_wifi, such as AES. NONE for a network with no password."}
+      password_hex: {"type": "string", "description": "Password, written as hex digits. Empty for an open network."}
+    verification: "reported"
+  join_hidden_wifi:
+    description: "Join a network that does not show its name."
+    advanced: true
+    advanced_reason: "Moves the speaker to another network. With a wrong name or password it drops off the network."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=wlanConnectHideApEx:{ssid_hex}:{password_hex}"
+    parameters:
+      ssid_hex: {"type": "string", "description": "Network name, written as hex digits."}
+      password_hex: {"type": "string", "description": "Password, written as hex digits."}
+    verification: "reported"
+
+entities:
+  - platform: "number"
+    name: "Volume"
+    min: 0
+    max: 100
+    step: 1
+    commands:
+      set_value: "set_volume"
+    state_command: "get_player"
+    state_mapping:
+      value: "vol"
+  - platform: "button"
+    name: "Play"
+    commands:
+      press: "play"
+  - platform: "button"
+    name: "Pause"
+    commands:
+      press: "pause"
+  - platform: "button"
+    name: "Stop"
+    commands:
+      press: "stop"
+  - platform: "button"
+    name: "Next Track"
+    commands:
+      press: "next_track"
+  - platform: "button"
+    name: "Previous Track"
+    commands:
+      press: "previous_track"
+  - platform: "button"
+    name: "Mute"
+    commands:
+      press: "mute"
+  - platform: "button"
+    name: "Unmute"
+    commands:
+      press: "unmute"
+  - platform: "sensor"
+    name: "Playback State"
+    state_command: "get_player"
+    state_mapping:
+      value: "status"
+
+http_endpoints:
+  - method: "GET"
+    path: "/httpapi.asp?command=getStatusEx"
+    name: "SpeakerStatus"
+    description: "JSON with the name, firmware, project, network and ids."
+  - method: "GET"
+    path: "/httpapi.asp?command=getPlayerStatus"
+    name: "PlayerStatus"
+    description: "JSON with status, vol, mute, curpos, totlen, mode, and Title, Artist and Album as hex digits."
+
+payload_formats:
+  BluetoothSetupMessage:
+    description: "Bluetooth setup of later modules. The example carries an empty text."
+    fields:
+      - {"index": 0, "length": 2, "name": "start", "type": "string", "role": "framing", "description": "The letters\
+          \ PL."}
+      - {"index": 2, "length": 2, "name": "number", "type": "uint16", "endianness": "little", "role": "framing",
+        description: "Message number."}
+      - {"index": 4, "length": 2, "name": "length", "type": "uint16", "endianness": "little", "role": "framing",
+        description: "Bytes of text that follow."}
+      - {"index": 6, "length": 1, "name": "text", "type": "string", "description": "Usually JSON."}
+    example: "50 4c 07 10 00 00"
+
+protocol_details:
+  verification: "reported"
+  bluetooth_setup:
+    verification: "hypothesis"
+    description: "Probably not present on the first speakers. The app supports it for modules with Bluetooth Low\
+      \ Energy."
+    service: "01000100-4c69-6e6b-506c-617947415454"
+    characteristic: "02000100-4c69-6e6b-506c-617943484152"
+    numbers:
+      "1001": "first question after connecting"
+      "1002": "network name and password in one JSON"
+      "1003": "country code"
+      "1007": "probably the list of networks"
+      "100c": "first use flag"
+      "1012": "network name, newer form"
+      "1013": "password, newer form"
+    json_keys: "ssid, password, pass, auth, encry. Newer versions write the password as hex digits."
+  other_commands: "startbtdiscovery:n, getbtdiscoveryresult, connectbta2dpsynk:address, disconnectbta2dpsynk:address,\
+    \ EQOn, EQOff, EQGetList, EQLoad:name, setShutdown:seconds, multiroom:JoinGroup:IP=leader:uuid=leader-id (joins a group), multiroom:LeaveGroup. restoreToDefault erases the settings and is left\
+    \ out."
+  other_names: "The app also looks for _airplay._tcp, _alexa._tcp and _tidalconnect._tcp."
+
+remaining_unknowns:
+  - "Which models answer the equaliser and Bluetooth commands."
+  - "Every word that scan_wifi can give for auth and encry."
+  - "The name of the setup network."
+  - "The text of the Bluetooth setup answers."
+
+helpful_urls:
+  - title: "Arylic HTTP API"
+    url: "https://developer.arylic.com/httpapi/"
+    kind: "protocol_writeup"
+    description: "Command list of another LinkPlay brand."
+  - title: "python-linkplay"
+    url: "https://github.com/Velleman/python-linkplay"
+    kind: "implementation"
+    description: "Python library that Home Assistant uses."
+  - title: "LinkPlayApi"
+    url: "https://github.com/AndersFluur/LinkPlayApi"
+    kind: "protocol_writeup"
+    description: "Notes on the HTTP commands."
+  - title: "audioPro"
+    url: "https://github.com/PEKKA1117/audioPro"
+    kind: "implementation"
+    description: "Client for Audio Pro speakers."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Audio Pro legacy app for Android, com.wifiaudio.AudioPro"
+      sha256: "9639605ff2bd31df7a61695a9bea3b1c2e570914d727d585b6eb1ba386862f2b"
+      description: "HTTP commands, setup request and the Bluetooth setup messages."
+  documentation_review: "The Addon C3, C5, C10, Link 1 and Drumfire manuals describe the Wi-Fi Connect button."

@@ -1,0 +1,299 @@
+# Beyond Power VOLTRA I — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no vendor code reproduced):
+#   - Three independent public client trees: a Home Assistant integration and an
+#     Android controller by dylanmaniatakes, and HJewkes/voltra-node-sdk. Their
+#     notes record PacketLogger captures of the official iOS app.
+#   - The vendor's VOLTRA I specification, Beyond+ app page and firmware pages.
+#   - Local execution of the Home Assistant frame builder reproduced the
+#     official 5 lb test vector and both checksums. No trainer was connected and
+#     no load-changing command was sent.
+
+device:
+  name: "Beyond Power VOLTRA I"
+  manufacturer: "Beyond Power"
+  manufacturer_status: "active"
+  aliases: ["VOLTRA I", "VOLTRA"]
+  testing:
+    status: untested
+    notes: >
+      This project has not connected a VOLTRA. The GATT map, 0x55 frame
+      envelope, both CRCs, the parameter read/write commands and the parameter
+      registry are transcribed from three independent community clients whose
+      notes cite PacketLogger captures of the official app. The two CRC
+      algorithms and the 0x11 target-load write were verified by reproducing the
+      official 5 lb frame in tests/test_beyond_power_voltra_spec.py. Community
+      capture claims stay scoped to their recorded hardware/firmware.
+  companion_apps:
+    - name: "Beyond+"
+      package: "com.beyondpower.ep"
+      role: "primary"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.beyondpower.ep"
+      notes: "Also on iOS. Version 1.1.8 (29) was acquired. The vendor's Android release requires VOLTRA firmware 1.8+."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "fitness"
+  type: "digital-resistance-trainer"
+  notes: >
+    A digital strength trainer: a motor applies cable resistance in pounds. The
+    phone is the central. All control and telemetry ride one vendor GATT service
+    as a 0x55-framed parameter protocol: the app WRITES framed commands to the
+    transport characteristic (A010…) and the device answers and streams on the
+    command characteristic (55CA…). Because every value is carried in a
+    length-tagged parameter TLV guarded by two custom CRCs (a CRC-8 header and a
+    CRC-16 trailer), the frame format, the CRC algorithms and the parameter
+    registry are documented in protocol_details rather than bound as schema
+    commands — the present command/format schema cannot express the custom CRCs.
+    A client builds frames from protocol_details and the test vector.
+
+    A ~5 s app-level handshake is required after connect: an idle or read-only
+    connection is dropped by the device with GATT status 19 after about 5 s, and
+    replaying the recovered bootstrap keeps the session open. Request MTU 517 and
+    reassemble 0x55 frames by their length byte; a long reply uses frame type
+    0x09 whose total length is 0x100 + the length byte.
+  safety_advisory:
+    severity: "warning"
+    summary: "Loading applies motorised cable tension; a wrong target load or a blind load can yank the cable."
+    detail: >
+      The load command (set fitness mode = 5) engages the motor and pulls the
+      cable to the current target weight at once. Set the target weight first,
+      keep a person ready on the handle, start with a small weight, and have a
+      way to cut power. The community Home Assistant client deliberately keeps
+      control locked until it has parsed a valid response frame; do the same.
+    acknowledge_required: true
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No vendor protocol is published. Three independent public clients implement it."
+
+  identification:
+    service_uuids:
+      - "e4dada34-0867-8783-9f70-2ca29216c7e4"
+    local_name_prefix: "VTR-"
+    notes: >
+      The vendor GATT service UUID is unique to VOLTRA and is a strong match on
+      its own (the Home Assistant integration uses exactly it). The factory
+      name prefix VTR- is a weaker secondary signal and is owner-renameable.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids:
+            - "e4dada34-0867-8783-9f70-2ca29216c7e4"
+        verification: "reported"
+        notes: "The HA integration matches this connectable service UUID. The node SDK can also opt in to a VTR- name prefix."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: >
+      No account or pairing on the wire, but a ~5 s app-level handshake/bootstrap
+      must be sent after connect or the device drops the link. The bootstrap is
+      a fixed sequence of reads (device name, firmware, serial, activation,
+      parameter reads); see protocol_details.bootstrap.
+    methods:
+      - type: "ble_direct"
+        name: "Connect, handshake, then read or control"
+        role: "primary"
+        verified: false
+        basis: "Three community clients citing PacketLogger captures."
+        description: "Connect, request MTU 517, subscribe, and run the bootstrap within ~5 s."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Connect and request MTU 517."
+            actor: "client"
+          - action: "Subscribe (notifications) on the command (55CA…), notify (CA94…) and transport (A010…) characteristics."
+            actor: "client"
+          - action: "Within ~5 s, write the bootstrap frames to the transport characteristic (A010…): device-name/hello 0x4F, connect request 0xFF, handshake check 0x27, common state 0x74, firmware 0x77, serial 0x19, activation 0xAB, then parameter reads 0x0F. See protocol_details.bootstrap."
+            actor: "client"
+            expect: "Replies on 55CA…; the device stays connected past ~5 s."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: >
+        No device-side factory reset is established. The trainer holds no client
+        pairing state; its name can be changed (command 0x4E) and a startup image
+        can be loaded (command 0xAD), but a reset-to-defaults procedure is unknown.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Reconnect and re-run the handshake."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["A 20-byte device key seen in the activation (0xAB) reply; do not publish a real one"]
+      issued_to_client: []
+      notes: "The bootstrap includes handshake material overlapping an activation response; treat recovered per-device bytes as device-specific and do not replay them on another trainer."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No BLE bonding; the gate is the app-level handshake, not Bluetooth pairing."
+    notes: >
+      No Just Works / passkey bonding was observed. The ~5 s handshake is an
+      application-layer liveness/connect-request exchange, not a link-layer
+      pairing; without it the device disconnects.
+
+services:
+  - uuid: "e4dada34-0867-8783-9f70-2ca29216c7e4"
+    name: "VOLTRA service"
+    characteristics:
+      - uuid: "a010891d-f50f-44f0-901f-9a2421a9e050"
+        name: "Transport (phone writes framed commands here)"
+        properties: ["read", "write", "notify", "indicate"]
+        role: "command"
+        notes: >
+          The official app writes 0x55-framed commands here (confirmed on ATT
+          handle 0x0035). A safe read returns ASCII 'CmdTxRx2'. Command framing,
+          CRCs and the parameter registry are in protocol_details.
+      - uuid: "55ca1e52-7354-25de-6afc-b7df1e8816ac"
+        name: "Command/response (device answers and streams here)"
+        properties: ["read", "write", "notify", "indicate"]
+        role: "notify"
+        notes: >
+          Responses and async parameter updates (command 0x10) and telemetry
+          (0xAA) arrive here as notifications. A safe read returns ASCII
+          'CmdTxRx'. Subscribe with the CCCD notification value.
+      - uuid: "ca94658c-0525-5046-e78b-5391b65f47ad"
+        name: "Notify"
+        properties: ["notify", "indicate"]
+        role: "notify"
+        notes: "Subscribed by the official app during bootstrap; its distinct role versus 55CA was not separated in the captures."
+      - uuid: "19de84ed-0a69-482c-a8a6-c75cb5bb4389"
+        name: "Just-write"
+        properties: ["write_without_response"]
+        notes: "Present but unused in the captured official traffic."
+
+cloud:
+  required: false
+  notes: >
+    Control and telemetry are phone-direct BLE and need no cloud. Firmware
+    updates are delivered over the air over the trainer's own 2.4 GHz Wi-Fi: the
+    vendor instructs owners to connect VOLTRA to Wi-Fi and choose Settings →
+    General → Firmware Update. There is no confirmed BLE OTA command path, and
+    the OTA transport/package format/signature are unknown.
+
+protocol_details:
+  frame:
+    verification: "reported"
+    note: "The 0x55 envelope, confirmed from captured traffic and two source implementations. Offsets are byte indices into the frame."
+    layout:
+      - "0: magic 0x55"
+      - "1: total frame length (includes magic, length, and the 2 CRC-16 bytes), low byte"
+      - "2: packet type — app writes 0x04, device responses 0x08; extended app writes 0x05 and extended responses 0x09 encode the total length as 0x100 + the length byte"
+      - "3: header CRC-8 (covers bytes 0..2 only)"
+      - "4: sender id (app 0xAA in normal traffic; the opening hello uses 0x01)"
+      - "5: receiver id (the device is 0x10)"
+      - "6-7: 16-bit sequence (little-endian)"
+      - "8-9: protocol/version field, little-endian, usually 0x0020"
+      - "10: command id"
+      - "11..: payload"
+      - "last 2: CRC-16 trailer (little-endian), covers every byte except itself"
+  crc8_header:
+    verification: "confirmed"
+    note: "Over bytes [0x55, length, type] only. Our test checks the 5 lb frame and the bootstrap frames below; the community notes report 17 captured app frames that verify."
+    algorithm: "CRC-8, poly 0x31, init 0xEE, reflect in and out, xor-out 0x00 (CRC-8/MAXIM with a non-standard init)."
+  crc16_trailer:
+    verification: "confirmed"
+    note: "Over the whole frame body except the final two bytes; stored little-endian."
+    algorithm: "CRC-16, poly 0x1021, init 0x496C, reflect in and out, xor-out 0x0000 (a non-standard-init CRC-16/KERMIT; NOT standard KERMIT)."
+  commands:
+    verification: "reported"
+    note: "Command ids on the 0x55 frame. Parameter ids and integer values are little-endian unless stated."
+    param_read: "0x0F; payload = count:u16le, then each paramId:u16le. Replies are 0x0F; async device updates are 0x10 and share the count+param/value layout."
+    param_write: "0x11; payload = 01 00, then paramId:u16le, then the typed value bytes."
+    rename: "0x4E; a fixed 21-byte ASCII/NUL-padded name (app enforces 1-20 visible characters)."
+    startup_image: "0xAD; subtypes 02 header/start, 03 chunk, 04 finalize, 05 apply. A 720x720 JPEG in 464-byte data chunks, extended frame type for full chunks."
+    telemetry: "0xAA; live strength payloads beginning 81 2B map byte 2 = motion phase, byte 3 = set count, bytes 4-5 = big-endian rep count. Other 0xAA families carry isometric/rowing/custom-curve data; do not generalise one layout."
+    info: "0x4F device name, 0x77 firmware strings, 0x19 serial, 0xAB activation (byte0 return code, byte1 activated flag, then a 20-byte device key)."
+  parameters:
+    verification: "reported"
+    note: >
+      Parameter ids written with command 0x11. Units are as labelled; widths
+      from the community parameter registry. Load-changing and limit-moving
+      writes are flagged advanced in the reason text.
+    set_target_load: "0x3E86 BP_BASE_WEIGHT, uint16 lb, 5-200 (newer firmware adds a dynamic cap and an Overdrive ceiling of 250; do not treat a source's UI cap as a device limit). Confirmed by the 5 lb and 10 lb official frames."
+    load_engage: "0x3E89 BP_SET_FITNESS_MODE, uint16 = 5. ADVANCED: engages the motor and pulls the cable to the target weight at once."
+    unload: "0x3E89 BP_SET_FITNESS_MODE, uint16 = 4. Returns to strength-ready (unloaded)."
+    chains_weight: "0x3E87 BP_CHAINS_WEIGHT, uint16 lb. ADVANCED: adds accommodating resistance; capped to remaining headroom to the total ceiling."
+    eccentric_weight: "0x3E88 BP_ECCENTRIC_WEIGHT, SIGNED int16 lb (the registry mislabels it uint16). ADVANCED: biases the lowering phase."
+    workout_state: "0x4FB0 FITNESS_WORKOUT_STATE, one byte: 0 inactive, 1 weight, 2 resistance band, 3 row, 4 damper, 6 custom curve, 7 isokinetic, 8 isometric."
+    damper_level: "0x5103 FITNESS_DAMPER_RATIO_IDX, one-byte index (0, 5, 9 observed)."
+    assist: "0x5106 FITNESS_ASSIST_MODE, 1 on / other off (idle reads back 8)."
+    resistance_experience: "0x52CA RESISTANCE_EXPERIENCE, 0 intense / 1 standard."
+    resistance_band_max_force: "0x5362 RESISTANCE_BAND_MAX_FORCE, uint16 lb (device clamps the minimum to 15 lb)."
+    isokinetic_speed: "0x5350 EP_ISOKINETIC_TARGET_SPEED_MM_S, uint32 mm/s (500 and 1000 observed)."
+    battery: "0x4E2D BMS_RSOC (and legacy 0x1B5D), uint8 percent. Arrives in a 0x10 async update or can be read with 0x0F."
+  bootstrap:
+    verification: "reported"
+    note: >
+      Fixed read/hello sequence sent to the transport characteristic within ~5 s
+      of connect; without it the device disconnects with GATT status 19. The
+      exact confirmed frames (hex) are in the community Home Assistant client's
+      OFFICIAL_BOOTSTRAP_PACKETS; per-device handshake bytes overlap an
+      activation response and must not be replayed on another trainer.
+    frames_hex:
+      - "0x4F hello: 552904c90110000020004f69506164000000000000000000000000000000000084ab1a5f292001ea4f"
+      - "0xFF connect request: 550f0801aad200002000ff00aa0419"
+      - "0x27 handshake check: omitted, because its 16-byte value may belong to one device; see the community client"
+      - "0x74 common state: 550d0433aa10000020007403bc"
+      - "0x77 firmware page 0: 550e0466aa100100200077003889"
+      - "0x77 firmware page 1: 550e0466aa10020020007701cc94"
+      - "0x19 serial: 550e0466aa100300200019002b7e"
+      - "0xAB activation: 550e0466aa1004002000ab01ad7a"
+    pacing: "The community client leaves about 90 ms between frames."
+    sequence: ["0x4F hello", "0xFF connect request", "0x27 handshake check", "0x74 common state", "0x77 firmware", "0x19 serial", "0xAB activation", "0x0F parameter reads"]
+  test_vector:
+    source: "Reproduced locally from the community frame builder; also a unit-test vector in the Android client."
+    meaning: "Set target load (BP_BASE_WEIGHT = 0x3E86) to 5 lb: command 0x11, payload 01 00 86 3E 05 00."
+    frame_hex: "55130403AA1014002000110100863E05005A6A"
+
+remaining_unknowns:
+  - "The exact OTA transport, package format, signature and rollback behaviour (Wi-Fi update path not captured over BLE)."
+  - "Whether bootstrap constants are device-specific or session-specific before replay on another trainer."
+  - "Full semantics of the 0xAA isometric/rowing/custom-curve telemetry families and newer firmware modes (Sled Pull / Mountain / Overdrive)."
+  - "The inverse-chains amount parameter (only the enable flag 0x53B0 was seen)."
+
+evidence:
+  artifacts:
+    - type: "android_app"
+      artifact: "com.beyondpower.ep 1.1.8 (29)"
+      obtained_via: "apkpure"
+      description: "Official Beyond+ app; package identity."
+    - type: "source_code"
+      artifact: "dylanmaniatakes/Beyond-Power-HomeAssistant"
+      url: "https://github.com/dylanmaniatakes/Beyond-Power-HomeAssistant"
+      description: "GATT UUIDs, command ids, parameter registry, framing, CRCs, bootstrap, telemetry; source of the test vector."
+    - type: "source_code"
+      artifact: "dylanmaniatakes/Beyond-Power-Voltra-Android"
+      url: "https://github.com/dylanmaniatakes/Beyond-Power-Voltra-Android"
+      description: "PROTOCOL_NOTES.md with capture provenance, CRC parameters, and the official frame test vectors."
+    - type: "source_code"
+      artifact: "HJewkes/voltra-node-sdk"
+      url: "https://github.com/HJewkes/voltra-node-sdk"
+      description: "Independent implementation and cross-check; service-UUID identity, opt-in name prefix."
+  open_questions:
+    - "A fresh PacketLogger/btsnoop session through bootstrap and parameter reads to confirm both CRCs offline and settle device- vs session-specific handshake bytes."
+
+helpful_urls:
+  - title: "VOLTRA I technical specifications"
+    url: "https://www.beyond-power.com/pages/voltra-i-technical-specifications"
+    kind: "vendor_support"
+    description: "Radio, resistance (5-230 lb), battery, charging and app OS support."
+  - title: "Beyond-Power-HomeAssistant"
+    url: "https://github.com/dylanmaniatakes/Beyond-Power-HomeAssistant"
+    kind: "implementation"
+    description: "Home Assistant integration implementing the VOLTRA BLE protocol documented here."

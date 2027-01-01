@@ -1,0 +1,180 @@
+# DYMO LabelWriter 550 series — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - DYMO's LabelWriter 550 Series Technical Reference Manual, 2021.
+
+device:
+  name: "DYMO LabelWriter 550, 550 Turbo and 5XL"
+  manufacturer: "DYMO (Newell Brands)"
+  manufacturer_status: "active"
+  integration: "identify_only"
+  aliases: ["LabelWriter 550", "LabelWriter 550 Turbo", "LabelWriter 5XL", "LW550T", "LW5XL"]
+  testing:
+    status: untested
+    notes: >
+      Not tried by this project. The commands are from DYMO's own manual. The manual does
+      not give the network port.
+  protocol: "lan"
+  transport: "tcp"
+  type: "label-printer"
+  category: "printer"
+  pictogram: "printer"
+  companion_apps:
+    - {name: "DYMO Connect", package: "com.DYMO.Mobile", role: "primary", platform: "android"}
+  variants:
+    - {model: "LabelWriter 550", notes: "USB only. Print head 672 dots, 84 bytes a line."}
+    - {model: "LabelWriter 550 Turbo", notes: "USB and Ethernet. Print head 672 dots, 84 bytes a line."}
+    - {model: "LabelWriter 5XL", notes: "USB and Ethernet. Print head 1248 dots, 156 bytes a line."}
+  notes: >
+    Thermal label printers at 300 dots per inch. The same commands go over USB and, on the
+    Turbo and the 5XL, over Ethernet. They print only on DYMO rolls with a chip.
+
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - {url: "https://download.dymo.com/dymo/user-guides/LabelWriter/LW550Series/LW%20550%20Technical%20Reference.pdf", title: "LabelWriter 550 Series Technical Reference Manual", covers: "Job layout, commands, status, label chip, USB and network."}
+    notes: "The printer refuses rolls without a DYMO chip."
+
+  identification:
+    dhcp_hostnames: ["dymolw550t*", "dymolw5xl*"]
+    notes: >
+      The manual gives the names DYMOLW550T or DYMOLW5XL, six digits of the hardware
+      address and the letter E. It is called an mDNS name there. That the printer sends the
+      same name to the router is a guess.
+
+  discovery:
+    none: >
+      The printer announces itself by mDNS, but the manual does not give the service type.
+      DYMO's app finds its LabelWriter Wireless under _http._tcp, in names that contain DYMO.
+      The 550 Turbo and the 5XL probably use the same type. _pdl-datastream._tcp is the other
+      one to try. Look for names with DYMO LabelWriter 550 Turbo or DYMO LabelWriter 5XL in
+      them, or look for the DHCP name.
+    identity:
+      stable_keys: ["hostname"]
+      display: "hostname"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Plug in the network cable. The printer takes an address from the router."
+    methods:
+      - type: "wired"
+        name: "Ethernet"
+        role: "primary"
+        verified: false
+        basis: "DYMO's technical reference."
+        description: "550 Turbo and 5XL only."
+        steps:
+          - {action: "Put in a DYMO roll and plug in the power and the network cable.", actor: "user"}
+          - {action: "Look for the printer by mDNS.", actor: "client", expect: "A name that starts with DYMOLW."}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "A command restores the factory settings. No button for it is in the manual."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Plug it into the other network."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "None."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    exclusivity:
+      single_connection: false
+      notes: "One host at a time can print. It asks for the lock first, and the end of the job gives it back."
+    enter_pairing_mode: {required: false}
+    notes: "The manual has no login."
+
+protocol_details:
+  verification: "reported"
+  port:
+    verification: "hypothesis"
+    value: 9100
+    notes: "Probably. DYMO's app sends to this port on the LabelWriter Wireless. The manual does not say."
+  usb: {vendor_id: "0x0922", product_ids: {"LabelWriter 550": "0x0028", "LabelWriter 550 Turbo": "0x0029", "LabelWriter 5XL": "0x002a"}, class: "Standard USB printer"}
+  job:
+    - "1b 73 and a job number (uint32): start"
+    - "Optional settings: length, text or graphics, speed, density"
+    - "For each label: 1b 6e and its number (uint16), then 1b 44 and the picture, then 1b 47 or 1b 45"
+    - "1b 51: end"
+  commands:
+    "1b 73": "Start of a job, then the job number (uint32)"
+    "1b 4c": "Longest label length. The manual does not show the bytes that follow."
+    "1b 68": "Text quality, the default"
+    "1b 69": "Graphics and barcode quality, slower"
+    "1b 54": "Speed: 10 normal, 20 high. The manual prints 1b 74 as the code but names the letter T, which is 54."
+    "1b 6e": "Number of this label (uint16)"
+    "1b 44": "Picture: bits per dot (1), alignment (2 is bottom), number of lines (uint32), dots per line (uint32), data"
+    "1b 47": "Move the next label to the print head. Use it between labels."
+    "1b 45": "Move the label to the tear edge. Use it after the last one."
+    "1b 51": "End of the job"
+    "1b 41": "Ask for the status, then one byte: 00 only reads it, 01 also asks for the lock. The manual leaves the byte out."
+    "1b 43": "Density in percent, 0 to 200. 100 is normal."
+    "1b 65": "Density back to 100"
+    "1b 55": "Read the label chip"
+    "1b 56": "Hardware and firmware version, 34 bytes"
+    "1b 40": "Restart"
+    "1b 2a": "Restore the factory settings. The manual prints 1b 24 but names the character *, which is 2a. Do not send either without being sure."
+    "1b 6f": "Set the label count, one byte"
+  lock:
+    verification: "reported"
+    request: "1b 41 01"
+    notes: "The manual says that a host asks for a lock before it prints, and that the answer is a status record. State 5 means that the lock was not given. The request is from DYMO's app."
+  status_reply:
+    length: 32
+    byte_order: "Low byte first, going by the order in the manual's table."
+    bytes:
+      0: "0 idle, 1 printing, 2 error, 3 cancelled, 4 busy, 5 not locked"
+      1: "Job number (uint32)"
+      5: "Number of the label in print (uint16)"
+      8: "Print head: 0 fine, 1 too hot, 2 unknown"
+      9: "Density in percent"
+      10: "Roll: 0 unknown, 1 cover open, 2 none, 3 wrongly placed, 4 present, 5 empty, 6 almost empty, 7 low, 8 fine, 9 jammed, 10 not a DYMO roll"
+      11: "Product number of the roll, 12 characters"
+      23: "Error number (uint32)"
+      27: "Labels left (uint16)"
+      29: "Low half 1: power supply connected"
+      30: "Print head voltage: 0 unknown, 1 fine, 2 low, 3 very low, 4 too low to print"
+  label_chip:
+    notes: "Answer to 1b 55. The manual says 63 bytes but its table ends at byte 63, which makes 64. Lengths are uint16; the manual says mm."
+    bytes: {0: "b6 ca", 2: "Version, 0", 3: "Length", 4: "CRC", 8: "Product number, 12 characters", 20: "Brand, 0 is DYMO", 21: "Region, ff is all", 22: "Material", 23: "0 continuous, 1 die cut, 2 card", 24: "Label colour", 25: "Print colour", 26: "Marker type", 28: "Marker pitch", 40: "Label length", 42: "Label width", 44: "Printable area, offset across", 46: "Printable area, offset along", 48: "Liner width", 50: "Labels on a full roll", 52: "Length of the roll", 60: "Production date, DDYY", 62: "Production time, HHMM"}
+    materials: {0: "card", 1: "clear", 2: "durable", 3: "paper", 4: "permanent", 5: "plastic", 6: "removable", 7: "time expiring"}
+  other_dymo:
+    "LabelWriter 450": "USB only. DYMO has a separate manual for it."
+    "LabelWriter Wireless and LabelManager Wireless PnP": "On Wi-Fi. The DYMO Connect app has commands for network scan, connect, WPS and certificates, but we have not worked out their bytes."
+    "LetraTag 200B and LabelManager Connect": "Bluetooth LE. The apps ask the printer for its services and name none, so a capture is needed."
+  vectors:
+    read_status: "1b 41 00"
+    lock: "1b 41 01"
+    job_start_1: "1b 73 01 00 00 00"
+    one_black_line: "1b 44 01 02 01 00 00 00 08 00 00 00 ff"
+
+remaining_unknowns:
+  - "The network port and the mDNS service type of these two models."
+  - "The byte order of numbers that the host sends. The worked examples assume low byte first."
+
+helpful_urls:
+  - {title: "LabelWriter 550 Series Technical Reference", url: "https://download.dymo.com/dymo/user-guides/LabelWriter/LW550Series/LW%20550%20Technical%20Reference.pdf", kind: "manual", description: "DYMO's command manual for the LabelWriter 550, 550 Turbo and 5XL."}
+  - {title: "LabelWriter 450 Series Technical Reference", url: "https://download.dymo.com/dymo/technical-data-sheets/LW%20450%20Series%20Technical%20Reference.pdf", kind: "manual", description: "DYMO's command manual for the older LabelWriter 450 series, which has USB only."}
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Printing is local."
+  covers: ["Printing", "Status"]
+
+evidence:
+  documentation_review: "Read from DYMO's manual. The lock byte and the wireless model's port are from DYMO's Android app."
+  open_questions:
+    - "No printer or capture of our own."

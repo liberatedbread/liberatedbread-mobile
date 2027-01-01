@@ -1,0 +1,510 @@
+# WowWee MiP — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: WowWee's published MiP BLE protocol, WowWee's Node.js SDK, and the
+# independent adamgreen/MiP project. No MiP was driven.
+
+device:
+  name: "WowWee MiP"
+  manufacturer: "WowWee"
+  manufacturer_status: "active"
+  aliases: ["MiP", "WowWee 0821", "WowWee 0825"]
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    source_code: "https://github.com/WowWeeLabs/MiP-Node.js-SDK"
+    license: "MIT"
+    upstream_docs:
+      - title: "MiP BLE protocol"
+        url: "https://github.com/WowWeeLabs/MiP-BLE-Protocol"
+        covers: "Services, scan data, every command and every reply."
+    notes: "WowWee published the protocol. Its document and its SDK disagree in four places. An independent client made for real robots sides with the document in three of them."
+  testing:
+    status: untested
+    notes: "From WowWee's own document and SDK. An independent project confirms the link and the reply format. No MiP was used here."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "robot"
+  type: "balancing-robot"
+  safety_advisory:
+    severity: "caution"
+    summary: "Moving robot. It does not see edges or obstacles when an app drives it."
+    detail: "Use it on a clear floor, away from stairs, pets and small children. Send stop before leaving a driving screen."
+    acknowledge_required: false
+  notes: >
+    Covers the original MiP, product ID 5. MiPosaur, MiP Arcade, Coder MiP and
+    other WowWee robots are not covered.
+
+    Commands are raw bytes: one command number, then its values. There is no
+    checksum. Replies are different. They are text: two hex digits for each
+    byte, starting with the command number.
+  identification:
+    manufacturer_data:
+      company_id: 1280
+      company_id_hex: "0x0500"
+      description: >
+        WowWee puts its product ID in the first two bytes: 00 05. Read the
+        standard way, low byte first, that is company 0x0500, which is not
+        WowWee's own number. The maker's example goes on with 01 00. Weak on
+        its own, so confirm the services after connecting.
+    notes: >
+      MiP also advertises services fff0 and ffb0. WowWee says to ignore them,
+      and many other products use fff0. Services ffe0 and ffe5 show only after
+      connecting. The Bluetooth name is not recorded in our sources.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 1280
+        verification: "reported"
+        notes: "The bytes on air start 00 05. Low confidence alone. After connecting, look for both ffe5/ffe9 and ffe0/ffe4."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No account and no pairing. The steps follow WowWee's document."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Switch MiP on, connect, turn on notifications, ask for status."
+        ble: {pairing_required: false}
+        steps:
+          - action: "Switch MiP on with the switch on its back and stand it up."
+            actor: "user"
+          - action: "Connect and subscribe to 0000ffe4-0000-1000-8000-00805f9b34fb."
+            actor: "client"
+          - action: "Write 79 to 0000ffe9-0000-1000-8000-00805f9b34fb."
+            actor: "client"
+            expect: "Six text characters starting with 79."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known for the robot. The SDK can reset only the Bluetooth module, through ff94."
+      description: "No factory reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "None."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: false
+      recovery: "Close other MiP apps, then switch MiP off and on."
+    enter_pairing_mode: {required: false, notes: "No pairing mode. MiP must be on."}
+    notes: "WowWee's document and SDK connect with no pairing step."
+
+initialization:
+  - characteristic: "0000ffe4-0000-1000-8000-00805f9b34fb"
+    subscribe: true
+    when: "connect"
+
+services:
+  - uuid: "0000ffe5-0000-1000-8000-00805f9b34fb"
+    name: "Commands"
+    characteristics:
+      - uuid: "0000ffe9-0000-1000-8000-00805f9b34fb"
+        name: "Command"
+        properties: ["write"]
+        commands:
+          stop:
+            description: "Stop moving."
+            verification: "reported"
+            value: [0x77]
+          continuous_drive:
+            description: "Drive and turn. Send about every 50 ms while moving."
+            verification: "reported"
+            template: [0x78, "{drive}", "{turn}"]
+            parameters:
+              drive: {type: "uint8", min: 0, max: 255, description: "0 none. 1-32 forward slow to fast. 33-64 back. 129-160 fast forward. 161-192 fast back."}
+              turn: {type: "uint8", min: 0, max: 255, description: "0 none. 65-96 right. 97-128 left. 193-224 fast right. 225-255 fast left."}
+            advanced: true
+            advanced_reason: "MiP moves. Put it on the floor with clear space, away from stairs and pets, and have stop ready. It does not look for edges or obstacles."
+          drive_forward:
+            description: "Drive forward for a set time."
+            verification: "reported"
+            template: [0x71, "{speed}", "{duration}"]
+            parameters:
+              speed: {type: "uint8", min: 0, max: 30, description: "Raw speed."}
+              duration: {type: "uint8", min: 0, max: 255, notes: "Multiply by 7 for milliseconds.", description: "Steps of 7 ms."}
+            advanced: true
+            advanced_reason: "MiP moves. Put it on the floor with clear space, away from stairs and pets, and have stop ready. It does not look for edges or obstacles."
+          drive_backward:
+            description: "Drive back for a set time."
+            verification: "reported"
+            template: [0x72, "{speed}", "{duration}"]
+            parameters:
+              speed: {type: "uint8", min: 0, max: 30, description: "Raw speed."}
+              duration: {type: "uint8", min: 0, max: 255, notes: "Multiply by 7 for milliseconds.", description: "Steps of 7 ms."}
+            advanced: true
+            advanced_reason: "MiP moves. Put it on the floor with clear space, away from stairs and pets, and have stop ready. It does not look for edges or obstacles."
+          turn_left:
+            description: "Turn left by an angle."
+            verification: "reported"
+            notes: "The maker's document and the independent MiP-Capi client use 5 degree steps. Only the maker's JavaScript SDK divides by 4."
+            template: [0x73, "{angle}", "{speed}"]
+            parameters:
+              angle: {type: "uint8", min: 0, max: 255, description: "Steps of 5 degrees."}
+              speed: {type: "uint8", min: 0, max: 24, description: "Raw speed."}
+            advanced: true
+            advanced_reason: "MiP moves. Put it on the floor with clear space, away from stairs and pets, and have stop ready. It does not look for edges or obstacles."
+          turn_right:
+            description: "Turn right by an angle."
+            verification: "reported"
+            notes: "The maker's document and the independent MiP-Capi client use 5 degree steps. Only the maker's JavaScript SDK divides by 4."
+            template: [0x74, "{angle}", "{speed}"]
+            parameters:
+              angle: {type: "uint8", min: 0, max: 255, description: "Steps of 5 degrees."}
+              speed: {type: "uint8", min: 0, max: 24, description: "Raw speed."}
+            advanced: true
+            advanced_reason: "MiP moves. Put it on the floor with clear space, away from stairs and pets, and have stop ready. It does not look for edges or obstacles."
+          drive_distance:
+            description: "Drive a distance, then turn."
+            verification: "reported"
+            notes: "The maker's document and the independent MiP-Capi client agree on the turn direction. Only the maker's JavaScript SDK has it the other way."
+            template: [0x70, "{direction}", "{distance}", "{turn_direction}", "{angle}"]
+            parameters:
+              direction: {type: "uint8", min: 0, max: 1, labels: ["Forward", "Back"], description: "0 forward, 1 back."}
+              distance: {type: "uint8", min: 0, max: 255, description: "Distance in cm."}
+              turn_direction: {type: "uint8", min: 0, max: 1, labels: ["Left", "Right"], description: "0 left (anticlockwise), 1 right (clockwise)."}
+              angle: {type: "uint16", min: 0, max: 360, endianness: "big", description: "Degrees."}
+            advanced: true
+            advanced_reason: "MiP moves. Put it on the floor with clear space, away from stairs and pets, and have stop ready. It does not look for edges or obstacles."
+          get_up:
+            description: "Try to stand up."
+            verification: "reported"
+            template: [0x23, "{from}"]
+            parameters:
+              from: {type: "uint8", min: 0, max: 2, labels: ["Front", "Back", "Either"], description: "0 from the front, 1 from the back, 2 either."}
+            advanced: true
+            advanced_reason: "MiP moves. Put it on the floor with clear space, away from stairs and pets, and have stop ready. It does not look for edges or obstacles."
+          fall_over:
+            description: "Fall over on purpose."
+            verification: "reported"
+            template: [0x08, "{side}"]
+            parameters:
+              side: {type: "uint8", min: 0, max: 1, labels: ["Back", "Face down"], description: "0 on its back, 1 face down."}
+            advanced: true
+            advanced_reason: "MiP drops to the floor."
+          set_mode:
+            description: "Choose a game mode."
+            verification: "reported"
+            template: [0x76, "{mode}"]
+            parameters:
+              mode: {type: "uint8", min: 1, max: 8, labels: ["App", "Cage", "Tracking", "Dance", "Default", "Stack", "Trick", "Roam"], description: "Game mode."}
+            advanced: true
+            advanced_reason: "MiP moves. Put it on the floor with clear space, away from stairs and pets, and have stop ready. It does not look for edges or obstacles. Several modes make it drive by itself."
+          get_mode:
+            description: "Ask for the game mode. The reply repeats 82."
+            verification: "reported"
+            value: [0x82]
+          get_status:
+            description: "Ask for battery and position."
+            verification: "reported"
+            value: [0x79]
+          get_weight:
+            description: "Ask how far MiP leans from its load."
+            verification: "reported"
+            value: [0x81]
+          get_chest_led:
+            description: "Ask for the chest colour."
+            verification: "reported"
+            value: [0x83]
+          set_chest_color:
+            description: "Set the chest colour."
+            verification: "reported"
+            template: [0x84, "{red}", "{green}", "{blue}"]
+            parameters:
+              red: {type: "uint8", min: 0, max: 255, description: "Red."}
+              green: {type: "uint8", min: 0, max: 255, description: "Green."}
+              blue: {type: "uint8", min: 0, max: 255, description: "Blue."}
+            notes: "The SDK can add a fourth byte, a fade time in steps of 10 ms."
+          chest_led_off:
+            description: "Turn the chest light off."
+            verification: "reported"
+            value: [0x84, 0x00, 0x00, 0x00]
+          flash_chest_color:
+            description: "Flash the chest light."
+            verification: "reported"
+            template: [0x89, "{red}", "{green}", "{blue}", "{time_on}", "{time_off}"]
+            parameters:
+              red: {type: "uint8", min: 0, max: 255, description: "Red."}
+              green: {type: "uint8", min: 0, max: 255, description: "Green."}
+              blue: {type: "uint8", min: 0, max: 255, description: "Blue."}
+              time_on: {type: "uint8", min: 0, max: 255, description: "Steps of 20 ms."}
+              time_off: {type: "uint8", min: 0, max: 255, description: "Steps of 20 ms."}
+          set_head_leds:
+            description: "Set the four eye lights."
+            verification: "reported"
+            notes: "The maker's document and the independent MiP-Capi client use 8a to set and 8b to read. Only the maker's JavaScript SDK has them the other way. Light 1 is the leftmost."
+            template: [0x8a, "{led_1}", "{led_2}", "{led_3}", "{led_4}"]
+            parameters:
+              led_1: {type: "uint8", min: 0, max: 3, labels: ["Off", "On", "Slow blink", "Fast blink"], description: "Light 1."}
+              led_2: {type: "uint8", min: 0, max: 3, labels: ["Off", "On", "Slow blink", "Fast blink"], description: "Light 2."}
+              led_3: {type: "uint8", min: 0, max: 3, labels: ["Off", "On", "Slow blink", "Fast blink"], description: "Light 3."}
+              led_4: {type: "uint8", min: 0, max: 3, labels: ["Off", "On", "Slow blink", "Fast blink"], description: "Light 4."}
+          get_head_leds:
+            description: "Ask for the eye lights."
+            verification: "reported"
+            value: [0x8b]
+          play_sound:
+            description: "Play a built-in sound."
+            verification: "reported"
+            template: [0x06, "{sound}", "{delay}"]
+            parameters:
+              sound: {type: "uint8", min: 1, max: 106, description: "Sound number. 105 stops playing."}
+              delay: {type: "uint8", min: 0, max: 255, description: "Steps of 30 ms before it starts."}
+            notes: "The document allows more sounds and delays in one command, and a repeat count in the last byte. Volume for this sound uses f7 to fe."
+          set_volume:
+            description: "Set the volume. Kept after power off."
+            verification: "reported"
+            template: [0x15, "{volume}"]
+            parameters:
+              volume: {type: "uint8", min: 0, max: 7, description: "0 is off, 7 is loudest."}
+          get_volume:
+            description: "Ask for the volume."
+            verification: "reported"
+            value: [0x16]
+          get_odometer:
+            description: "Ask for the total distance."
+            verification: "reported"
+            value: [0x85]
+          reset_odometer:
+            description: "Set the total distance to zero."
+            verification: "reported"
+            value: [0x86]
+            advanced: true
+            advanced_reason: "The lifetime distance cannot be brought back."
+          set_gesture_radar_mode:
+            description: "Choose what the front sensor does."
+            verification: "reported"
+            template: [0x0c, "{mode}"]
+            parameters:
+              mode: {type: "uint8", min: 0, max: 4, allowed: [0, 2, 4], labels: ["Off", "Gesture", "Radar"], description: "0 off, 2 gesture, 4 radar."}
+          get_gesture_radar_mode:
+            description: "Ask what the front sensor does."
+            verification: "reported"
+            value: [0x0d]
+          set_mip_detection:
+            description: "Look for other MiPs by infrared. Turns gesture and radar off."
+            verification: "reported"
+            template: [0x0e, "{id}", "{ir_power}"]
+            parameters:
+              id: {type: "uint8", min: 0, max: 255, description: "0 is off. 1-255 is this MiP's number."}
+              ir_power: {type: "uint8", min: 1, max: 120, description: "Infrared power, about 1 cm to 300 cm."}
+            notes: "The distance for each power value is not checked."
+          get_mip_detection:
+            description: "Ask for the MiP detection setting."
+            verification: "reported"
+            value: [0x0f]
+          set_ir_remote:
+            description: "Allow or block the infrared remote."
+            verification: "reported"
+            template: [0x10, "{enabled}"]
+            parameters:
+              enabled: {type: "uint8", min: 0, max: 1, description: "1 on, 0 off."}
+          get_ir_remote:
+            description: "Ask if the infrared remote is allowed."
+            verification: "reported"
+            value: [0x11]
+          send_ir:
+            description: "Send an infrared code."
+            verification: "reported"
+            template: [0x8c, "{code}", "{bits}", "{power}"]
+            parameters:
+              code: {type: "bytes", min_length: 4, max_length: 4, description: "Infrared data, highest byte first."}
+              bits: {type: "uint8", min: 1, max: 32, description: "Number of data bits."}
+              power: {type: "uint8", min: 1, max: 120, description: "Infrared power."}
+          set_clap:
+            description: "Turn clap detection on or off. It is off after an app connects."
+            verification: "reported"
+            template: [0x1e, "{enabled}"]
+            parameters:
+              enabled: {type: "uint8", min: 0, max: 1, description: "1 on, 0 off."}
+          get_clap:
+            description: "Ask for the clap setting."
+            verification: "reported"
+            value: [0x1f]
+          set_clap_delay:
+            description: "Set the time allowed between claps."
+            verification: "reported"
+            template: [0x20, "{delay}"]
+            parameters:
+              delay: {type: "uint16", min: 0, max: 65535, endianness: "big", description: "Time between two claps. The unit is not stated."}
+          get_software_version:
+            description: "Ask for the robot firmware date."
+            verification: "reported"
+            value: [0x14]
+          get_hardware_info:
+            description: "Ask for the voice chip and hardware version."
+            verification: "reported"
+            value: [0x19]
+          read_user_data:
+            description: "Read one stored byte."
+            verification: "reported"
+            template: [0x13, "{address}"]
+            parameters:
+              address: {type: "uint8", min: 32, max: 47, description: "Storage address."}
+          write_user_data:
+            description: "Store one byte."
+            verification: "reported"
+            template: [0x12, "{address}", "{data}"]
+            parameters:
+              address: {type: "uint8", min: 32, max: 47, description: "Storage address."}
+              data: {type: "uint8", min: 0, max: 255, description: "Byte to store."}
+            advanced: true
+            advanced_reason: "Overwrites stored data that an app may use."
+          leave_app_mode:
+            description: "Leave app mode and go back to the mode before it."
+            verification: "reported"
+            value: [0xfe]
+            advanced: true
+            advanced_reason: "MiP moves. Put it on the floor with clear space, away from stairs and pets, and have stop ready. It does not look for edges or obstacles. The earlier mode may make it drive."
+          sleep:
+            description: "Sleep and turn Bluetooth off."
+            verification: "reported"
+            value: [0xfa]
+            advanced: true
+            advanced_reason: "The link drops. You have to switch MiP off and on by hand."
+          disconnect:
+            description: "Make MiP drop the Bluetooth link."
+            verification: "reported"
+            value: [0xfc]
+          check_boot_mode:
+            description: "Probably asks which boot mode is running. Only the SDK has it, where it is used as a ping."
+            verification: "hypothesis"
+            value: [0xff]
+          reboot:
+            description: "Probably restarts or powers off MiP. Only the SDK has it, and it gives this number two names."
+            verification: "hypothesis"
+            value: [0xfb]
+            advanced: true
+            advanced_reason: "MiP may fall over and the link drops."
+  - uuid: "0000ffe0-0000-1000-8000-00805f9b34fb"
+    name: "Replies"
+    characteristics:
+      - uuid: "0000ffe4-0000-1000-8000-00805f9b34fb"
+        name: "Reply"
+        properties: ["notify"]
+        notes: "ASCII hex text, not raw bytes. See payload_formats.Reply."
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery level"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 1, name: "battery", type: "uint8", unit: "%", device_class: "battery"}
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device information"
+    characteristics:
+      - uuid: "00002a26-0000-1000-8000-00805f9b34fb"
+        name: "Bluetooth module firmware"
+        properties: ["read"]
+        notes: "Text. This is not the robot's firmware; use get_software_version for that."
+  - uuid: "0000ffa0-0000-1000-8000-00805f9b34fb"
+    name: "Signal strength"
+    notes: "From the SDK's service list."
+    characteristics:
+      - {uuid: "0000ffa1-0000-1000-8000-00805f9b34fb", name: "Signal strength", properties: ["read"], notes: "Format not checked."}
+      - {uuid: "0000ffa2-0000-1000-8000-00805f9b34fb", name: "Report interval", properties: [], notes: "Format not checked."}
+  - uuid: "0000ff10-0000-1000-8000-00805f9b34fb"
+    name: "Activation"
+    characteristics:
+      - {uuid: "0000ff1b-0000-1000-8000-00805f9b34fb", name: "Activation flags", properties: [], notes: "0 factory state, 1 activated, 2, 4 and 8 used by the app for its own records. Play does not need it."}
+  - uuid: "0000ff90-0000-1000-8000-00805f9b34fb"
+    name: "Bluetooth module settings"
+    notes: "Name, baud rate and other module settings at ff91 to ff9c. ff94 can restart the module or set it back to factory values. Wrong values can cut off Bluetooth, so none is offered here."
+  - uuid: "0000ff30-0000-1000-8000-00805f9b34fb"
+    name: "Restart into another mode"
+    notes: "ff31 restarts the robot: 1 normal, 2 bootloader. Not offered as a command, because the bootloader stops MiP working."
+  - uuid: "0000ff00-0000-1000-8000-00805f9b34fb"
+    name: "Firmware update"
+    notes: "Bootloader service, characteristics ff01 to ff0a. Do not write to it. No firmware image is known."
+
+entities:
+  - platform: "button"
+    name: "Stop"
+    key: "stop"
+    command_characteristic: "0000ffe9-0000-1000-8000-00805f9b34fb"
+    commands: {press: "stop"}
+  - platform: "light"
+    name: "Chest Light"
+    features: ["color"]
+    command_characteristic: "0000ffe9-0000-1000-8000-00805f9b34fb"
+    commands: {set_color: "set_chest_color", turn_off: "chest_led_off"}
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+  - platform: "number"
+    name: "Volume"
+    command_characteristic: "0000ffe9-0000-1000-8000-00805f9b34fb"
+    commands: {set_value: "set_volume"}
+
+payload_formats:
+  Reply:
+    description: "Turn each pair of text characters into one byte. Byte 0 is the command number."
+    fields:
+      - {name: "status (79)", description: "Battery code 4d to 7c, which WowWee gives as 4.0 to 6.4 V. Then position: 0 on its back, 1 face down, 2 upright, 3 picked up, 4 handstand, 5 face down on a tray, 6 on its back with the kickstand."}
+      - {name: "software version (14)", description: "Year minus 2000, month, day, revision."}
+      - {name: "hardware (19)", description: "Voice chip version, hardware version."}
+      - {name: "mode (82)", description: "Mode number, as in set_mode."}
+      - {name: "weight (81)", description: "Lean in degrees. d3 to ff lean to the front, 00 to 2d to the back. Read it as a signed byte, -45 to 45."}
+      - {name: "chest colour (83)", description: "Red, green, blue. If flashing: time on and time off, steps of 20 ms. If not: one fade time, steps of 10 ms."}
+      - {name: "eye lights (8b)", description: "Four bytes, one for each light, as in set_head_leds."}
+      - {name: "odometer (85)", description: "uint32, big-endian. Divide by 48.5 for cm. Kept after power off."}
+      - {name: "volume (16)", description: "0 to 7."}
+      - {name: "gesture (0a)", description: "0a left, 0b right, 0c sweep left, 0d sweep right, 0e hold, 0f forward, 10 back."}
+      - {name: "radar (0c)", description: "1 nothing, 2 object at 10 to 30 cm, 3 object nearer than 10 cm."}
+      - {name: "MiP found (04)", description: "Number of the other MiP. 0 if it has none."}
+      - {name: "shake (1a)", description: "No data."}
+      - {name: "claps (1d)", description: "Number of claps."}
+      - {name: "clap setting (1f)", description: "On or off, then the delay as uint16, big-endian."}
+      - {name: "infrared received (03)", description: "Kind (2, 3 or 4), then the code."}
+    parse_rules:
+      - "Drop a message with an odd number of characters or a character that is not a hex digit."
+      - "Status also comes by itself about every 30 seconds and when MiP is moved."
+      - "WowWee gives only the two end points of the battery code. MiP-Capi draws a straight line between them: volts = 4.0 + (code - 77) x 2.4 / 47."
+    example: "796A06"
+
+protocol_details:
+  examples:
+    status: {text: "796A06", meaning: "battery code 6a, on its back with the kickstand"}
+    software: {text: "140E031602", meaning: "2014-03-22, revision 2"}
+    hardware: {text: "190203", meaning: "voice chip 2, hardware 3"}
+  batteries: "4 x AAA"
+
+evidence:
+  vendor: "WowWee's protocol document and Node.js SDK."
+  independent: "adamgreen/MiP confirms the raw commands, the text replies and the regular status message."
+  disagreements: "The document and the SDK differ on the turn direction of 70, the angle step of 73 and 74, and which of 8a and 8b sets the eye lights. The SDK also adds a fade byte to 84. The document is used here, and MiP-Capi agrees with it on the first three."
+  open_questions: "What name does MiP advertise?"
+  artifacts:
+    - {type: "vendor_documentation", artifact: "WowWeeLabs/MiP-BLE-Protocol at 6123d0250f9b0bb6513d31eb6fbdc8213b5268a4", url: "https://github.com/WowWeeLabs/MiP-BLE-Protocol", description: "Protocol document."}
+    - {type: "public_implementation", artifact: "WowWeeLabs/MiP-Node.js-SDK at fc9cf56930fb072dc64300994f92c15984e92528", url: "https://github.com/WowWeeLabs/MiP-Node.js-SDK", description: "WowWee's SDK."}
+    - {type: "public_implementation", artifact: "adamgreen/MiP-Capi, master branch", url: "https://github.com/adamgreen/MiP-Capi", description: "Independent C client that talks to a real MiP."}
+
+remaining_unknowns:
+  - "The Bluetooth name."
+  - "The unit of the clap delay."
+  - "Formats of the signal strength and module setting services."
+
+helpful_urls:
+  - {title: "MiP BLE protocol", url: "https://github.com/WowWeeLabs/MiP-BLE-Protocol", kind: "protocol_writeup", description: "WowWee's own document."}
+  - {title: "MiP Node.js SDK", url: "https://github.com/WowWeeLabs/MiP-Node.js-SDK", kind: "implementation", description: "WowWee's own SDK."}
+  - {title: "adamgreen/MiP", url: "https://github.com/adamgreen/MiP", kind: "implementation", description: "Independent notes and clients."}
+  - {title: "MiP user manual", url: "https://www.theoldrobots.com/images7b/MiP_User_Manual.pdf", kind: "manual", description: "Original MiP manual: switch, batteries and modes."}
+  - {title: "WowWee MiP", url: "https://wowwee.com/mip/", kind: "vendor_support", description: "Product page."}

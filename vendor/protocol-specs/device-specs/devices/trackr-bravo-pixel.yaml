@@ -1,0 +1,269 @@
+# TrackR bravo and TrackR pixel item finders — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static reading of the last TrackR Android app (4.1.0).
+#   - Two community clients: kennethchoe/trackr-finder and
+#     danielweidman/TrackR-Web-Bluetooth-API.
+#   - The FCC user guides for SQW-86A and SQW-U15-C0252.
+# Nothing here was run on a tag by this project.
+
+device:
+  name: "TrackR bravo / TrackR pixel"
+  aliases: ["TrackR", "TrackR bravo", "TrackR pixel", "tkr"]
+  manufacturer: "TrackR, Inc. (later Adero)"
+  manufacturer_status: "shutdown"
+  companion_apps:
+    - name: "TrackR"
+      package: "com.phonehalo.itemtracker"
+      role: "historical"
+      platform: "android"
+      notes: "Support ended on 2021-08-15. Do not count on the account service."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The tag uses standard Bluetooth alert and battery services, so it works without the vendor."
+  testing:
+    status: untested
+    notes: >
+      Read from the vendor app and from two community clients. The ring command is reported
+      working by the community on a pixel. This project has not run any of it on a tag.
+  protocol: "ble"
+  category: "tracker"
+  notes: >
+    Coin-shaped Bluetooth finders. A phone can ring the tag, read its battery and be told when
+    the link drops. No account is needed for that.
+
+    The button on the tag rings the phone. The tag does this by writing to an Immediate Alert
+    service that the phone itself hosts, so a client must run a small GATT server to hear it.
+    See client_hosted_services.
+
+    The crowd-finding service is gone.
+  identification:
+    local_names: ["tkr"]
+    service_uuids:
+      - "00000f3e-0000-1000-8000-00805f9b34fb"
+    notes: >
+      The vendor app accepts any one of three signs: the exact name tkr, service 1802, or
+      service 0f3e. Service 1802 is used by many other finders, so it is left out of the match list.
+      The name tkr is short. Confirm the services after connecting.
+      The name drk marks development tags. The short 0f3e value is not a registered TrackR
+      number. Data carried under it probably starts with the tag's own id.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            value: "tkr"
+        verification: "reported"
+        notes: "From the vendor app's scan rules."
+    identity:
+      stable_keys: ["mac"]
+      display: "name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Connect and write. The vendor's own set-up only linked the tag to an account."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect over Bluetooth LE and use the standard services."
+        steps:
+          - action: "Press the button on the tag to wake it."
+            actor: "user"
+            expect: "The pixel beeps and its blue light blinks."
+          - action: "Scan for the name tkr and connect."
+            actor: "client"
+          - action: "Wait half a second, then discover services. The vendor app waits 1.6 seconds when the tag is bonded."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset button sequence was found. The app has an unpair write, listed under the Alert Level characteristic."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Changing the coin cell should not matter. Not checked."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "just_works"
+    bonding: "optional"
+    enter_pairing_mode:
+      required: false
+    notes: >
+      Two sources disagree. The pixel guide tells the user to accept a pairing prompt. A
+      community client says ringing works with no pairing. Try without first. Both can be true: the vendor app
+      bonds only for the Link Loss setting.
+
+services:
+  - uuid: "00001802-0000-1000-8000-00805f9b34fb"
+    name: "Immediate Alert"
+    notes: "Rings the tag. The vendor app requires this service."
+    characteristics:
+      - uuid: "00002a06-0000-1000-8000-00805f9b34fb"
+        name: "Alert Level"
+        properties: ["write_without_response"]
+        verification: "reported"
+        notes: "2a06 also appears under service 1803. Pick it by service."
+        commands:
+          ring_start:
+            description: "Ring the tag. This is the value the vendor app writes."
+            verification: "reported"
+            value: [0x02]
+          ring_start_mild:
+            description: "Ring the tag with level 1. A community client reports this working on a pixel."
+            verification: "reported"
+            value: [0x01]
+          ring_stop:
+            description: "Stop ringing."
+            verification: "reported"
+            value: [0x00]
+          reset_and_disconnect:
+            description: >
+              Probably makes the tag forget this phone. The vendor app writes 3 and drops the
+              link two seconds later when the user removes a tag. What the tag does is not known.
+            verification: "hypothesis"
+            advanced: true
+            advanced_reason: "May clear the tag's pairing. The effect is not known."
+            value: [0x03]
+  - uuid: "00001803-0000-1000-8000-00805f9b34fb"
+    name: "Link Loss"
+    notes: "Sets whether the tag sounds when the phone goes out of range."
+    characteristics:
+      - uuid: "00002a06-0000-1000-8000-00805f9b34fb"
+        name: "Link Loss Alert Level"
+        properties: ["read", "write_without_response"]
+        verification: "reported"
+        notes: "The vendor app reads this value first to make the phone bond, and only then writes it."
+        commands:
+          separation_alert_on:
+            description: "Sound the tag when the link drops."
+            verification: "reported"
+            value: [0x01]
+          separation_alert_off:
+            description: "Stay quiet when the link drops."
+            verification: "reported"
+            value: [0x00]
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery Service"
+    notes: "Optional. The vendor app works without it."
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery Level"
+        properties: ["read", "notify"]
+        verification: "reported"
+        notes: "The vendor app averages about ten seconds of readings."
+        format:
+          - offset: 0
+            length: 1
+            name: "battery_level"
+            type: "uint8"
+            unit: "%"
+            device_class: "battery"
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information"
+    characteristics:
+      - uuid: "00002a26-0000-1000-8000-00805f9b34fb"
+        name: "Firmware Revision"
+        properties: ["read"]
+        verification: "reported"
+        notes: "Text. The vendor app refuses a tag that lacks it."
+  - uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "UART-style service (probably another model)"
+    notes: >
+      Probably not on the bravo or pixel. The app uses it for a related product, to switch a
+      paid feature on and to read its state. This is a common generic UUID. Never use it to
+      recognise a TrackR.
+    characteristics:
+      - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Write"
+        properties: ["write"]
+        verification: "hypothesis"
+      - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Status"
+        properties: ["read"]
+        verification: "hypothesis"
+
+client_hosted_services:
+  - uuid: "00001802-0000-1000-8000-00805f9b34fb"
+    name: "Immediate Alert on the phone"
+    requirement: "optional"
+    link: "client_connects"
+    advertised: false
+    verification: "reported"
+    characteristics:
+      - uuid: "00002a06-0000-1000-8000-00805f9b34fb"
+        name: "Alert Level"
+        properties: ["write_without_response"]
+
+entities:
+  - platform: "switch"
+    name: "Ring"
+    state_characteristic: "00002a06-0000-1000-8000-00805f9b34fb"
+    commands:
+      turn_on: "ring_start"
+      turn_off: "ring_stop"
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "battery_level"
+
+protocol_details:
+  button_to_phone:
+    verification: "reported"
+    description: >
+      Pressing the tag's button makes the tag write to the phone's own Alert Level. The app
+      treats any value but 0 as start and 0 as stop. Which value a tag really sends was not
+      seen. The app rings for at least 5 and at most 10 seconds.
+  batteries:
+    pixel: "CR2016, from the FCC guide."
+    bravo: "Probably CR1616. Not checked against a manual."
+
+evidence:
+  community: "kennethchoe/trackr-finder and danielweidman/TrackR-Web-Bluetooth-API ring a tag with a write to 2a06 under 1802."
+  open_questions:
+    - "What a tag puts in the data under service 0f3e."
+    - "What value the tag writes when its button is pressed."
+    - "Whether the bravo behaves the same as the pixel in every respect."
+  artifacts:
+    - type: "apk"
+      artifact: "com.phonehalo.itemtracker 4.1.0"
+      sha256: "f3d67324150f1d89dcb57197a654586d812663ba5ef6b964818c6b565b4960ee"
+
+remaining_unknowns:
+  - "The effect of writing 3 to Alert Level."
+  - "Whether pairing is ever needed."
+  - "The bravo's coin cell size."
+
+helpful_urls:
+  - title: "TrackR pixel user guide (FCC SQW-U15-C0252)"
+    url: "https://fccid.io/SQW-U15-C0252/User-Manual/Users-Manual-3194610"
+    kind: "manual"
+    description: "The guide for the TrackR pixel."
+  - title: "TrackR user guide (FCC SQW-86A)"
+    url: "https://fccid.io/SQW-86A/User-Manual/User-manual-2568641"
+    kind: "manual"
+    description: "The guide filed for FCC ID SQW-86A, an earlier TrackR finder."
+  - title: "trackr-finder"
+    url: "https://github.com/kennethchoe/trackr-finder"
+    kind: "implementation"
+  - title: "TrackR Web Bluetooth API"
+    url: "https://github.com/danielweidman/TrackR-Web-Bluetooth-API"
+    kind: "implementation"
+  - title: "TrackR bravo teardown"
+    url: "https://diystuff.nl/embedded/trackr-bravo-teardown/"
+    kind: "teardown"
+  - title: "Farewell TrackR"
+    url: "https://geeknewscentral.com/2021/09/22/farewell-trackr/"
+    kind: "other"

@@ -1,0 +1,326 @@
+# Apera ZenTest pocket testers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - ZenTest app for Android, static analysis: packets and commands.
+#   - Apera manuals: how to switch Bluetooth on.
+
+device:
+  name: "Apera ZenTest pocket testers"
+  manufacturer: "Apera Instruments"
+  manufacturer_status: "active"
+  aliases: ["PH60-Z", "PC60-Z", "EC60-Z", "ORP60-Z", "ZenTest"]
+  testing:
+    status: "untested"
+    notes: "Written from the vendor's app and manuals. Not tried on a tester by this project."
+  protocol: "ble"
+  type: "water-tester"
+  category: "sensor"
+  notes: "Pocket testers for pH, ORP, conductivity, TDS, salinity and resistivity. The same protocol covers the\
+    \ PH60-Z, PH60S-Z, PH60F-Z, ORP60-Z, PHO60-Z, EC60-Z, ECS60-Z, PC60-Z, PCS60-Z and a meter sold by UWS as Waterboy."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The maker publishes no protocol."
+  identification:
+    local_name_prefixes: ["60", "61", "62", "63", "64", "65", "66", "67", "68", "24"]
+    service_uuids: ["0000ffe0-0000-1000-8000-00805f9b34fb"]
+    require_name_and_service: true
+    notes: "Low confidence. The advertised name is the serial number: ten or more characters, all digits, starting\
+      \ 60 to 68 or 24. Both services are stock ones that many products use. Connect and look for a packet starting\
+      \ with 53 before trusting the match."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["0000ffe0-0000-1000-8000-00805f9b34fb"]
+          require_name_and_service: true
+          local_name: {"match": "regex", "value": "^(6[0-8]|24)[0-9A-Za-z]{8,}$"}
+        notes: "Probably enough together, but both parts are weak. The first two digits give the model."
+        verification: "hypothesis"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Bluetooth is switched on and off by a long press in measuring mode."
+    methods:
+      - type: "ble_direct"
+        name: "Turn Bluetooth on at the tester"
+        verified: false
+        basis: "The vendor manuals and app."
+        description: "Bluetooth is switched on and off by a long press in measuring mode."
+        steps:
+          - action: "Switch the tester on. In measuring mode, hold the key the manual names for Bluetooth."
+            actor: "user"
+            expect: "The Bluetooth symbol flashes."
+          - action: "Connect and subscribe."
+            actor: "client"
+            expect: "The symbol stays on and readings arrive."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "Switch Bluetooth on at the tester. No pairing was found."
+  variants:
+    - model: "PH60-Z"
+      notes: "Serial number starts with 60."
+    - model: "PH60S-Z"
+      notes: "Serial number starts with 61."
+    - model: "PH60F-Z"
+      notes: "Serial number starts with 62."
+    - model: "ORP60-Z"
+      notes: "Serial number starts with 63."
+    - model: "PHO60-Z"
+      notes: "Serial number starts with 64."
+    - model: "EC60-Z"
+      notes: "Serial number starts with 65."
+    - model: "ECS60-Z"
+      notes: "Serial number starts with 66."
+    - model: "PC60-Z"
+      notes: "Serial number starts with 67."
+    - model: "PCS60-Z"
+      notes: "Serial number starts with 68."
+    - model: "UWS Waterboy"
+      notes: "Serial number starts with 24."
+
+services:
+  - uuid: "0000ffe0-0000-1000-8000-00805f9b34fb"
+    name: "Readings (stock serial service)"
+    characteristics:
+      - uuid: "0000ffe4-0000-1000-8000-00805f9b34fb"
+        name: "Replies"
+        properties: ["notify"]
+        notes: "The first byte is a letter. See payload_formats."
+        format_match: {"offset": 0, "value": 0x53, "notes": "A reading."}
+        format:
+          - {"offset": 0, "length": 1, "name": "packet", "type": "uint8", "role": "framing"}
+          - {"offset": 1, "length": 1, "name": "mode", "type": "uint8", "mask": 224, "values": {0: "pH", 1: "mV",
+              2: "Conductivity", 3: "TDS", 4: "Salinity", 5: "Resistivity"}}
+          - {"offset": 1, "length": 1, "name": "battery_level", "type": "uint8", "mask": 28, "notes": "Raw gauge\
+              \ step. Full scale not known."}
+          - {"offset": 1, "length": 1, "name": "decimals", "type": "uint8", "mask": 3, "notes": "Divide the value\
+              \ by 10 to this power."}
+          - {"offset": 2, "length": 1, "name": "unit", "type": "uint8", "mask": 240, "values": {1: "pH", 2: "mV",
+              3: "mS", 4: "µS", 5: "ppm", 6: "ppt", 7: "g/L", 8: "mg/L", 9: "Ω", 10: "kΩ", 11: "MΩ"}}
+          - {"offset": 2, "length": 2, "name": "raw_value", "type": "uint16", "endianness": "big", "mask": 4095,
+            value_offset: -2000, "notes": "Needs the decimals field to be a real reading."}
+          - {"offset": 4, "length": 1, "name": "high_alarm", "type": "uint8", "mask": 64}
+          - {"offset": 4, "length": 1, "name": "low_alarm", "type": "uint8", "mask": 32}
+          - {"offset": 4, "length": 1, "name": "held", "type": "uint8", "mask": 16}
+          - {"offset": 4, "length": 1, "name": "stable", "type": "uint8", "mask": 8}
+  - uuid: "0000ffe5-0000-1000-8000-00805f9b34fb"
+    name: "Commands (stock serial service)"
+    characteristics:
+      - uuid: "0000ffe9-0000-1000-8000-00805f9b34fb"
+        name: "Commands"
+        properties: ["write"]
+        commands:
+          set_mode:
+            description: "Choose what the meter measures."
+            template: [0x4D, "{mode}"]
+            parameters:
+              mode: {"type": "uint8", "min": 0, "max": 5, "labels": ["pH", "mV", "Conductivity", "TDS", "Salinity",
+                  "Resistivity"], "description": "A meter only has the modes its model supports."}
+            verification: "reported"
+          key_calibrate:
+            description: "Press the calibration key. Starts or confirms a calibration point."
+            advanced: true
+            advanced_reason: "Calibrating in the wrong solution makes later readings wrong. Calibrate again to\
+              \ repair it."
+            value: [0x4B, 0x01]
+            verification: "reported"
+          key_hold:
+            description: "Press the hold key."
+            value: [0x4B, 0x02]
+            verification: "reported"
+          key_enter:
+            description: "Press the enter key."
+            advanced: true
+            advanced_reason: "Calibrating in the wrong solution makes later readings wrong. Calibrate again to\
+              \ repair it."
+            value: [0x4B, 0x04]
+            verification: "reported"
+          key_escape:
+            description: "Press the escape key."
+            value: [0x4B, 0x08]
+            verification: "reported"
+          set_clock:
+            description: "Set the clock."
+            template: [0x44, "{year}", "{month}", "{day}", "{hour}", "{minute}", "{second}"]
+            parameters:
+              year: {"type": "uint8", "min": 0, "max": 99, "description": "Last two digits."}
+              month: {"type": "uint8", "min": 1, "max": 12, "description": "Month."}
+              day: {"type": "uint8", "min": 1, "max": 31, "description": "Day."}
+              hour: {"type": "uint8", "min": 0, "max": 23, "description": "Hour."}
+              minute: {"type": "uint8", "min": 0, "max": 59, "description": "Minute."}
+              second: {"type": "uint8", "min": 0, "max": 59, "description": "Second."}
+            verification: "reported"
+          set_alarm_display:
+            description: "Tell the meter which warnings to show. Add the numbers: 1 low alarm, 2 high alarm, 4 calibration\
+              \ due, 8 measure without stopping. 0 is none."
+            template: [0x53, "{flags}"]
+            parameters:
+              flags: {"type": "uint8", "min": 0, "max": 15, "description": "Sum of the numbers."}
+            verification: "reported"
+          request_settings:
+            description: "Probably asks for the settings packet. A guess: the app never sends it and only waits for\
+              \ the packet."
+            value: [0x47]
+            verification: "hypothesis"
+
+payload_formats:
+  Reading:
+    description: "Seven bytes starting with 53 (S). The example is made up from the layout: pH 6.74, stable, 25.0\
+      \ C."
+    fields:
+      - {"index": 0, "length": 1, "name": "packet", "type": "uint8", "role": "framing", "description": "53."}
+      - {"index": 1, "length": 1, "name": "mode_battery_decimals", "type": "uint8", "description": "Bits 5-7 mode,\
+          \ 2-4 battery, 0-1 decimals."}
+      - {"index": 2, "length": 2, "name": "unit_and_value", "type": "uint16", "endianness": "big", "description": "Top\
+          \ 4 bits unit, low 12 bits value plus 2000."}
+      - {"index": 4, "length": 1, "name": "flags", "type": "uint8", "description": "Bit 6 high alarm, 5 low alarm,\
+          \ 4 hold, 3 stable, 2 H, 1 M, 0 L."}
+      - {"index": 5, "length": 2, "name": "temperature", "type": "uint16", "endianness": "big", "description": "Bits\
+          \ 13-14 decimals, 11-12 unit (1 F, 2 C), low 11 bits value."}
+    parse_rules:
+      - "value = (low 12 bits - 2000) / 10^decimals"
+      - "temperature = low 11 bits / 10^decimals, using the decimals in its own top bits"
+      - "The H, M and L flags are the calibration points shown on the screen."
+    example: "53 1e 1a 72 08 30 fa"
+  Settings:
+    description: "Fifteen bytes. Starts with 47 (G) from the meter and 51 (Q) to change the settings."
+    fields:
+      - {"index": 0, "length": 1, "name": "packet", "type": "uint8", "role": "framing", "description": "47 or 51."}
+      - {"index": 1, "length": 1, "name": "temperature_unit", "type": "uint8", "description": "1 C, 0 F."}
+      - {"index": 2, "length": 1, "name": "auto_hold", "type": "uint8", "unit": "s"}
+      - {"index": 3, "length": 1, "name": "backlight", "type": "uint8", "unit": "min"}
+      - {"index": 4, "length": 1, "name": "ph_buffer_and_resolution", "type": "uint8", "description": "Low bits:\
+          \ 0 USA buffers, 1 NIST. High 4 bits: resolution, 1 for 0.1 and 2 for 0.01."}
+      - {"index": 5, "length": 1, "name": "reset_ph", "type": "uint8", "description": "53 clears the pH calibration.\
+          \ Otherwise 0."}
+      - {"index": 6, "length": 1, "name": "reference_temperature", "type": "uint8", "unit": "C"}
+      - {"index": 7, "length": 2, "name": "temperature_compensation", "type": "uint16", "endianness": "big", "scale": 0.01,
+        unit: "%"}
+      - {"index": 9, "length": 1, "name": "reset_conductivity", "type": "uint8", "description": "53 clears the conductivity\
+          \ calibration. Otherwise 0."}
+      - {"index": 10, "length": 1, "name": "tds_factor", "type": "uint8", "scale": 0.01}
+      - {"index": 11, "length": 1, "name": "salinity_unit", "type": "uint8", "description": "0 ppt, 1 g/L."}
+      - {"index": 12, "length": 1, "name": "auto_off", "type": "uint8", "unit": "min"}
+      - {"index": 13, "length": 1, "name": "ph_reminder", "type": "uint8", "description": "Up to 100: hours. Above\
+          \ 100: days plus 100."}
+      - {"index": 14, "length": 1, "name": "conductivity_reminder", "type": "uint8", "description": "Same as ph_reminder."}
+    parse_rules:
+      - "Writing this packet replaces every setting at once, so read first and change only what is needed."
+      - "Bytes 5 and 9 erase a calibration. Keep them 0."
+  PhCalibration:
+    description: "Fourteen bytes starting with 50 (P): the last pH calibration."
+    fields:
+      - {"index": 1, "length": 4, "name": "when", "type": "bytes", "description": "Packed date and time. See the\
+          \ rules."}
+      - {"index": 5, "length": 1, "name": "points", "type": "uint8", "description": "Bits: 1 pH 1.68, 2 pH 4.00,\
+          \ 4 pH 7.00, 8 pH 10.01, 16 pH 12.45."}
+      - {"index": 6, "length": 2, "name": "offset_1", "type": "uint16", "endianness": "big", "scale": 0.1, "value_offset": -100,
+        description: "Probably mV."}
+      - {"index": 8, "length": 2, "name": "slope_1", "type": "uint16", "endianness": "big", "scale": 0.1, "unit": "%"}
+      - {"index": 10, "length": 2, "name": "offset_2", "type": "uint16", "endianness": "big", "scale": 0.1, "value_offset": -100,
+        description: "Probably mV."}
+      - {"index": 12, "length": 2, "name": "slope_2", "type": "uint16", "endianness": "big", "scale": 0.1, "unit": "%"}
+    parse_rules:
+      - "offset = (raw - 1000) / 10; slope = raw / 10. raw is the low 12 bits."
+      - "The date is a 32-bit number, high byte first: 6 bits year since 2000, 5 bits day, 5 bits hour, 4 bits month,\
+        \ 6 bits minute, 6 bits second. The app reads only the low 5 bits of minute and second, probably by mistake."
+  ConductivityCalibration:
+    description: "Twelve bytes starting with 43 (C): the last conductivity calibration."
+    fields:
+      - {"index": 1, "length": 4, "name": "when", "type": "bytes", "description": "Packed date and time."}
+      - {"index": 5, "length": 1, "name": "points", "type": "uint8", "description": "Bits: 1 84 µS, 2 1413 µS,\
+          \ 4 12.88 mS."}
+      - {"index": 6, "length": 2, "name": "slope_1", "type": "uint16", "endianness": "big", "scale": 0.01}
+      - {"index": 8, "length": 2, "name": "slope_2", "type": "uint16", "endianness": "big", "scale": 0.01}
+      - {"index": 10, "length": 2, "name": "offset_1", "type": "uint16", "endianness": "big", "scale": 0.01}
+    parse_rules: ["The date is packed as in PhCalibration."]
+  Other:
+    description: "Short replies."
+    parse_rules:
+      - "56 (V): firmware major and minor number."
+      - "57 (W): one byte. 0 means the meter is switching off; the app then disconnects."
+      - "45 (E): an error number, 1 to 6."
+
+entities:
+  - platform: "sensor"
+    name: "Measuring Mode"
+    state_characteristic: "0000ffe4-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "mode"
+  - platform: "sensor"
+    name: "Unit"
+    state_characteristic: "0000ffe4-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "unit"
+  - platform: "binary_sensor"
+    name: "Stable"
+    state_characteristic: "0000ffe4-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "stable"
+  - platform: "binary_sensor"
+    name: "High Alarm"
+    state_characteristic: "0000ffe4-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "high_alarm"
+  - platform: "binary_sensor"
+    name: "Low Alarm"
+    state_characteristic: "0000ffe4-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "low_alarm"
+  - platform: "sensor"
+    name: "Reading"
+    notes: "Worked out from raw_value, decimals and unit in a Reading packet."
+  - platform: "sensor"
+    name: "Water Temperature"
+    device_class: "temperature"
+    notes: "From the Reading packet. The unit is inside the packet."
+  - platform: "button"
+    name: "Hold"
+    command_characteristic: "0000ffe9-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "key_hold"
+
+protocol_details:
+  verification: "reported"
+  factory_tds_factor: "0.71"
+
+remaining_unknowns:
+  - "How many steps the battery gauge has."
+  - "What makes the meter send its settings and calibration packets. The app only listens for them."
+
+helpful_urls:
+  - title: "Apera PH60-Z manual"
+    url: "https://aperainst.de/wp-content/uploads/2020/09/PH60-Z-EN.pdf"
+    kind: "manual"
+    description: "Manual for the pH tester, with the Bluetooth key."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "ZenTest for Android, com.zen.zentest 1.0.6"
+      sha256: "1ddde2eeca7099eed4e3252e61a86ed61ffdf6b680643ac668ae6b862255fcda"
+      description: "Serial number prefixes, services, commands and every packet layout."

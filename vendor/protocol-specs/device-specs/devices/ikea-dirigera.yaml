@@ -1,0 +1,499 @@
+# IKEA DIRIGERA hub — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: the open Leggin/dirigera client (MIT), a static reading of the IKEA
+# Home smart Android app, and IKEA's hub manual. No hub was driven here.
+
+device:
+  name: "IKEA DIRIGERA hub (E2003, E2315)"
+  manufacturer: "IKEA of Sweden"
+  manufacturer_status: "active"
+  aliases: ["DIRIGERA", "E2003", "E2315", "IKEA Home smart hub"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/Leggin/dirigera"
+    license: "MIT"
+    notes: "IKEA does not document this API. Its official way in for others is Matter."
+  testing:
+    status: untested
+    notes: >
+      Linking, reading devices and the light, plug, blind and air purifier
+      commands are in an open client that many people use, and the vendor app
+      has the same paths. Paths marked as app-only were read from the app and
+      are not in that client.
+  protocol: "wifi"
+  transport: "https"
+  category: "hub"
+  type: "smart-home-hub"
+  companion_apps:
+    - {platform: "android", name: "IKEA Home smart", package: "com.ikea.inter.homesmart.system2", notes: "Read for this spec."}
+  notes: >
+    The hub joins Zigbee and Thread lights, plugs, blinds, sensors and air
+    purifiers to the home network. It is connected by Ethernet. It has a JSON
+    API over HTTPS on port 8443 and sends changes over a WebSocket. No cloud
+    is needed once a client is linked. A client links once, by a press of the
+    button under the hub.
+
+    The older TRÅDFRI gateway has a different API: see ikea-tradfri-gateway.
+  identification:
+    mdns_service_type: "_ihsp._tcp.local."
+    default_port: 8443
+    default_scheme: "https"
+    tls: {self_signed: true, verification: "trust_on_first_use", notes: "The open client does not check the certificate. Save it at linking and compare it later."}
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_ihsp._tcp.local."
+          identity_mapping:
+            stable_keys: [{source: "name"}]
+            display: {source: "name"}
+        verification: "reported"
+        notes: "The app looks for this service and reads the address from the TXT key ipv4address."
+    identity:
+      stable_keys: ["name"]
+      display: "name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From the open client. Not run here."
+    methods:
+      - type: "button_pairing"
+        verified: false
+        description: "Ask for a code, press the hub's button, swap the code for a token. The token does not seem to run out."
+        issues_credentials:
+          access_token: {command: "get_token", reply_path: "access_token", notes: "It gives full control of the hub. Keep it secret."}
+        steps:
+          - action: "Connect the hub to the router by Ethernet and to power."
+            actor: "user"
+          - action: "Make a code verifier and call authorize with its SHA-256."
+            actor: "client"
+            expect: "JSON with a code."
+          - action: "Press the action button under the hub."
+            actor: "user"
+          - action: "Call get_token with the code and the verifier."
+            actor: "client"
+            expect: "JSON with access_token."
+        troubleshooting:
+          - symptom: "get_token fails."
+            causes: ["The button was not pressed, or the code is too old. Start again with authorize."]
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Deletes everything on the hub, with every linked client and device."
+      description: "A pinhole under the hub."
+      procedures:
+        - name: "Pin in the pinhole"
+          verified: false
+          basis: "IKEA DIRIGERA manual AA-2641279-1, Factory resetting."
+          glyph: "generic/pinhole-reset.svg"
+          indicator: "The lights go off. Later the middle light blinks red 4 times."
+          steps:
+            - action: "Push a pin into the pinhole under the hub until the lights go off."
+              actor: "user"
+            - action: "Wait."
+              actor: "device"
+              expect: "The middle light blinks red 4 times."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Plug it into the new router. The token stays good. Find the new address by mDNS."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Linked clients", "Zigbee and Thread keys"]
+      issued_to_client: ["access_token"]
+      notes: "A factory reset ends every token."
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "required"
+    exclusivity:
+      single_connection: false
+      single_bond: false
+      recovery: "Link again with the button."
+    enter_pairing_mode:
+      required: true
+      procedures:
+        - name: "Press the action button"
+          verified: false
+          basis: "Leggin/dirigera README."
+          steps:
+            - action: "After authorize, press the action button under the hub once."
+              actor: "user"
+    unpair:
+      supported: true
+      requires_factory_reset: false
+      clears: "One client."
+      notes: "The app deletes a client at /v1/users/{user_id}. This is not in the open client."
+    notes: "The button press proves that someone is at the hub."
+
+auth_schemes:
+  bearer:
+    type: "header"
+    credential: "access_token"
+    headers: {Authorization: "Bearer {access_token}"}
+
+commands:
+  authorize:
+    description: "Start linking. The reply holds a code."
+    transport: "http"
+    method: "GET"
+    path: "/v1/oauth/authorize?audience=homesmart.local&response_type=code&code_challenge={code_challenge}&code_challenge_method=S256"
+    parameters:
+      code_challenge: {type: "string", description: "SHA-256 of the code verifier, in base64url with no = at the end."}
+    verification: "reported"
+  get_token:
+    description: "Finish linking after the hub's button was pressed."
+    transport: "http"
+    method: "POST"
+    path: "/v1/oauth/token"
+    headers: {Content-Type: "application/x-www-form-urlencoded"}
+    body: 'code={code}&name={client_name}&grant_type=authorization_code&code_verifier={code_verifier}'
+    parameters:
+      code: {type: "string", description: "The code from authorize."}
+      client_name: {type: "string", description: "A name for this client. The hub shows it in its user list."}
+      code_verifier: {type: "string", description: "128 random characters from A-Z, a-z, 0-9 and _ - ~ . made by the client."}
+    verification: "reported"
+  get_home:
+    description: "Everything the hub knows: devices, rooms, scenes and more."
+    transport: "http"
+    method: "GET"
+    path: "/v1/home"
+    auth: ["bearer"]
+    verification: "reported"
+  get_devices:
+    description: "All devices, as a list."
+    transport: "http"
+    method: "GET"
+    path: "/v1/devices"
+    auth: ["bearer"]
+    verification: "reported"
+  get_device:
+    description: "One device."
+    transport: "http"
+    method: "GET"
+    path: "/v1/devices/{id}"
+    auth: ["bearer"]
+    parameters:
+      id: {type: "string", source: "instance:id", description: "Device id from the device list."}
+    verification: "reported"
+  get_hub_status:
+    description: "State of the hub and its firmware update."
+    transport: "http"
+    method: "GET"
+    path: "/v1/hub/status"
+    auth: ["bearer"]
+    verification: "reported"
+  get_rooms:
+    description: "All rooms."
+    transport: "http"
+    method: "GET"
+    path: "/v1/rooms"
+    auth: ["bearer"]
+    verification: "reported"
+  get_scenes:
+    description: "All scenes."
+    transport: "http"
+    method: "GET"
+    path: "/v1/scenes"
+    auth: ["bearer"]
+    verification: "reported"
+  get_users:
+    description: "Clients that are linked to the hub."
+    transport: "http"
+    method: "GET"
+    path: "/v1/users"
+    auth: ["bearer"]
+    verification: "reported"
+  turn_on:
+    description: "Switch a light or plug on."
+    transport: "http"
+    method: "PATCH"
+    path: "/v1/devices/{id}"
+    auth: ["bearer"]
+    headers: {Content-Type: "application/json"}
+    body: '[{"attributes":{"isOn":true}}]'
+    parameters:
+      id: {type: "string", source: "instance:id", description: "Device id from the device list."}
+    verification: "reported"
+  turn_off:
+    description: "Switch a light or plug off."
+    transport: "http"
+    method: "PATCH"
+    path: "/v1/devices/{id}"
+    auth: ["bearer"]
+    headers: {Content-Type: "application/json"}
+    body: '[{"attributes":{"isOn":false}}]'
+    parameters:
+      id: {type: "string", source: "instance:id", description: "Device id from the device list."}
+    verification: "reported"
+  set_light_level:
+    description: "Brightness of a light."
+    transport: "http"
+    method: "PATCH"
+    path: "/v1/devices/{id}"
+    auth: ["bearer"]
+    headers: {Content-Type: "application/json"}
+    body: '[{"attributes":{"lightLevel":{level}}}]'
+    parameters:
+      id: {type: "string", source: "instance:id", description: "Device id from the device list."}
+      level: {type: "integer", min: 1, max: 100, unit: "%", description: "Brightness."}
+    verification: "reported"
+  set_color_temperature:
+    description: "White temperature of a light."
+    transport: "http"
+    method: "PATCH"
+    path: "/v1/devices/{id}"
+    auth: ["bearer"]
+    headers: {Content-Type: "application/json"}
+    body: '[{"attributes":{"colorTemperature":{kelvin}}}]'
+    parameters:
+      id: {type: "string", source: "instance:id", description: "Device id from the device list."}
+      kelvin: {type: "integer", min: 1000, max: 10000, unit: "K", description: "Kelvin. Keep it between the limits the device reports."}
+    notes: "Some bulbs, for example KAJPLATS, report their limits in mired (153 to 454) but still take kelvin. A limit under 1000 is in mired: kelvin is 1000000 divided by it."
+    verification: "reported"
+  set_color:
+    description: "Color of a light."
+    transport: "http"
+    method: "PATCH"
+    path: "/v1/devices/{id}"
+    auth: ["bearer"]
+    headers: {Content-Type: "application/json"}
+    body: '[{"attributes":{"colorHue":{hue},"colorSaturation":{saturation}}}]'
+    parameters:
+      id: {type: "string", source: "instance:id", description: "Device id from the device list."}
+      hue: {type: "number", min: 0, max: 360, description: "Hue in degrees."}
+      saturation: {type: "number", min: 0, max: 1, description: "0 is white and 1 is full color."}
+    verification: "reported"
+  set_startup:
+    description: "What a light or plug does when the power comes back."
+    transport: "http"
+    method: "PATCH"
+    path: "/v1/devices/{id}"
+    auth: ["bearer"]
+    headers: {Content-Type: "application/json"}
+    body: '[{"attributes":{"startupOnOff":"{mode}"}}]'
+    parameters:
+      id: {type: "string", source: "instance:id", description: "Device id from the device list."}
+      mode: {type: "string", enum: ["startOn", "startOff", "startPrevious", "startToggle"], description: "What to do."}
+    verification: "reported"
+  set_blind_position:
+    description: "Move a blind."
+    transport: "http"
+    method: "PATCH"
+    path: "/v1/devices/{id}"
+    auth: ["bearer"]
+    headers: {Content-Type: "application/json"}
+    body: '[{"attributes":{"blindsTargetLevel":{position}}}]'
+    parameters:
+      id: {type: "string", source: "instance:id", description: "Device id from the device list."}
+      position: {type: "integer", min: 0, max: 100, unit: "%", description: "0 to 100. Which end is closed is not stated in the client we read."}
+    advanced: true
+    advanced_reason: "Moves a motor."
+    verification: "reported"
+  set_blind_state:
+    description: "Run or stop a blind."
+    transport: "http"
+    method: "PATCH"
+    path: "/v1/devices/{id}"
+    auth: ["bearer"]
+    headers: {Content-Type: "application/json"}
+    body: '[{"attributes":{"blindsState":"{state}"}}]'
+    parameters:
+      id: {type: "string", source: "instance:id", description: "Device id from the device list."}
+      state: {type: "string", enum: ["up", "down", "stopped"], description: "up, down or stopped."}
+    advanced: true
+    advanced_reason: "Moves a motor."
+    verification: "reported"
+  set_fan_mode:
+    description: "Air purifier mode."
+    transport: "http"
+    method: "PATCH"
+    path: "/v1/devices/{id}"
+    auth: ["bearer"]
+    headers: {Content-Type: "application/json"}
+    body: '[{"attributes":{"fanMode":"{mode}"}}]'
+    parameters:
+      id: {type: "string", source: "instance:id", description: "Device id from the device list."}
+      mode: {type: "string", enum: ["off", "low", "medium", "high", "auto", "on"], description: "Fan mode."}
+    verification: "reported"
+  set_fan_speed:
+    description: "Air purifier speed."
+    transport: "http"
+    method: "PATCH"
+    path: "/v1/devices/{id}"
+    auth: ["bearer"]
+    headers: {Content-Type: "application/json"}
+    body: '[{"attributes":{"motorState":{speed}}}]'
+    parameters:
+      id: {type: "string", source: "instance:id", description: "Device id from the device list."}
+      speed: {type: "integer", min: 0, max: 50, description: "0 off, 1 automatic, up to 50 fastest."}
+    verification: "reported"
+  set_child_lock:
+    description: "Lock the buttons of an air purifier."
+    transport: "http"
+    method: "PATCH"
+    path: "/v1/devices/{id}"
+    auth: ["bearer"]
+    headers: {Content-Type: "application/json"}
+    body: '[{"attributes":{"childLock":{locked}}}]'
+    parameters:
+      id: {type: "string", source: "instance:id", description: "Device id from the device list."}
+      locked: {type: "boolean", description: "true locks."}
+    verification: "reported"
+  set_status_light:
+    description: "Turn a device's own lamp on or off."
+    transport: "http"
+    method: "PATCH"
+    path: "/v1/devices/{id}"
+    auth: ["bearer"]
+    headers: {Content-Type: "application/json"}
+    body: '[{"attributes":{"statusLight":{lamp_on}}}]'
+    parameters:
+      id: {type: "string", source: "instance:id", description: "Device id from the device list."}
+      lamp_on: {type: "boolean", description: "true is on."}
+    verification: "reported"
+  trigger_scene:
+    description: "Run a scene."
+    transport: "http"
+    method: "POST"
+    path: "/v1/scenes/{scene_id}/trigger"
+    auth: ["bearer"]
+    parameters:
+      scene_id: {type: "string", description: "Scene id from get_scenes."}
+    verification: "reported"
+  undo_scene:
+    description: "Put things back after a scene."
+    transport: "http"
+    method: "POST"
+    path: "/v1/scenes/{scene_id}/undo"
+    auth: ["bearer"]
+    parameters:
+      scene_id: {type: "string", description: "Scene id from get_scenes."}
+    verification: "reported"
+  delete_device:
+    description: "Remove a device from the hub."
+    transport: "http"
+    method: "DELETE"
+    path: "/v1/devices/{id}"
+    auth: ["bearer"]
+    parameters:
+      id: {type: "string", source: "instance:id", description: "Device id from the device list."}
+    advanced: true
+    advanced_reason: "The device must be added again."
+    verification: "reported"
+
+websocket:
+  connect:
+    port: 8443
+    scheme: "wss"
+    path: "/v1"
+    headers: {Authorization: "Bearer {access_token}"}
+    tls: {self_signed: true, verification: "trust_on_first_use"}
+    heartbeat_seconds: 60
+  channels:
+    - name: "events"
+      default: true
+      direction: "receive"
+      encoding: "json"
+      description: "One JSON object for each change: type and data. data has the id and the attributes that changed."
+  notes: "The hub may close a quiet link with code 1000. Connect again and read the devices once more."
+
+payload_formats:
+  Device:
+    description: "One device. Names are in camel case."
+    fields:
+      - {name: "id", description: "Use it in every path."}
+      - {name: "type", description: "light, outlet, blinds, airPurifier, sensor, controller and others."}
+      - {name: "deviceType", description: "Finer: light, outlet, blinds, airPurifier, environmentSensor, motionSensor, openCloseSensor, waterSensor, lightController, shortcutController and others."}
+      - {name: "isReachable", description: "false when the hub cannot reach it."}
+      - {name: "attributes", description: "The values. See protocol_details.attributes."}
+      - {name: "capabilities", description: "canReceive lists the attributes you may set. canSend lists what it reports."}
+      - {name: "room", description: "Room id, name, color and icon."}
+
+protocol_details:
+  write_shape: "PATCH takes a list with one object: attributes. Send only attributes that are in the device's canReceive list."
+  idle_connection: "The hub drops an HTTP connection after about 5 seconds of silence. Open a new one if 3 seconds have passed."
+  events: ["deviceStateChanged", "deviceConfigurationChanged", "deviceSetCreated", "deviceSetUpdated", "deviceSetDeleted", "sceneCreated", "sceneUpdated", "sceneDeleted", "adaptiveProfileCreated", "adaptiveProfileUpdated", "adaptiveProfileDeleted"]
+  button_events: "A press on a remote is not kept as state. It only comes as an event."
+  attributes:
+    all: ["customName", "model", "manufacturer", "firmwareVersion", "hardwareVersion", "serialNumber", "productCode", "otaStatus", "otaState", "otaProgress", "batteryPercentage"]
+    light: ["isOn", "lightLevel (1-100)", "colorTemperature (K)", "colorTemperatureMin", "colorTemperatureMax", "colorHue (0-360)", "colorSaturation (0-1)", "colorMode", "startupOnOff"]
+    plug: ["isOn", "startupOnOff", "statusLight", "currentActivePower", "currentAmps", "currentVoltage", "totalEnergyConsumed", "energyConsumedAtLastReset", "timeOfLastEnergyReset"]
+    blind: ["blindsCurrentLevel", "blindsTargetLevel", "blindsState (up, down, stopped)"]
+    air_purifier: ["fanMode", "fanModeSequence", "motorState (0-50)", "childLock", "statusLight", "motorRuntime", "filterAlarmStatus", "filterElapsedTime", "filterLifetime", "currentPM25"]
+    air_sensor: ["currentTemperature", "currentRH", "currentPM25", "minMeasuredPM25", "maxMeasuredPM25", "vocIndex", "currentCO2"]
+    other_sensors: ["isDetected (motion)", "isOpen", "waterLeakDetected", "illuminance", "minIlluminance", "maxIlluminance"]
+    units: "Power is probably in watts, energy in kilowatt-hours and filter times in minutes. The client does not say."
+  app_only_paths:
+    verification: "reported"
+    basis: "Read from the vendor app. Bodies were not worked out. Do not send the ones that change or delete things without a capture."
+    paths:
+      - "PUT /v1/devices/{id}/identify: make a device show itself. Body: period, in seconds probably"
+      - "PATCH /v1/devices/all?deviceType=light: every light at once"
+      - "PATCH /v1/devices/room/{roomId}?deviceType=light: every light in a room"
+      - "PATCH /v1/devices/{groupType}/{groupId}?deviceType=light: a group"
+      - "POST /v1/step/{targetId}?deviceType=light: one step up or down. Body: type, step, duration"
+      - "PUT /v1/devices/{id}/playAudioClipByName: a sound on a speaker"
+      - "POST, PUT, DELETE /v1/scenes, /v1/rooms, /v1/device-set, /v1/adaptive-profiles: edit them"
+      - "PATCH /v1/rooms/{roomId}/devices: move devices to a room"
+      - "PUT /v1/remoteLinks/{remoteLinkId}/targets: what a remote controls"
+      - "GET, PATCH /v1/users/me and DELETE /v1/users/{user_id}: linked clients"
+      - "GET /v1/music: Sonos music"
+      - "PUT /v1/hub/ota/check, /v1/hub/ota/update, /v1/hub/ota/environment: hub firmware"
+      - "PUT /v1/hub/cloud-integration: cloud link"
+      - "POST /v1/hub/logs, /v1/logs/url: logs for support"
+      - "GET, PUT /v1/hub/thread, PUT /v1/hub/thread/join, /share, /nat64: Thread network. These give out or replace its keys"
+      - "GET /v1/hub/matter-controller, POST /node, /sign-noc, PUT /noc, /reset: Matter controller"
+      - "GET /v1/hub/matter-bridge, PUT /pairing: Matter bridge"
+      - "PUT /v1/devices/{id}/matter/sharing: share one Matter device"
+      - "GET /v1/activitylog: history"
+      - "DELETE /v1/oauth/authorize: stop a link that is under way. Body: code and code_verifier"
+
+entities:
+  - platform: "light"
+    name: "Light"
+    instances: {keyed_by: "id", children_path: "devices", id_field: "id", label_path: "attributes.customName"}
+    state_command: "get_home"
+    state_mapping: {is_on: "attributes.isOn", brightness: "attributes.lightLevel"}
+    commands: {turn_on: "turn_on", turn_off: "turn_off", set_brightness: "set_light_level", set_color_temperature: "set_color_temperature", set_color: "set_color"}
+    notes: "Only devices whose type is light."
+  - platform: "switch"
+    name: "Plug"
+    key: "power"
+    device_class: "outlet"
+    instances: {keyed_by: "id", children_path: "devices", id_field: "id", label_path: "attributes.customName"}
+    state_command: "get_home"
+    state_mapping: {is_on: "attributes.isOn"}
+    commands: {turn_on: "turn_on", turn_off: "turn_off"}
+    notes: "Only devices whose deviceType is outlet."
+
+local_access:
+  status: "native"
+  summary: "Full local control over HTTPS after one button press."
+  covers: ["Lights, plugs, blinds, air purifiers, sensors, scenes and live events"]
+  not_covered: ["Adding new devices", "Matter and Thread key handling"]
+
+evidence:
+  client: "Leggin/dirigera at 417f706 (MIT)."
+  app: "IKEA Home smart for Android, static reading."
+  manual: "IKEA manual AA-2641279-1 for types E2003 and E2315."
+  open_questions: "Does the token ever run out?"
+  artifacts:
+    - {type: "public_implementation", artifact: "Leggin/dirigera", url: "https://github.com/Leggin/dirigera", description: "Python client."}
+    - {type: "android_app", artifact: "com.ikea.inter.homesmart.system2", description: "Vendor app."}
+
+remaining_unknowns:
+  - "Whether the token ends by itself."
+  - "The units of power, energy and filter times."
+  - "Which end of a blind is 0."
+  - "The bodies of the app-only calls."
+
+helpful_urls:
+  - {title: "Leggin/dirigera", url: "https://github.com/Leggin/dirigera", kind: "implementation", description: "Python client with examples."}
+  - {title: "dirigera_platform", url: "https://github.com/sanjoyg/dirigera_platform", kind: "implementation", description: "Home Assistant integration built on that client."}
+  - {title: "DIRIGERA manual", url: "https://www.ikea.com/us/en/manuals/dirigera-hub-for-smart-products-white-smart__AA-2641279-1-100.pdf", kind: "manual", description: "DIRIGERA hub E2003 and E2315: lights, restart and reset."}

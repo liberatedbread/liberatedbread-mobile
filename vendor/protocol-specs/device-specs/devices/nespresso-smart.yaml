@@ -1,0 +1,478 @@
+# Nespresso Vertuo Next, Vertuo Pop and Barista — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - Nespresso Smart Machines Android app, read statically
+#   - Vertuo Next user manual
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "Nespresso Vertuo Next, Vertuo Pop and Barista"
+  aliases: ["Vertuo Next", "Vertuo Pop", "Nespresso Barista"]
+  manufacturer: "Nespresso"
+  manufacturer_status: "active"
+  companion_apps:
+  - {name: "Nespresso Smart Machines", package: "com.nestle.us.nespresso.nespressosmartmachines", platform: "android",
+    role: "primary"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "Services, layouts and state numbers were read from the vendor app. No machine was used."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "appliance"
+  type: "coffee-machine"
+  notes: >-
+    Connected Nespresso machines talk Bluetooth LE for setup, status and settings, and Wi-Fi for the cloud.
+    Three families use three different sets of UUIDs with much the same roles. The Vertuo Next status
+    layout is known. Brewing over Bluetooth was not found for these machines.
+  identification:
+    service_uuids: ["06aa1910-f22a-11e3-9daa-0002a5d5c51b", "65241910-0253-11e7-93ae-92361f002671", "96600100-526e-4676-a11a-af1eb848165b"]
+    notes: >-
+      The app takes the first advertised service to tell the families apart. The link between
+      the third family and the Vertuo Pop is a guess.
+  discovery:
+    methods:
+    - type: "ble_scan"
+      ble:
+        service_uuids: ["06aa1910-f22a-11e3-9daa-0002a5d5c51b"]
+      verification: "reported"
+      notes: "Vertuo Next."
+    - type: "ble_scan"
+      ble:
+        service_uuids: ["65241910-0253-11e7-93ae-92361f002671"]
+      verification: "reported"
+      notes: "Barista milk machine."
+    - type: "ble_scan"
+      ble:
+        service_uuids: ["96600100-526e-4676-a11a-af1eb848165b"]
+      verification: "reported"
+      notes: "A newer Vertuo family, probably the Vertuo Pop. The app compares the first advertised service with this one."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Status may be readable without a key. Commands probably need the pairing key."
+    methods:
+    - type: "ble_direct"
+      name: "Connect directly"
+      verified: false
+      description: "Connect over Bluetooth LE. No network or account step is known to be needed."
+      ble:
+        pairing_required: false
+      steps:
+      - action: "Wake the device and bring it close."
+        actor: "user"
+      - action: "Connect and discover services."
+        actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "high"
+      effect: "Restores the factory settings of the machine."
+      procedures:
+      - name: "Vertuo Next button"
+        source: "manual"
+        steps:
+        - action: "Plug the machine in. Open and close the head, and leave the lever in the unlock position."
+          actor: "user"
+        - action: "Press the button five times within three seconds."
+          actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: >-
+      The app writes an eight-byte pairing key and then reads the key state: none, temporary or final.
+      Before that it asks the machine to lower its radio power, so the phone must be very close. A machine
+      that already holds a final key belongs to another app. Use the factory reset to clear it.
+  variants:
+  - model: "Vertuo Next"
+    notes: "UUIDs 06aaxxxx-f22a-11e3-9daa-0002a5d5c51b."
+  - model: "Barista"
+    notes: >-
+      UUIDs 6524xxxx-0253-11e7-93ae-92361f002671. Recipes are sent over Bluetooth.
+  - model: "Newer Vertuo"
+    notes: "UUIDs 966001xx-526e-4676-a11a-af1eb848165b and e0f00xxx-5c88-455f-98ba-cfe7db1a7d1d. Probably\
+      \ the Vertuo Pop."
+
+services:
+- uuid: "06aa1910-f22a-11e3-9daa-0002a5d5c51b"
+  name: "Vertuo Next: identity and pairing"
+  characteristics:
+  - uuid: "06aa3a11-f22a-11e3-9daa-0002a5d5c51b"
+    name: "Profile version"
+    properties: ["read"]
+  - uuid: "06aa3a21-f22a-11e3-9daa-0002a5d5c51b"
+    name: "Machine information"
+    properties: ["read"]
+    notes: >-
+      Big-endian 16-bit numbers: hardware at 0, bootloader at 2, main firmware at 4, connection firmware
+      at 8. Then six address bytes at 10.
+  - uuid: "06aa3a31-f22a-11e3-9daa-0002a5d5c51b"
+    name: "Serial number"
+    properties: ["read"]
+    notes: "Text, 19 characters. Treat it as private."
+  - uuid: "06aa3a41-f22a-11e3-9daa-0002a5d5c51b"
+    name: "Pairing key"
+    properties: ["write"]
+    notes: "Eight bytes, chosen by the client."
+  - uuid: "06aa3a51-f22a-11e3-9daa-0002a5d5c51b"
+    name: "Pairing key state"
+    properties: ["read", "notify"]
+    format:
+    - {offset: 0, length: 1, name: "pairing_key_state", type: "uint8"}
+    notes: "0 none, 1 temporary, 2 final, 3 undefined."
+  - uuid: "06aa3a61-f22a-11e3-9daa-0002a5d5c51b"
+    name: "Radio power request"
+    properties: ["write"]
+    notes: "0 normal power, 1 reduced power."
+- uuid: "06aa1920-f22a-11e3-9daa-0002a5d5c51b"
+  name: "Vertuo Next: status and commands"
+  characteristics:
+  - uuid: "06aa3a12-f22a-11e3-9daa-0002a5d5c51b"
+    name: "Machine status"
+    properties: ["read", "notify"]
+    format:
+    - {offset: 0, length: 1, name: "bootloader_active", type: "bool", mask: 128}
+    - {offset: 0, length: 1, name: "pairing_key_state", type: "uint8", mask: 96, notes: "0 none, 1 temporary,\
+        \ 2 final, 3 undefined. The value is in bits 5 and 6."}
+    - {offset: 0, length: 1, name: "error_present", type: "bool", mask: 16}
+    - {offset: 0, length: 1, name: "led_signalling", type: "bool", mask: 8}
+    - {offset: 0, length: 1, name: "descaling_needed", type: "bool", mask: 4}
+    - {offset: 0, length: 1, name: "cleaning_needed", type: "bool", mask: 2}
+    - {offset: 0, length: 1, name: "water_tank_empty", type: "bool", mask: 1}
+    - {offset: 1, length: 1, name: "brewing_unit_closed", type: "bool", mask: 128}
+    - {offset: 1, length: 1, name: "capsule_container_full", type: "bool", mask: 64}
+    - {offset: 1, length: 1, name: "programming_cup_size", type: "bool", mask: 32}
+    - {offset: 1, length: 1, name: "milk_frother_running", type: "bool", mask: 16}
+    - {offset: 1, length: 1, name: "state_low", type: "uint8", mask: 15, notes: "Low four bits of the\
+        \ state. See payload_formats.MachineState."}
+    - {offset: 2, length: 1, name: "state_high", type: "uint8", mask: 240, notes: "High four bits of the\
+        \ state."}
+  - uuid: "06aa3a22-f22a-11e3-9daa-0002a5d5c51b"
+    name: "Machine-specific values"
+    properties: ["read", "notify"]
+  - uuid: "06aa3a42-f22a-11e3-9daa-0002a5d5c51b"
+    name: "Command"
+    properties: ["write"]
+    commands:
+      factory_reset:
+        description: "Restore the factory settings."
+        encoding: "bytes"
+        value: [0x03, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+          0x00, 0x00, 0x00, 0x00]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Erases the settings and the pairing key."
+  - uuid: "06aa3a52-f22a-11e3-9daa-0002a5d5c51b"
+    name: "Command answer"
+    properties: ["read", "notify"]
+- uuid: "06aa1930-f22a-11e3-9daa-0002a5d5c51b"
+  name: "Vertuo Next: errors"
+  characteristics:
+  - uuid: "06aa3a13-f22a-11e3-9daa-0002a5d5c51b"
+    name: "Error to show"
+    properties: ["read", "write"]
+  - uuid: "06aa3a23-f22a-11e3-9daa-0002a5d5c51b"
+    name: "Error information"
+    properties: ["read", "notify"]
+    notes: "Byte 0 repeats the selection, bytes 1 and 2 are the error code."
+- uuid: "06aa1940-f22a-11e3-9daa-0002a5d5c51b"
+  name: "Vertuo Next: settings"
+  characteristics:
+  - uuid: "06aa3a44-f22a-11e3-9daa-0002a5d5c51b"
+    name: "User settings"
+    properties: ["read", "write", "notify"]
+    format:
+    - {offset: 0, length: 2, name: "auto_off_time", type: "uint16", endianness: "little", notes: "Raw.\
+        \ Unit not known."}
+    - {offset: 2, length: 1, name: "water_hardness", type: "uint8", notes: "Raw level."}
+    - {offset: 3, length: 1, name: "active_time", type: "uint8", notes: "Raw. Meaning not known."}
+    notes: "To change one value the app writes ff in the others."
+- uuid: "06aa1990-f22a-11e3-9daa-0002a5d5c51b"
+  name: "Vertuo Next: Wi-Fi setup"
+  characteristics:
+  - uuid: "06aa3a19-f22a-11e3-9daa-0002a5d5c51b"
+    name: "Wi-Fi settings"
+    properties: ["write"]
+    notes: "See payload_formats.VertuoNextWifi."
+  - uuid: "06aa3a29-f22a-11e3-9daa-0002a5d5c51b"
+    name: "Current Wi-Fi"
+    properties: ["read", "notify"]
+  - uuid: "06aa3a39-f22a-11e3-9daa-0002a5d5c51b"
+    name: "Scan request"
+    properties: ["write"]
+  - uuid: "06aa3a49-f22a-11e3-9daa-0002a5d5c51b"
+    name: "Scan result"
+    properties: ["read", "notify"]
+  - uuid: "06aa3a79-f22a-11e3-9daa-0002a5d5c51b"
+    name: "Market name"
+    properties: ["read", "write"]
+- uuid: "65241910-0253-11e7-93ae-92361f002671"
+  name: "Barista: identity and pairing"
+  notes: "The same roles as on the Vertuo Next, with the Barista UUID base."
+  characteristics:
+  - uuid: "65243a11-0253-11e7-93ae-92361f002671"
+    name: "Profile version"
+    properties: ["read"]
+  - uuid: "65243a21-0253-11e7-93ae-92361f002671"
+    name: "Machine information"
+    properties: ["read"]
+  - uuid: "65243a31-0253-11e7-93ae-92361f002671"
+    name: "Serial number"
+    properties: ["read"]
+  - uuid: "65243a41-0253-11e7-93ae-92361f002671"
+    name: "Pairing key"
+    properties: ["write"]
+  - uuid: "65243a51-0253-11e7-93ae-92361f002671"
+    name: "Pairing key state"
+    properties: ["read", "notify"]
+  - uuid: "65243a61-0253-11e7-93ae-92361f002671"
+    name: "Radio power request"
+    properties: ["write"]
+- uuid: "65241920-0253-11e7-93ae-92361f002671"
+  name: "Barista: status and commands"
+  notes: "The status layout is not the one of the Vertuo Next."
+  characteristics:
+  - uuid: "65243a12-0253-11e7-93ae-92361f002671"
+    name: "Machine status"
+    properties: ["read", "notify"]
+    format:
+    - {offset: 0, length: 1, name: "bootloader_active", type: "bool", mask: 1}
+    - {offset: 0, length: 1, name: "error_present", type: "bool", mask: 8}
+    - {offset: 0, length: 1, name: "motor_running", type: "bool", mask: 16}
+    - {offset: 0, length: 1, name: "heating", type: "bool", mask: 32}
+    - {offset: 0, length: 1, name: "setup_complete", type: "bool", mask: 128}
+    - {offset: 1, length: 1, name: "state", type: "uint8", mask: 252, notes: "0 standby, 1 ready, 2 running a recipe, 3 local settings, 4 error, 5 too hot, 6 new from the box, 7 recipe paused. The value is in bits 2 to 7."}
+    notes: "The app also reads a pairing state from bits 5 and 6 of byte 0, which overlaps the heating flag."
+  - uuid: "65243a22-0253-11e7-93ae-92361f002671"
+    name: "Machine-specific values"
+    properties: ["read", "write", "notify"]
+  - uuid: "65243a42-0253-11e7-93ae-92361f002671"
+    name: "Command"
+    properties: ["write"]
+  - uuid: "65243a52-0253-11e7-93ae-92361f002671"
+    name: "Command answer"
+    properties: ["read", "notify"]
+- uuid: "65241930-0253-11e7-93ae-92361f002671"
+  name: "Barista: errors"
+  characteristics:
+  - uuid: "65243a13-0253-11e7-93ae-92361f002671"
+    name: "Error to show"
+    properties: ["read", "write"]
+  - uuid: "65243a23-0253-11e7-93ae-92361f002671"
+    name: "Error information"
+    properties: ["read", "notify"]
+- uuid: "65241990-0253-11e7-93ae-92361f002671"
+  name: "Barista: recipes"
+  characteristics:
+  - uuid: "65243a19-0253-11e7-93ae-92361f002671"
+    name: "Recipe selection"
+    properties: ["read", "write", "notify"]
+  - uuid: "65243a29-0253-11e7-93ae-92361f002671"
+    name: "Recipe command"
+    properties: ["write"]
+    notes: "See payload_formats.BaristaRecipe."
+  - uuid: "65243a39-0253-11e7-93ae-92361f002671"
+    name: "Recipe answer"
+    properties: ["read", "notify"]
+    notes: "Byte 2 is the result: 32 done, 33 failed, 34 wrong state, 35 out of range, 36 wrong checksum, 37 format error, 38 not supported, 39 memory full."
+  - uuid: "65243a49-0253-11e7-93ae-92361f002671"
+    name: "Recipe limits"
+    properties: ["read"]
+    notes: "Most recipes, built-in recipes, largest recipe size (big-endian 16 bit, at 2), most steps, most phases, longest recipe name, longest step name."
+- uuid: "652419a0-0253-11e7-93ae-92361f002671"
+  name: "Barista: language"
+  characteristics:
+  - uuid: "65243a1a-0253-11e7-93ae-92361f002671"
+    name: "Language"
+    properties: ["read", "write", "notify"]
+- uuid: "96600100-526e-4676-a11a-af1eb848165b"
+  name: "Newer Vertuo: identity"
+  characteristics:
+  - uuid: "96600101-526e-4676-a11a-af1eb848165b"
+    name: "Profile version"
+    properties: ["read"]
+  - uuid: "96600102-526e-4676-a11a-af1eb848165b"
+    name: "Serial number"
+    properties: ["read"]
+  - uuid: "96600103-526e-4676-a11a-af1eb848165b"
+    name: "Pairing status"
+    properties: ["read", "write", "notify"]
+    notes: "One byte: 0 not paired, 1 paired, 2 pairing. The app writes 2 to start and waits for 1."
+  - uuid: "96600104-526e-4676-a11a-af1eb848165b"
+    name: "Firmware versions"
+    properties: ["read"]
+  - uuid: "96600105-526e-4676-a11a-af1eb848165b"
+    name: "Machine token"
+    properties: ["write"]
+    notes: "36 characters of text, written after pairing."
+- uuid: "e0f00100-5c88-455f-98ba-cfe7db1a7d1d"
+  name: "Newer Vertuo: commands"
+  characteristics:
+  - uuid: "e0f00101-5c88-455f-98ba-cfe7db1a7d1d"
+    name: "Request"
+    properties: ["write"]
+  - uuid: "e0f00102-5c88-455f-98ba-cfe7db1a7d1d"
+    name: "Answer"
+    properties: ["read", "notify"]
+- uuid: "e0f00200-5c88-455f-98ba-cfe7db1a7d1d"
+  name: "Newer Vertuo: Wi-Fi setup"
+  characteristics:
+  - uuid: "e0f00201-5c88-455f-98ba-cfe7db1a7d1d"
+    name: "Wi-Fi settings"
+    properties: ["write"]
+    notes: "See payload_formats.NewerVertuoWifi."
+  - uuid: "e0f00202-5c88-455f-98ba-cfe7db1a7d1d"
+    name: "Current Wi-Fi"
+    properties: ["read", "notify"]
+  - uuid: "e0f00203-5c88-455f-98ba-cfe7db1a7d1d"
+    name: "Scan request"
+    properties: ["write"]
+  - uuid: "e0f00204-5c88-455f-98ba-cfe7db1a7d1d"
+    name: "Scan result"
+    properties: ["read", "notify"]
+  - uuid: "e0f00205-5c88-455f-98ba-cfe7db1a7d1d"
+    name: "Wi-Fi address"
+    properties: ["read"]
+  - uuid: "e0f00206-5c88-455f-98ba-cfe7db1a7d1d"
+    name: "Market name"
+    properties: ["read", "write"]
+- uuid: "e0f00300-5c88-455f-98ba-cfe7db1a7d1d"
+  name: "Newer Vertuo: firmware update"
+  characteristics:
+  - uuid: "e0f00301-5c88-455f-98ba-cfe7db1a7d1d"
+    name: "Update command"
+    properties: ["write"]
+    notes: "0 look for an update, 1 start it, 2 look without the version check."
+  - uuid: "e0f00302-5c88-455f-98ba-cfe7db1a7d1d"
+    name: "Update status"
+    properties: ["read", "notify"]
+    notes: "Byte 0: 0 no update, 1 update ready, 2 downloading, 3 checking. Byte 1 is the target and byte 2 the progress."
+- uuid: "e0f00500-5c88-455f-98ba-cfe7db1a7d1d"
+  name: "Newer Vertuo: state report"
+  characteristics:
+  - uuid: "e0f00501-5c88-455f-98ba-cfe7db1a7d1d"
+    name: "Report header"
+    properties: ["read"]
+  - uuid: "e0f00502-5c88-455f-98ba-cfe7db1a7d1d"
+    name: "Report update"
+    properties: ["read", "notify"]
+    notes: "Text that ends at the first zero byte. The fields were not read."
+
+payload_formats:
+  VertuoNextWifi:
+    description: "Wi-Fi settings of the Vertuo Next, 119 bytes. Unused bytes are 0."
+    parse_rules:
+    - "0: 0 automatic address, 1 fixed address"
+    - "1 to 32: network name"
+    - "33: security. 0 open, 1 WEP, 2 WPA, 3 WPA2, 5 enterprise, 6 WPA3, 7 WPA2 and WPA3"
+    - "34 to 97: password"
+    - "98, 102, 106, 110, 114: address, mask, gateway and two DNS servers, each with its four bytes reversed"
+    - "118: number of the saved connection"
+  NewerVertuoWifi:
+    description: "Wi-Fi settings of the newer Vertuo family, 119 bytes. Unused bytes are 0."
+    parse_rules:
+    - "0: number of the saved connection"
+    - "1, 5, 9, 13, 17: two DNS servers, gateway, mask and address, four bytes each in normal order"
+    - "21 to 84: password"
+    - "85: security. 0 open, 1 WEP, 2 WPA, 3 WPA2, 4 WPA and WPA2, 5 enterprise, 6 WPA3, 7 WPA2 and WPA3"
+    - "86 to 117: network name"
+    - "118: 0 automatic address, 1 fixed address"
+  BaristaRecipe:
+    description: "Recipe for the Barista. Big-endian numbers. Sent in pieces of up to 16 bytes."
+    parse_rules:
+    - "Each piece: command, control byte, data. Control: length in the low five bits, bit 6 set on every second piece, bit 7 set when more pieces follow."
+    - "Commands: 0 insert, 1 append, 2 replace, 3 delete, 4 move, 5 set for one use, 6 clear, 7 get, 8 count, 9 get checksums, 10 get number."
+    - "Recipe: a position byte if the command needs one, CRC-16 (2 bytes), length (2 bytes), 16 bytes of UUID, name length, name, number of steps, steps."
+    - "Length counts from the UUID to the end."
+    - "Step: name length, name, number of phases, phases."
+    - "Phase: motor speed (2 bytes), acceleration (2 bytes), temperature (1 byte), seconds (1 byte)."
+    - "CRC-16 has polynomial 1021 and start value ffff. It covers everything after itself."
+  MachineState:
+    description: "State number: low four bits of status byte 1 plus high four bits of status byte 2."
+    parse_rules:
+    - "0: factory reset"
+    - "1: heating"
+    - "2: ready"
+    - "3: descaling ready"
+    - "4: brewing"
+    - "5: cleaning"
+    - "6: descaling"
+    - "7: emptying"
+    - "8: error"
+    - "9: power save"
+    - "10: cooling down"
+    - "11: service"
+    - "12: standby"
+    - "13: updating"
+    - "14: rinsing"
+    - "17: reading capsule"
+    - "18: descaling sequence"
+    - "19: tank empty"
+    - "20: descaling paused"
+    - "21: starting"
+    - "22: rinsing ready"
+    - "23: maintenance menu"
+    - "26: cleaning paused"
+    - "33: emptying ready"
+    - "34: cleaning ready"
+    - "35: ready, old capsule inside"
+    - "36: rinsing paused"
+
+entities:
+- platform: "binary_sensor"
+  name: "Water tank empty"
+  device_class: "problem"
+  state_characteristic: "06aa3a12-f22a-11e3-9daa-0002a5d5c51b"
+  state_mapping: {value: "water_tank_empty"}
+- platform: "binary_sensor"
+  name: "Capsule container full"
+  device_class: "problem"
+  state_characteristic: "06aa3a12-f22a-11e3-9daa-0002a5d5c51b"
+  state_mapping: {value: "capsule_container_full"}
+- platform: "binary_sensor"
+  name: "Descaling needed"
+  device_class: "problem"
+  state_characteristic: "06aa3a12-f22a-11e3-9daa-0002a5d5c51b"
+  state_mapping: {value: "descaling_needed"}
+
+evidence:
+  artifacts:
+  - type: "android_app"
+    artifact: "com.nestle.us.nespresso.nespressosmartmachines"
+    description: "Service tables and message parsers for three machine families."
+  open_questions:
+  - "Can the status be read before a pairing key is set?"
+
+remaining_unknowns:
+- "Any command that brews a coffee."
+- "The text commands and state report of the newer Vertuo family."
+- "The unit of the auto-off time."
+
+helpful_urls:
+- title: "Vertuo Next user manual (PDF)"
+  url: "https://www.nespresso.com/shared_res/manuals/vertuo-next/Nespresso-Vertuo-Next_User-Manual_Cluster-2.pdf"
+  kind: "manual"
+  description: "Vertuo Next: buttons, lights and factory reset."
+- title: "Vertuo Pop+ user manual (PDF)"
+  url: "https://www.nespresso.com/shared_res/manuals/vertuo-pop-plus/Nespresso-Vertuo-Pop+_Digital-User-Manual.pdf"
+  kind: "manual"
+  description: "Vertuo Pop+."

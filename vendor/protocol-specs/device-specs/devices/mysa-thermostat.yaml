@@ -1,0 +1,157 @@
+# Mysa Smart Thermostats (Bluetooth setup) — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Mysa Android app (static analysis)
+
+device:
+  name: "Mysa Smart Thermostats (Bluetooth setup)"
+  manufacturer: "Mysa"
+  manufacturer_status: "active"
+  protocol: "ble"
+  type: "thermostat"
+  category: "climate"
+  integration: "identify_only"
+  notes: >-
+    Wall thermostats for electric heating. Bluetooth is only for setup. Normal control goes through the Mysa cloud.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on hardware by this project."
+  identification:
+    local_name_prefix: "Mysa-"
+    service_uuids: ["4d790000-7361-5769-4669-436f6e666967", "4d790000-7361-2053-5349-442b52535349"]
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "Mysa-"
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "ble_provisioning"
+        name: "Mysa app"
+        verified: false
+        basis: "UUIDs in the Mysa app."
+        description: "The app sends the Wi-Fi details over Bluetooth. A client can do the same. See protocol_details."
+        steps:
+          - action: "Make sure the thermostat shows its Bluetooth icon."
+            actor: "user"
+          - action: "Connect, turn on notifications on 4d790002 of the Wi-Fi setup service and write 20."
+            actor: "client"
+            expect: "20, ready."
+          - action: "Write the network name message."
+            actor: "client"
+            expect: "21, name received."
+          - action: "Write the password message."
+            actor: "client"
+            expect: "22, password received."
+          - action: "Write 2f."
+            actor: "client"
+            expect: "40, connecting, then 41 when it has joined. 42 means it failed."
+        troubleshooting:
+          - symptom: "It answers 42."
+            causes: ["Wrong password.", "The router only allows WPA3. WPA2 or mixed mode is needed."]
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "The thermostat restarts and shows its setup icon. What else is erased is not stated."
+      procedures:
+        - name: "Both arrows"
+          verified: false
+          basis: "The reset page of the Mysa app."
+          duration_seconds: 10
+          indicator: "A smile, then a restart and a setup icon."
+          steps:
+            - {action: "Hold both arrows until the 10-second countdown ends and the smile shows.", actor: "user"}
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably by running setup again. Not confirmed."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Wi-Fi details"]
+      issued_to_client: []
+      notes: "The app sends the password in base64, with no encryption of its own."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: true
+      notes: "The thermostat must show its Bluetooth icon. If it does not, reset it."
+
+services:
+  - uuid: "4d790000-7361-5769-4669-436f6e666967"
+    name: "Wi-Fi setup"
+    notes: >-
+      The UUID spells WiFi Config.
+    characteristics:
+      - uuid: "4d790001-7361-5769-4669-436f6e666967"
+        name: "Setup message"
+        properties: ["write"]
+        notes: "See protocol_details.wifi_setup."
+      - uuid: "4d790002-7361-5769-4669-436f6e666967"
+        name: "Setup status"
+        properties: ["read", "notify"]
+        notes: "Byte 0 is the status. See protocol_details.wifi_setup."
+      - uuid: "4d790003-7361-5769-4669-436f6e666967"
+        name: "Identify"
+        properties: ["read"]
+        notes: "A 16-bit number, low byte first. What it means was not worked out."
+  - uuid: "4d790000-7361-2053-5349-442b52535349"
+    name: "Network list"
+    notes: "The UUID spells SSID+RSSI."
+    characteristics:
+      - uuid: "4d790001-7361-2053-5349-442b52535349"
+        name: "Network"
+        properties: ["read", "write"]
+        notes: "Read one network. Write 01 to move to the next. See protocol_details.network_list."
+      - uuid: "4d790002-7361-2053-5349-442b52535349"
+        name: "Network count"
+        properties: ["read", "write"]
+        notes: "How many networks were found, low byte first."
+  - uuid: "ecaa050b-0da4-e394-d64c-5d08e47cb41d"
+    name: "File transfer"
+    notes: "Used for firmware updates. Do not write to it."
+
+protocol_details:
+  wifi_setup:
+    verification: "reported"
+    start: "20"
+    network_name: "21, one length byte, then the name in base64 as text. The length is that of the base64 text."
+    password: "22, in the same form."
+    end: "2f"
+    example: "211054576b675647567a6445356c64413d3d"
+    example_origin: "Built from the rules for the name Mi TestNet. Not captured."
+    status: {"20": "ready", "21": "name received", "22": "password received", "40": "connecting", "41": "connected", "42": "connection failed", "80": "timed out", "fd": "messages in the wrong order", "ff": "internal error"}
+    numbers: "All numbers are in hex."
+  network_list:
+    verification: "reported"
+    scan: "Write 02 to the network characteristic, wait 1 second, write 01 to the count characteristic and wait 4 seconds. Then read the count."
+    entry: "Byte 0 is 01. Byte 1 is one more than the length of the base64 name, which starts at byte 2. The signed byte after the name is the signal in dBm."
+    next: "Write 01 to the network characteristic, wait half a second and read it again."
+
+cloud:
+  required: true
+  vendor_service: "Mysa cloud"
+  notes: "Setting the temperature goes through it."
+
+evidence:
+  documentation_review: "Mysa Android app (static analysis)"
+  open_questions: ["What the identify number means.", "Any local control."]
+
+remaining_unknowns: ["What the identify number means.", "Any local control."]

@@ -1,0 +1,165 @@
+# Poshiji (XTE) Bluetooth e-paper tags — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - eigger/hass-ble-esl, an open-source client (MIT).
+
+device:
+  name: "Poshiji PSJ E-Paper Tag"
+  manufacturer: "Poshiji"
+  manufacturer_status: "active"
+  aliases: ["PSJ-420", "PSJ-213", "Poshiji ESL", "XTE e-paper tag"]
+  testing:
+    status: untested
+    notes: >
+      Not tried by this project. The protocol comes from one open-source client. Its
+      authors say a tag owner checked the PSJ-420. The PSJ-213 is less certain.
+  protocol: "ble"
+  transport: "ble-gatt"
+  type: "electronic-shelf-label"
+  category: "display"
+  category_hierarchy: ["display", "screen"]
+  notes: >
+    Battery e-paper price tags with four colours. Every message starts with the letters
+    XTE. There is no password.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - {url: "https://github.com/eigger/hass-ble-esl", title: "eigger/hass-ble-esl", covers: "Advertisement, transfer and picture format."}
+
+  identification:
+    manufacturer_data:
+      company_id: 21080
+      company_id_hex: "0x5258"
+      description: "Eight bytes or more follow, and the first is fd, fe, fc or 04."
+    notes: >
+      The tag also sends a second record, ff 01, under the same company id. Ignore it.
+      The service number belongs to a chip maker's sample code, so do not use it alone.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {manufacturer_data: {company_id: 21080}}
+        verification: "reported"
+        notes: "Check the first byte and the length. Take the model from bytes 4 and 5."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Put the batteries in. There is nothing to join and no account."
+    methods:
+      - type: "ble_direct"
+        name: "Connect and send a picture"
+        verified: false
+        basis: "hass-ble-esl."
+        description: "Scan, read the model from the advertisement, connect, send the picture."
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Insert the batteries and keep the tag close.", actor: "user"}
+          - {action: "Read the model from the advertisement and look up the size and colours.", actor: "client"}
+          - {action: "Connect, subscribe and send the picture.", actor: "client", expect: "The screen flickers for some seconds and shows the picture."}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset is documented. The tag keeps no owner, so none is needed to change hands."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Any client can connect at any time."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["The last picture"]
+      issued_to_client: []
+      notes: "None."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    notes: "None was seen. Anyone in range can change the picture."
+
+services:
+  - uuid: "00002760-08c2-11e1-9073-0e8ac72e1001"
+    name: "Picture transfer"
+    characteristics:
+      - uuid: "00002760-08c2-11e1-9073-0e8ac72e0001"
+        name: "Data"
+        properties: ["write_without_response"]
+        role: "command"
+        verification: "reported"
+        notes: "Commands and picture blocks. Cut each block into writes of at most 244 bytes."
+        commands:
+          finish_transfer:
+            description: "Say that all blocks were sent. The reply carries 04 ff."
+            value: [0x58, 0x54, 0x45, 0x01, 0x08, 0x04, 0x04, 0x00]
+            verification: "reported"
+      - uuid: "00002760-08c2-11e1-9073-0e8ac72e0002"
+        name: "Reply"
+        properties: ["notify"]
+        role: "notify"
+        verification: "reported"
+        notes: "XTE, 04, length, sum of the body, body."
+
+protocol_details:
+  verification: "reported"
+  advertisement:
+    layout: "Bytes after the company id."
+    bytes:
+      0: "Record type: fd, fe, fc or 04"
+      1: "Hardware version"
+      2: "Firmware version, one digit in each half"
+      3: "Firmware patch number"
+      4: "Device number (uint16, high byte first)"
+      6: "Battery in percent"
+      7: "High half: chip type. Low half: transmit power."
+    last_byte_guess: {verification: "hypothesis", notes: "A longer record may end with the temperature in °C."}
+  models:
+    153: {name: "PSJ-420", width: 400, height: 300}
+    no_number_yet: {sizes: ["200x200", "296x152", "296x128", "384x184", "416x240", "800x480"], verification: "hypothesis", notes: "Same pixel format. Their device numbers are not known, so a person must pick the size. 296x152 and 296x128 are turned like the PSJ-213."}
+    140: {name: "PSJ-213", width: 250, height: 122, notes: "The picture is packed upright, 122 wide and 250 high, turned by 90 degrees counter-clockwise."}
+    other_layout: {numbers: [97, 102, 106, 109, 119, 122], notes: "These tags want another picture layout that is not known. Do not send to them."}
+  frames:
+    command: "58 54 45 01, total length (1 byte), low byte of the sum of the body, body."
+    block: "58 54 45 02, total length (uint16, high byte first), low byte of the sum of what follows, number of blocks, block number from 0, up to 1211 bytes."
+    reply: "58 54 45 04, total length (1 byte), low byte of the sum of the body, body."
+  transfer:
+    - "Connect, subscribe and wait 0.5 seconds."
+    - "Send a command with the body 01 and the object length (uint32, high byte first). Wait for the reply body 01 ff bd."
+    - "Send all blocks."
+    - "Send the command with the body 04 00. Wait for the reply body 04 ff. Allow 5 seconds for each reply."
+  picture_object:
+    layout:
+      - "The text XTEK"
+      - "Sum of all bytes from byte 12 on (uint32, high byte first, like all numbers here)"
+      - "Total length (uint32)"
+      - "01, then three uint32: 17, 0, 0"
+      - "Width and height (uint32 each), after any turn"
+      - "01 for compressed, and the compressed length (uint32)"
+      - "The compressed pixels"
+    pixels: "Two bits a pixel: 0 black, 1 white, 2 yellow, 3 red. The first pixel is in the top bits. Each row is filled up to a whole byte."
+    compression: "Pairs of a count (1 to 255) and a byte. Start a new pair at the middle of the picture."
+  vectors:
+    start_30000_bytes: "58 54 45 01 0b a6 01 00 00 75 30"
+    finish: "58 54 45 01 08 04 04 00"
+
+remaining_unknowns:
+  - "The picture layout of tags with other device numbers."
+  - "What other error replies mean."
+  - "The advertised name."
+
+helpful_urls:
+  - {title: "hass-ble-esl", url: "https://github.com/eigger/hass-ble-esl", description: "Home Assistant integration for several makes of Bluetooth tag."}
+
+evidence:
+  documentation_review: "Read from hass-ble-esl at commit 0bb246d. No other source was found."
+  open_questions:
+    - "No capture or tag of our own."

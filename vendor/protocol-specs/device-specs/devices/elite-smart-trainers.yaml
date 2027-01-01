@@ -1,0 +1,266 @@
+# Elite smart trainers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - Elite Android app
+
+device:
+  name: Elite smart trainers
+  manufacturer: Elite
+  manufacturer_status: active
+  protocol: ble
+  transport: ble-gatt
+  category: fitness
+  testing:
+    status: untested
+    notes: From the vendor app. This project used no trainer.
+  notes: |
+    Indoor bike trainers and smart bikes. Besides the standard fitness services they have an Elite service for the brake. Use the standard Fitness Machine service first if the trainer has it; see ftms-fitness-machine-service.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: bike-trainer
+  companion_apps:
+    - {name: My E-Training / Elite app, platform: android, role: primary}
+  safety_advisory:
+    severity: caution
+    summary: The brake changes while you ride
+    detail: A high power or slope can stop the pedals at once. Start low.
+    acknowledge_required: true
+  identification:
+    service_uuids: ["347b0001-7635-408b-8918-8ff3949ce592"]
+    local_name_prefixes: [DIRETO X, SUITO, TUO, JUSTO, AVANTI, RIVO, ZUMO, NERO, FUORIPISTA]
+    notes: The app also knows the two-letter starts RT, RX, RE, TM, QD, DR, KU, RM, AD and DI. They are
+      too short to use without the service.
+  discovery:
+    methods:
+      - type: ble_scan
+        ble:
+          service_uuids: ["347b0001-7635-408b-8918-8ff3949ce592"]
+        notes: The app accepts a trainer that advertises this service or the standard Fitness Machine service.
+          Whether every model advertises one of them is not known.
+    identity:
+      stable_keys: [ble_address]
+      display: local_name
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: low
+    notes: No account or login was seen on the Bluetooth side.
+    methods:
+      - type: ble_direct
+        name: Connect over Bluetooth
+        role: primary
+        description: Connect directly over Bluetooth.
+        verified: false
+        steps:
+          - {action: Close the vendor app on every phone nearby., actor: user}
+          - {action: Scan for the device and connect., actor: client}
+          - {action: Turn on notifications., actor: client}
+          - {action: Write a low level to the brake characteristic., actor: client}
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: Not known.
+      description: No reset steps were found.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Nothing ties the device to one phone as far as we know.
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+  pairing:
+    required: false
+    confidence: low
+    security_mode: "none"
+    bonding: unknown
+    notes: No pairing step was seen in the code we read. It may still happen on a real device.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: unknown
+services:
+  - uuid: "347b0001-7635-408b-8918-8ff3949ce592"
+    name: Elite trainer control
+    characteristics:
+      - uuid: "347b0010-7635-408b-8918-8ff3949ce592"
+        name: Brake
+        properties: [write]
+        role: command
+        verification: reported
+        commands:
+          set_power:
+            description: Hold a target power.
+            template: [0x00, '{watts}']
+            parameters:
+              watts: {type: uint16, min: 0, max: 2000, unit: W, endianness: little, description: The top
+                  of the range is our choice. The limit depends on the model.}
+            advanced: true
+            advanced_reason: It changes the force on the pedals. Sit ready on the bike.
+            verification: reported
+          set_level:
+            description: Set a fixed resistance level.
+            template: [0x01, '{level}']
+            parameters:
+              level: {type: uint8, min: 0, max: 16, description: 'Step, not a unit. Most models have 16 steps and the
+                  Kura has one. 0 releases the brake.'}
+            advanced: true
+            advanced_reason: It changes the force on the pedals. Sit ready on the bike.
+            verification: reported
+          set_slope:
+            description: Simulate a slope.
+            template: [0x02, '{slope}', 0x50, 0x33, 0x7f, 0x64]
+            parameters:
+              slope: {type: uint16, min: 0, max: 40000, unit: '%', scale: 0.01, value_offset: -200, endianness: little,
+                description: (grade in percent + 200) x 100. 20000 is flat road.}
+            advanced: true
+            advanced_reason: It changes the force on the pedals. Sit ready on the bike.
+            notes: The last four bytes are fixed in the app. They are probably rider, wind and rolling
+              values.
+            verification: reported
+      - uuid: "347b0011-7635-408b-8918-8ff3949ce592"
+        name: Out of range
+        properties: [notify]
+        notes: Tells that the target cannot be reached. The meaning of each value was not worked out.
+        format:
+          - {offset: 0, length: 1, name: out_of_range, type: int8, notes: Raw value.}
+        verification: reported
+      - uuid: "347b0012-7635-408b-8918-8ff3949ce592"
+        name: Memory request
+        properties: [write]
+        notes: 'Internal memory of the trainer. Do not write to it. A read request is 02, address and length. A
+          write is 03, address, length and the data. Address and length are 2 bytes each, low byte first.'
+        verification: reported
+      - uuid: "347b0013-7635-408b-8918-8ff3949ce592"
+        name: Memory data
+        properties: [read]
+        notes: Holds the bytes asked for with a memory request.
+        verification: reported
+      - uuid: "347b0014-7635-408b-8918-8ff3949ce592"
+        name: Memory result
+        properties: [notify]
+        notes: One byte after each memory request. fe means refused.
+        verification: reported
+      - uuid: "347b0015-7635-408b-8918-8ff3949ce592"
+        name: Pedalling analysis
+        properties: [notify]
+        notes: One turn of the pedals comes as pages 1 to 3, with 24 force or power values in all. Page 0 is empty.
+          Speed and cadence are only valid in page 1.
+        format:
+          - {offset: 0, length: 1, name: page, type: uint8, notes: 1 to 3. 0 is an empty page.}
+          - {offset: 1, length: 2, name: speed, type: uint16, endianness: little, scale: 0.001, unit: m/s, notes: Page
+              1 only.}
+          - {offset: 3, length: 1, name: cadence, type: uint8, unit: rpm, notes: Page 1 only.}
+          - {offset: 4, length: 16, name: values, type: bytes, notes: "Eight 2-byte values with the low byte first. ff ff means no value."}
+        verification: reported
+      - uuid: "347b0018-7635-408b-8918-8ff3949ce592"
+        name: Rider and bike weight
+        properties: [write]
+        commands:
+          set_weight:
+            description: Send the weight of the rider and of the bike.
+            template: ['{rider}', '{bike}']
+            parameters:
+              rider: {type: uint8, min: 0, max: 150, unit: kg, description: Rider. The app sends at most 150.}
+              bike: {type: uint8, min: 0, max: 50, unit: kg, description: Bike. The app sends at most 50 and uses 10 if
+                  it is not known.}
+            verification: reported
+        verification: reported
+      - uuid: "347b0019-7635-408b-8918-8ff3949ce592"
+        name: Abilities
+        properties: [read]
+        notes: Layout not known.
+        verification: reported
+      - uuid: "347b001a-7635-408b-8918-8ff3949ce592"
+        name: Other devices
+        properties: [write, notify]
+        notes: Settings for other sensors paired with the trainer. The app writes one byte and reads answers from
+          notifications. The values were not worked out.
+        verification: reported
+      - uuid: "347b0050-7635-408b-8918-8ff3949ce592"
+        name: Wi-Fi status
+        properties: [notify]
+        notes: Only on trainers with Wi-Fi.
+        format:
+          - {offset: 0, length: 1, name: wifi_status, type: uint8}
+          - {offset: 1, length: 1, name: update_status, type: uint8}
+          - {offset: 2, length: 1, name: firmware_version, type: uint8}
+          - {offset: 3, length: 1, name: auto_update, type: uint8}
+        verification: reported
+      - uuid: "347b0051-7635-408b-8918-8ff3949ce592"
+        name: Wi-Fi scan result
+        properties: [indicate]
+        notes: Only on trainers with Wi-Fi. One network for each message.
+        format:
+          - {offset: 0, length: 32, name: ssid, type: string}
+          - {offset: 32, length: 1, name: signal, type: uint8, notes: Raw signal level. Only there if the message
+              has 33 bytes.}
+        verification: reported
+      - uuid: "347b0052-7635-408b-8918-8ff3949ce592"
+        name: Wi-Fi commands
+        properties: [write]
+        notes: Only on trainers with Wi-Fi. Commands are 01 scan, 02 connect, 03 reset, 06
+          automatic updates with a value of 0 or 1, and 07 stop the scan.
+        verification: reported
+  - uuid: "00001818-0000-1000-8000-00805f9b34fb"
+    name: Cycling Power
+    characteristics:
+      - uuid: "00002a63-0000-1000-8000-00805f9b34fb"
+        name: Power measurement
+        properties: [notify]
+        notes: Standard layout.
+        verification: reported
+      - uuid: "00002a66-0000-1000-8000-00805f9b34fb"
+        name: Power control point
+        properties: [write, indicate]
+        notes: Standard.
+        verification: reported
+  - uuid: "00001816-0000-1000-8000-00805f9b34fb"
+    name: Speed and cadence
+    characteristics:
+      - uuid: "00002a5b-0000-1000-8000-00805f9b34fb"
+        name: Speed and cadence measurement
+        properties: [notify]
+        notes: Standard layout.
+        verification: reported
+  - uuid: "00001826-0000-1000-8000-00805f9b34fb"
+    name: Fitness Machine
+    characteristics:
+      - uuid: "00002ad2-0000-1000-8000-00805f9b34fb"
+        name: Indoor bike data
+        properties: [notify]
+        notes: Standard layout.
+        verification: reported
+      - uuid: "00002ad9-0000-1000-8000-00805f9b34fb"
+        name: Control point
+        properties: [write, indicate]
+        notes: Standard. First ask for control with 00 and start with 07. Then the app sends 05 and watts for
+          power, 04 for resistance, 11 for slope.
+        verification: reported
+      - uuid: "00002ada-0000-1000-8000-00805f9b34fb"
+        name: Machine status
+        properties: [notify]
+        notes: Standard.
+        verification: reported
+protocol_details:
+  fitness_machine_models: The app uses the standard Fitness Machine service on Direto, Drivo II, Nero, Zumo, Fuoripista,
+    Direto X and XR, Suito, Tuo, Justo, Avanti and Rivo. It uses the Elite brake on the older ones.
+  out_of_range_slope: The app sends ff ff in place of the slope when the value does not fit.
+  fitness_machine_slope: 11, wind 00 00, slope in 0.01 % (signed, low byte first), 28 33.
+  test_vectors:
+    - {meaning: 200 W, hex: "00 c8 00"}
+    - {meaning: flat road, hex: "02 20 4e 50 33 7f 64"}
+    - {meaning: 5 % climb, hex: "02 14 50 50 33 7f 64"}
+evidence:
+  artifacts:
+    - {type: app_static_analysis, artifact: Elite 2.20.0, description: 'The vendor''s Android app, read
+        for interoperability.'}
+  open_questions:
+    - Which models lack the Elite service?
+remaining_unknowns:
+  - The unit of the pedalling values.
+  - The values of the Wi-Fi states and of the other devices characteristic.
+  - How to calibrate or reset a trainer. Use the vendor app.

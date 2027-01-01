@@ -1,0 +1,171 @@
+# Baseus Security X1 Pro — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: our own static reading of the vendor's Android app 1.14.0, two
+# open-source clients for cameras of the same family (baseus-cam-bridge and
+# baseus-security-ha), and the vendor's user guide. No camera was used.
+
+device:
+  name: "Baseus Security X1 Pro"
+  manufacturer: "Baseus"
+  manufacturer_status: "active"
+  aliases:
+    - "Baseus X1 Pro outdoor dual camera"
+    - "S00035"
+    - "Baseus Security S1 Pro and U2 (the same camera family in the app)"
+  type: "ip-camera"
+  protocol: "wifi"
+  transport: "udp"
+  category: "camera"
+  pictogram: "ip-camera"
+  companion_apps:
+    - {platform: "android", name: "Baseus Security", package: "com.baseus.security.ipc", role: "primary"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The vendor publishes nothing about the local protocol."
+  testing:
+    status: untested
+    notes: >
+      The frame, the login and the cipher are in the vendor app, and an
+      open-source client has the same. We checked them with made-up data only.
+      The open-source work was done mostly on other Baseus cameras, not on the
+      X1 Pro. No camera was contacted.
+  notes: >
+    A battery and solar camera for outdoors with two lenses, each 2560 by 1440,
+    and a motor to turn. 2.4 GHz Wi-Fi.
+
+    The camera talks to the phone directly over UDP, with the PPPP carrier that
+    many cheap cameras use. See the pppp-p2p-camera spec for the carrier. Inside
+    it travel frames with a 24-byte head and JSON. They are in protocol_details.
+
+    You cannot open a session with local data alone. The login needs the
+    camera's P2P password, and the vendor's cloud gives that to the owner's
+    account. After that the traffic can stay at home.
+
+    Some other Baseus cameras, such as the P1 and S1 Lite, are Tuya products
+    and work in another way.
+  identification:
+    notes: "Nothing in our research identifies an X1 Pro on the network. A related Baseus camera was seen with the carrier's usual UDP port 32108, so the pppp-p2p-camera search may find it. That answer does not say Baseus. In the vendor's device list the model is S00035."
+  discovery:
+    none: "No local sign of this model is known. The camera's id, address and P2P password come from the owner's cloud account."
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Set up with the vendor app and an account. 2.4 GHz Wi-Fi only."
+    methods:
+      - type: "cloud_account"
+        name: "Vendor app"
+        role: "primary"
+        verified: false
+        description: "The app finds the camera over Bluetooth, gives it the Wi-Fi details, and adds it to the account. See protocol_details.ble_setup."
+        cloud:
+          provider: "Baseus Security"
+          local_alternative: "None known."
+        steps:
+          - {action: "Install the app, make an account and choose to add a camera.", actor: "user"}
+          - {action: "Press the Sync button on the camera.", actor: "user", notes: "The user guide shows a Sync button. The app gives the rest of the steps."}
+          - {action: "Follow the app to send the Wi-Fi details.", actor: "user"}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known."
+      description: "The user guide has no reset steps."
+    rejoin:
+      in_place_supported: false
+      requires_factory_reset: false
+      notes: "Not known. Try to change the Wi-Fi in the vendor app. If that is not possible, add the camera again."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi credentials"]
+      issued_to_client: ["P2P password, from the cloud account"]
+      notes: "The P2P password is the key to the picture. Keep it secret."
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode: {required: true, notes: "Press the Sync button on the camera to add it to an account. The app gives the details."}
+    notes: "Owner account in the cloud, then a login with the P2P password on the local link."
+
+cloud:
+  required: true
+  vendor_service: "Baseus Security account"
+  failure_mode: >
+    The P2P password comes from the cloud. A client that has already saved it
+    can probably go on working at home. Setup of a new camera needs the cloud.
+
+protocol_details:
+  carrier:
+    name: "PPPP (also called PPCS or CS2)"
+    data_packet: "f1 d0, length as 2 bytes big-endian, d1, channel, sequence as 2 bytes big-endian, then the frame. The length counts from d1."
+    command_channel: 0
+    note: "Video comes on another channel. The open-source client uses the numbers of its carrier library. The steps before the first data packet are in the pppp-p2p-camera spec. Whether an X1 Pro follows them exactly is not checked."
+    verification: "reported"
+  frame:
+    size: 24
+    byte_order: "little-endian"
+    fields:
+      - {offset: 0, length: 4, name: "magic", description: "0x55AA55AA to the camera. From it, accept both 0x55BB55BB and 0x55AA55AA: the app does, and an S1 client only meets the second. On the wire aa 55 aa 55 and bb 55 bb 55."}
+      - {offset: 4, length: 1, name: "version_and_encryption", description: "High four bits 1. An S1 client also saw 0 there in answers. Low four bits are the encryption type, 0 for none."}
+      - {offset: 5, length: 1, name: "frame_model", description: "0xD2 command. 1 and 2 video. 0xE0 keep-alive."}
+      - {offset: 6, length: 2, name: "frame_number"}
+      - {offset: 8, length: 2, name: "packet_count", description: "How many packets this frame has."}
+      - {offset: 10, length: 2, name: "packet_number", description: "Starts at 1."}
+      - {offset: 12, length: 2, name: "payload_length"}
+      - {offset: 14, length: 2, name: "command"}
+      - {offset: 16, length: 8, name: "timestamp", description: "0 works for an open-source client."}
+    video: "Join the payloads of all packets of a frame first. Then decrypt. The result is H.264 or H.265 with start codes."
+    verification: "reported"
+  commands:
+    - {id: 1, name: "login", body: "JSON: username (the camera id), timestamp (ms), random (6 digits), user_id, auth, video 0, mic 0, res 1", verification: "reported"}
+    - {id: 2, name: "open video", body: "JSON: channel, camera_sn, streamType 0, videoKeepAlive_2 0", verification: "reported"}
+    - {id: 3, name: "close video", body: "JSON", verification: "reported"}
+    - {id: 100, name: "device information", body: "JSON", verification: "reported"}
+    - {id: 376, name: "list the cameras of a base station", body: "JSON", verification: "reported"}
+    - {id: 387, name: "turn the camera", body: "JSON: version 1.0, cmdId 10000, channel 0, type. cmdId 10001 chooses the channel. The meaning of the type numbers is not known.", verification: "hypothesis", advanced: true, advanced_reason: "Moves the camera. The directions are not known."}
+    - {id: 390, name: "allow live view for cameras behind a base station", body: "JSON: channel, list of sn and streamType, videoKeepAlive_2 0", verification: "reported"}
+    - {id: 1002, name: "firmware notice", body: "JSON with an address, a type and a channel", verification: "reported", advanced: true, advanced_reason: "Starts a firmware update. Do not send."}
+    - {id: 2001, name: "keep-alive", body: "Empty, frame model 0xE0, every 2 to 3 seconds", verification: "reported", note: "The vendor app sends it in a loop with a 2 second pause. A client for the Baseus S1 uses 3 seconds."}
+  login:
+    auth: "MD5 in lower-case hex of username:random:P2P password, joined with colons."
+    example: {username: "CAM", random: "123456", password: "password", auth: "2970b77cce62fafc9f128a65494056c9"}
+    note: "The example is made up by this project."
+  encryption:
+    type_1: "AES-128-ECB with PKCS#7 padding. The key is the 16 bytes of MD5 of the P2P password followed by xmitech."
+    type_4: "AES-128-CBC with PKCS#7 padding and the same key. Probably the IV is the MD5 of the text xmitech: an S1 client uses that, and the app code that we read does not show it clearly."
+    type_5: "AES-128-CBC without padding, on the first 128 bytes only. The rest is plain. Probably the same IV as type 4."
+    example: {password: "password", plaintext: "test", ciphertext: "4ee663a2f27c4e5de0021dfb5712a920"}
+    verification: "reported"
+  examples:
+    turn_command_payload: '{"version":"1.0","cmdId":10000,"channel":0,"type":1}'
+    turn_command_frame: "aa55aa5510d20000010001003400830100000000000000007b2276657273696f6e223a22312e30222c22636d644964223a31303030302c226368616e6e656c223a302c2274797065223a317d"
+    data_packet_head: "f1d00050d1000007"
+    data_packet_note: "Head of the data packet that carries this frame on channel 0 with sequence 7."
+  ble_setup:
+    service: "The app takes the first service whose UUID starts with 0000fee7 or 00001910."
+    characteristics: "The app writes to a characteristic with fec7 in its UUID and reads from one with fec8."
+    note: "Probably standard short UUIDs, but the app only looks for those letters. Other makers use them too, so they do not identify this camera."
+    content: "Wi-Fi scan, Wi-Fi details, state, AES setup and binding to the account, as JSON commands."
+    not_this_camera: "The app also has the service 53527aa4-29f7-ae11-4e74-997334782568. That one is for Baseus dash cameras."
+    verification: "hypothesis"
+
+evidence:
+  confirmed: []
+  reported:
+    - "Frame, commands 1, 2, 3, 387, 390 and 1002, login and cipher: vendor app 1.14.0."
+    - "The same frame and cipher: baseus-cam-bridge and baseus-security-ha."
+  hypotheses:
+    - "An X1 Pro works like the related cameras that the open-source clients were written for. An owner on a forum says it does."
+  open_questions:
+    - "What does the camera send over Bluetooth in setup mode?"
+    - "Which channel is which lens?"
+    - "What do the turn type numbers mean?"
+    - "Does a saved P2P password stay valid when the cloud is gone?"
+
+helpful_urls:
+  - {title: "baseus-cam-bridge", url: "https://github.com/pickeld/baseus-cam-bridge", kind: "implementation", description: "Shows the picture of Baseus cameras in other software. Needs the owner's account."}
+  - {title: "baseus-security-ha", url: "https://github.com/gazirov/baseus-security-ha", kind: "implementation", description: "Research and a client for the Baseus S1."}
+  - {title: "X1 Pro user guide", url: "https://m.media-amazon.com/images/I/A1nOyfMb1RL.pdf", kind: "manual", description: "X1 Pro (S00035). Charging and mounting. No reset steps."}
+  - {title: "Baseus Security app", url: "https://security.baseus.com/pages/download", kind: "vendor_support", description: "The vendor's download page."}

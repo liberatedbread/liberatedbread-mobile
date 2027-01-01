@@ -1,0 +1,333 @@
+# EZVIZ cameras and doorbells — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static reading of the EZVIZ Android app 7.6.1, for Bluetooth set-up and the set-up network.
+#   - Home Assistant's ezviz integration, for RTSP on the home network.
+#   - EZVIZ guides for the C6N and C3W, from the FCC's files.
+# No camera was used by this project, and no traffic was captured.
+
+device:
+  name: "EZVIZ Camera"
+  manufacturer: "EZVIZ (Hikvision)"
+  manufacturer_status: "active"
+  aliases: ["EZVIZ C1C", "EZVIZ C3W", "EZVIZ C3N", "EZVIZ C6N", "EZVIZ C6CN", "EZVIZ C8PF", "EZVIZ H8c", "EZVIZ BC1", "EZVIZ DB1C doorbell"]
+  companion_apps:
+    - {name: "EZVIZ", package: "com.ezviz", role: "primary", platform: "android"}
+  type: "ip-camera"
+  protocol: "wifi"
+  transport: "rtsp"
+  category: "camera"
+  pictogram: "ip-camera"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "EZVIZ documents its cloud only. The cameras are made by Hikvision and share parts of its local interface."
+  testing:
+    status: untested
+    notes: "Bluetooth and the set-up network come from the app's code alone. RTSP comes from Home Assistant's integration. This project used no camera and has no capture."
+  notes: >
+    Three local ways in. RTSP on the home network gives live video with the user admin and the
+    6-letter verification code from the label. Bluetooth sets up newer models. A set-up
+    network at 192.168.8.1 sets up others. Which model has which is not recorded, and EZVIZ
+    can switch RTSP off in the app.
+
+    Hikvision-branded cameras are in the hikvision-isapi-camera spec.
+
+  identification:
+    default_port: 554
+    manufacturer_data:
+      company_id: 11032
+      company_id_hex: "0x2B18"
+      description: "Set-up over Bluetooth only. The app reads this id, and a second one, 0x2B19."
+    notes: "The id comes from the app and was not seen on the air. Together with the service 0000fccc-0000-1000-8000-00805f9b34fb it is a good sign, but locks and sensors from EZVIZ use it too."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 11032
+            description: "EZVIZ product that can be set up over Bluetooth. The bytes after the id are in protocol_details.bluetooth.advertisement."
+        verification: "reported"
+        notes: "Only while the camera waits for set-up. It says EZVIZ, not which product."
+    identity:
+      stable_keys: ["serial"]
+      display: "local_name"
+      notes: "For cameras, the Bluetooth name is the serial number. On the network no search is known; take the address from your router."
+    static_ip_required: true
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "2.4 GHz Wi-Fi. C6N and C3W also have a network socket or need the phone on 2.4 GHz."
+    methods:
+      - type: "cloud_account"
+        name: "EZVIZ app"
+        role: "primary"
+        verified: false
+        basis: "EZVIZ's guides for the C6N and C3W."
+        description: "Needed once. After that, RTSP works without the cloud, if the model has it."
+        cloud:
+          provider: "EZVIZ"
+          local_alternative: "Bluetooth with the local login, in theory."
+        steps:
+          - action: "Hold the reset button for 5 seconds."
+            actor: "user"
+            expect: "The light flashes blue quickly."
+          - action: "Scan the code on the label with the app, and enter your Wi-Fi password."
+            actor: "user"
+            expect: "The light flashes blue slowly."
+          - action: "For RTSP, look for a local service or LAN live view switch in the app, and turn it on."
+            actor: "user"
+            notes: "From general knowledge, not from our sources. The name and place may differ."
+      - type: "ble_provisioning"
+        name: "Bluetooth"
+        role: "alternative"
+        verified: false
+        basis: "The app's code. Nobody has tried it from another program."
+        description: "For models with Bluetooth. The local login needs no cloud, but the camera may still ask for a cloud token with the Wi-Fi settings."
+        ble:
+          service_uuid: "0000fccc-0000-1000-8000-00805f9b34fb"
+          write_characteristic: "0000fed9-0000-1000-8000-00805f9b34fb"
+          read_characteristic: "0000fed6-0000-1000-8000-00805f9b34fb"
+          pairing_required: false
+          pin_source: "Probably the verification code on the label."
+        steps:
+          - action: "Connect, and subscribe to 0000fed6-0000-1000-8000-00805f9b34fb and 0000fed8-0000-1000-8000-00805f9b34fb."
+            actor: "client"
+          - action: "Log in as in protocol_details.bluetooth.local_login."
+            actor: "client"
+            expect: "Both sides have a session key."
+          - action: "Send command 0203 with the Wi-Fi name and password, encrypted."
+            actor: "client"
+            expect: "An answer with result 0."
+      - type: "softap_http"
+        name: "Set-up network"
+        role: "alternative"
+        verified: false
+        basis: "The app's code."
+        description: "For models that make their own network."
+        softap:
+          gateway_ip: "192.168.8.1"
+          port: 80
+          open_network: false
+          passphrase_source: "Probably made from the verification code. Not confirmed."
+        steps:
+          - action: "Join the camera's network."
+            actor: "user"
+          - action: "Log in with POST /PreNetwork/AccessPoint/PortalAuth?format=json, then send the Wi-Fi settings to /PreNetwork/WifiConfig?format=json&iv=HEX."
+            actor: "client"
+            expect: "The camera joins your network."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "All settings go back to the defaults. The link to the old account stays in the cloud until its owner removes it; this last part is general knowledge."
+      procedures:
+        - name: "Hold reset"
+          verified: false
+          basis: "EZVIZ's guides for the C6N and C3W."
+          hold_seconds: 5
+          power_state: "on"
+          steps:
+            - action: "Hold the reset button for 5 seconds while the camera runs."
+              actor: "user"
+              expect: "The camera restarts with its default settings."
+    rejoin:
+      in_place_supported: false
+      requires_factory_reset: true
+      notes: "EZVIZ's guide says to hold reset for 5 seconds to change the Wi-Fi network."
+    credentials:
+      wifi_passphrase_protection: "device_encrypted"
+      stored_on_device: ["Name and password of the home network", "Verification code"]
+      issued_to_client: ["A session key over Bluetooth"]
+      notes: "The password is AES-encrypted in both set-up ways. Over Bluetooth the start vector never changes."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    pin:
+      source: "printed_label"
+      length: 6
+      notes: "The verification code. RTSP uses it as the password for the user admin."
+    enter_pairing_mode:
+      required: "unknown"
+      notes: "For set-up, hold reset for 5 seconds."
+
+camera:
+  enable_required: true
+  enable_notes: "Some models have no RTSP, and on others it is off. Which ones is not recorded."
+  feed_host_source: "user"
+  streams:
+    - name: "Small picture"
+      transport: "rtsp"
+      url_template: "rtsp://{username}:{password}@{host}:554/Streaming/Channels/102"
+      default_port: 554
+      served_by: "device"
+      auth: "User admin, password is the verification code."
+      notes: "The default of Home Assistant's integration. It takes the port from the cloud; 554 is the usual one."
+    - name: "Main picture"
+      transport: "rtsp"
+      url_template: "rtsp://{username}:{password}@{host}:554/Streaming/Channels/101"
+      default_port: 554
+      served_by: "device"
+      auth: "User admin, password is the verification code."
+      notes: "Probably. 101 is the main picture on Hikvision cameras; our sources name only 102 for EZVIZ."
+
+services:
+  - uuid: "0000fccc-0000-1000-8000-00805f9b34fb"
+    name: "EZVIZ set-up"
+    notes: "From the app. Used by cameras, locks and sensors."
+    characteristics:
+      - uuid: "0000fed4-0000-1000-8000-00805f9b34fb"
+        name: "Read"
+        properties: ["read"]
+        verification: "reported"
+      - uuid: "0000fed5-0000-1000-8000-00805f9b34fb"
+        name: "Write"
+        properties: ["write"]
+        role: "command"
+        verification: "reported"
+        commands:
+          get_version:
+            description: "Ask for the protocol version. First form of the frame, sequence 0."
+            encoding: "bytes"
+            value: [0xaa, 0x55, 0x06, 0x00, 0x00, 0x00, 0x02, 0x00, 0x02]
+            verification: "hypothesis"
+            notes: "Probably right: we built it from the app's rules. Nobody has sent it."
+      - uuid: "0000fed6-0000-1000-8000-00805f9b34fb"
+        name: "Answers, confirmed"
+        properties: ["indicate"]
+        role: "notify"
+        verification: "reported"
+      - uuid: "0000fed7-0000-1000-8000-00805f9b34fb"
+        name: "Write without answer"
+        properties: ["write_without_response"]
+        role: "command"
+        verification: "reported"
+      - uuid: "0000fed8-0000-1000-8000-00805f9b34fb"
+        name: "Answers"
+        properties: ["notify"]
+        role: "notify"
+        verification: "reported"
+      - uuid: "0000fed9-0000-1000-8000-00805f9b34fb"
+        name: "Write, encrypted"
+        properties: ["write"]
+        role: "command"
+        verification: "reported"
+      - uuid: "0000feda-0000-1000-8000-00805f9b34fb"
+        name: "Write without answer, encrypted"
+        properties: ["write_without_response"]
+        role: "command"
+        verification: "reported"
+      - uuid: "0000fedb-0000-1000-8000-00805f9b34fb"
+        name: "Transport"
+        properties: ["read"]
+        notes: "The app reads it after it connects. What it says is not recorded."
+        verification: "reported"
+
+cloud:
+  required: true
+  vendor_service: "EZVIZ"
+  hosts: ["api.ezvizlife.com"]
+  failure_mode: "No set-up, alarms or control through the app. RTSP on the home network should go on, as it uses only the camera's own password."
+  notes: "The app gets each camera's local address and ports from the cloud."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Live video over RTSP, for models that have it."
+  covers: ["live view"]
+  not_covered: ["movement, alarms and settings", "battery models, probably"]
+  software:
+    - {name: "Home Assistant ezviz", role: "controller", url: "https://www.home-assistant.io/integrations/ezviz/", covers: "Cloud control, and RTSP at home"}
+    - {name: "pyEzvizApi", role: "reference_implementation", url: "https://github.com/RenierM26/pyEzvizApi", language: "Python", covers: "Cloud"}
+  notes: "That a camera works with the internet blocked is likely and not recorded."
+
+protocol_details:
+  bluetooth:
+    verification: "reported"
+    advertisement:
+      company_id: "0x2B18"
+      fields:
+        - {offset: 0, length: 1, name: "flags", description: "Bits 0 to 2 protocol version, 3 and 4 Bluetooth version, 5 already has a network, 6 can be found on the network"}
+        - {offset: 1, length: 6, name: "mac"}
+        - {offset: 7, name: "extra", description: "First byte: kind in the low 3 bits, length in the high 5. Then product or serial."}
+      notes: "Offsets count after the company id. 0x2B19 carries a display name."
+    frame:
+      endianness: "little"
+      fields:
+        - {name: "start", length: 2, description: "aa 55"}
+        - {name: "length", length: "1, or 2 from version 3", description: "Everything after it, with the checksum"}
+        - {name: "control", length: 2, description: "First byte 80 when the message is in parts, else 00. Second byte 01 when encrypted, else 00."}
+        - {name: "parts", length: 4, description: "Only in parts: total (2), this part (2)"}
+        - {name: "sequence", length: 1}
+        - {name: "command", length: 2, description: "Low byte first, so 0203 is 03 02"}
+        - {name: "payload", description: "Tag, length, value, one after another. The length is 1 byte; 2 bytes in version 4."}
+        - {name: "checksum", length: 1, description: "Sum of all bytes from byte 3 up to here, low 8 bits. From byte 3 in both forms, so with a 2-byte length its second byte counts."}
+      encrypted: "Command and payload together go through AES-128-CBC with PKCS7 padding. The start vector is the text 1234567800000000, always."
+    answer: "Command 0101 with tags: 01 sequence, 02 command, 03 result (0 is good), 04 data."
+    commands:
+      - {id: "0002", name: "version and abilities"}
+      - {id: "0006", name: "device information"}
+      - {id: "0010", name: "set the time"}
+      - {id: "0011", name: "set the bound state", payload: "01: 1 or 0"}
+      - {id: "0202", name: "list of networks", encrypted: true}
+      - {id: "0203", name: "join a network", encrypted: true, payload: "01 name, 02 password, 03 security, 04 country, 05 server name, 06 token, 07 access point, 08 priority. 07 and 08 may be left out."}
+      - {id: "2001", name: "information for the login"}
+      - {id: "2002", name: "cloud login, random number"}
+      - {id: "2003", name: "cloud login, proof"}
+      - {id: "2007", name: "local login, send public key"}
+      - {id: "2008", name: "local login, send session key"}
+      - {id: "0401", name: "log level"}
+      - {id: "0402", name: "read the log"}
+      - {id: "8001", name: "properties and events, up to 8006"}
+    dangerous:
+      "0301": "starts a firmware update, with 0302 and 0303"
+      "0320": "sends a file, with 0321 and 0322"
+      "0381": "updates a part inside, with 0382 and 0383"
+      "020B": "changes the mobile network settings"
+    wifi_security: {0: "none", 1: "WEP", 2: "WPA", 3: "WPA2", 4: "WPA and WPA2", 5: "WPA and WPA2 enterprise", 6: "WPA3", 7: "WPA2 and WPA3"}
+    local_login:
+      verification: "reported"
+      steps:
+        - "Make a key pair on the curve secp256k1. Send the public key without its first byte 04, 64 bytes, in tag 01 of command 2007."
+        - "The answer has the camera's public key in tag 01, an encrypted random number in 02, and in 04 whether it wants an account."
+        - "Master key: the first 16 bytes of the shared secret. Decrypt the random number with it and the fixed start vector."
+        - "Session key: the first 16 bytes of SHA-256 over the random number, the text EZVIZ, the serial number, and the secret. If tag 04 is not 0, the secret is characters 8 to 23 of the MD5 of the account id, in small hex letters."
+        - "Encrypt the session key with the master key and send it in tag 01 of command 2008."
+      unsure: "The secret is probably the verification code on the label. The token in 0203 comes from the cloud, and whether the camera joins without a good one is not known."
+    cloud_login: "The cloud makes the session key. It needs an EZVIZ account."
+  setup_network:
+    verification: "reported"
+    gateway_ip: "192.168.8.1, or 192.168.8.253"
+    web: "Port 80. The Wi-Fi password is AES-encrypted. The key comes from the code, a salt and many rounds, and the request carries an HMAC-SHA256. The exact steps are not written down here."
+    hikvision: "Ports 8443 and 8000 speak Hikvision's own protocol. The app tries admin with the verification code, and then EZ_LOCAL_USER with the MD5 of the code."
+  recordings:
+    verification: "hypothesis"
+    text: "Perhaps rtsp://HOST/ISAPI/Streaming/tracks/101/?starttime=..&endtime=.. plays recordings. The text is in Hikvision's library inside the app. Nobody has shown that an EZVIZ camera answers it."
+  onvif: "Not found anywhere in the app. Owners' reports differ by model."
+  test_vectors:
+    - {name: "command 0002, sequence 0, 1-byte length", bytes: "aa 55 06 00 00 00 02 00 02", source: "Computed by this project"}
+    - {name: "command 0002, sequence 0, 2-byte length", bytes: "aa 55 06 00 00 00 00 02 00 02", source: "Computed by this project"}
+
+evidence:
+  artifacts:
+    - {type: "app", artifact: "com.ezviz 7.6.1", obtained_via: "APK mirror"}
+  open_questions:
+    - "Which models have RTSP, and is it on as shipped?"
+    - "Is the secret of the Bluetooth login the verification code?"
+    - "Does a camera join Wi-Fi without a token from the cloud?"
+
+remaining_unknowns:
+  - "Which models use Bluetooth and which the set-up network."
+  - "Movement and alarms without the cloud."
+  - "The signature steps of the set-up network."
+
+helpful_urls:
+  - {title: "Home Assistant ezviz integration", url: "https://www.home-assistant.io/integrations/ezviz/", kind: "implementation", description: "RTSP user and password."}
+  - {title: "pyEzvizApi", url: "https://github.com/RenierM26/pyEzvizApi", kind: "implementation", description: "Cloud client."}
+  - {title: "FCC listing of the C6N", url: "https://fccid.co/fcc/2APV2-CSC6N1G2WF", kind: "other", description: "Photos and guide."}

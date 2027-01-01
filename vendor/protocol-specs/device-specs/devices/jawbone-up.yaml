@@ -1,0 +1,120 @@
+# Jawbone UP2, UP3, UP4 and UP Move — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The maker's Android app UP 4.29.0 (static analysis).
+#   - stefanobrilli's up2_hacking, an open-source test that made a UP2 vibrate.
+# Nothing here was run on a device by this project.
+
+device:
+  name: "Jawbone UP Bands"
+  aliases: ["UP2", "UP3", "UP4", "UP Move", "JL03", "JL04", "JL06"]
+  manufacturer: "Jawbone (Aliph)"
+  manufacturer_status: "shutdown"
+  openness: {status: "undocumented", reverse_engineered: true, upstream_docs: [{url: "https://stefano.brilli.me/blog/up2_reverse_engineering/", title: "UP2 Reverse Engineering", covers: "Login and buzz on a UP2."}]}
+  testing: {status: untested, notes: "From the vendor app, and from an open test that made a UP2 vibrate. Not tried by this project."}
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "wearable"
+  type: "fitness-band"
+  companion_apps:
+    - {name: "UP by Jawbone", package: "com.jawbone.up", role: "primary", platform: "android", notes: "Its servers are gone."}
+  notes: "Step and sleep bands. Jawbone closed in 2017 and the app no longer logs in. The band makes its key with the phone alone, so a new client can pair with one. The first UP bands plug into the headphone jack and have no Bluetooth."
+  identification:
+    service_uuids: ["151c1000-4580-4111-9ca1-5056f3454fbc"]
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["151c1000-4580-4111-9ca1-5056f3454fbc"]}
+        verification: "reported"
+        notes: "The app scans for this service."
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No server takes part."
+    methods:
+      - type: "ble_direct"
+        role: "primary"
+        name: "Give the band a key"
+        verified: false
+        basis: "The vendor app and the open UP2 test."
+        description: "The client makes a random key and the wearer confirms on the band."
+        steps:
+          - {action: "Connect, turn on indications and send the version request.", actor: "client"}
+          - {action: "Send the key request (03) with 16 random bytes. Keep them.", actor: "client"}
+          - {action: "Confirm on the band, by tap or button. The band waits only a short time.", actor: "user"}
+          - {action: "Go on with the login.", actor: "client"}
+    factory_reset: {applicable: "unknown", confidence: "low", effect: "A reset command exists over Bluetooth. Steps on the band were not found."}
+    rejoin: {requires_factory_reset: false, notes: "Use the kept key. A lost key means pairing again."}
+    credentials: {wifi_passphrase_protection: "not_applicable", stored_on_device: ["Pairing key", "Activity records"], issued_to_client: [], notes: "The client makes the key."}
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode: {required: true, notes: "The wearer confirms on the band during the key request."}
+    notes: "A band drops the link when the key is wrong."
+services:
+  - uuid: "151c0000-4580-4111-9ca1-5056f3454fbc"
+    name: "Control"
+    characteristics:
+      - {uuid: "151c0001-4580-4111-9ca1-5056f3454fbc", name: "Clock", properties: ["write"], framing: {description: "UTC hour, minute, second, month from 1, day, one byte, year (2), seconds to local time (4). Low byte first."}}
+      - {uuid: "151c0002-4580-4111-9ca1-5056f3454fbc", name: "Link control", properties: ["read", "write"], notes: "The app writes 1. The open test wrote 0 to restart the link."}
+  - uuid: "151c1000-4580-4111-9ca1-5056f3454fbc"
+    name: "Messages"
+    initialization:
+      - {characteristic: "151c1002-4580-4111-9ca1-5056f3454fbc", subscribe: true, notes: "Indications, not notifications."}
+    characteristics:
+      - uuid: "151c1001-4580-4111-9ca1-5056f3454fbc"
+        name: "To the band"
+        properties: ["write"]
+        role: "command"
+        framing: {description: "Packets of up to 20 bytes: packet number, then up to 19 bytes of a message. Message: type, flag, number, length, data. Packet numbers start at 0."}
+        commands:
+          read_version: {description: "Ask for the protocol version. The only request that works before the login.", value: [0x00, 0x00, 0x00, 0xFA, 0x00], notes: "Packet 0, type 0, flag 0, number fa, no data. The app needs 8047, 0 and 32 or more.", verification: "reported"}
+      - {uuid: "151c1002-4580-4111-9ca1-5056f3454fbc", name: "From the band", properties: ["indicate"], role: "notify", framing: {description: "Same packets. Message: type, status, number, length, data. Types fe, fd and fc answer your request with that number: fe whole or last, fd first part, fc more. Status 0 is good. Any other type is news from the band."}}
+  - {uuid: "151c2000-4580-4111-9ca1-5056f3454fbc", name: "Second stream", notes: "Use not traced."}
+  - {uuid: "151c3000-4580-4111-9ca1-5056f3454fbc", name: "Firmware", notes: "Carries firmware. Leave it alone."}
+protocol_details:
+  login:
+    verification: "reported"
+    notes: "K is the 16-byte pairing key. AES means AES-128-ECB with K, one block, no padding. Each message has flag 0."
+    steps:
+      - "Type 03, data K. Only when pairing. The band answers after the wearer confirms."
+      - "Type 04, data AES-encrypt(8 random bytes + 8 zero bytes)."
+      - "The band answers 16 bytes. D = AES-decrypt(answer). L = 8 zero bytes + the last 8 bytes of D. E = AES-encrypt(D)."
+      - "Type 05, data E XOR L. The answer's first byte is not 0 when the band accepts."
+      - "Type 06, data P, 16 random bytes. The band answers 16 bytes, Q."
+      - "From now on everything except the packet number is encrypted."
+  stream:
+    verification: "reported"
+    notes: "Key stream = AES-encrypt(seed), then AES-encrypt of that result, and so on. XOR it with the bytes in order, across messages. To the band the seed is P, from the band it is Q."
+  messages:
+    verification: "reported"
+    "40": "buzz. Data: 0 long celebration, 1 short celebration, 2 nudge, 3 notification, 4 long buzz, 5 short buzz"
+    "84": "news: battery. Data: flags, percent, 2 more bytes, probably voltage"
+    "c4": "heart rate. Data: 0, 1 or 2, meaning of the choice not traced. Answer: 1 when valid, beats per minute, time (4, low byte first)"
+    "71, 72": "news: walking began, walking ended"
+    "34, 35, 36": "stored records, their start time, and the day's sum. Layout not given here"
+    "8c": "reset the band. Do not send"
+    "85 to 8b": "firmware. Do not send"
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["vendor_ble"]
+      transport: "ble"
+      image: {signing: "unknown", source: "unknown"}
+      enter: {how: "unknown"}
+      recovery: {interrupted: "unknown"}
+      verification: "reported"
+      notes: "Service 151c3000. Jawbone's server with the images is gone."
+local_access: {status: "native", internet_block_safe: true, summary: "Bluetooth only. No server is part of pairing or login, so these bands can still be used with a new client."}
+evidence:
+  app_static_analysis: "Login, messages and record types from UP 4.29.0."
+  source_code: "up2_hacking carries out the same login and sends the buzz."
+  open_questions: ["Do the UP3, UP4 and UP Move behave like the UP2?"]
+remaining_unknowns: ["How to confirm pairing on each model.", "The stored record layout."]
+helpful_urls:
+  - {title: "UP2 Reverse Engineering", url: "https://stefano.brilli.me/blog/up2_reverse_engineering/", kind: "protocol_writeup", description: "How a UP2 was made to buzz."}

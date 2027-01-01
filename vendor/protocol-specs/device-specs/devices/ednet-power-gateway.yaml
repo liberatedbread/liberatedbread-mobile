@@ -1,0 +1,106 @@
+# ednet.power gateway (84290) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - IoT Sentinel dataset recordings
+#   - ednet 84290 quick guide
+
+device:
+  name: ednet.power Wi-Fi gateway (84290)
+  manufacturer: ednet
+  manufacturer_status: unsupported
+  protocol: wifi
+  transport: tcp
+  category: hub
+  testing:
+    status: untested
+    notes: From public network recordings of one gateway and its quick guide. This project used no gateway.
+  notes: |
+    A Wi-Fi gateway that switches ednet.power radio sockets. The recordings show a Hi-Flying HF-LPB100 Wi-Fi module and a cloud connection. No local control was seen.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: rf-gateway
+  integration: identify_only
+  companion_apps:
+    - {name: ednet.power, platform: android, role: primary}
+  discovery:
+    methods:
+      - type: udp_broadcast
+        udp_broadcast:
+          port: 49999
+          passive_ok: true
+          response_format: delimited
+          delimiter: " "
+          identity_mapping:
+            stable_keys:
+              - {source: payload, key: "1"}
+            display: {source: payload, key: "0"}
+        notes: Only right after the gateway joins the Wi-Fi. It sends the text smart_config, a space and
+          its address seven or eight times. Do not expect it later.
+    identity:
+      stable_keys: [mac]
+      display: payload
+    static_ip_required: false
+  identification:
+    lan_protocols: [ednet-gateway-udp]
+    dhcp_hostnames: [hf-lpb100]
+    mac_prefixes: ["ac:cf:23"]
+    notes: Name and prefix belong to the Hi-Flying module. Many other products use it, so this is a hint
+      only.
+  setup:
+    required: true
+    confidence: low
+    notes: The guide needs an app account. Whether that service still works is not known.
+    methods:
+      - type: smartconfig
+        name: ednet.power app
+        role: primary
+        description: The app sends the Wi-Fi password while the gateway is in set-up mode.
+        verified: false
+        basis: The quick guide. It calls the gateway the WiFi plug in these steps.
+        steps:
+          - {action: Plug the gateway in and hold its button for more than 5 seconds., actor: user, expect: The red light blinks fast.}
+          - {action: 'In the app open "Master device", tap "+", enter the Wi-Fi password and tap Start.', actor: user, expect: The light turns blue.}
+          - {action: Wait for the message from protocol_details.join_message., actor: client}
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: Not known.
+      description: No reset steps were found.
+    rejoin:
+      requires_factory_reset: false
+      notes: Not checked. We expect that new Wi-Fi details can be given without a reset.
+    credentials:
+      wifi_passphrase_protection: unknown
+      stored_on_device: []
+  pairing:
+    required: false
+    confidence: low
+    security_mode: unknown
+    bonding: "none"
+    notes: Nothing is known about local access.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: false
+protocol_details:
+  join_message:
+    what: After joining the Wi-Fi, the gateway broadcasts a text seven or eight times within about 1.4 seconds.
+    from_port: 48899
+    to_port: 49999
+    text: smart_config followed by a space and the 12 hex digits of its address, in capitals.
+  cloud_ports: The gateway keeps TCP connections to ports 7531 and 7533 on servers in Amazon's cloud.
+    The messages are binary and mostly 25 bytes long. Nobody decoded them.
+  socket_radio: 433.92 MHz. The sockets only receive. To teach one, hold its Learn button for 5 seconds until its light blinks, then press Learn in the app.
+  module_search: Probably UDP port 48899 also answers the Hi-Flying search text HF-A11ASSISTHREAD, as
+    other products with this module do. Not seen in the recordings.
+evidence:
+  artifacts:
+    - {type: capture, artifact: 'IoT Sentinel dataset, 2017', description: Public research recordings
+        of gateway set-up.}
+  open_questions:
+    - Does the gateway accept any command on the local network?
+remaining_unknowns: [All commands., If the cloud service still works.]

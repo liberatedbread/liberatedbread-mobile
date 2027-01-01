@@ -1,0 +1,280 @@
+# Davis AirLink 7210 air quality sensor — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Davis's own AirLink Local API page, as saved 2026-09-23.
+#   - The AirLink manual, 07395.384 Rev C.
+#   - Static reading of the WeatherLink Android app, for the Bluetooth set-up only.
+# Nothing here was run on a sensor by this project.
+
+device:
+  name: "Davis AirLink 7210 Air Quality Sensor"
+  manufacturer: "Davis Instruments"
+  manufacturer_status: "active"
+  aliases: ["AirLink", "7210", "7210EU", "7210UK", "7210USB"]
+  companion_apps:
+    - name: "WeatherLink"
+      package: "com.davisinstruments.weatherlink"
+      role: "primary"
+      platform: "android"
+  type: "air-quality-monitor"
+  protocol: "wifi"
+  transport: "http"
+  category: "sensor"
+  category_hierarchy: ["measurement", "environmental"]
+  pictogram: "air-quality"
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - url: "https://weatherlink.github.io/airlink-local-api/"
+        title: "AirLink Local API"
+        covers: "The request, every field, older field names and mDNS."
+    notes: "The local API is published by Davis. The Bluetooth set-up protocol was read from the app."
+  testing:
+    status: untested
+    notes: "The HTTP and mDNS facts come from Davis's own API page. The Bluetooth set-up comes from reading the vendor app and was never sent to a sensor."
+  notes: >
+    A plug-in sensor that counts fine dust: PM1, PM2.5 and PM10, with temperature and
+    humidity. GET /v1/current_conditions gives everything, with no key, account or
+    internet. It is read-only.
+
+    It does not give an air quality index. Davis leaves that to the client, because every
+    country works it out differently.
+
+  identification:
+    mdns_service_type: "_airlink._tcp.local."
+    dhcp_hostnames: ["airlink-*"]
+    default_port: 80
+    notes: "The host name is airlink- and the last six digits of the serial number."
+
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_airlink._tcp.local."
+          identity_mapping:
+            stable_keys:
+              - source: "http:/v1/current_conditions#data.did"
+                key: "did"
+            display:
+              source: "http:/v1/current_conditions#data.name"
+        verification: "reported"
+    identity:
+      stable_keys: ["did"]
+      display: "name"
+      notes: "did is the serial number, twelve hexadecimal digits. name is what the owner called it."
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "2.4 GHz Wi-Fi only."
+    methods:
+      - type: "cloud_account"
+        name: "WeatherLink app"
+        role: "primary"
+        verified: false
+        description: "The maker's way. It needs a WeatherLink account and Bluetooth on the phone."
+        cloud:
+          provider: "WeatherLink"
+          local_alternative: "Once the sensor is on the network, the local API needs no account."
+        steps:
+          - action: "Plug in the sensor and wait for the blue light to flash."
+            actor: "user"
+          - action: "In the WeatherLink app, open Account, then Devices, then Add, and choose AirLink."
+            actor: "user"
+            expect: "The light stays on while the phone is connected."
+          - action: "Name it, place it on the map, pick the network and enter the password."
+            actor: "user"
+      - type: "ble_provisioning"
+        name: "Your own Bluetooth client"
+        role: "alternative"
+        verified: false
+        description: "Probably works without an account. It comes from reading the app and nobody here has tried it."
+        ble:
+          advertised_name: "001"
+          advertised_name_match: "prefix"
+          protocol: "See protocol_details.ble_setup."
+          service_uuid: "ede5da10-384c-0787-5024-f95b53f8cb75"
+          write_characteristic: "ede5da11-384c-0787-5024-f95b53f8cb75"
+          read_characteristic: "ede5da01-384c-0787-5024-f95b53f8cb75"
+          pairing_required: false
+          notes: "ede5da01 is in a second service, ede5da00-384c-0787-5024-f95b53f8cb75."
+        steps:
+          - action: "Connect and turn on indications on ede5da01-384c-0787-5024-f95b53f8cb75."
+            actor: "client"
+          - action: "Erase the old network settings with operation 37, then send the new ones with operation 33."
+            actor: "client"
+          - action: "Turn the network on (47 with 1), start a test (46), then ask for the status (45) every 5 seconds while it is 2 to 126."
+            actor: "client"
+            expect: "Status 0 means connected."
+          - action: "Turn test mode off (47 with 0)."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "The manual has a reset button that restarts the sensor. It does not say that it clears the Wi-Fi settings."
+      procedures:
+        - name: "Restart with the reset button"
+          verified: false
+          basis: "The AirLink manual."
+          description: "A restart only. Turning the power off and on does the same."
+          steps:
+            - action: "Press and release the button behind the small hole on the front with a paper clip."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Set up the network again in the app."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Name and password of the home network"]
+      issued_to_client: []
+      notes: "The app adds no encryption of its own to the password it sends over Bluetooth."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "Anyone on the network can read it. Do not open it to the internet."
+
+http_endpoints:
+  - method: "GET"
+    path: "/v1/current_conditions"
+    name: "Current conditions"
+    description: "All readings. The sensor handles about three requests a second."
+    verification: "reported"
+    response_body:
+      content_type: "application/json"
+      example: '{"data":{"did":"001D0A100021","name":"My AirLink","ts":1599150192,"conditions":[{"lsid":123456,"data_structure_type":6,"temp":75.8,"hum":54.3,"dew_point":58.2,"wet_bulb":62.7,"heat_index":76.0,"pm_1_last":1,"pm_2p5_last":1,"pm_10_last":1,"pm_1":0.96,"pm_2p5":1.21,"pm_2p5_last_1_hour":2.30,"pm_2p5_last_3_hours":2.29,"pm_2p5_last_24_hours":4.81,"pm_2p5_nowcast":2.30,"pm_10":1.21,"pm_10_last_1_hour":2.84,"pm_10_last_3_hours":2.80,"pm_10_last_24_hours":6.03,"pm_10_nowcast":2.84,"last_report_time":1599150192,"pct_pm_data_last_1_hour":100,"pct_pm_data_last_3_hours":100,"pct_pm_data_nowcast":100,"pct_pm_data_last_24_hours":80}]},"error":null}'
+      fields:
+        - {name: "data.did", type: "string", description: "Serial number."}
+        - {name: "data.name", type: "string", description: "The owner's name for it."}
+        - {name: "data.ts", type: "integer", description: "Unix time in seconds, or seconds since power-on before the clock is set."}
+        - {name: "data.conditions", type: "array", description: "Always one record. See payload_formats.Conditions."}
+        - {name: "error", type: "object", description: "null, or code and message."}
+
+commands:
+  read_conditions:
+    description: "Read everything."
+    transport: "http"
+    method: "GET"
+    path: "/v1/current_conditions"
+    verification: "reported"
+    returns:
+      - {name: "data.conditions[0].temp", type: "number", unit: "F"}
+      - {name: "data.conditions[0].hum", type: "number", unit: "%"}
+      - {name: "data.conditions[0].pm_1", type: "number", unit: "µg/m³"}
+      - {name: "data.conditions[0].pm_2p5", type: "number", unit: "µg/m³"}
+      - {name: "data.conditions[0].pm_10", type: "number", unit: "µg/m³"}
+      - {name: "data.conditions[0].pm_2p5_nowcast", type: "number", unit: "µg/m³"}
+
+entities:
+  - platform: "sensor"
+    name: "PM2.5"
+    device_class: "pm25"
+    unit: "µg/m³"
+    state_command: "read_conditions"
+    state_mapping: {value: "data.conditions[0].pm_2p5"}
+    notes: "Average of the last minute."
+  - platform: "sensor"
+    name: "PM2.5 NowCast"
+    device_class: "pm25"
+    unit: "µg/m³"
+    state_command: "read_conditions"
+    state_mapping: {value: "data.conditions[0].pm_2p5_nowcast"}
+    notes: "Weighted average of the last 12 hours."
+  - platform: "sensor"
+    name: "PM10"
+    device_class: "pm10"
+    unit: "µg/m³"
+    state_command: "read_conditions"
+    state_mapping: {value: "data.conditions[0].pm_10"}
+    notes: "Firmware with record type 5 calls it pm_10p0."
+  - platform: "sensor"
+    name: "PM1"
+    device_class: "pm1"
+    unit: "µg/m³"
+    state_command: "read_conditions"
+    state_mapping: {value: "data.conditions[0].pm_1"}
+  - platform: "sensor"
+    name: "Temperature"
+    device_class: "temperature"
+    unit: "F"
+    state_command: "read_conditions"
+    state_mapping: {value: "data.conditions[0].temp"}
+  - platform: "sensor"
+    name: "Humidity"
+    device_class: "humidity"
+    unit: "%"
+    state_command: "read_conditions"
+    state_mapping: {value: "data.conditions[0].hum"}
+
+payload_formats:
+  Conditions:
+    description: "The single record in data.conditions."
+    parse_rules:
+      - "data_structure_type is 6. Older firmware sends 5, where every pm_10 name is pm_10p0 instead, for example pm_10p0_last_1_hour."
+      - "temp, dew_point, wet_bulb and heat_index are °F, hum is percent."
+      - "All dust values are µg/m³. pm_1_last, pm_2p5_last and pm_10_last are the newest reading. pm_1, pm_2p5 and pm_10 are the last minute's average."
+      - "Longer averages for 2.5 and 10: _last_1_hour, _last_3_hours, _last_24_hours and _nowcast (12 hours)."
+      - "pct_pm_data_last_1_hour and its relatives say how much of that period has data, in percent. After a power cut the 24-hour average needs 24 hours to fill."
+      - "last_report_time is the Unix time of the last good dust reading."
+      - "lsid is null on a sensor that was never registered."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "The maker's own local API. No account once the sensor is on the network."
+  covers: ["dust", "temperature", "humidity"]
+  not_covered: ["air quality index", "history"]
+
+protocol_details:
+  ble_setup:
+    status: "From the vendor app only. Never tried. Treat all of it as a maybe."
+    same_as: "Message layout, packets and operations are those of davis-weatherlink-live, protocol_details.ble_setup. Only the differences are here."
+    name: "The app takes a Bluetooth name starting with 001 for an AirLink."
+    wifi_settings:
+      - "nwk.ssid = network name, no padding and no closing 00"
+      - "nwk.psk = password, no closing 00"
+      - "nwk.mode = 01 00 00 00 for DHCP, 03 00 00 00 for a fixed address. The app leaves it out of its simplest form"
+      - "nwk.static_ip, nwk.gateway, nwk.subnet, nwk.dns1, nwk.dns2 = four bytes each"
+      - "slot0.host = host name of the server it reports to. Changing it is not explored"
+    connection_status: "Byte 12: 0 connected, 1 no network set, 2 to 126 trying, 128 to 255 failed. The app's own text treats 127 as trying, its code does not."
+    erase: "Operation 37 with the text nwk clears the network settings only, as far as the app shows."
+  hardware: "Espressif ESP32-WROVER-E module."
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "AirLink Local API"
+      url: "https://weatherlink.github.io/airlink-local-api/"
+      description: "Request, fields, units, older names, mDNS and host name."
+    - type: "vendor_documentation"
+      artifact: "AirLink 7210 manual, Rev C"
+      description: "Set-up, light and reset button."
+    - type: "app_analysis"
+      artifact: "WeatherLink Android app"
+      sha256: "d61fcbe196e23d1bdc11ca70eaeaf5ca4898ad4cc7634953a9f3e737d0e85c69"
+      description: "The Bluetooth set-up messages."
+  open_questions: "Whether the Bluetooth set-up works as read from the app, and what slot0.host accepts."
+
+remaining_unknowns:
+  - "Whether a sensor set up without an account works fully. Davis says lsid is null when it is not registered."
+  - "Whether the reset button can clear the network settings."
+  - "What the mDNS text record holds."
+
+helpful_urls:
+  - title: "AirLink Local API"
+    url: "https://weatherlink.github.io/airlink-local-api/"
+    kind: "protocol_writeup"
+    description: "Davis's own description of the API."
+  - title: "AirLink 7210 manual (PDF)"
+    url: "https://cdn.shopify.com/s/files/1/0515/5992/3873/files/07395_384_Manual_AirLink_UG_RevC_web.pdf?v=1656098534"
+    kind: "manual"
+    description: "For the AirLink 7210. Revision C, from Davis's shop."

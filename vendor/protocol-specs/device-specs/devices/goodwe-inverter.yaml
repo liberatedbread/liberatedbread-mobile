@@ -1,0 +1,910 @@
+# GoodWe inverters, local UDP / Modbus TCP / Bluetooth — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: marcelblijleven/goodwe (MIT) at 66dfcdd, v0.4.10, which Home Assistant
+# uses; GoodWe's SolarGo and dongle manuals; and our own notes on how the SolarGo app
+# finds and talks to an inverter. Register tables are facts from the open library.
+# Nothing here was run by this project against an inverter.
+
+device:
+  name: "GoodWe Inverter"
+  manufacturer: "GoodWe"
+  manufacturer_status: "active"
+  aliases: ["GoodWe ET", "GoodWe EH", "GoodWe BT", "GoodWe BH", "GoodWe ES", "GoodWe EM", "GoodWe BP", "GoodWe DT", "GoodWe MS", "GoodWe D-NS", "GoodWe XS"]
+  type: "solar-inverter"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+    notes: >
+      The UDP and Modbus TCP reads come from an open library that Home Assistant
+      ships and that has recorded replies in its tests. The Bluetooth link comes
+      from the maker's app only. This project has not sent anything to an inverter.
+  protocol: "wifi"
+  transport: "udp"
+  category: "energy"
+  pictogram: "power-station"
+  notes: >
+    Solar and hybrid inverters with a Wi-Fi, LAN or Bluetooth dongle. They answer
+    on UDP port 8899 with no sign-in, and newer dongles on Modbus TCP port 502.
+
+    There are three families with different tables. ET: ET, EH, BT, BH. ES: ES, EM,
+    BP. DT: DT, MS, D-NS, XS. Some GE-branded inverters are GoodWe-made and use
+    the ET or DT table. A code inside the serial number gives the family, see
+    protocol_details.family_codes.
+
+  safety_advisory:
+    severity: "caution"
+    summary: "Settings change how the inverter, the battery and the grid connection behave."
+    detail: "Reading is harmless. Changing work mode, export limits or battery limits can stop production, drain the battery or break the terms of the grid connection."
+
+  security_advisory:
+    severity: "reported"
+    summary: "Older dongles accept reads and settings from anyone on the network. Setup Wi-Fi and web page have well-known default passwords."
+    detail: "Keep the inverter on a trusted network. Newer dongles can wrap the traffic in DTLS."
+
+  identification:
+    default_port: 8899
+    lan_protocols: ["goodwe-udp-8899"]
+    ssid_prefix: "Solar-WiFi"
+    local_name_prefixes: ["SOL-BLE", "Solar-BLE", "WFA-", "WLA-", "WNN-"]
+    service_uuids: ["0000e0ff-3c17-d293-8e48-14fe2e4da212"]
+    require_name_and_service: true
+    notes: >
+      The Bluetooth service UUID may be a module maker's default, so ask for a
+      name match too. The app writes the Bluetooth name as SOL-BLE and the manual
+      as Solar-BLE. The app also looks for the names CCM-, HCA, ACA, HPA, HSA,
+      CAA, GSA, GSB, GSC, LGA, EZE, EZL and LAD; those cover chargers and other
+      GoodWe products as well. WLA- is the WiFi/LAN Kit-20 and WFA- the WiFi Kit-20.
+
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 48899
+          broadcast_address: "255.255.255.255"
+          probe_hex: "574946494b49542d3231343032382d52454144"
+          response_format: "delimited"
+          delimiter: ","
+          identity_mapping:
+            stable_keys:
+              - source: "field:2"
+                key: "name"
+            display:
+              source: "field:2"
+        notes: >
+          The probe is the text WIFIKIT-214028-READ. The app reads the reply as
+          text with commas: first the address, then the MAC, then the name. Newer
+          parts put other things in the first two fields, see
+          protocol_details.discovery_reply. Other products with the same Wi-Fi
+          module may answer, so check with read_es_info.
+    identity:
+      stable_keys: ["serial_number"]
+      display: "model"
+      notes: "Both are in the information replies. The serial number is private; do not log it."
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Reading needs no setup on an inverter that is already on the network."
+    methods:
+      - type: "softap_http"
+        name: "Setup Wi-Fi of the dongle"
+        role: "primary"
+        verified: false
+        description: "For the Wi-Fi Kit, Wi-Fi/LAN Kit and Wi-Fi Box. Some dongles have a web page; others are set up in SolarGo or SEMS Portal."
+        softap:
+          ssid_prefix: "Solar-WiFi"
+          ssid_examples: ["Solar-WiFi00000000"]
+          open_network: false
+          passphrase_source: "12345678 until it is changed. The name ends in the last 8 characters of the inverter serial number."
+        steps:
+          - action: "Join the Solar-WiFi network."
+            actor: "user"
+          - action: "Open the dongle's web page, if it has one, and sign in with admin / admin. Otherwise use the app. Set the home Wi-Fi name and password."
+            actor: "user"
+          - action: "Reconnect to the home network and send the discovery probe."
+            actor: "client"
+      - type: "wired"
+        name: "LAN cable"
+        role: "alternative"
+        verified: false
+        description: "For dongles with a network socket."
+        steps:
+          - action: "Connect the dongle to the router."
+            actor: "user"
+          - action: "Send the discovery probe."
+            actor: "client"
+      - type: "ble_provisioning"
+        name: "Bluetooth, WiFi Kit-20 and WiFi/LAN Kit-20"
+        role: "variant"
+        verified: false
+        description: "These dongles have no setup Wi-Fi. SolarGo sends the home Wi-Fi details over Bluetooth. The messages were not studied."
+        steps:
+          - action: "Open SolarGo, pick the WFA- or WLA- device on the Bluetooth tab and set the network."
+            actor: "user"
+            expect: "The app may ask for its owner password, 1234 at first."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Resets the dongle only: its network settings and Wi-Fi password. Inverter settings stay."
+      procedures:
+        - name: "Reload button on the dongle"
+          verified: false
+          basis: "manufacturer manual for the Wi-Fi Kit, Wi-Fi/LAN Kit and Wi-Fi Box"
+          steps:
+            - action: "Hold Reload for four seconds or longer."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Change the network in the dongle's web page or in SolarGo."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Home Wi-Fi password", "Setup Wi-Fi password"]
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "UDP 8899 and Modbus TCP have no sign-in. Whether newer dongles on DTLS or Bluetooth ask for a password is not known."
+
+protocol_handler: "goodwe_local"
+
+services:
+  - uuid: "0000e0ff-3c17-d293-8e48-14fe2e4da212"
+    name: "Inverter data"
+    notes: "Carries the same frames as UDP 8899. Seen in the maker's app only."
+    characteristics:
+      - uuid: "0000ffe1-0000-1000-8000-00805f9b34fb"
+        name: "Requests"
+        properties: ["write"]
+        role: "command"
+        notes: "Probably takes the UDP request unchanged. The app can split long requests."
+        commands:
+          read_et_info:
+            description: "ET family: model, serial and versions."
+            value: [0xF7, 0x03, 0x88, 0xB8, 0x00, 0x21, 0x3A, 0xC1]
+            verification: "hypothesis"
+          read_et_runtime:
+            description: "ET family: solar, grid, battery and load now, and energy totals."
+            value: [0xF7, 0x03, 0x89, 0x1C, 0x00, 0x7D, 0x7A, 0xE7]
+            verification: "hypothesis"
+          read_et_battery:
+            description: "ET family: battery pack. Skip it when battery_mode is 0."
+            value: [0xF7, 0x03, 0x90, 0x88, 0x00, 0x18, 0xFC, 0x7C]
+            verification: "hypothesis"
+          read_dt_info:
+            description: "DT family: model, serial and versions."
+            value: [0x7F, 0x03, 0x75, 0x31, 0x00, 0x28, 0x04, 0x09]
+            verification: "hypothesis"
+          read_dt_runtime:
+            description: "DT family: solar and grid now, and energy totals."
+            value: [0x7F, 0x03, 0x75, 0x94, 0x00, 0x49, 0xD5, 0xC2]
+            verification: "hypothesis"
+      - uuid: "0000ffe2-0000-1000-8000-00805f9b34fb"
+        name: "Replies"
+        properties: ["notify"]
+        role: "notify"
+        notes: "AA 55, then the Modbus reply, in several notifications. Collect bytes until the length is right: registers x 2 + 7."
+      - uuid: "0000fed4-0000-1000-8000-00805f9b34fb"
+        name: "Network setup text"
+        properties: ["write", "notify"]
+        role: "command"
+        notes: "Used for the Wi-Fi list and for AT-style text on chargers. Not studied."
+
+payload_formats:
+  EtInfo:
+    description: "Registers from 35000. Offsets count bytes from the first data byte, after the 5-byte reply header."
+    endianness: "big"
+    fields:
+      - {name: "modbus_version", offset: 0, type: "uint16"}
+      - {name: "rated_power", offset: 2, type: "uint16", unit: "W"}
+      - {name: "ac_output_type", offset: 4, type: "uint16", description: "0 single phase, 1 three phase with neutral, 2 three phase without."}
+      - {name: "serial_number", offset: 6, length: 16, type: "string", role: "identity"}
+      - {name: "model", offset: 22, length: 10, type: "string", role: "identity"}
+      - {name: "dsp1_version", offset: 32, type: "uint16"}
+      - {name: "dsp2_version", offset: 34, type: "uint16"}
+      - {name: "dsp_svn", offset: 36, type: "uint16"}
+      - {name: "arm_version", offset: 38, type: "uint16"}
+      - {name: "arm_svn", offset: 40, type: "uint16"}
+      - {name: "firmware", offset: 42, length: 12, type: "string"}
+      - {name: "arm_firmware", offset: 54, length: 12, type: "string"}
+  EtRuntime:
+    description: "Registers from 35100. Offsets count bytes from the first data byte, after the 5-byte reply header."
+    endianness: "big"
+    fields:
+      - {name: "timestamp", offset: 0, type: "bytes", length: 6, role: "timestamp", description: "Timestamp: year since 2000, month, day, hour, minute, second."}
+      - {name: "vpv1", offset: 6, type: "uint16", unit: "V", scale: 0.1, description: "PV1 Voltage"}
+      - {name: "ipv1", offset: 8, type: "uint16", unit: "A", scale: 0.1, description: "PV1 Current"}
+      - {name: "ppv1", offset: 10, type: "uint32", unit: "W", description: "PV1 Power"}
+      - {name: "vpv2", offset: 14, type: "uint16", unit: "V", scale: 0.1, description: "PV2 Voltage"}
+      - {name: "ipv2", offset: 16, type: "uint16", unit: "A", scale: 0.1, description: "PV2 Current"}
+      - {name: "ppv2", offset: 18, type: "uint32", unit: "W", description: "PV2 Power"}
+      - {name: "vpv3", offset: 22, type: "uint16", unit: "V", scale: 0.1, description: "PV3 Voltage"}
+      - {name: "ipv3", offset: 24, type: "uint16", unit: "A", scale: 0.1, description: "PV3 Current"}
+      - {name: "ppv3", offset: 26, type: "uint32", unit: "W", description: "PV3 Power"}
+      - {name: "vpv4", offset: 30, type: "uint16", unit: "V", scale: 0.1, description: "PV4 Voltage"}
+      - {name: "ipv4", offset: 32, type: "uint16", unit: "A", scale: 0.1, description: "PV4 Current"}
+      - {name: "ppv4", offset: 34, type: "uint32", unit: "W", description: "PV4 Power"}
+      - {name: "pv4_mode", offset: 38, type: "uint8", description: "PV4 Mode code"}
+      - {name: "pv3_mode", offset: 39, type: "uint8", description: "PV3 Mode code"}
+      - {name: "pv2_mode", offset: 40, type: "uint8", description: "PV2 Mode code"}
+      - {name: "pv1_mode", offset: 41, type: "uint8", description: "PV1 Mode code"}
+      - {name: "vgrid", offset: 42, type: "uint16", unit: "V", scale: 0.1, description: "On-grid L1 Voltage"}
+      - {name: "igrid", offset: 44, type: "uint16", unit: "A", scale: 0.1, description: "On-grid L1 Current"}
+      - {name: "fgrid", offset: 46, type: "int16", unit: "Hz", scale: 0.01, description: "On-grid L1 Frequency"}
+      - {name: "pgrid", offset: 50, type: "int16", unit: "W", description: "On-grid L1 Power"}
+      - {name: "vgrid2", offset: 52, type: "uint16", unit: "V", scale: 0.1, description: "On-grid L2 Voltage"}
+      - {name: "igrid2", offset: 54, type: "uint16", unit: "A", scale: 0.1, description: "On-grid L2 Current"}
+      - {name: "fgrid2", offset: 56, type: "int16", unit: "Hz", scale: 0.01, description: "On-grid L2 Frequency"}
+      - {name: "pgrid2", offset: 60, type: "int16", unit: "W", description: "On-grid L2 Power"}
+      - {name: "vgrid3", offset: 62, type: "uint16", unit: "V", scale: 0.1, description: "On-grid L3 Voltage"}
+      - {name: "igrid3", offset: 64, type: "uint16", unit: "A", scale: 0.1, description: "On-grid L3 Current"}
+      - {name: "fgrid3", offset: 66, type: "int16", unit: "Hz", scale: 0.01, description: "On-grid L3 Frequency"}
+      - {name: "pgrid3", offset: 70, type: "int16", unit: "W", description: "On-grid L3 Power"}
+      - {name: "grid_mode", offset: 72, type: "uint16", description: "Grid Mode code"}
+      - {name: "total_inverter_power", offset: 76, type: "int16", unit: "W", description: "Total Power"}
+      - {name: "active_power", offset: 80, type: "int16", unit: "W", description: "Active Power"}
+      - {name: "reactive_power", offset: 84, type: "int16", unit: "VAr", description: "Reactive Power"}
+      - {name: "apparent_power", offset: 88, type: "int16", unit: "VA", description: "Apparent Power"}
+      - {name: "backup_v1", offset: 90, type: "uint16", unit: "V", scale: 0.1, description: "Back-up L1 Voltage"}
+      - {name: "backup_i1", offset: 92, type: "uint16", unit: "A", scale: 0.1, description: "Back-up L1 Current"}
+      - {name: "backup_f1", offset: 94, type: "int16", unit: "Hz", scale: 0.01, description: "Back-up L1 Frequency"}
+      - {name: "load_mode1", offset: 96, type: "uint16", description: "Load Mode L1"}
+      - {name: "backup_p1", offset: 100, type: "int16", unit: "W", description: "Back-up L1 Power"}
+      - {name: "backup_v2", offset: 102, type: "uint16", unit: "V", scale: 0.1, description: "Back-up L2 Voltage"}
+      - {name: "backup_i2", offset: 104, type: "uint16", unit: "A", scale: 0.1, description: "Back-up L2 Current"}
+      - {name: "backup_f2", offset: 106, type: "int16", unit: "Hz", scale: 0.01, description: "Back-up L2 Frequency"}
+      - {name: "load_mode2", offset: 108, type: "uint16", description: "Load Mode L2"}
+      - {name: "backup_p2", offset: 112, type: "int16", unit: "W", description: "Back-up L2 Power"}
+      - {name: "backup_v3", offset: 114, type: "uint16", unit: "V", scale: 0.1, description: "Back-up L3 Voltage"}
+      - {name: "backup_i3", offset: 116, type: "uint16", unit: "A", scale: 0.1, description: "Back-up L3 Current"}
+      - {name: "backup_f3", offset: 118, type: "int16", unit: "Hz", scale: 0.01, description: "Back-up L3 Frequency"}
+      - {name: "load_mode3", offset: 120, type: "uint16", description: "Load Mode L3"}
+      - {name: "backup_p3", offset: 124, type: "int16", unit: "W", description: "Back-up L3 Power"}
+      - {name: "load_p1", offset: 128, type: "int16", unit: "W", description: "Load L1"}
+      - {name: "load_p2", offset: 132, type: "int16", unit: "W", description: "Load L2"}
+      - {name: "load_p3", offset: 136, type: "int16", unit: "W", description: "Load L3"}
+      - {name: "backup_ptotal", offset: 140, type: "int16", unit: "W", description: "Back-up Load"}
+      - {name: "load_ptotal", offset: 144, type: "int16", unit: "W", description: "Load"}
+      - {name: "ups_load", offset: 146, type: "uint16", unit: "%", description: "Ups Load"}
+      - {name: "temperature_air", offset: 148, type: "int16", unit: "C", scale: 0.1, description: "Inverter Temperature (Air)"}
+      - {name: "temperature_module", offset: 150, type: "int16", unit: "C", scale: 0.1, description: "Inverter Temperature (Module)"}
+      - {name: "temperature", offset: 152, type: "int16", unit: "C", scale: 0.1, description: "Inverter Temperature (Radiator)"}
+      - {name: "function_bit", offset: 154, type: "uint16", description: "Function Bit"}
+      - {name: "bus_voltage", offset: 156, type: "uint16", unit: "V", scale: 0.1, description: "Bus Voltage"}
+      - {name: "nbus_voltage", offset: 158, type: "uint16", unit: "V", scale: 0.1, description: "NBus Voltage"}
+      - {name: "vbattery1", offset: 160, type: "uint16", unit: "V", scale: 0.1, description: "Battery Voltage"}
+      - {name: "ibattery1", offset: 162, type: "int16", unit: "A", scale: 0.1, description: "Battery Current"}
+      - {name: "pbattery1", offset: 164, type: "int32", unit: "W", description: "Battery Power"}
+      - {name: "battery_mode", offset: 168, type: "uint16", description: "Battery Mode code"}
+      - {name: "warning_code", offset: 170, type: "uint16", description: "Warning code"}
+      - {name: "safety_country", offset: 172, type: "uint16", description: "Safety Country code"}
+      - {name: "work_mode", offset: 174, type: "uint16", description: "Work Mode code"}
+      - {name: "operation_mode", offset: 176, type: "uint16", description: "Operation Mode code"}
+      - {name: "error_codes", offset: 178, type: "uint32", description: "Error Codes"}
+      - {name: "e_total", offset: 182, type: "uint32", unit: "kWh", scale: 0.1, description: "Total PV Generation"}
+      - {name: "e_day", offset: 186, type: "uint32", unit: "kWh", scale: 0.1, description: "Today's PV Generation"}
+      - {name: "e_total_exp", offset: 190, type: "uint32", unit: "kWh", scale: 0.1, description: "Total Energy (export)"}
+      - {name: "h_total", offset: 194, type: "uint32", unit: "h", description: "Hours Total"}
+      - {name: "e_day_exp", offset: 198, type: "uint16", unit: "kWh", scale: 0.1, description: "Today Energy (export)"}
+      - {name: "e_total_imp", offset: 200, type: "uint32", unit: "kWh", scale: 0.1, description: "Total Energy (import)"}
+      - {name: "e_day_imp", offset: 204, type: "uint16", unit: "kWh", scale: 0.1, description: "Today Energy (import)"}
+      - {name: "e_load_total", offset: 206, type: "uint32", unit: "kWh", scale: 0.1, description: "Total Load"}
+      - {name: "e_load_day", offset: 210, type: "uint16", unit: "kWh", scale: 0.1, description: "Today Load"}
+      - {name: "e_bat_charge_total", offset: 212, type: "uint32", unit: "kWh", scale: 0.1, description: "Total Battery Charge"}
+      - {name: "e_bat_charge_day", offset: 216, type: "uint16", unit: "kWh", scale: 0.1, description: "Today Battery Charge"}
+      - {name: "e_bat_discharge_total", offset: 218, type: "uint32", unit: "kWh", scale: 0.1, description: "Total Battery Discharge"}
+      - {name: "e_bat_discharge_day", offset: 222, type: "uint16", unit: "kWh", scale: 0.1, description: "Today Battery Discharge"}
+      - {name: "diagnose_result", offset: 240, type: "uint32", description: "Diag Status Code"}
+  EtBattery2Power:
+    description: "Registers from 35262. Offsets count bytes from the first data byte, after the 5-byte reply header."
+    endianness: "big"
+    fields:
+      - {name: "vbattery2", offset: 0, type: "uint16", unit: "V", scale: 0.1, description: "Battery2 Voltage"}
+      - {name: "ibattery2", offset: 2, type: "int16", unit: "A", scale: 0.1, description: "Battery2 Current"}
+      - {name: "pbattery2", offset: 4, type: "int32", unit: "W", description: "Battery2 Power"}
+      - {name: "battery2_mode", offset: 8, type: "uint16", description: "Battery2 Mode code"}
+  EtMppt:
+    description: "Registers from 35301. Offsets count bytes from the first data byte, after the 5-byte reply header."
+    endianness: "big"
+    fields:
+      - {name: "ppv_total", offset: 0, type: "uint32", unit: "W", description: "PV Power Total"}
+      - {name: "pv_channel", offset: 4, type: "uint16", description: "PV Channel"}
+      - {name: "vpv5", offset: 6, type: "uint16", unit: "V", scale: 0.1, description: "PV5 Voltage"}
+      - {name: "ipv5", offset: 8, type: "uint16", unit: "A", scale: 0.1, description: "PV5 Current"}
+      - {name: "vpv6", offset: 10, type: "uint16", unit: "V", scale: 0.1, description: "PV6 Voltage"}
+      - {name: "ipv6", offset: 12, type: "uint16", unit: "A", scale: 0.1, description: "PV6 Current"}
+      - {name: "vpv7", offset: 14, type: "uint16", unit: "V", scale: 0.1, description: "PV7 Voltage"}
+      - {name: "ipv7", offset: 16, type: "uint16", unit: "A", scale: 0.1, description: "PV7 Current"}
+      - {name: "vpv8", offset: 18, type: "uint16", unit: "V", scale: 0.1, description: "PV8 Voltage"}
+      - {name: "ipv8", offset: 20, type: "uint16", unit: "A", scale: 0.1, description: "PV8 Current"}
+      - {name: "vpv9", offset: 22, type: "uint16", unit: "V", scale: 0.1, description: "PV9 Voltage"}
+      - {name: "ipv9", offset: 24, type: "uint16", unit: "A", scale: 0.1, description: "PV9 Current"}
+      - {name: "vpv10", offset: 26, type: "uint16", unit: "V", scale: 0.1, description: "PV10 Voltage"}
+      - {name: "ipv10", offset: 28, type: "uint16", unit: "A", scale: 0.1, description: "PV10 Current"}
+      - {name: "vpv11", offset: 30, type: "uint16", unit: "V", scale: 0.1, description: "PV11 Voltage"}
+      - {name: "ipv11", offset: 32, type: "uint16", unit: "A", scale: 0.1, description: "PV11 Current"}
+      - {name: "vpv12", offset: 34, type: "uint16", unit: "V", scale: 0.1, description: "PV12 Voltage"}
+      - {name: "ipv12", offset: 36, type: "uint16", unit: "A", scale: 0.1, description: "PV12 Current"}
+      - {name: "vpv13", offset: 38, type: "uint16", unit: "V", scale: 0.1, description: "PV13 Voltage"}
+      - {name: "ipv13", offset: 40, type: "uint16", unit: "A", scale: 0.1, description: "PV13 Current"}
+      - {name: "vpv14", offset: 42, type: "uint16", unit: "V", scale: 0.1, description: "PV14 Voltage"}
+      - {name: "ipv14", offset: 44, type: "uint16", unit: "A", scale: 0.1, description: "PV14 Current"}
+      - {name: "vpv15", offset: 46, type: "uint16", unit: "V", scale: 0.1, description: "PV15 Voltage"}
+      - {name: "ipv15", offset: 48, type: "uint16", unit: "A", scale: 0.1, description: "PV15 Current"}
+      - {name: "vpv16", offset: 50, type: "uint16", unit: "V", scale: 0.1, description: "PV16 Voltage"}
+      - {name: "ipv16", offset: 52, type: "uint16", unit: "A", scale: 0.1, description: "PV16 Current"}
+      - {name: "pmppt1", offset: 72, type: "uint16", unit: "W", description: "MPPT1 Power"}
+      - {name: "pmppt2", offset: 74, type: "uint16", unit: "W", description: "MPPT2 Power"}
+      - {name: "pmppt3", offset: 76, type: "uint16", unit: "W", description: "MPPT3 Power"}
+      - {name: "pmppt4", offset: 78, type: "uint16", unit: "W", description: "MPPT4 Power"}
+      - {name: "pmppt5", offset: 80, type: "uint16", unit: "W", description: "MPPT5 Power"}
+      - {name: "pmppt6", offset: 82, type: "uint16", unit: "W", description: "MPPT6 Power"}
+      - {name: "pmppt7", offset: 84, type: "uint16", unit: "W", description: "MPPT7 Power"}
+      - {name: "pmppt8", offset: 86, type: "uint16", unit: "W", description: "MPPT8 Power"}
+      - {name: "imppt1", offset: 88, type: "uint16", unit: "A", scale: 0.1, description: "MPPT1 Current"}
+      - {name: "imppt2", offset: 90, type: "uint16", unit: "A", scale: 0.1, description: "MPPT2 Current"}
+      - {name: "imppt3", offset: 92, type: "uint16", unit: "A", scale: 0.1, description: "MPPT3 Current"}
+      - {name: "imppt4", offset: 94, type: "uint16", unit: "A", scale: 0.1, description: "MPPT4 Current"}
+      - {name: "imppt5", offset: 96, type: "uint16", unit: "A", scale: 0.1, description: "MPPT5 Current"}
+      - {name: "imppt6", offset: 98, type: "uint16", unit: "A", scale: 0.1, description: "MPPT6 Current"}
+      - {name: "imppt7", offset: 100, type: "uint16", unit: "A", scale: 0.1, description: "MPPT7 Current"}
+      - {name: "imppt8", offset: 102, type: "uint16", unit: "A", scale: 0.1, description: "MPPT8 Current"}
+      - {name: "reactive_power1", offset: 104, type: "int32", unit: "VAr", description: "Reactive Power L1"}
+      - {name: "reactive_power2", offset: 108, type: "int32", unit: "VAr", description: "Reactive Power L2"}
+      - {name: "reactive_power3", offset: 112, type: "int32", unit: "VAr", description: "Reactive Power L3"}
+      - {name: "apparent_power1", offset: 116, type: "int32", unit: "VA", description: "Apparent Power L1"}
+      - {name: "apparent_power2", offset: 120, type: "int32", unit: "VA", description: "Apparent Power L2"}
+  EtMeter:
+    description: "Registers from 36000. Offsets count bytes from the first data byte, after the 5-byte reply header."
+    endianness: "big"
+    fields:
+      - {name: "commode", offset: 0, type: "uint16", description: "Commode"}
+      - {name: "rssi", offset: 2, type: "uint16", description: "RSSI"}
+      - {name: "manufacture_code", offset: 4, type: "uint16", description: "Manufacture Code"}
+      - {name: "meter_test_status", offset: 6, type: "uint16", description: "Meter Test Status"}
+      - {name: "meter_comm_status", offset: 8, type: "uint16", description: "Meter Communication Status"}
+      - {name: "active_power1", offset: 10, type: "int16", unit: "W", description: "Active Power L1"}
+      - {name: "active_power2", offset: 12, type: "int16", unit: "W", description: "Active Power L2"}
+      - {name: "active_power3", offset: 14, type: "int16", unit: "W", description: "Active Power L3"}
+      - {name: "active_power_total", offset: 16, type: "int16", unit: "W", description: "Active Power Total"}
+      - {name: "reactive_power_total", offset: 18, type: "int16", unit: "VAr", description: "Reactive Power Total"}
+      - {name: "meter_power_factor1", offset: 20, type: "int16", scale: 0.001, description: "Meter Power Factor L1"}
+      - {name: "meter_power_factor2", offset: 22, type: "int16", scale: 0.001, description: "Meter Power Factor L2"}
+      - {name: "meter_power_factor3", offset: 24, type: "int16", scale: 0.001, description: "Meter Power Factor L3"}
+      - {name: "meter_power_factor", offset: 26, type: "int16", scale: 0.001, description: "Meter Power Factor"}
+      - {name: "meter_freq", offset: 28, type: "int16", unit: "Hz", scale: 0.01, description: "Meter Frequency"}
+      - {name: "meter_active_power1", offset: 38, type: "int32", unit: "W", description: "Meter Active Power L1"}
+      - {name: "meter_active_power2", offset: 42, type: "int32", unit: "W", description: "Meter Active Power L2"}
+      - {name: "meter_active_power3", offset: 46, type: "int32", unit: "W", description: "Meter Active Power L3"}
+      - {name: "meter_active_power_total", offset: 50, type: "int32", unit: "W", description: "Meter Active Power Total"}
+      - {name: "meter_reactive_power1", offset: 54, type: "int32", unit: "VAr", description: "Meter Reactive Power L1"}
+      - {name: "meter_reactive_power2", offset: 58, type: "int32", unit: "VAr", description: "Meter Reactive Power L2"}
+      - {name: "meter_reactive_power3", offset: 62, type: "int32", unit: "VAr", description: "Meter Reactive Power L3"}
+      - {name: "meter_reactive_power_total", offset: 66, type: "int32", unit: "VAr", description: "Meter Reactive Power Total"}
+      - {name: "meter_apparent_power1", offset: 70, type: "int32", unit: "VA", description: "Meter Apparent Power L1"}
+      - {name: "meter_apparent_power2", offset: 74, type: "int32", unit: "VA", description: "Meter Apparent Power L2"}
+      - {name: "meter_apparent_power3", offset: 78, type: "int32", unit: "VA", description: "Meter Apparent Power L3"}
+      - {name: "meter_apparent_power_total", offset: 82, type: "int32", unit: "VA", description: "Meter Apparent Power Total"}
+      - {name: "meter_type", offset: 86, type: "uint16", description: "Meter Type"}
+      - {name: "meter_sw_version", offset: 88, type: "uint16", description: "Meter Software Version"}
+      - {name: "meter2_active_power", offset: 90, type: "int32", unit: "W", description: "Meter 2 Active Power"}
+      - {name: "meter2_e_total_exp", offset: 94, type: "float32", unit: "kWh", scale: 0.001, description: "Meter 2 Total Energy (export)"}
+      - {name: "meter2_e_total_imp", offset: 98, type: "float32", unit: "kWh", scale: 0.001, description: "Meter 2 Total Energy (import)"}
+      - {name: "meter2_comm_status", offset: 102, type: "uint16", description: "Meter 2 Communication Status"}
+      - {name: "meter_voltage1", offset: 104, type: "uint16", unit: "V", scale: 0.1, description: "Meter L1 Voltage"}
+      - {name: "meter_voltage2", offset: 106, type: "uint16", unit: "V", scale: 0.1, description: "Meter L2 Voltage"}
+      - {name: "meter_voltage3", offset: 108, type: "uint16", unit: "V", scale: 0.1, description: "Meter L3 Voltage"}
+      - {name: "meter_current1", offset: 110, type: "uint16", unit: "A", scale: 0.1, description: "Meter L1 Current"}
+      - {name: "meter_current2", offset: 112, type: "uint16", unit: "A", scale: 0.1, description: "Meter L2 Current"}
+      - {name: "meter_current3", offset: 114, type: "uint16", unit: "A", scale: 0.1, description: "Meter L3 Current"}
+      - {name: "meter_e_total_exp1", offset: 184, type: "uint64", unit: "kWh", scale: 0.01, description: "Meter Total Energy (export) L1"}
+      - {name: "meter_e_total_exp2", offset: 192, type: "uint64", unit: "kWh", scale: 0.01, description: "Meter Total Energy (export) L2"}
+      - {name: "meter_e_total_exp3", offset: 200, type: "uint64", unit: "kWh", scale: 0.01, description: "Meter Total Energy (export) L3"}
+      - {name: "meter_e_total_exp", offset: 208, type: "uint64", unit: "kWh", scale: 0.01, description: "Meter Total Energy (export)"}
+      - {name: "meter_e_total_imp1", offset: 216, type: "uint64", unit: "kWh", scale: 0.01, description: "Meter Total Energy (import) L1"}
+      - {name: "meter_e_total_imp2", offset: 224, type: "uint64", unit: "kWh", scale: 0.01, description: "Meter Total Energy (import) L2"}
+      - {name: "meter_e_total_imp3", offset: 232, type: "uint64", unit: "kWh", scale: 0.01, description: "Meter Total Energy (import) L3"}
+      - {name: "meter_e_total_imp", offset: 240, type: "uint64", unit: "kWh", scale: 0.01, description: "Meter Total Energy (import)"}
+  EtBattery:
+    description: "Registers from 37000. Offsets count bytes from the first data byte, after the 5-byte reply header."
+    endianness: "big"
+    fields:
+      - {name: "battery_bms", offset: 0, type: "uint16", description: "Battery BMS"}
+      - {name: "battery_index", offset: 2, type: "uint16", description: "Battery Index"}
+      - {name: "battery_status", offset: 4, type: "uint16", description: "Battery Status"}
+      - {name: "battery_temperature", offset: 6, type: "int16", unit: "C", scale: 0.1, description: "Battery Temperature"}
+      - {name: "battery_charge_limit", offset: 8, type: "uint16", unit: "A", description: "Battery Charge Limit"}
+      - {name: "battery_discharge_limit", offset: 10, type: "uint16", unit: "A", description: "Battery Discharge Limit"}
+      - {name: "battery_error_l", offset: 12, type: "uint16", description: "Battery Error L"}
+      - {name: "battery_soc", offset: 14, type: "uint16", unit: "%", description: "Battery State of Charge"}
+      - {name: "battery_soh", offset: 16, type: "uint16", unit: "%", description: "Battery State of Health"}
+      - {name: "battery_modules", offset: 18, type: "uint16", description: "Battery Modules"}
+      - {name: "battery_warning_l", offset: 20, type: "uint16", description: "Battery Warning L"}
+      - {name: "battery_protocol", offset: 22, type: "uint16", description: "Battery Protocol"}
+      - {name: "battery_error_h", offset: 24, type: "uint16", description: "Battery Error H"}
+      - {name: "battery_warning_h", offset: 26, type: "uint16", description: "Battery Warning H"}
+      - {name: "battery_sw_version", offset: 28, type: "uint16", description: "Battery Software Version"}
+      - {name: "battery_hw_version", offset: 30, type: "uint16", description: "Battery Hardware Version"}
+      - {name: "battery_max_cell_temp_id", offset: 32, type: "uint16", description: "Battery Max Cell Temperature ID"}
+      - {name: "battery_min_cell_temp_id", offset: 34, type: "uint16", description: "Battery Min Cell Temperature ID"}
+      - {name: "battery_max_cell_voltage_id", offset: 36, type: "uint16", description: "Battery Max Cell Voltage ID"}
+      - {name: "battery_min_cell_voltage_id", offset: 38, type: "uint16", description: "Battery Min Cell Voltage ID"}
+      - {name: "battery_max_cell_temp", offset: 40, type: "int16", unit: "C", scale: 0.1, description: "Battery Max Cell Temperature"}
+      - {name: "battery_min_cell_temp", offset: 42, type: "int16", unit: "C", scale: 0.1, description: "Battery Min Cell Temperature"}
+      - {name: "battery_max_cell_voltage", offset: 44, type: "uint16", unit: "V", scale: 0.001, description: "Battery Max Cell Voltage"}
+      - {name: "battery_min_cell_voltage", offset: 46, type: "uint16", unit: "V", scale: 0.001, description: "Battery Min Cell Voltage"}
+  EtBattery2:
+    description: "Registers from 39000. Offsets count bytes from the first data byte, after the 5-byte reply header."
+    endianness: "big"
+    fields:
+      - {name: "battery2_status", offset: 0, type: "uint16", description: "Battery 2 Status"}
+      - {name: "battery2_temperature", offset: 2, type: "int16", unit: "C", scale: 0.1, description: "Battery 2 Temperature"}
+      - {name: "battery2_charge_limit", offset: 4, type: "uint16", unit: "A", description: "Battery 2 Charge Limit"}
+      - {name: "battery2_discharge_limit", offset: 6, type: "uint16", unit: "A", description: "Battery 2 Discharge Limit"}
+      - {name: "battery2_error_l", offset: 8, type: "uint16", description: "Battery 2 Error L"}
+      - {name: "battery2_soc", offset: 10, type: "uint16", unit: "%", description: "Battery 2 State of Charge"}
+      - {name: "battery2_soh", offset: 12, type: "uint16", unit: "%", description: "Battery 2 State of Health"}
+      - {name: "battery2_modules", offset: 14, type: "uint16", description: "Battery 2 Modules"}
+      - {name: "battery2_warning_l", offset: 16, type: "uint16", description: "Battery 2 Warning L"}
+      - {name: "battery2_protocol", offset: 18, type: "uint16", description: "Battery 2 Protocol"}
+      - {name: "battery2_error_h", offset: 20, type: "uint16", description: "Battery 2 Error H"}
+      - {name: "battery2_warning_h", offset: 22, type: "uint16", description: "Battery 2 Warning H"}
+      - {name: "battery2_sw_version", offset: 24, type: "uint16", description: "Battery 2 Software Version"}
+      - {name: "battery2_hw_version", offset: 26, type: "uint16", description: "Battery 2 Hardware Version"}
+      - {name: "battery2_max_cell_temp_id", offset: 28, type: "uint16", description: "Battery 2 Max Cell Temperature ID"}
+      - {name: "battery2_min_cell_temp_id", offset: 30, type: "uint16", description: "Battery 2 Min Cell Temperature ID"}
+      - {name: "battery2_max_cell_voltage_id", offset: 32, type: "uint16", description: "Battery 2 Max Cell Voltage ID"}
+      - {name: "battery2_min_cell_voltage_id", offset: 34, type: "uint16", description: "Battery 2 Min Cell Voltage ID"}
+      - {name: "battery2_max_cell_temp", offset: 36, type: "int16", unit: "C", scale: 0.1, description: "Battery 2 Max Cell Temperature"}
+      - {name: "battery2_min_cell_temp", offset: 38, type: "int16", unit: "C", scale: 0.1, description: "Battery 2 Min Cell Temperature"}
+      - {name: "battery2_max_cell_voltage", offset: 40, type: "uint16", unit: "V", scale: 0.001, description: "Battery 2 Max Cell Voltage"}
+      - {name: "battery2_min_cell_voltage", offset: 42, type: "uint16", unit: "V", scale: 0.001, description: "Battery 2 Min Cell Voltage"}
+  DtInfo:
+    description: "Registers from 30001. Offsets count bytes from the first data byte, after the 5-byte reply header."
+    endianness: "big"
+    fields:
+      - {name: "serial_number", offset: 6, length: 16, type: "string", role: "identity"}
+      - {name: "model", offset: 22, length: 10, type: "string", role: "identity"}
+      - {name: "dsp1_version", offset: 66, type: "uint16"}
+      - {name: "dsp2_version", offset: 68, type: "uint16"}
+      - {name: "arm_version", offset: 70, type: "uint16"}
+      - {name: "dsp_svn", offset: 72, type: "uint16"}
+      - {name: "arm_svn", offset: 74, type: "uint16"}
+  DtRuntime:
+    description: "Registers from 30100. Offsets count bytes from the first data byte, after the 5-byte reply header."
+    endianness: "big"
+    fields:
+      - {name: "timestamp", offset: 0, type: "bytes", length: 6, role: "timestamp", description: "Timestamp: year since 2000, month, day, hour, minute, second."}
+      - {name: "vpv1", offset: 6, type: "uint16", unit: "V", scale: 0.1, description: "PV1 Voltage"}
+      - {name: "ipv1", offset: 8, type: "uint16", unit: "A", scale: 0.1, description: "PV1 Current"}
+      - {name: "vpv2", offset: 10, type: "uint16", unit: "V", scale: 0.1, description: "PV2 Voltage"}
+      - {name: "ipv2", offset: 12, type: "uint16", unit: "A", scale: 0.1, description: "PV2 Current"}
+      - {name: "vpv3", offset: 14, type: "uint16", unit: "V", scale: 0.1, description: "PV3 Voltage"}
+      - {name: "ipv3", offset: 16, type: "uint16", unit: "A", scale: 0.1, description: "PV3 Current"}
+      - {name: "vpv4", offset: 18, type: "uint16", unit: "V", scale: 0.1, description: "PV4 Voltage"}
+      - {name: "ipv4", offset: 20, type: "uint16", unit: "A", scale: 0.1, description: "PV4 Current"}
+      - {name: "vline1", offset: 30, type: "uint16", unit: "V", scale: 0.1, description: "On-grid L1-L2 Voltage"}
+      - {name: "vline2", offset: 32, type: "uint16", unit: "V", scale: 0.1, description: "On-grid L2-L3 Voltage"}
+      - {name: "vline3", offset: 34, type: "uint16", unit: "V", scale: 0.1, description: "On-grid L3-L1 Voltage"}
+      - {name: "vgrid1", offset: 36, type: "uint16", unit: "V", scale: 0.1, description: "On-grid L1 Voltage"}
+      - {name: "vgrid2", offset: 38, type: "uint16", unit: "V", scale: 0.1, description: "On-grid L2 Voltage"}
+      - {name: "vgrid3", offset: 40, type: "uint16", unit: "V", scale: 0.1, description: "On-grid L3 Voltage"}
+      - {name: "igrid1", offset: 42, type: "uint16", unit: "A", scale: 0.1, description: "On-grid L1 Current"}
+      - {name: "igrid2", offset: 44, type: "uint16", unit: "A", scale: 0.1, description: "On-grid L2 Current"}
+      - {name: "igrid3", offset: 46, type: "uint16", unit: "A", scale: 0.1, description: "On-grid L3 Current"}
+      - {name: "fgrid1", offset: 48, type: "int16", unit: "Hz", scale: 0.01, description: "On-grid L1 Frequency"}
+      - {name: "fgrid2", offset: 50, type: "int16", unit: "Hz", scale: 0.01, description: "On-grid L2 Frequency"}
+      - {name: "fgrid3", offset: 52, type: "int16", unit: "Hz", scale: 0.01, description: "On-grid L3 Frequency"}
+      - {name: "total_inverter_power", offset: 54, type: "uint32", unit: "W", description: "Total Power"}
+      - {name: "work_mode", offset: 58, type: "uint16", description: "Work Mode code"}
+      - {name: "error_codes", offset: 60, type: "uint32", description: "Error Codes"}
+      - {name: "warning_code", offset: 64, type: "uint16", description: "Warning code"}
+      - {name: "apparent_power", offset: 66, type: "int32", unit: "VA", description: "Apparent Power"}
+      - {name: "reactive_power", offset: 70, type: "int32", unit: "VAr", description: "Reactive Power"}
+      - {name: "total_input_power", offset: 74, type: "int16", unit: "W", description: "Total Input Power"}
+      - {name: "power_factor", offset: 78, type: "int16", scale: 0.001, description: "Power Factor"}
+      - {name: "temperature", offset: 82, type: "int16", unit: "C", scale: 0.1, description: "Inverter Temperature"}
+      - {name: "temperature_heatsink", offset: 84, type: "int16", unit: "C", scale: 0.1, description: "Heatsink Temperature"}
+      - {name: "e_day", offset: 88, type: "uint16", unit: "kWh", scale: 0.1, description: "Today's PV Generation"}
+      - {name: "e_total", offset: 90, type: "uint32", unit: "kWh", scale: 0.1, description: "Total PV Generation"}
+      - {name: "h_total", offset: 94, type: "uint32", unit: "h", description: "Hours Total"}
+      - {name: "safety_country", offset: 98, type: "uint16", description: "Safety Country code"}
+      - {name: "funbit", offset: 124, type: "uint16", description: "FunctionBit"}
+      - {name: "vbus", offset: 126, type: "uint16", unit: "V", scale: 0.1, description: "Bus Voltage"}
+      - {name: "vnbus", offset: 128, type: "uint16", unit: "V", scale: 0.1, description: "NBus Voltage"}
+      - {name: "derating_mode", offset: 130, type: "uint32", description: "Derating Mode code"}
+      - {name: "rssi", offset: 144, type: "uint16", description: "RSSI"}
+  DtMeter:
+    description: "Registers from 30195. Offsets count bytes from the first data byte, after the 5-byte reply header."
+    endianness: "big"
+    fields:
+      - {name: "meter_active_power", offset: 0, type: "int32", unit: "W", description: "Meter Active Power"}
+      - {name: "meter_e_total_exp", offset: 4, type: "uint32", unit: "kWh", scale: 0.001, description: "Meter Total Energy (export)"}
+      - {name: "meter_e_total_imp", offset: 8, type: "uint32", unit: "kWh", scale: 0.001, description: "Meter Total Energy (import)"}
+      - {name: "meter_comm_status", offset: 28, type: "uint16", description: "Meter Communication Status code"}
+  EsInfo:
+    description: "Data of the reply to read_es_info. Offsets count bytes from byte 7 of the frame."
+    fields:
+      - {name: "firmware", offset: 0, length: 5, type: "string"}
+      - {name: "model", offset: 5, length: 10, type: "string", role: "identity"}
+      - {name: "serial_number", offset: 31, length: 16, type: "string", role: "identity"}
+      - {name: "arm_firmware", offset: 51, length: 12, type: "string"}
+  EsRuntime:
+    description: "Data of the reply to read_es_runtime. Offsets count bytes from byte 7 of the frame."
+    endianness: "big"
+    fields:
+      - {name: "vpv1", offset: 0, type: "uint16", unit: "V", scale: 0.1, description: "PV1 Voltage"}
+      - {name: "ipv1", offset: 2, type: "uint16", unit: "A", scale: 0.1, description: "PV1 Current"}
+      - {name: "pv1_mode", offset: 4, type: "uint8", description: "PV1 Mode code"}
+      - {name: "vpv2", offset: 5, type: "uint16", unit: "V", scale: 0.1, description: "PV2 Voltage"}
+      - {name: "ipv2", offset: 7, type: "uint16", unit: "A", scale: 0.1, description: "PV2 Current"}
+      - {name: "pv2_mode", offset: 9, type: "uint8", description: "PV2 Mode code"}
+      - {name: "vbattery1", offset: 10, type: "uint16", unit: "V", scale: 0.1, description: "Battery Voltage"}
+      - {name: "battery_status", offset: 14, type: "uint16", description: "Battery Status"}
+      - {name: "battery_temperature", offset: 16, type: "int16", unit: "C", scale: 0.1, description: "Battery Temperature"}
+      - {name: "battery_charge_limit", offset: 20, type: "uint16", unit: "A", description: "Battery Charge Limit"}
+      - {name: "battery_discharge_limit", offset: 22, type: "uint16", unit: "A", description: "Battery Discharge Limit"}
+      - {name: "battery_error", offset: 24, type: "uint16", description: "Battery Error Code"}
+      - {name: "battery_soc", offset: 26, type: "uint8", unit: "%", description: "Battery State of Charge"}
+      - {name: "battery_soh", offset: 29, type: "uint8", unit: "%", description: "Battery State of Health"}
+      - {name: "battery_mode", offset: 30, type: "uint8", description: "Battery Mode code"}
+      - {name: "battery_warning", offset: 31, type: "uint16", description: "Battery Warning"}
+      - {name: "meter_status", offset: 33, type: "uint8", description: "Meter Status code"}
+      - {name: "vgrid", offset: 34, type: "uint16", unit: "V", scale: 0.1, description: "On-grid Voltage"}
+      - {name: "igrid", offset: 36, type: "uint16", unit: "A", scale: 0.1, description: "On-grid Current"}
+      - {name: "fgrid", offset: 40, type: "int16", unit: "Hz", scale: 0.01, description: "On-grid Frequency"}
+      - {name: "grid_mode", offset: 42, type: "uint8", description: "Work Mode code"}
+      - {name: "vload", offset: 43, type: "uint16", unit: "V", scale: 0.1, description: "Back-up Voltage"}
+      - {name: "iload", offset: 45, type: "uint16", unit: "A", scale: 0.1, description: "Back-up Current"}
+      - {name: "pload", offset: 47, type: "uint16", unit: "W", description: "On-grid Power"}
+      - {name: "fload", offset: 49, type: "int16", unit: "Hz", scale: 0.01, description: "Back-up Frequency"}
+      - {name: "load_mode", offset: 51, type: "uint8", description: "Load Mode code"}
+      - {name: "work_mode", offset: 52, type: "uint8", description: "Energy Mode code"}
+      - {name: "temperature", offset: 53, type: "int16", unit: "C", scale: 0.1, description: "Inverter Temperature"}
+      - {name: "error_codes", offset: 55, type: "uint32", description: "Error Codes"}
+      - {name: "e_total", offset: 59, type: "uint32", unit: "kWh", scale: 0.1, description: "Total PV Generation"}
+      - {name: "h_total", offset: 63, type: "uint32", unit: "h", description: "Hours Total"}
+      - {name: "e_day", offset: 67, type: "uint16", unit: "kWh", scale: 0.1, description: "Today's PV Generation"}
+      - {name: "e_load_day", offset: 69, type: "uint16", unit: "kWh", scale: 0.1, description: "Today's Load"}
+      - {name: "e_load_total", offset: 71, type: "uint32", unit: "kWh", scale: 0.1, description: "Total Load"}
+      - {name: "total_power", offset: 75, type: "int16", unit: "W", description: "Total Power"}
+      - {name: "effective_work_mode", offset: 77, type: "uint8", description: "Effective Work Mode code"}
+      - {name: "effective_relay_control", offset: 78, type: "uint16", description: "Effective Relay Control"}
+      - {name: "grid_in_out", offset: 80, type: "uint8", description: "On-grid Mode code"}
+      - {name: "pback_up", offset: 81, type: "uint16", unit: "W", description: "Back-up Power"}
+      - {name: "meter_power_factor", offset: 83, type: "int16", scale: 0.001, description: "Meter Power Factor"}
+      - {name: "diagnose_result", offset: 89, type: "uint32", description: "Diag Status Code"}
+
+commands:
+  read_et_info:
+    description: "ET family: model, serial and versions."
+    transport: "udp"
+    body: "F7 03 88 B8 00 21 3A C1"
+    body_encoding: "hex"
+    returns:
+      - {name: "EtInfo", type: "payload_format"}
+    verification: "reported"
+  read_et_runtime:
+    description: "ET family: solar, grid, battery and load now, and energy totals."
+    transport: "udp"
+    body: "F7 03 89 1C 00 7D 7A E7"
+    body_encoding: "hex"
+    returns:
+      - {name: "EtRuntime", type: "payload_format"}
+    verification: "reported"
+  read_et_battery2_power:
+    description: "ET family: second battery voltage, current and power. Only some models."
+    transport: "udp"
+    body: "F7 03 89 BE 00 06 9B 26"
+    body_encoding: "hex"
+    returns:
+      - {name: "EtBattery2Power", type: "payload_format"}
+    verification: "reported"
+  read_et_mppt:
+    description: "ET family: solar inputs 5 to 16 and tracker power. Only some models."
+    transport: "udp"
+    body: "F7 03 89 E5 00 3D AB 26"
+    body_encoding: "hex"
+    returns:
+      - {name: "EtMppt", type: "payload_format"}
+    verification: "reported"
+  read_et_meter:
+    description: "ET family: grid meter. Newer firmware also answers for 58 or 125 registers, which adds the later fields."
+    transport: "udp"
+    body: "F7 03 8C A0 00 2D BB F3"
+    body_encoding: "hex"
+    returns:
+      - {name: "EtMeter", type: "payload_format"}
+    verification: "reported"
+  read_et_battery:
+    description: "ET family: battery pack. Skip it when battery_mode is 0."
+    transport: "udp"
+    body: "F7 03 90 88 00 18 FC 7C"
+    body_encoding: "hex"
+    returns:
+      - {name: "EtBattery", type: "payload_format"}
+    verification: "reported"
+  read_et_battery2:
+    description: "ET family: second battery pack. Only some models."
+    transport: "udp"
+    body: "F7 03 98 58 00 16 7E 21"
+    body_encoding: "hex"
+    returns:
+      - {name: "EtBattery2", type: "payload_format"}
+    verification: "reported"
+  read_dt_info:
+    description: "DT family: model, serial and versions."
+    transport: "udp"
+    body: "7F 03 75 31 00 28 04 09"
+    body_encoding: "hex"
+    returns:
+      - {name: "DtInfo", type: "payload_format"}
+    verification: "reported"
+  read_dt_runtime:
+    description: "DT family: solar and grid now, and energy totals."
+    transport: "udp"
+    body: "7F 03 75 94 00 49 D5 C2"
+    body_encoding: "hex"
+    returns:
+      - {name: "DtRuntime", type: "payload_format"}
+    verification: "reported"
+  read_dt_meter:
+    description: "DT family: grid meter, where fitted."
+    transport: "udp"
+    body: "7F 03 75 F3 00 0F E5 EF"
+    body_encoding: "hex"
+    returns:
+      - {name: "DtMeter", type: "payload_format"}
+    verification: "reported"
+  read_es_info:
+    description: "ES family: model, serial and versions. Other families answer it too, so it is a good first question."
+    transport: "udp"
+    body: "AA 55 C0 7F 01 02 00 02 41"
+    body_encoding: "hex"
+    returns:
+      - {name: "EsInfo", type: "payload_format"}
+    verification: "reported"
+  read_es_runtime:
+    description: "ES family: solar, grid, battery and load now, and energy totals."
+    transport: "udp"
+    body: "AA 55 C0 7F 01 06 00 02 45"
+    body_encoding: "hex"
+    returns:
+      - {name: "EsRuntime", type: "payload_format"}
+    verification: "reported"
+  set_et_work_mode:
+    description: "ET family: holding register 47000. The open library also writes other registers for a clean change, see protocol_details.work_mode_sequence."
+    transport: "udp"
+    body: "F7 06 B7 98 {mode} {crc}"
+    body_encoding: "hex"
+    parameters:
+      mode: {type: "uint16", endianness: "big", allowed: [0, 1, 2, 3, 4, 5], labels: ["General", "Off grid", "Backup", "Eco", "Peak shaving", "Self use"]}
+      crc: {type: "uint16", endianness: "little", auto: "crc16_modbus", checksum_start: 0}
+    advanced: true
+    advanced_reason: "Off grid disconnects from the grid. Other modes change when the battery charges and discharges."
+    example_body: "F7 06 B7 98 00 00 3B 07"
+    verification: "reported"
+  set_et_export_limit_enabled:
+    description: "ET family: holding register 47509. Turns the export limit on or off."
+    transport: "udp"
+    body: "F7 06 B9 95 {enabled} {crc}"
+    body_encoding: "hex"
+    parameters:
+      enabled: {type: "uint16", endianness: "big", allowed: [0, 1], labels: ["Off", "On"]}
+      crc: {type: "uint16", endianness: "little", auto: "crc16_modbus", checksum_start: 0}
+    advanced: true
+    advanced_reason: "Turning the limit off may break the terms of the grid connection."
+    example_body: "F7 06 B9 95 00 01 69 EC"
+    verification: "reported"
+  set_et_export_limit:
+    description: "ET family: holding register 47510, in watts."
+    transport: "udp"
+    body: "F7 06 B9 96 {watts} {crc}"
+    body_encoding: "hex"
+    parameters:
+      watts: {type: "uint16", endianness: "big", min: 0, max: 65535, unit: "W"}
+      crc: {type: "uint16", endianness: "little", auto: "crc16_modbus", checksum_start: 0}
+    advanced: true
+    advanced_reason: "Changes how much solar power goes to the grid. A higher value may break the terms of the grid connection."
+    example_body: "F7 06 B9 96 13 88 55 7A"
+    verification: "reported"
+  set_et_ems_mode:
+    description: "ET family: holding register 47511, energy control mode. 1 is normal. See protocol_details.ems_modes and set_et_ems_power."
+    transport: "udp"
+    body: "F7 06 B9 97 {mode} {crc}"
+    body_encoding: "hex"
+    parameters:
+      mode: {type: "uint16", endianness: "big", allowed: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], labels: ["Auto", "Charge from solar", "Discharge with solar", "Import", "Export", "Conserve", "Off grid", "Battery standby", "Buy power", "Sell power", "Charge battery", "Discharge battery"]}
+      crc: {type: "uint16", endianness: "little", auto: "crc16_modbus", checksum_start: 0}
+    advanced: true
+    advanced_reason: "Takes over the battery. It can drain it or buy power until mode 1 is set again."
+    example_body: "F7 06 B9 97 00 01 C8 2C"
+    verification: "reported"
+  set_et_ems_power:
+    description: "ET family: holding register 47512, the power that goes with the energy control mode."
+    transport: "udp"
+    body: "F7 06 B9 98 {watts} {crc}"
+    body_encoding: "hex"
+    parameters:
+      watts: {type: "uint16", endianness: "big", min: 0, max: 65535, unit: "W"}
+      crc: {type: "uint16", endianness: "little", auto: "crc16_modbus", checksum_start: 0}
+    advanced: true
+    advanced_reason: "Sets how hard the battery is charged or discharged."
+    example_body: "F7 06 B9 98 03 E8 39 51"
+    verification: "reported"
+  set_et_min_soc:
+    description: "ET family: holding register 45356, depth of discharge in percent. The open library writes 100 minus the depth the user asks for, so the number is probably the charge to keep."
+    transport: "udp"
+    body: "F7 06 B1 2C {percent} {crc}"
+    body_encoding: "hex"
+    parameters:
+      percent: {type: "uint16", endianness: "big", min: 0, max: 100, unit: "%"}
+      crc: {type: "uint16", endianness: "little", auto: "crc16_modbus", checksum_start: 0}
+    advanced: true
+    advanced_reason: "A wrong value lets the battery run flat, which can damage it."
+    verification: "hypothesis"
+  set_dt_power:
+    description: "DT family: start (register 40330), stop (40331) or restart (40332). The open library lists the registers but not the value; 1 is a guess."
+    transport: "udp"
+    body: "7F 06 {register} 00 01 {crc}"
+    body_encoding: "hex"
+    parameters:
+      register: {type: "uint16", endianness: "big", allowed: [40330, 40331, 40332], labels: ["Start", "Stop", "Restart"]}
+      crc: {type: "uint16", endianness: "little", auto: "crc16_modbus", checksum_start: 0}
+    advanced: true
+    advanced_reason: "Stop ends solar production until the inverter is started again."
+    verification: "hypothesis"
+  set_es_export_limit:
+    description: "ES family: export limit in watts."
+    transport: "udp"
+    body: "AA 55 C0 7F 03 35 02 {watts} {sum}"
+    body_encoding: "hex"
+    parameters:
+      watts: {type: "uint16", endianness: "big", min: 0, max: 10000, unit: "W"}
+      sum: {type: "uint16", endianness: "big", description: "Sum of every byte before it. The client works it out; no `auto` name fits a 16-bit sum."}
+    advanced: true
+    advanced_reason: "Changes how much solar power goes to the grid. A higher value may break the terms of the grid connection."
+    verification: "reported"
+
+entities:
+  - platform: "sensor"
+    name: "Solar Power (ET)"
+    device_class: "power"
+    unit: "W"
+    state_command: "read_et_runtime"
+    notes: "Sum of ppv1 to ppv4."
+  - platform: "sensor"
+    name: "Energy Today (ET)"
+    device_class: "energy"
+    unit: "kWh"
+    state_command: "read_et_runtime"
+    notes: "e_day."
+  - platform: "sensor"
+    name: "Battery Charge (ET)"
+    device_class: "battery"
+    unit: "%"
+    state_command: "read_et_battery"
+    notes: "battery_soc."
+  - platform: "sensor"
+    name: "Output Power (DT)"
+    device_class: "power"
+    unit: "W"
+    state_command: "read_dt_runtime"
+    notes: "total_inverter_power."
+  - platform: "sensor"
+    name: "Energy Today (DT)"
+    device_class: "energy"
+    unit: "kWh"
+    state_command: "read_dt_runtime"
+    notes: "e_day."
+  - platform: "sensor"
+    name: "Battery Charge (ES)"
+    device_class: "battery"
+    unit: "%"
+    state_command: "read_es_runtime"
+    notes: "battery_soc."
+
+local_access:
+  status: "native"
+  summary: "Readings and settings work on the home network with no account."
+
+protocol_details:
+  udp_modbus:
+    request: "Unit address, function 03, first register (2 bytes), number of registers (2 bytes), CRC-16/MODBUS with the low byte first. No prefix."
+    reply: "AA 55, unit address, function, number of data bytes, data, CRC. The CRC covers everything after AA 55."
+    error_reply: "The function has its high bit set (83, 86 or 90) and the next byte is the reason: 1 function, 2 address, 3 value, 4 failure. Reason 2 on an optional block means that the model does not have it."
+    units: "F7 for ET and ES, 7F for DT."
+    write: "Function 06 for one register, function 10 (hex) for several. Writes are not in the open library's tests against hardware."
+    timing: "Wait one second, then try up to three more times. Ask every 10 seconds at most; some inverters stop uploading to the cloud when asked often, and 30 or 60 seconds helps."
+    checks: "Check the prefix, the unit, the function, the length and the CRC. Replies may come in two datagrams, or with extra bytes at the end."
+  aa55:
+    request: "AA 55 C0 7F, two-byte command, data length, data, then the sum of every byte before it as a big-endian uint16."
+    reply: "AA 55 7F C0, command with 80 (hex) added to its second byte, data length, data, sum."
+    register_read: "Command 01 1A, length 03: first register (2 bytes) and count (1 byte)."
+    register_write: "Command 02 39, length 05: register (2 bytes), 01, value (2 bytes)."
+  modbus_tcp:
+    description: "TCP port 502 on the V2.0 LAN+WiFi dongle (WLA0000-01-00P). Standard frames with the same registers and units, no CRC and no AA 55. It may have to be turned on first."
+    example: "00 01 00 00 00 06 F7 03 88 B8 00 01"
+    quirk: "The length field of a reply can be wrong. Use the byte count."
+  discovery_reply:
+    confidence: "medium"
+    source: "The maker's app."
+    first_field: "An address, or text with dongle@sn for a newer dongle that needs DTLS, or datalogger@ for a data logger with its own web page."
+    second_field: "The MAC. For newer parts it can carry a port after a colon, or @busy when another client is connected."
+    third_field: "The name. It contains the serial number on many dongles."
+  dtls:
+    confidence: "low"
+    description: "For dongles that answer with dongle@sn the app wraps the same UDP traffic in DTLS, on port 8899 or the port in the second field. How the two sides prove who they are is not known, so plain UDP may fail there. Try Modbus TCP."
+  family_codes:
+    note: "Three letters inside the serial number. If none match, try the ET, DT and ES information reads in that order."
+    ET: ["ESN", "EBN", "EMN", "SPN", "ERN", "ESC", "HLB", "HMB", "HBB", "EOA", "ETT", "HTA", "HUB", "AEB", "SPB", "CUB", "EUB", "HEB", "ERB", "BTT", "ETF", "ARB", "URB", "EBR", "NAH", "ETU", "ETL", "ETR", "BHN", "EHU", "BHU", "EHR", "BTU", "AES", "HHI", "ABP", "EHB", "HSB", "HUA", "CUA", "ETC", "BTC", "BTN"]
+    ES: ["ESU", "EMU", "ESA", "BPS", "BPU", "EMJ", "IJL"]
+    DT: ["DTU", "DTS", "KMT", "MSU", "MST", "MSC", "DSN", "DTN", "DST", "NSU", "SSN", "SST", "SSX", "SSY", "PSB", "PSC"]
+  missing_values: "FFFF, FFFFFFFF and a temperature of -1 or 32767 mean no reading, not a real value."
+  signs:
+    ET: "active_power is positive when exporting and negative when importing. The open library calls anything from -90 to 89 W idle. House use = solar + pbattery1 - active_power. pbattery1 is positive when the battery discharges."
+    ES: "Powers have no sign. The battery is charging when battery_mode is 3, and power comes from the grid when grid_in_out is 2."
+    DT: "Solar power of an input = voltage x current. The direction of meter_active_power was not checked."
+  code_tables:
+    battery_mode: {0: "No battery", 1: "Standby", 2: "Discharging", 3: "Charging", 4: "Waiting to charge", 5: "Waiting to discharge"}
+    grid_mode: {0: "No grid", 1: "On grid", 2: "Fault"}
+    grid_in_out: {0: "Idle", 1: "Exporting", 2: "Importing"}
+    pv_mode: {0: "Not connected", 1: "Connected, no power", 2: "Producing"}
+    work_mode_ET: {0: "Waiting", 1: "On grid", 2: "Off grid", 3: "Fault", 4: "Firmware update", 5: "Checking"}
+    work_mode_DT: {0: "Waiting", 1: "Normal", 2: "Error", 4: "Checking"}
+    work_mode_ES: {0: "Standby", 1: "On", 2: "Fault, stopping", 3: "Serious fault, restart in 20 seconds"}
+    grid_mode_ES: {0: "Checking", 1: "Waiting", 2: "On grid", 4: "Off grid", 8: "Firmware update", 16: "Fault", 32: "Battery standby", 64: "Battery charging", 128: "Battery discharging"}
+  error_bits:
+    note: "Bits of error_codes, lowest first. Unlisted bits are unknown."
+    bits: {0: "Leakage sensor check", 1: "AC current sensor check", 3: "DC injection mismatch", 4: "Leakage mismatch", 6: "Leakage sensor", 7: "Relay", 8: "AC current sensor", 9: "No grid", 10: "Ground current", 11: "DC bus too high", 12: "Internal fan", 13: "Too hot", 14: "Grid phase", 15: "Solar voltage too high", 16: "External fan", 17: "Grid voltage", 18: "Isolation", 19: "DC injection too high", 20: "Backup overload", 22: "Grid frequency mismatch", 23: "Grid voltage mismatch", 25: "Relay check", 27: "Phase angle", 28: "Processor link", 29: "Grid frequency", 30: "Memory", 31: "Internal link"}
+  battery_bits:
+    note: "For battery_error and battery_warning use the low and high words as they are. The open library joins them wrongly, so its alarm texts can be wrong."
+    error_low: {0: "Charge voltage high", 1: "Discharge voltage low", 2: "Cell hot", 3: "Cell cold", 4: "Charge current high", 5: "Discharge current high", 6: "Precharge", 7: "DC bus", 8: "Battery break", 9: "Battery locked", 10: "Discharge circuit", 11: "Charge circuit", 12: "No communication", 13: "Cell very hot", 14: "Discharge voltage very low", 15: "Charge voltage very high"}
+    warning_low: {0: "Charge voltage high", 1: "Discharge voltage low", 2: "Cell hot", 3: "Cell cold", 4: "Charge current high", 5: "Discharge current high", 6: "Communication", 7: "Restarted", 8: "Cells unequal", 9: "System cold", 10: "System very cold", 11: "System hot"}
+  settings_ET:
+    note: "Holding registers, read with function 03 and written with 06 or 10 (hex). One register each unless stated. Some are missing on older firmware. Not tried."
+    registers: {45127: "Unit address", 45132: "Baud rate, 2 registers", 45200: "Clock, 3 registers, as the timestamp field", 45246: "Sensitivity check", 45248: "Cold start", 45251: "Shadow scan", 45252: "Backup supply", 45264: "Unbalanced output", 45288: "PE-N relay", 45350: "Battery capacity, Ah", 45351: "Battery modules", 45352: "Charge voltage, 0.1 V", 45353: "Charge current, 0.1 A", 45354: "Discharge voltage, 0.1 V", 45355: "Discharge current, 0.1 A", 45356: "Depth of discharge, %", 45357: "Discharge voltage off grid, 0.1 V", 45358: "Depth of discharge off grid, %", 45482: "Power factor, 0.01", 47000: "Work mode", 47010: "Remote shutdown input", 47120: "Meter target offset, W", 47500: "Battery charge protection", 47509: "Export limit on", 47510: "Export limit, W", 47511: "Energy control mode", 47512: "Energy control power, W", 47514: "Battery protocol", 47542: "Peak shaving power, 2 registers", 47544: "Peak shaving charge level", 47545: "Fast charging on", 47546: "Fast charging until, %", 47595: "Load control mode", 47596: "Load control switch", 47597: "Load control charge level", 47599: "Hardware feed power", 47602: "Keep charge level", 47603: "Fast charging power, %", 47605: "Backup mode on", 47606: "Maximum charge power", 47609: "Smart charging on", 47612: "Eco mode on", 47760: "Charge upper limit"}
+  settings_DT:
+    note: "Holding registers. Not tried."
+    registers: {40313: "Clock, 3 registers", 40326: "Shadow scan 1", 40327: "Export limit on", 40328: "Export limit. Single phase: watts in 2 registers. Older list: percent in 1", 40330: "Start", 40331: "Stop", 40332: "Restart", 40336: "Export limit on three-phase models, %", 40345: "Hardware export limit on", 40347: "Shadow scan time", 40352: "Shadow scan 2", 40362: "Shadow scan 3"}
+  eco_mode_schedule:
+    registers: "Groups 1 to 4 at 47547, 47553, 47559 and 47565, 6 registers each. Firmware before ARM 19 uses 47515, 47519, 47523 and 47527, 4 registers each."
+    new_layout: "12 bytes: start hour, start minute, end hour, end minute, on (FF) or off (00), weekday bits, power as int16 in percent (negative charges, positive discharges), charge level as int16, month bits as int16."
+    old_layout: "8 bytes: start hour, start minute, end hour, end minute, power as int16 in percent, on (FF) or off (00), weekday bits."
+    other_types: "The on/off byte also says what kind of schedule it is. Peak shaving uses FC and counts power in tens of watts; the 745 platform uses F9 and counts tenths of a percent."
+  work_mode_sequence: "After work mode 0, 2, 4 or 5 the open library writes 00 01 00 00 to registers 47511 and 47512 and 1 to 47533. Before off grid it writes 00 07 00 00 there, and sets 45252 to 1 and 45248 to 4."
+  ems_modes: {1: "Auto", 2: "Charge from solar, then from the grid up to the set power", 3: "Discharge up to the set power on top of solar", 4: "Buy the set power from the grid", 5: "Sell the set power", 6: "Charge only, keep for a power cut", 7: "Off grid", 8: "Battery standby", 9: "Buy, meter controlled", 10: "Sell, meter controlled", 11: "Charge at the set power", 12: "Discharge at the set power"}
+
+evidence:
+  documentation_review: "Frame rules, blocks and most scales come from the open library and its recorded replies. The maker's app uses the same discovery text, the same CRC and the same AA 55 reply prefix."
+  open_questions:
+    - "Which dongles need DTLS, and can a third-party client complete the handshake?"
+    - "Does the Bluetooth link take the UDP requests unchanged?"
+
+remaining_unknowns:
+  - "Bluetooth control is read from the app and was never tried."
+  - "Scale of leakage_current: the library divides by 10 and calls it mA."
+  - "Whether port 502 is open by default on each dongle."
+  - "Values for the DT start, stop and restart registers."
+
+helpful_urls:
+  - title: "goodwe, Python library"
+    url: "https://github.com/marcelblijleven/goodwe/tree/66dfcdd9cd947bfd799f2bddb40b4e05ba9db6f6"
+    kind: "implementation"
+    description: "Source of the register tables. Used by Home Assistant."
+  - title: "Home Assistant GoodWe integration"
+    url: "https://www.home-assistant.io/integrations/goodwe/"
+    kind: "other"
+    description: "Supported models and advice on how often to ask."
+  - title: "SolarGo user manual"
+    url: "https://en.goodwe.com/Ftp/EN/Downloads/User%20Manual/GW_SolarGo_User%20Manual-EN.pdf"
+    kind: "manual"
+    description: "Setup by Wi-Fi and Bluetooth."

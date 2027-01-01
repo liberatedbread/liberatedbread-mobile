@@ -1,0 +1,423 @@
+# TEMPUR-Ergo adjustable base with Wi-Fi — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: vendor app analysis and ben-j-h/ha-tempurpedic. Nothing here was run
+# by this project.
+
+device:
+  name: "TEMPUR-Ergo adjustable base with Wi-Fi"
+  manufacturer: "Tempur-Pedic"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: >-
+      The vendor app, and an open Home Assistant client whose author runs it on a TEMPUR-Ergo.
+      Both have the same bytes.
+  protocol: "wifi"
+  transport: "udp"
+  category: "motor"
+  notes: >-
+    Adjustable bed base with a Wi-Fi module, sold as TEMPUR-Ergo Premier and similar.
+    It takes short UDP commands on the home network, without an account. The bed tells
+    nobody its position. Newer bases that use Bluetooth or the Sleeptracker cloud are
+    not covered.
+  safety_advisory:
+    severity: "warning"
+    summary: "These commands move a bed. Make sure that nobody, and no pet, is under or\
+      \ between its parts."
+  identification:
+    lan_protocols: ["tempur-ergo-udp"]
+    ssid_prefix: "WM"
+    default_port: 50007
+    notes: >-
+      The module broadcasts a beacon on UDP 55555. Its own Wi-Fi is called WM and six
+      characters, printed on the label of the module. Some modules use TEMPUR_ and six
+      characters.
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 55555
+          listen_port: 55555
+          response_format: "binary"
+          passive_ok: true
+          identity_mapping:
+            stable_keys:
+              - source: "binary:device_id"
+                key: "device_id"
+            display:
+              source: "binary:hostname"
+        notes: "Just listen. The layout is in protocol_details.beacon."
+        verification: "reported"
+    identity:
+      stable_keys: ["device_id"]
+      display: "hostname"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "The module starts as its own Wi-Fi. It can be used that way or put on the\
+      \ home network."
+    methods:
+      - type: "softap_http"
+        verified: false
+        description: "Join the module's own Wi-Fi and give it the home network with the\
+          \ app."
+        softap:
+          ssid_prefix: "WM"
+          open_network: true
+        steps:
+          - action: "Read the network name on the label of the Wi-Fi module."
+            actor: "user"
+          - action: "Join that network with the phone."
+            actor: "user"
+          - action: "Enter the home network in the app."
+            actor: "user"
+            notes: "The requests are in protocol_details.module_http. They were not tried."
+          - action: "Listen on UDP 55555."
+            actor: "client"
+            expect: "A beacon from the bed."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Resets the Wi-Fi module only. It leaves the home network and opens its own Wi-Fi again."
+      procedures:
+        - name: "Button on the Wi-Fi module"
+          verified: false
+          basis: "The maker's Wi-Fi guide for the TEMPUR-Ergo Premier."
+          power_state: "on"
+          hold_seconds: 5
+          steps:
+            - action: "Hold the button on the Wi-Fi module for about 5 seconds."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Enter the new network through the module's own Wi-Fi."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Home network name and password"]
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "Anyone on the network can move the bed."
+
+http_endpoints:
+  - method: "GET"
+    path: "/sys"
+    name: "Module state"
+    description: "Probably the state of the Wi-Fi module. Newer modules only; from the\
+      \ app, not tried."
+    status: "unverified"
+  - method: "GET"
+    path: "/fw-version"
+    name: "Module firmware"
+    description: "Probably the firmware version of the Wi-Fi module. Newer modules only."
+    status: "unverified"
+
+commands:
+  wake:
+    description: "Wake the controller. The app sends it when the first try of a command gets no answer from the older type of module."
+    transport: "udp"
+    body: "fe 4c 4f 47 49 43 44 41 54 41 4f 50 45 4e"
+    body_encoding: "hex"
+    response:
+      prefix: "41 43 4b fe"
+      length: 4
+      notes: "ACK, then fe."
+    verification: "reported"
+  flat:
+    description: "Move the bed flat."
+    transport: "udp"
+    advanced: true
+    advanced_reason: "Moves the bed. Somebody or a pet may be under it."
+    body: "33 05 32 0a 94 5c 04 00 cc"
+    body_encoding: "hex"
+    verification: "reported"
+  head_up:
+    description: "Raise the head a little. Repeat while it should move."
+    transport: "udp"
+    advanced: true
+    advanced_reason: "Moves the bed. Somebody or a pet may be under it."
+    body: "33 05 32 18 94 53 00 05 c2"
+    body_encoding: "hex"
+    verification: "reported"
+  head_down:
+    description: "Lower the head a little."
+    transport: "udp"
+    advanced: true
+    advanced_reason: "Moves the bed. Somebody or a pet may be under it."
+    body: "33 05 32 18 94 54 00 05 c5"
+    body_encoding: "hex"
+    verification: "reported"
+  legs_up:
+    description: "Raise the legs a little."
+    transport: "udp"
+    advanced: true
+    advanced_reason: "Moves the bed. Somebody or a pet may be under it."
+    body: "33 05 32 18 94 51 01 00 c4"
+    body_encoding: "hex"
+    verification: "reported"
+  legs_down:
+    description: "Lower the legs a little."
+    transport: "udp"
+    advanced: true
+    advanced_reason: "Moves the bed. Somebody or a pet may be under it."
+    body: "33 05 32 18 94 52 01 00 c7"
+    body_encoding: "hex"
+    verification: "reported"
+  position_1:
+    description: "Move to stored position 1."
+    transport: "udp"
+    advanced: true
+    advanced_reason: "Moves the bed. Somebody or a pet may be under it."
+    body: "33 05 32 03 94 5c 00 00 c8"
+    body_encoding: "hex"
+    verification: "reported"
+  position_2:
+    description: "Move to stored position 2."
+    transport: "udp"
+    advanced: true
+    advanced_reason: "Moves the bed. Somebody or a pet may be under it."
+    body: "33 05 32 03 94 5c 01 00 c9"
+    body_encoding: "hex"
+    verification: "reported"
+  position_3:
+    description: "Move to stored position 3."
+    transport: "udp"
+    advanced: true
+    advanced_reason: "Moves the bed. Somebody or a pet may be under it."
+    body: "33 05 32 03 94 5c 02 00 ca"
+    body_encoding: "hex"
+    verification: "reported"
+  position_4:
+    description: "Move to stored position 4."
+    transport: "udp"
+    advanced: true
+    advanced_reason: "Moves the bed. Somebody or a pet may be under it."
+    body: "33 05 32 03 94 5c 03 00 cb"
+    body_encoding: "hex"
+    verification: "reported"
+  massage_1:
+    description: "Start massage program 1."
+    transport: "udp"
+    body: "33 05 32 03 94 8d 00 78 61"
+    body_encoding: "hex"
+    verification: "reported"
+  massage_2:
+    description: "Start massage program 2."
+    transport: "udp"
+    body: "33 05 32 03 94 8d 01 78 60"
+    body_encoding: "hex"
+    verification: "reported"
+  massage_3:
+    description: "Start massage program 3."
+    transport: "udp"
+    body: "33 05 32 03 94 8d 02 78 63"
+    body_encoding: "hex"
+    verification: "reported"
+  massage_4:
+    description: "Start massage program 4."
+    transport: "udp"
+    body: "33 05 32 03 94 8d 03 78 62"
+    body_encoding: "hex"
+    verification: "reported"
+  massage_off:
+    description: "Stop the massage."
+    transport: "udp"
+    body: "33 05 32 0a 94 86 00 00 12"
+    body_encoding: "hex"
+    verification: "reported"
+  store_position_1:
+    description: "Overwrite stored position 1 with the present one. From the app only."
+    transport: "udp"
+    advanced: true
+    advanced_reason: "It replaces a stored position."
+    body: "33 05 32 03 94 5b 00 00 cf"
+    body_encoding: "hex"
+    verification: "reported"
+  store_position_2:
+    description: "Overwrite stored position 2 with the present one. From the app only."
+    transport: "udp"
+    advanced: true
+    advanced_reason: "It replaces a stored position."
+    body: "33 05 32 03 94 5b 01 00 ce"
+    body_encoding: "hex"
+    verification: "reported"
+  store_position_3:
+    description: "Overwrite stored position 3 with the present one. From the app only."
+    transport: "udp"
+    advanced: true
+    advanced_reason: "It replaces a stored position."
+    body: "33 05 32 03 94 5b 02 00 cd"
+    body_encoding: "hex"
+    verification: "reported"
+  store_position_4:
+    description: "Overwrite stored position 4 with the present one. From the app only."
+    transport: "udp"
+    advanced: true
+    advanced_reason: "It replaces a stored position."
+    body: "33 05 32 03 94 5b 03 00 cc"
+    body_encoding: "hex"
+    verification: "reported"
+  stop_repeat:
+    description: "Stop the bed's own repeating of the last command. The command is the\
+      \ character 4."
+    transport: "udp"
+    body: "4"
+    body_encoding: "text"
+    response:
+      prefix: "41 43 4b 34"
+      length: 4
+      notes: "ACK, then the character 4."
+    verification: "reported"
+  read_mac:
+    description: "Read the module's MAC address. From the app only. The command is the\
+      \ character 5."
+    transport: "udp"
+    body: "5"
+    body_encoding: "text"
+    response:
+      prefix: "41 43 4b 35"
+      length: 10
+      notes: "Six address bytes follow."
+    verification: "reported"
+
+entities:
+  - platform: "button"
+    name: "Wake"
+    commands:
+      press: "wake"
+  - platform: "button"
+    name: "Flat"
+    commands:
+      press: "flat"
+  - platform: "button"
+    name: "Head Up"
+    commands:
+      press: "head_up"
+  - platform: "button"
+    name: "Head Down"
+    commands:
+      press: "head_down"
+  - platform: "button"
+    name: "Legs Up"
+    commands:
+      press: "legs_up"
+  - platform: "button"
+    name: "Legs Down"
+    commands:
+      press: "legs_down"
+  - platform: "button"
+    name: "Position 1"
+    commands:
+      press: "position_1"
+  - platform: "button"
+    name: "Position 2"
+    commands:
+      press: "position_2"
+  - platform: "button"
+    name: "Position 3"
+    commands:
+      press: "position_3"
+  - platform: "button"
+    name: "Position 4"
+    commands:
+      press: "position_4"
+  - platform: "button"
+    name: "Massage 1"
+    commands:
+      press: "massage_1"
+  - platform: "button"
+    name: "Massage 2"
+    commands:
+      press: "massage_2"
+  - platform: "button"
+    name: "Massage 3"
+    commands:
+      press: "massage_3"
+  - platform: "button"
+    name: "Massage 4"
+    commands:
+      press: "massage_4"
+  - platform: "button"
+    name: "Massage Off"
+    commands:
+      press: "massage_off"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Everything works on the home network."
+
+protocol_details:
+  sending:
+    - "Send the command."
+    - "Wait 150 ms and send the wake-up. The bed answers ACK and fe."
+    - "Wait 150 ms and send the command again. The bed answers ACK3."
+    - "For a longer move, keep sending the command."
+  command_frame:
+    length: 9
+    bytes: >-
+      33 05 32, one byte that is 18 for a move, 0a for flat and massage off, 03 for the
+      rest, then 94, operation, a, b, checksum
+    checksum: "XOR of bytes 4 to 7, counting from 0. The first four bytes are not part\
+      \ of it."
+  zone_massage:
+    operation: "85"
+    a:
+      0: "head"
+      1: "lumbar"
+      2: "legs"
+    b: "Level 0 to 10 times 24."
+    note: >-
+      Go up or down one level at a time, about 400 ms apart. A second operation, 8e, has
+      the same layout; the app uses it while a program runs.
+  beacon:
+    port: 55555
+    length: 111
+    text_at: 60
+    text_length: 32
+    id: >-
+      The first 13 characters if the text starts with TEMPUR_, else the first 10. The
+      rest is the name.
+    byte_92: "Not zero on the older type of module, zero on the newer one."
+  led:
+    bytes: "30 or 31, blink period, the same period, duration. Times are in steps of 125\
+      \ ms."
+    verification: "hypothesis"
+    note: "The two codes are two colours. Which is which is not recorded."
+  module_http:
+    paths:
+      - "GET /sys"
+      - "GET /sys/scan"
+      - "GET /sys/network"
+      - "POST /sys/network"
+      - "GET /fw-version"
+      - "POST /cfg/factory-reset"
+    join_body: ["ssid", "security", "key", "channel", "ip (1 for DHCP)"]
+    note: "On the newer module. The older one has a text console on TCP 2000 instead.\
+      \ Not tried."
+
+remaining_unknowns:
+  - "Which models and years have this module."
+  - "Which LED code is which colour."
+  - "Whether the HTTP setup of the module works without the app."
+
+helpful_urls:
+  - title: "ha-tempurpedic"
+    url: "https://github.com/ben-j-h/ha-tempurpedic"
+    kind: "implementation"
+    description: "Home Assistant integration that runs on a TEMPUR-Ergo base."
+  - title: "Owner's manuals"
+    url: "https://help.tempurpedic.com/hc/en-us/sections/27054869441687-Owner-s-Manual"
+    description: "The maker's list of manuals."

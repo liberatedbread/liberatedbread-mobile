@@ -1,0 +1,222 @@
+# MEATER 2 Plus / MEATER Pro meat probe (BLE) device spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Emkraan/homeassistant-meater
+#   - MEATER Android app: services, value layouts (static reading)
+#   - Nothing was run on a probe.
+
+device:
+  name: "MEATER 2 Plus / MEATER Pro probe"
+  manufacturer: "Apption Labs"
+  manufacturer_status: "active"
+  aliases: ["MEATER 2 Plus", "MEATER Pro"]
+  companion_apps:
+    - name: "MEATER"
+      package: "com.apptionlabs.meater_app"
+      role: "primary"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.apptionlabs.meater_app"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "sensor"
+  category_hierarchy: ["measurement", "temperature"]
+  type: "meat-thermometer"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/Emkraan/homeassistant-meater"
+    license: "MIT"
+  testing:
+    status: "untested"
+    notes: >-
+      From one community integration, whose notes cite readings by owners. Nothing was run on a probe by this project.
+  safety_advisory:
+    severity: "warning"
+    summary: "Too much heat destroys the probe, and a wrong reading can leave food undercooked."
+    detail: >-
+      The maker’s limits for these newer probes were not recorded. The older ones allow 100 °C inside the food and 275 °C outside it. Check
+      food with a second thermometer. Do not use a reading as the only safety check.
+    acknowledge_required: false
+  notes: >-
+    The newer probes, with five sensors along the inside and one outside. They use the same characteristics as the older MEATER with another
+    layout. The older ones are in meater-probe.
+  identification:
+    service_uuids: ["c9e2746c-59f1-4e54-a0dd-e1e54555cf8b"]
+    notes: >-
+      The app takes the temperature from c9e2746c, and a community client finds the probe by it. The UUID and the name (MEATER+ or
+      meater2) come in the scan response, so scan actively. The charger is a second device: it calls itself MEATER2, advertises
+      dcbb67ca-64fb-41a3-99d1-5d9fd8cf33ca and cannot be connected to.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["c9e2746c-59f1-4e54-a0dd-e1e54555cf8b"]}
+        verification: "reported"
+        notes: "Scan actively. The service arrives in the scan response, sometimes late."
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to provision."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect without pairing."
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Take the probe out of its charger.", actor: "user", expect: "It starts advertising."}
+          - {action: "Close the MEATER app and turn off any Block that might hold the probe.", actor: "user"}
+          - {action: "Connect and subscribe to the temperature and battery characteristics.", actor: "client"}
+          - action: >-
+              Read the temperature every 8 seconds. With no traffic the probe drops the link after about 12 seconds.
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not established."
+      description: "No reset procedure is known."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership. A new client just connects."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No credential is used."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    notes: "The community client connects with no bond, account or key."
+    enter_pairing_mode: {required: false}
+    exclusivity:
+      single_connection: true
+      recovery: >-
+        Close the MEATER app, then connect. After a drop the probe may refuse connections until it has been put back on its charger.
+
+initialization:
+  - {characteristic: "7edda774-045e-4bbf-909b-45d1991a2876", subscribe: true}
+  - {characteristic: "2adb4877-68d8-4884-bd3c-d83853bf27b8", subscribe: true}
+
+services:
+  - uuid: "c9e2746c-59f1-4e54-a0dd-e1e54555cf8b"
+    name: "Probe service"
+    notes: "Which service holds these characteristics was not recorded. Look them up by their own UUID."
+    characteristics:
+      - uuid: "7edda774-045e-4bbf-909b-45d1991a2876"
+        name: "Temperature"
+        properties: ["read", "notify"]
+        role: "notify"
+        notes: "12 bytes. If the value has 6 or 8 bytes, this is an older probe: use meater-probe."
+        format:
+          - offset: 0
+            length: 2
+            name: "tip_temperature"
+            type: "int16"
+            scale: 0.03125
+            unit: "C"
+            device_class: "temperature"
+          - offset: 2
+            length: 2
+            name: "internal_2_temperature"
+            type: "int16"
+            scale: 0.03125
+            unit: "C"
+            device_class: "temperature"
+            notes: "The next sensor along from the tip."
+          - offset: 4
+            length: 2
+            name: "internal_3_temperature"
+            type: "int16"
+            scale: 0.03125
+            unit: "C"
+            device_class: "temperature"
+            notes: "As internal_2_temperature."
+          - offset: 6
+            length: 2
+            name: "internal_4_temperature"
+            type: "int16"
+            scale: 0.03125
+            unit: "C"
+            device_class: "temperature"
+            notes: "As internal_2_temperature."
+          - offset: 8
+            length: 2
+            name: "internal_5_temperature"
+            type: "int16"
+            scale: 0.03125
+            unit: "C"
+            device_class: "temperature"
+            notes: "As internal_2_temperature."
+          - offset: 10
+            length: 2
+            name: "ambient_temperature"
+            type: "int16"
+            scale: 0.03125
+            unit: "C"
+            device_class: "temperature"
+            notes: "As measured. The MEATER app shows a corrected value: internal_5 + 1.2 x (this - internal_5)."
+      - uuid: "2adb4877-68d8-4884-bd3c-d83853bf27b8"
+        name: "Battery"
+        properties: ["read", "notify"]
+        role: "notify"
+        notes: "5 bytes."
+        format:
+          - offset: 0
+            length: 1
+            name: "battery"
+            type: "uint8"
+            unit: "%"
+            device_class: "battery"
+            notes: "Can read 101 for a moment. Cap it at 100."
+          - {offset: 1, length: 2, name: "battery_voltage", type: "uint16", endianness: "little", unit: "mV", device_class: "voltage"}
+          - {offset: 3, length: 1, name: "reset_counter", type: "uint8", notes: "Goes up when the probe restarts."}
+          - {offset: 4, length: 1, name: "last_reset_source", type: "uint8", notes: "Codes not known."}
+
+entities:
+  - platform: "sensor"
+    name: "Tip temperature"
+    state_characteristic: "7edda774-045e-4bbf-909b-45d1991a2876"
+    state_mapping: {value: "tip_temperature"}
+    unit: "C"
+    device_class: "temperature"
+  - platform: "sensor"
+    name: "Air temperature"
+    state_characteristic: "7edda774-045e-4bbf-909b-45d1991a2876"
+    state_mapping: {value: "ambient_temperature"}
+    unit: "C"
+    device_class: "temperature"
+  - platform: "sensor"
+    name: "Battery"
+    state_characteristic: "2adb4877-68d8-4884-bd3c-d83853bf27b8"
+    state_mapping: {value: "battery"}
+    unit: "%"
+    device_class: "battery"
+
+helpful_urls:
+  - url: "https://github.com/Emkraan/homeassistant-meater"
+    title: "Home Assistant integration for local Bluetooth"
+    kind: "implementation"
+
+protocol_details:
+  stay_connected: >-
+    Each read of the temperature is also the keep-alive. Reading every 8 seconds raised the time connected from 12 seconds to 12-31 minutes
+    in reports to the integration.
+  dock_service: "dcbb67ca-64fb-41a3-99d1-5d9fd8cf33ca"
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "Emkraan/homeassistant-meater commit bcab14fd77ada40967d9a926ac94c691cb4893ff"
+      url: "https://github.com/Emkraan/homeassistant-meater"
+      description: "Decoders and timing for both probe generations."
+    - type: "static_analysis"
+      artifact: "MEATER Android app, com.apptionlabs.meater_app"
+      description: "The service and characteristic list."
+  open_questions: ["Codes for the last restart."]
+
+remaining_unknowns: ["Codes for the last restart.", "Pro Duo and Pro XL bases."]

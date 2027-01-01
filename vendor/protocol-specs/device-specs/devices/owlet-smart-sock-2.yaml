@@ -1,0 +1,197 @@
+# Owlet Smart Sock 2 — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only):
+#   - Grravey/owlet-sock-2-sensor 0.1.4 (MIT), commit
+#     3da1a2f460b151514c87abb76c34574245e2d5d5: decoder.py (bit positions,
+#     checksum, states) and its tests (the packets used here). Its author
+#     recovered the bit order from base-station firmware.
+#   - Owlet support article on the end of Smart Sock 2 support
+
+device:
+  name: "Owlet Smart Sock 2"
+  manufacturer: "Owlet"
+  manufacturer_status: "unsupported"
+  testing:
+    status: untested
+    notes: "Not received by this project. The layout and packets come from one open decoder."
+  protocol: "ble"
+  category: "health"
+  type: "pulse-oximeter-sock"
+  integration: "identify_only"
+  notes: >
+    A baby sock that broadcasts heart rate, oxygen level, movement and battery
+    in Bluetooth advertisements. A listener needs no connection, pairing or
+    base station. The vendor ended support and its cloud for this model in
+    2025. Smart Sock 3 and Dream Sock are not covered.
+  safety_advisory:
+    severity: "danger"
+    summary: "Never use this as a medical or safety monitor for a baby."
+    detail: >
+      The decoder is experimental. A missed packet, a wrong bit or a stale
+      value looks the same as a healthy reading. There is no alarm path, and
+      the alert bits are not understood. Do not show a reading when the
+      checksum fails or the notification field is not zero. Follow safe-sleep
+      advice and speak to a doctor about any concern.
+    acknowledge_required: true
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/Grravey/owlet-sock-2-sensor"
+    license: "MIT"
+  discovery:
+    none: >
+      There is no fixed name, service UUID or company ID to match. When the
+      packet is carried as manufacturer data, its first two bytes stand where
+      the company ID should be and change with every sequence number. Match by
+      structure instead: take 26 bytes from manufacturer data (with the two ID
+      bytes put back) or service data, require a first byte of 02, 83 or 84,
+      and require a good checksum. See protocol_details.containers.
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to set up. Listen for advertisements while the sock is switched on."
+    methods:
+      - type: "ble_direct"
+        name: "Listen"
+        verified: false
+        description: "Passive scan. No connection."
+        ble: {pairing_required: false}
+        steps:
+          - action: "Scan and test every advertisement with the structure rule."
+            actor: "client"
+            expect: "Packets whose first byte is 02 in use, or 83 or 84 on the charger."
+    factory_reset:
+      applicable: "unknown"
+      confidence: low
+      effect: "Unknown."
+      description: "The manual in the research set is for Smart Sock 3, so its steps are not repeated here."
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Nothing to rejoin: broadcast only."}
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "Readings are broadcast unencrypted to anyone in range."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    exclusivity: {single_connection: false, single_bond: false}
+    enter_pairing_mode: {required: false}
+    notes: "For listening. How the sock pairs with its own base station is not known."
+
+protocol_details:
+  base_station_setup:
+    confidence: "reported"
+    ssid_prefix: "Owlet-"
+    notes: >
+      From the vendor app, not seen on a device. In setup mode the base station
+      opens its own Wi-Fi network, and the name starts with Owlet-. The app has
+      the same check for Smart Sock 2 and for Smart Sock 3. What is sent over that
+      network was not worked out. It plays no part in listening to the sock.
+  packet:
+    length: 26
+    family_byte: "Byte 0: 02 in use, 83 or 84 on the charger."
+    sequence_byte: "Byte 1."
+    permuted: "Bytes 2 to 23. Bits are shuffled. See bit_map."
+    unknown_byte: "Byte 24."
+    checksum: "Byte 25 = ((sum of bytes 0 to 24) mod 257 - 2) mod 257. Discard the packet if it does not match."
+  containers:
+    - "All 26 bytes as the value of a manufacturer-data record."
+    - "All 26 bytes as the value of a service-data record."
+    - "Manufacturer data where packet bytes 0 and 1 stand in the company ID. Scanners report that ID as a little-endian number, and the open decoder puts it back high byte first: ID 0x0294 gives packet bytes 02 94. Try the other order if the checksum fails."
+  bit_map:
+    note: "Lowest bit first. Each entry is packet byte, a dot, and the bit number in that byte (0 is the lowest)."
+    fields:
+      movement:
+        description: "Movement amount, raw."
+        bits: ["23.0", "22.6", "3.1", "3.6", "20.3", "18.1", "16.5", "8.6"]
+      alerts:
+        description: "Alert bits. Not identified."
+        bits: ["15.2", "14.6", "5.3", "11.3", "10.5", "17.7", "23.7", "22.7"]
+      raw_heart_rate:
+        description: "Less filtered heart rate. The two lowest bits are not sent."
+        bits: ["-", "-", "13.7", "11.6", "7.7", "2.6", "2.4", "12.1", "9.0"]
+      heart_rate:
+        description: "Heart rate in beats per minute. Valid only when notification is 0."
+        bits: ["10.2", "21.4", "13.4", "14.2", "7.1", "9.1", "5.0", "13.1", "16.6"]
+      raw_oxygen:
+        description: "Less filtered oxygen value."
+        bits: ["6.0", "21.5", "19.4", "21.7", "18.6", "19.2", "9.6"]
+      oxygen_level:
+        description: "Oxygen saturation in percent. Valid only when notification is 0."
+        bits: ["23.4", "23.1", "5.4", "18.4", "17.5", "13.5", "12.6"]
+      notification:
+        description: "Status bits. 0 means the readings are valid."
+        bits: ["22.2", "13.0", "20.2", "21.3", "21.6", "14.3", "22.1", "12.5", "6.7", "17.3", "5.5", "22.0", "17.4", "13.3", "16.2", "14.7"]
+      battery:
+        description: "Battery in percent."
+        bits: ["6.4", "13.2", "22.4", "15.5", "3.5", "20.0", "6.1"]
+      temperature:
+        description: "Probably half degrees Fahrenheit: (raw / 2 - 32) x 5 / 9 gives C. Scale is a guess."
+        bits: ["18.3", "3.2", "8.0", "21.2", "4.2", "20.6", "7.3", "6.5"]
+      red_current:
+        description: "Red LED drive, raw."
+        bits: ["11.2", "17.6", "2.5", "9.7", "5.6", "18.0", "2.3", "7.5"]
+      ir_current:
+        description: "Infrared LED drive, raw."
+        bits: ["19.7", "17.1", "10.3", "2.7", "23.6", "5.2", "9.4", "15.4"]
+      sock_off:
+        description: "Sock-off counter or level, raw."
+        bits: ["18.2", "4.3", "9.3", "20.7", "12.3", "16.4", "8.7", "4.1"]
+      data_age:
+        description: "Age of the data, raw. Unit unknown."
+        bits: ["21.1", "4.6", "5.1", "11.1", "4.0", "15.7", "23.5", "7.0"]
+      internal_32:
+        description: "Unknown."
+        bits: ["7.4", "15.0", "2.0", "10.7", "7.2", "5.7", "6.6", "16.0"]
+      aux_1:
+        description: "Unknown."
+        bits: ["12.2", "23.2", "7.6", "21.0", "4.7", "8.3", "2.1", "13.6", "20.1", "16.1", "15.6", "22.3", "19.3", "19.6", "9.5", "18.7"]
+      aux_2:
+        description: "Unknown."
+        bits: ["20.4", "15.1", "3.0", "4.4", "14.1", "6.2", "17.2", "22.5", "8.1", "14.0"]
+      aux_3:
+        description: "Unknown, one bit."
+        bits: ["14.5"]
+      hash_0:
+        description: "Unknown byte that changes with the packet."
+        bits: ["11.4", "19.5", "10.0", "15.3", "8.2", "10.1", "17.0", "8.5"]
+      hash_1:
+        description: "As hash_0."
+        bits: ["2.2", "11.7", "11.0", "3.4", "14.4", "10.4", "4.5", "20.5"]
+      hash_2:
+        description: "As hash_0."
+        bits: ["19.0", "12.7", "12.0", "12.4", "8.4", "16.7", "3.3", "3.7"]
+      hash_3:
+        description: "As hash_0."
+        bits: ["11.5", "18.5", "19.1", "9.2", "16.3", "10.6", "23.3", "6.3"]
+  state_bits:
+    contact: "Bit 14.3 clear: optical contact."
+    optical_quality: "Bit 6.7 clear: good."
+    inactive: "Bit 23.7 set: inactive or timed out."
+    movement: "Bit 13.0 set: probably moving."
+    charging: "Family 83: bit 12.7 set means charging. Family 84: bit 18.0. Clear means full."
+  state_order: ["reading", "moving", "acquiring", "idle", "searching"]
+  examples:
+    - {packet: "02561e1c0481230005c00396c060124a080228ad6115405106f9", heart_rate: 66, oxygen_level: 97, battery: 96, movement: 3, notification: 0, temperature: 191}
+    - {packet: "0250de185053239605c283d6c440960a0a20783961a7405609e0", heart_rate: 120, oxygen_level: 95, notification: 32768, note: "Not valid: notification is not 0."}
+    - {packet: "84f22100100004400a9d04ac80008004880001000b42894806ec", note: "On the charger."}
+    - {packet: "8301041d11060ab244c28cd7c31286846e198201d4382035092a", note: "On the charger."}
+
+evidence:
+  open_questions:
+    - "What do the alert and notification bits mean one by one?"
+    - "Is the temperature scale right?"
+    - "What are the four changing bytes and byte 24?"
+
+remaining_unknowns:
+  - "Alert bits, and the reason codes in the notification field."
+  - "Temperature scale."
+  - "Any connectable service, and base-station pairing."
+
+helpful_urls:
+  - {title: "Grravey/owlet-sock-2-sensor", url: "https://github.com/Grravey/owlet-sock-2-sensor", kind: "implementation", description: "Experimental Home Assistant decoder (MIT)."}
+  - {title: "Smart Sock 2 support ended (USA)", url: "https://support.owletcare.com/hc/en-us/articles/34468745952141-Smart-Sock-2-Support-Ended-USA", kind: "vendor_support", description: "The vendor's end-of-support notice."}

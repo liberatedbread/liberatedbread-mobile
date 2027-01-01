@@ -1,0 +1,263 @@
+# Wahoo KICKR HEADWIND — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - tuna-f1sh/tailwind, commit 1280c98a25103f0bf41bc9b93e27d68ad4b701d7, a
+#     working third-party client (no licence file; facts only, no code).
+#   - Static analysis of the Wahoo app 7.3.0, including its native encoder.
+#   - Wahoo's HEADWIND quick start guide and support article.
+
+device:
+  name: "Wahoo KICKR HEADWIND"
+  manufacturer: "Wahoo Fitness"
+  manufacturer_status: "active"
+  aliases: ["HEADWIND Bluetooth Fan", "KICKR HEADWIND Smart Fan"]
+  testing:
+    status: untested
+    notes: >
+      Not tried on a fan by this project. The commands and the two notification
+      shapes come from a third-party client whose author uses it on their own
+      fan, and match the vendor app. No packet capture was available.
+  companion_apps:
+    - name: "Wahoo"
+      package: "com.wahoofitness.fitness"
+      role: "primary"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.wahoofitness.fitness"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "climate"
+  type: "training-fan"
+  notes: >
+    A floor fan for indoor cycling. It has one vendor characteristic for
+    everything: set the mode, set the speed, and report both.
+
+    Setting a speed does not put the fan in manual mode. Send mode 4 first,
+    wait for its reply, then send the speed.
+
+    The fan can follow a heart-rate or speed sensor by itself. That link is
+    made by the fan, over ANT+ or Bluetooth, and is set up on the fan's own
+    buttons or in the Wahoo app.
+
+  safety_advisory:
+    severity: "caution"
+    summary: "A command can start the fan blade from across the room."
+    detail: "Keep hair, cables, fingers and pets away from the grille before starting it. Keep it dry and standing level."
+    acknowledge_required: false
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/tuna-f1sh/tailwind"
+    notes: "Wahoo does not publish this protocol."
+
+  identification:
+    local_name_prefix: "HEADWIND"
+    notes: >
+      Match the name. The vendor service is reported not to be in the
+      advertisement, so a scan filter on it finds nothing. Check for the
+      service after connecting.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "HEADWIND"
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "The third-party client uses no account and no Wahoo app."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "The tailwind client."
+        description: "Turn the fan on, connect, and take manual control."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Press the fan's power button so it wakes."
+            actor: "user"
+          - action: "Connect and subscribe to a026e038-0a7d-4ab3-97fa-f1500f9feb8b."
+            actor: "client"
+            expect: "A repeating state message that starts with fd."
+          - action: "Send set_mode with 4, wait for the fe 04 reply, then send set_speed."
+            actor: "client"
+            expect: "The fan runs at the chosen percent."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No button procedure was found. The vendor app has a command that resets the memory, but what it clears is not known."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: false
+      notes: "Holding the power button until the LED blinks is for pairing a heart-rate or speed sensor to the fan, not for a phone."
+    notes: "The third-party client never pairs. Whether the fan would ever ask for it is not known."
+
+services:
+  - uuid: "a026ee0c-0a7d-4ab3-97fa-f1500f9feb8b"
+    name: "HEADWIND fan"
+    characteristics:
+      - uuid: "a026e038-0a7d-4ab3-97fa-f1500f9feb8b"
+        name: "Fan control and state"
+        properties: ["read", "write", "write_without_response", "notify"]
+        role: "command"
+        notes: >
+          Frames are short, fixed and have no checksum. Two message types come
+          back. fd is the repeating state. fe answers a command. Check byte 0
+          before reading the rest. The fd state can lag behind a change, so
+          trust a newer fe reply over it.
+        commands:
+          set_mode:
+            description: "Choose what drives the fan: off, heart rate, speed, or you."
+            encoding: "bytes"
+            template: [0x04, "{mode}", 0x00, 0x00]
+            parameters:
+              mode:
+                type: "uint8"
+                min: 1
+                max: 5
+                labels: ["Off", "Heart rate", "Speed", "Manual", "Sleep"]
+            verification: "reported"
+            notes: "Mode 5 is called sleep by the client only. What the fan does in it is not described."
+          set_speed:
+            description: "Set the fan speed. Only has an effect in manual mode."
+            encoding: "bytes"
+            template: [0x02, "{speed}", 0x00, 0x00]
+            parameters:
+              speed:
+                type: "uint8"
+                min: 0
+                max: 100
+                unit: "%"
+            verification: "reported"
+            notes: "Send set_mode with 4 first."
+          get_speed:
+            description: "Ask for the fan speed. The reply is fe 01 and the speed."
+            encoding: "bytes"
+            value: [0x01]
+            verification: "reported"
+            notes: "The request and the reply are in the vendor app's code. Nobody recorded a reply. Waiting for the fd state also gives the speed."
+          get_mode:
+            description: "Ask for the mode. The reply is fe 03 and the mode."
+            encoding: "bytes"
+            value: [0x03]
+            verification: "reported"
+            notes: "From the vendor app's code. Nobody recorded a reply."
+        format_match: {offset: 0, value: 0xfd}
+        format:
+          - {offset: 0, length: 1, name: "message_type", type: "uint8", role: "framing", notes: "fd for this layout."}
+          - {offset: 1, length: 1, name: "state_type", type: "uint8", role: "framing", notes: "1 is this 4-byte layout. 2 is a longer one that starts the same. See protocol_details.longer_state."}
+          - {offset: 2, length: 1, name: "fan_speed", type: "uint8", unit: "%"}
+          - {offset: 3, length: 1, name: "fan_mode", type: "uint8", values: {1: "off", 2: "heart_rate", 3: "speed", 4: "manual", 5: "sleep"}}
+
+payload_formats:
+  CommandReply:
+    description: "The fe message that answers a command."
+    fields:
+      - {index: 0, length: 1, name: "message_type", role: "framing", description: "fe."}
+      - {index: 1, length: 1, name: "command", role: "framing", description: "02 for a speed command, 04 for a mode command."}
+      - {index: 2, length: 1, name: "result_code", role: "framing", description: "A result code. Its values are not known."}
+      - {index: 3, length: 1, name: "result", description: "The speed now set for 02, or the mode now set for 04."}
+    parse_rules:
+      - "The reply to manual mode does not carry a speed."
+      - "Replies to the queries have no result code: fe 01 <speed> and fe 03 <mode>."
+      - "Replies with command 05 or 06 have been seen while the vendor app is in use. The app reads them as settings. They are not decoded here."
+
+protocol_details:
+  sensor_mixing:
+    verification: "reported"
+    description: >
+      Newer fans (firmware 2.0.43 and later) can mix several sensors. Inside
+      the app each source has a bit: 1 heart rate, 2 bike speed, 4 core
+      temperature, 8 running speed, 16 power.
+    not_known: "How that choice is sent to the fan. These bits are not the mode byte. Do not send them as one."
+  longer_state:
+    verification: "hypothesis"
+    notes: "The vendor app also reads a state message with 2 in byte 1. After it come five pairs of bytes. The first pair is probably the speed and the mode, as in the short form. The other pairs are probably one per sensor."
+  timing: "The third-party client waits one second for a reply. That is its own choice, not a rule of the fan."
+
+entities:
+  - platform: "fan"
+    name: "Fan"
+    state_characteristic: "a026e038-0a7d-4ab3-97fa-f1500f9feb8b"
+    command_characteristic: "a026e038-0a7d-4ab3-97fa-f1500f9feb8b"
+    state_mapping:
+      percentage: "fan_speed"
+    commands:
+      set_percentage: "set_speed"
+  - platform: "select"
+    name: "Mode"
+    state_characteristic: "a026e038-0a7d-4ab3-97fa-f1500f9feb8b"
+    command_characteristic: "a026e038-0a7d-4ab3-97fa-f1500f9feb8b"
+    state_mapping:
+      value: "fan_mode"
+    commands:
+      select_option: "set_mode"
+
+cloud:
+  required: false
+  notes: "No account is needed to run the fan over Bluetooth."
+
+remaining_unknowns:
+  - "The values of the result code in a reply."
+  - "What the later pairs in the longer state message mean."
+  - "How sensor mixing is sent over the air."
+  - "What sleep mode does."
+  - "Whether two apps can be connected at once."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "tuna-f1sh/tailwind src/main.rs at 1280c98a25103f0bf41bc9b93e27d68ad4b701d7"
+      url: "https://github.com/tuna-f1sh/tailwind"
+      description: "Name match, characteristic, mode and speed writes, and both notification shapes."
+    - type: "android_app"
+      artifact: "com.wahoofitness.fitness 7.3.0 (20018785)"
+      description: "The same service and characteristic, the four operation numbers, and the sensor-mixing bits."
+    - type: "vendor_documentation"
+      artifact: "Wahoo KICKR HEADWIND quick start guide"
+      url: "https://www.wahoofitness.com/media/wysiwyg/instructions/Wahoo_KICKR_HEADWIND_QSG.pdf"
+      description: "Buttons, LEDs and sensor pairing."
+  open_questions:
+    - "A capture of the app using several sensors at once."
+
+helpful_urls:
+  - title: "HEADWIND quick start guide (PDF)"
+    url: "https://www.wahoofitness.com/media/wysiwyg/instructions/Wahoo_KICKR_HEADWIND_QSG.pdf"
+    kind: "manual"
+    description: "Buttons, LEDs and pairing a sensor to the fan."
+  - title: "Pair and Control HEADWIND with the Wahoo app"
+    url: "https://support.wahoofitness.com/hc/en-us/articles/360000780160-Pair-and-Control-HEADWIND-with-the-Wahoo-app"
+    kind: "vendor_support"
+    description: "Vendor setup article."
+  - title: "tailwind"
+    url: "https://github.com/tuna-f1sh/tailwind"
+    kind: "implementation"
+    description: "Third-party client in Rust."
+  - title: "Tailwind: a Headwind BLE remote"
+    url: "https://engineer.john-whittington.co.uk/programming/2023/12/11/tailwind-headwind-ble-remote.html"
+    kind: "protocol_writeup"
+    description: "How the protocol was worked out."

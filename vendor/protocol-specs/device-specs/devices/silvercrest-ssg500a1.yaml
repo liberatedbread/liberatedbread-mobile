@@ -1,0 +1,122 @@
+# Silvercrest SSG500A1 wearable (Nordic BLE) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - A real BLE (btsnoop HCI) capture of a session between the vendor app and the device,
+#     attached to Gadgetbridge issue 3536. Service/characteristic discovery was read from it.
+# The capture itself is not redistributed here; only the derived GATT facts are.
+
+device:
+  name: "Silvercrest SSG500A1 wearable"
+  manufacturer: "Silvercrest (Lidl)"
+  manufacturer_status: "unsupported"
+  aliases: ["SSG500A1", "Silvercrest fitness watch"]
+  protocol: "ble"
+  integration: "identify_only"
+  category: "wearable"
+  type: "fitness-watch"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: >
+      The SSG500A1 is a Nordic-based fitness wearable. Its command protocol is undocumented; a
+      capture shows the vendor GATT service and a Nordic DFU service. The message frame was worked
+      out from it. How a session starts was not.
+  testing:
+    status: untested
+    detail: "capture-verified"
+    notes: >
+      Service and characteristic discovery were read from a real btsnoop capture of the vendor
+      app. The frame and its checksum were worked out from 197 recorded messages. No device was driven by this project.
+  notes: >
+    Identifies an SSG500A1 by its vendor GATT service. The Nordic DFU service (0xfe59) is also
+    present for firmware update.
+  identification:
+    local_names: ["SSG500A1"]
+    service_uuids: ["c3e6fea0-e966-1000-8000-be99c223df6a"]
+    notes: "The name and the service are both from a recorded session. In the recording the advertisement has the name but not the service, so scan by name and check the service after connecting."
+  discovery:
+    none: "Standard BLE scanning; match on the name, then check the vendor service c3e6fea0-..."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Paired/added with the vendor app; this spec recognises the device and does not reimplement setup."
+    methods:
+      - type: "ble_provisioning"
+        name: "Vendor app"
+        role: "primary"
+        verified: false
+        basis: "Seen in one recorded session. What the user saw on the screens is not in the recording."
+        description: "Paired over Bluetooth with the vendor app; the messages were not decoded."
+        steps:
+          - action: "Connect to the watch named SSG500A1."
+            actor: "client"
+          - action: "Ask for a secure pairing."
+            actor: "device"
+          - action: "Confirm the pairing on the phone if asked."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded; see the product's own instructions."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Not recorded; reconnect or re-add with the app."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "required"
+    notes: >
+      In the recording the watch asks for bonding with LE Secure Connections and protection
+      against interception, and the two sides then bond. Whether a code is compared or typed was
+      not worked out. A client that does not pair may be refused; that was not tried.
+    enter_pairing_mode:
+      required: "unknown"
+protocol_details:
+  gatt:
+    verification: "reported"
+    notes: >
+      The vendor app writes to c3e6fea1-e966-1000-8000-be99c223df6a and the watch answers with
+      notifications on c3e6fea2-e966-1000-8000-be99c223df6a. The Nordic update service is there too.
+  frame:
+    verification: "reported"
+    layout: >
+      ba, direction (20 to the watch, 30 from it), length (2 bytes), 00, checksum, sequence number
+      (2 bytes), group, 00, command, data length (2 bytes), data. Numbers have the high byte first.
+      The length counts everything from the group on. An answer repeats the sequence number. Long
+      messages are cut into pieces of 20 bytes when the app writes.
+    checksum: "CRC-8 over everything from the group on: polynomial 1d, reflected, start ff, no final change. It is 00 in the longest answers."
+    mask: >
+      After the start of a session every byte of a message is XORed with one value, the same for
+      both sides. The first byte shows it: XOR it with ba. The value changes with each session.
+    examples:
+      battery_request: "ba 20 00 05 00 b4 00 10 04 00 40 00 00"
+      battery_answer: "ba 30 00 07 00 70 00 10 04 00 41 00 02 5c 00"
+  messages:
+    verification: "hypothesis"
+    notes: "Probably right, from one recording and its time of day. Group and command, in hex."
+    session_start: "ff 00: the app sends 32 bytes, without a mask. The watch answers ff 01 with 33 bytes. How the mask follows from them is not known."
+    set_time: "02 20: year minus 2000, month, day, hour, minute, second, and a 00"
+    battery: "04 40 asks. 04 41 answers; its first byte is probably the percentage."
+    history: "0a a0 asks for a type and a day (year minus 2000, month, day). Answers are 0a a2 to 0a a5."
+
+remaining_unknowns:
+  - "How the two sides agree on the mask when a session starts. Without it a client cannot send commands."
+  - "What most messages mean."
+
+helpful_urls:
+  - title: "Gadgetbridge issue 3536 (SSG500A1 support request)"
+    url: "https://codeberg.org/Freeyourgadget/Gadgetbridge/issues/3536"
+    kind: "implementation"

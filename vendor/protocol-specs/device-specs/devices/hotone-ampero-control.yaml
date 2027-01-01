@@ -1,0 +1,171 @@
+# Hotone Ampero Control — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - lbrutti/claude-ampero-control-web-app, open web page with notes from a recording
+
+device:
+  name: "Hotone Ampero Control"
+  manufacturer: "Hotone"
+  manufacturer_status: "active"
+  testing: {status: "untested", notes: "From one open project. The vendor app has the same service and characteristic numbers. We have not tried a unit."}
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "other"
+  type: "midi-foot-controller"
+  notes: >-
+    A Bluetooth MIDI foot controller with four switches and 100 banks. A second Bluetooth service reads
+    and changes the banks. The notes come from one open project that recorded the vendor app. The project
+    was written with an AI, so check before you rely on it.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/lbrutti/claude-ampero-control-web-app"
+  identification:
+    service_uuids: ["4fc669c6-16cc-4bef-9629-0146097fc45c"]
+    notes: >-
+      Also has the standard BLE MIDI service 03b80e5a. We do not know if 4fc669c6 is in the advertisement.
+  companion_apps:
+    - name: "Ampero Control"
+      package: "com.hotoneaudio.ampero_ctrl"
+      platform: "android"
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["4fc669c6-16cc-4bef-9629-0146097fc45c"]}
+        verification: "hypothesis"
+        notes: "Probably found this way. The project lets the user pick the device."
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        description: "Connect and ask for the banks."
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Subscribe to 36d70002 and 36d70003.", actor: "client"}
+          - {action: "Send list_banks.", actor: "client"}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded in our research. Follow the manual."
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode: {required: false}
+    notes: "The project connects without a pairing step."
+
+services:
+  - uuid: "4fc669c6-16cc-4bef-9629-0146097fc45c"
+    name: "Settings"
+    characteristics:
+      - uuid: "36d70001-a25b-40fe-99a0-36453a1d8704"
+        name: "Commands"
+        properties: ["read", "write", "notify"]
+        role: "command"
+        commands:
+          list_banks:
+            description: "Ask for the 100 bank names."
+            encoding: "bytes"
+            value: [0x00, 0x0a]
+            verification: "reported"
+          get_bank:
+            description: "Ask for one bank. First of the three writes that read it."
+            encoding: "bytes"
+            template: ["{bank}", 0x06]
+            parameters:
+              bank: {type: "uint8", min: 0, max: 99, description: "Bank number."}
+            verification: "reported"
+          start_bank_read:
+            description: "Ask for the bank data. Last of the three writes that read a bank."
+            encoding: "bytes"
+            template: ["{bank}", 0x08, 0x01]
+            parameters:
+              bank: {type: "uint8", min: 0, max: 99, description: "Bank number."}
+            verification: "reported"
+            notes: "See protocol_details.read_a_bank."
+          set_switch:
+            description: "Set a switch state."
+            encoding: "bytes"
+            template: ["{bank}", 0x03, "{switch}", "{state}"]
+            parameters:
+              bank: {type: "uint8", min: 0, max: 99, description: "Bank number."}
+              switch: {type: "uint8", description: "Switch number. The first number was not recorded."}
+              state: {type: "uint8", description: "State."}
+            verification: "hypothesis"
+            notes: "Probably right: only the numbers are noted, not the effect."
+      - uuid: "36d70002-a25b-40fe-99a0-36453a1d8704"
+        name: "Bank names and banks"
+        properties: ["notify"]
+        role: "notify"
+        notes: "A name has 20 bytes: bank, 1 or 3, 16 letters, 2 more."
+      - uuid: "36d70003-a25b-40fe-99a0-36453a1d8704"
+        name: "State"
+        properties: ["notify"]
+        role: "notify"
+        notes: "Byte 0 is 0, byte 1 is the active bank, then 16 letters."
+      - uuid: "36d70006-a25b-40fe-99a0-36453a1d8704"
+        name: "Switch presses"
+        properties: ["notify"]
+        role: "notify"
+        notes: "The layout was not recorded."
+  - uuid: "03b80e5a-ede8-4b33-a751-6ce34ec4c700"
+    name: "BLE MIDI"
+    notes: "The standard service."
+    characteristics:
+      - uuid: "7772e5db-3868-4112-a1a9-f2669d106bf3"
+        name: "MIDI data"
+        properties: ["read", "write_without_response", "notify"]
+        notes: "From the MIDI standard."
+
+protocol_details:
+  read_a_bank:
+    order: >-
+      Write bank, 06. Then bank, 01, 00, d5, 01. Then bank, 08, 01. Wait about 20 ms between them. The state
+      characteristic answers the first two. The data then comes on 36d70002 in parts of 20 bytes. A shorter
+      part is the last one.
+    layout: >-
+      Byte 0 is the bank. Bytes 1 to 24 are the display text. Byte 25 is 1. Byte 26 is the number of slots,
+      byte 27 the number of switches and byte 28 the number of pedals. From byte 30 each slot is 10 (hex), a
+      16-byte label, and 9 or 13 bytes of settings.
+    slot_with_midi: "13 bytes: MIDI status, number, value, mode, action, on, then 7 unused."
+    verification: "reported"
+  more_services:
+    second: >-
+      4fc61110-16cc-4bef-9629-0146097fc45c with 36d71001 to 36d71008. Not described.
+    firmware: >-
+      f000ffc0-0451-4000-b000-000000000000, the Texas Instruments update service.
+  more_commands: {"bank, 01, three bytes": "set a bank value", "bank, 08, value": "set the pedal state"}
+
+evidence:
+  artifacts:
+    - type: "other"
+      artifact: "lbrutti/claude-ampero-control-web-app"
+      description: "Protocol notes in index.html."
+  open_questions: ["Are the notes right on a real unit?", "Is bank, 08 a pedal command or only the data request? The project uses it for both."]
+
+remaining_unknowns: ["The 9-byte slot settings.", "Advertised name."]
+
+helpful_urls:
+  - title: "Ampero Control web app"
+    url: "https://github.com/lbrutti/claude-ampero-control-web-app"
+    kind: "implementation"
+    description: "Web page with the protocol notes. Written with an AI."
+  - title: "Ampero Control manual"
+    url: >-
+      https://res.hotoneaudio.com/prod/support/Ampero%20Control_Manual_EN_V02_210526.1629081618701.pdf
+    kind: "manual"
+    description: "Manual of the Ampero Control."

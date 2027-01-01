@@ -468,6 +468,25 @@ now preserved with SHA-256
 It has not been decrypted or installed. No package signature analysis,
 third-party update procedure, rollback or power-loss recovery claim is made.
 
+## AnkerMake M5: what differs (maybe)
+
+These facts come from a public client for the older **AnkerMake M5**, last changed in 2024.
+We did not test them. Do not send them to an E1, and do not assume that the M5C takes them.
+
+- The client opens a LAN session on UDP port 32108 with only the printer's id and address.
+  It needs no key. The printer gives its id in the answer to the search.
+- Over the LAN, `commandType` 1000 starts the camera stream and 1003 switches the light.
+  Over MQTT the same numbers mean other things: 1003 there is the nozzle temperature.
+- A G-code file goes over the LAN in `AA BB` frames. The last frame starts the print.
+- The MQTT frame has a 64-byte header with the printer's id, and ends with an XOR byte.
+
+The **M5C** is set up over Bluetooth, and the protocol for that is not known. The app
+describes a conversion of the M5C to Klipper. If it works as named, the
+Moonraker (`moonraker-klipper-api.yaml`) page probably applies afterwards.
+
+The command numbers and frame layouts are in the spec under
+`protocol_details.ankermake_m5`.
+
 ## Reset, rebinding and remaining gaps
 
 A new client with an existing DSK/P2P ID can attempt local P2P access without

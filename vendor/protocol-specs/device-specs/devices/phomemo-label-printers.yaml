@@ -1,0 +1,272 @@
+# Phomemo label printers (M110, M120, M200, D30) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The Phomemo M110 app and the current Phomemo app, read statically.
+#   - Phomemo manuals filed with the FCC.
+
+device:
+  name: "Phomemo Label Printers (M110, M120, M200, D30)"
+  manufacturer: "Zhuhai Quin Technology"
+  manufacturer_status: "active"
+  aliases: ["Phomemo M110", "Phomemo M120", "Phomemo M200", "Phomemo D30", "Phomemo"]
+  testing:
+    status: untested
+    notes: >
+      Not tried by this project. Everything was read from the maker's older M110 app. The
+      current app uses the same command family.
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  type: "label-printer"
+  category: "printer"
+  pictogram: "printer"
+  companion_apps:
+    - {name: "Phomemo", package: "com.quyin.phomemo", role: "primary", platform: "android", notes: "Version 4.1.1 is current."}
+    - {name: "Phomemo-M110", package: "com.project.aimotech.phomemom110", role: "historical", platform: "android", notes: "No longer on Google Play."}
+  notes: >
+    Small thermal label printers at 8 dots per mm. The printer takes short commands and a
+    bitmap over a Bluetooth serial link. The newer app also writes the same kind of data
+    to a Bluetooth LE characteristic.
+
+  host_compatibility:
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause: {missing_api: "rfcomm"}
+      workaround: "none_known"
+      verification: "reported"
+      basis: "An iPhone app cannot open a Bluetooth Classic serial link. The newer app also uses Bluetooth LE, whose service number we do not know."
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+
+  identification:
+    local_name_prefixes: ["M002", "Q002", "Q009", "M006", "Q006", "Q017"]
+    notes: >
+      The printers do not show their model name. In the app M002 and Q002 mean M110, Q009
+      means M120, and M006, Q006 and Q017 mean M200. The D30 shows up as D30 and more
+      characters. That is too short to use alone. All of these names are short, so ask
+      the owner before sending anything.
+
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name: {match: "prefix", values: ["M002", "Q002", "Q009", "M006", "Q006", "Q017"]}
+          requires_discoverable_mode: true
+        verification: "reported"
+        notes: "The app picks the model by these names. Confirm with get_firmware_version, whose reply starts with 1a 07."
+    identity:
+      stable_keys: ["address"]
+      display: "name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Switch it on and connect. No account is needed for the commands here."
+    methods:
+      - type: "bt_classic_pairing"
+        name: "Connect to the serial service"
+        role: "primary"
+        verified: false
+        basis: "The M110 app and the M120 manual."
+        description: "Open the Bluetooth serial port and ask for the state."
+        steps:
+          - {action: "Hold the power button for 2 seconds.", actor: "user", expect: "The printer starts."}
+          - {action: "Open the serial service.", actor: "client"}
+          - {action: "Ask for the paper and the cover.", actor: "client", expect: "Replies that start with 1a."}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "The M120 manual shows a reset hole but does not say what it does."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again at any time."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Switch-off time and print settings"]
+      issued_to_client: []
+      notes: "None."
+
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode: {required: false}
+    notes: "The app asks for no password of its own. Whether the phone shows a pairing question is not recorded."
+
+bluetooth_classic:
+  dual_mode: true
+  verification: "reported"
+  notes: "The M110 app uses the serial service. The newer app can use Bluetooth LE too."
+  profiles:
+    - {profile: "spp", uuid: "00001101-0000-1000-8000-00805f9b34fb", role: "control", secure: false, verification: "reported", notes: "The newer app opens it without a bond. The M110 app has both ways."}
+
+commands:
+  initialize:
+    description: "Reset the print settings. Send it before each picture."
+    transport: "rfcomm"
+    value: [0x1B, 0x40]
+    verification: "reported"
+  get_battery:
+    description: "Ask for the battery."
+    transport: "rfcomm"
+    value: [0x1F, 0x11, 0x08]
+    response:
+      prefix: "1a 04"
+      length: 3
+      format:
+        - {offset: 2, length: 1, name: "battery", type: "uint8", unit: "%", notes: "The codes a1, a2 and a3 are warnings for 10, 5 and 3 percent."}
+    verification: "reported"
+  get_paper:
+    description: "Ask if paper is in."
+    transport: "rfcomm"
+    value: [0x1F, 0x11, 0x11]
+    response:
+      prefix: "1a 06"
+      length: 3
+      format:
+        - {offset: 2, length: 1, name: "paper", type: "uint8", values: {0x88: "no paper"}, notes: "Any other value means that there is paper."}
+    verification: "reported"
+  get_cover:
+    description: "Ask if the cover is closed."
+    transport: "rfcomm"
+    value: [0x1F, 0x11, 0x12]
+    response:
+      prefix: "1a 05"
+      length: 3
+      format:
+        - {offset: 2, length: 1, name: "cover", type: "uint8", values: {0x98: "closed", 0x99: "open"}}
+    verification: "reported"
+  get_firmware_version:
+    description: "Ask for the firmware version."
+    transport: "rfcomm"
+    value: [0x1F, 0x11, 0x07]
+    notes: "Reply: 1a 07 and three numbers."
+    verification: "reported"
+  get_serial_number:
+    description: "Ask for the serial number."
+    transport: "rfcomm"
+    value: [0x1F, 0x11, 0x09]
+    notes: "Reply: 1a 08 and 15 characters."
+    verification: "reported"
+  get_auto_off:
+    description: "Ask for the switch-off time."
+    transport: "rfcomm"
+    value: [0x1F, 0x11, 0x0E]
+    notes: "Reply: 1a 09 and one byte. See protocol_details.auto_off for its meaning."
+    verification: "reported"
+  set_auto_off:
+    description: "Set the switch-off time."
+    transport: "rfcomm"
+    template: [0x1B, 0x4E, 0x07, "{time}"]
+    parameters:
+      time: {type: "uint8", min: 0, max: 255, description: "0 is never. The other numbers depend on the model. See protocol_details.auto_off."}
+    verification: "reported"
+  set_density:
+    description: "Set how dark it prints."
+    transport: "rfcomm"
+    template: [0x1F, 0x11, 0x02, "{density}"]
+    parameters:
+      density: {type: "uint8", min: 1, max: 15, description: "Raw value. The M110 app offers up to 15. Its D30 screens use only 1 strong, 2 standard and 3 light."}
+    verification: "reported"
+  set_speed:
+    description: "Set the print speed."
+    transport: "rfcomm"
+    template: [0x1F, 0x11, 0x23, "{speed}"]
+    parameters:
+      speed: {type: "uint8", min: 1, max: 5, description: "Raw value. The limits are a guess: the code we read sets none."}
+    verification: "reported"
+  paper_continuous:
+    description: "Paper without gaps."
+    transport: "rfcomm"
+    value: [0x1F, 0x11, 0x0B]
+    verification: "reported"
+  paper_gap:
+    description: "Labels with gaps or holes."
+    transport: "rfcomm"
+    value: [0x1F, 0x11, 0x0A]
+    verification: "reported"
+  paper_black_mark:
+    description: "Paper with black marks."
+    transport: "rfcomm"
+    value: [0x1F, 0x11, 0x26]
+    verification: "reported"
+
+entities:
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_command: "get_battery"
+    state_field: "get_battery.battery"
+  - platform: "sensor"
+    name: "Paper"
+    state_command: "get_paper"
+    state_field: "get_paper.paper"
+  - platform: "sensor"
+    name: "Cover"
+    state_command: "get_cover"
+    state_field: "get_cover.cover"
+
+protocol_details:
+  verification: "reported"
+  auto_off:
+    M110_M120_M200: {0: "never", 1: "5 minutes", 2: "15 minutes", 3: "30 minutes", 4: "1 hour", 5: "2 hours", 6: "4 hours", 7: "8 hours", 8: "24 hours"}
+    D30: "Steps of 5 minutes. The app uses 2, 6, 12, 36, 60 and 120, which are 10 minutes to 10 hours. 0 is never."
+  replies:
+    notes: "Each starts with 1a. Some come without being asked."
+    "03": "a8 temperature is fine, a9 too hot"
+    "04": "Battery"
+    "05": "98 cover closed, 99 open"
+    "06": "88 no paper"
+    "07": "Firmware version, three numbers"
+    "08": "Serial number, 15 characters"
+    "09": "Switch-off time"
+    "0b": "b8 printing was cancelled"
+    "0f": "0c printing is done"
+  print_picture:
+    steps:
+      - "1b 40"
+      - "1d 76 30 00, bytes per line (uint16), number of lines (uint16), then the lines. Low byte first."
+      - "Wait for 1a 0f 0c."
+    pixels: "One bit a dot, 1 is black, leftmost dot in the high bit."
+    several_copies: "D30, M120 and M200: 1b 40, then 1f 11 21 and the number of copies, the picture command, 1f 11 22."
+    left_margin: "D30, M120 and M200: 1f 11 24 and the number of empty bytes in front of each line."
+  models:
+    M110: {names: ["M002", "Q002"], bytes_per_line: 48, notes: "Pictures that are less wide are filled up on the left to 48 bytes."}
+    M120: {names: ["Q009"], bytes_per_line: 48}
+    M200: {names: ["M006", "Q006", "Q017"], bytes_per_line: 72}
+    D30: {names: ["D30"], bytes_per_line: 12, notes: "The picture is turned by 180 degrees."}
+    others: "The app drives M210, M3, M8, D68 and D80 with other code that is not described here."
+  low_energy:
+    verification: "hypothesis"
+    notes: >
+      Probably the same data. The newer app looks for a characteristic that starts with
+      0000ff02, asks for a large MTU, turns on notifications on all others, and writes to
+      it without response. It has more 1f 11 commands that are not described here. Many
+      other label printers also use ff02, so it does not prove the make.
+  firmware_update: "1f 11 14, 15 and 16 belong to the firmware update. They are not offered as commands."
+  vectors:
+    two_lines_of_black_d30: "1b 40 1d 76 30 00 0c 00 02 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff"
+
+remaining_unknowns:
+  - "The limits for the speed."
+  - "The service number for Bluetooth LE."
+  - "What the M120's reset hole does."
+  - "How the D68, D80, M3, M8 and M210 differ."
+
+helpful_urls:
+  - {title: "Phomemo M120 user manual", url: "https://fccid.co/api/files/s1/2asrb_m120_usersmanual_4803679_bbc55fab8b.pdf", kind: "manual", description: "Manual for the Phomemo M120."}
+  - {title: "Phomemo D30S user manual", url: "https://fccid.co/api/files/s1/2asrb_d30s_usersmanual_5115750_dff0f807aa.pdf", kind: "manual", description: "Manual for the Phomemo D30S."}
+
+evidence:
+  documentation_review: "Read from the M110 app, the current Phomemo app and the manuals."
+  open_questions:
+    - "No capture or printer of our own."

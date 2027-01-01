@@ -817,6 +817,25 @@ List<SpecMatch> rankSpecMatches(
         ..sort((a, b) {
           final fingerprint = fingerprints[b]!.compareTo(fingerprints[a]!);
           if (fingerprint != 0) return fingerprint;
+          // A GATT fingerprint the device's name or advertisement also vouches
+          // for beats the same fingerprint resting on services alone, and it
+          // beats it HERE, ahead of confidence, for the reason the fingerprint
+          // itself sorts ahead of confidence: the matcher's confidence is blind
+          // to the post-connect GATT table, so a service-only `strong` must not
+          // outrank a name-corroborated, equally-whole fingerprint. Two specs
+          // of one white-label platform share its vendor services, and only the
+          // name tells them apart — NutriBullet Balance, whose two vendor UUIDs
+          // live in its `services` block but not its `identification`, so the
+          // matcher counts them for the Perfect Company scale that declares them
+          // as identification (strong, uuid-only) and not for the name-matched
+          // Balance (likely, name-only), though both tables are wholly present.
+          // Gated on a non-zero (and, past the check above, equal) fingerprint
+          // so the fingerprint-0 majority still orders by confidence first.
+          if (fingerprints[a]! > 0) {
+            final aVouched = a.matchedByNamePrefix || a.advertised;
+            final bVouched = b.matchedByNamePrefix || b.advertised;
+            if (aVouched != bVouched) return aVouched ? -1 : 1;
+          }
           // Strongest first: the enum is declared weakest to strongest.
           final confidence = b.confidence.index.compareTo(a.confidence.index);
           if (confidence != 0) return confidence;

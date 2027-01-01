@@ -1,0 +1,297 @@
+# tedee Bridge — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: tedee's published Bridge API description, version 1.2. Nothing here
+# was run by this project.
+
+device:
+  name: "tedee Bridge"
+  manufacturer: "tedee"
+  manufacturer_status: "active"
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+  testing:
+    status: "untested"
+    notes: "The maker's own API description, version 1.2."
+  protocol: "wifi"
+  transport: "http"
+  category: "hub"
+  notes: >-
+    Wi-Fi bridge for tedee locks. It has a documented local HTTP API: list the locks,
+    lock, unlock, pull the spring, and have the bridge call an address of yours when something
+    changes. Switch the API on in the tedee app and copy the token from there.
+  safety_advisory:
+    severity: "warning"
+    summary: "These requests unlock and open a door. Keep the token private."
+  identification:
+    default_port: 80
+    default_scheme: "http"
+    notes: "No announcement on the network is described."
+  discovery:
+    none: "No announcement is described. Read the address in the tedee app or in the router."
+    identity:
+      stable_keys: ["serialNumber"]
+      display: "name"
+    static_ip_required: true
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "The bridge is put on Wi-Fi with the tedee app. The local API is then switched\
+      \ on in the app."
+    methods:
+      - type: "cloud_account"
+        verified: false
+        description: "Switch on the local API in the tedee app."
+        issues_credentials:
+          api_token:
+            reply_path: >-
+              derived:the person reads the token in the tedee app, in the settings of
+              the bridge, and types it in
+        cloud:
+          provider: "tedee"
+          local_alternative: "None known for the first setup. The API itself is local\
+            \ afterwards."
+        steps:
+          - action: "Add the bridge and pair the lock with it in the tedee app."
+            actor: "user"
+          - action: "Open the settings of the bridge, switch on the local API, and note\
+              \ the address and the token."
+            actor: "user"
+          - action: "GET /v1.0/bridge with the header api_token."
+            actor: "client"
+            expect: "Name, serial number and firmware version."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not established."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "The network is changed in the tedee app."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Name and password of the home network"]
+      issued_to_client: ["API token from the app"]
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: >-
+      Every request carries the token. Traffic is plain HTTP, so anyone who can watch
+      the network can read it.
+
+auth_schemes:
+  api_token:
+    type: "header"
+    credential: "api_token"
+    headers:
+      api_token: "{api_token}"
+    description: >-
+      The token shown in the tedee app under the settings of the bridge, sent as it is. This works only if
+      the bridge is set to take plain tokens. Otherwise see protocol_details.hashed_token.
+
+http_endpoints:
+  - method: "GET"
+    path: "/v1.0/bridge"
+    name: "Bridge"
+    description: "The bridge itself."
+    response_body:
+      content_type: "application/json"
+      fields:
+        - name: "name"
+          type: "string"
+          description: "Name."
+        - name: "serialNumber"
+          type: "string"
+          description: "Serial number."
+        - name: "isConnected"
+          type: "integer"
+          description: "1 when the bridge reaches the cloud."
+        - name: "version"
+          type: "string"
+          description: "Firmware."
+        - name: "ssid"
+          type: "string"
+          description: "Wi-Fi network."
+        - name: "currentTime"
+          type: "string"
+          description: "UTC time."
+  - method: "GET"
+    path: "/v1.0/lock"
+    name: "Locks"
+    description: "A list with one object per lock."
+    response_body:
+      content_type: "application/json"
+      fields:
+        - name: "id"
+          type: "integer"
+          description: "Number used in the other paths."
+        - name: "name"
+          type: "string"
+          description: "Name."
+        - name: "type"
+          type: "integer"
+          description: "2 PRO, 4 GO."
+        - name: "isConnected"
+          type: "integer"
+          description: "1 when the bridge reaches the lock."
+        - name: "rssi"
+          type: "integer"
+          description: "Signal strength, dB."
+        - name: "state"
+          type: "integer"
+          description: "Lock state, see protocol_details.lock_states."
+        - name: "jammed"
+          type: "integer"
+          description: "1 when jammed."
+        - name: "batteryLevel"
+          type: "integer"
+          description: "Percent. 255 means not known."
+        - name: "isCharging"
+          type: "integer"
+          description: "1 while charging."
+        - name: "doorState"
+          type: "integer"
+          description: "Door sensor state, see protocol_details.door_states."
+  - method: "GET"
+    path: "/v1.0/lock/{lock_id}"
+    name: "One lock"
+    description: "The same object for one lock."
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/v1.0/callback"
+    name: "Webhooks"
+    description: "Addresses the bridge calls when something changes."
+    response_body:
+      content_type: "application/json"
+
+commands:
+  read_bridge:
+    description: "Read the bridge."
+    transport: "http"
+    method: "GET"
+    path: "/v1.0/bridge"
+    auth: ["api_token"]
+    verification: "reported"
+  list_locks:
+    description: "List the locks and their state."
+    transport: "http"
+    method: "GET"
+    path: "/v1.0/lock"
+    auth: ["api_token"]
+    verification: "reported"
+  lock:
+    description: "Lock the door."
+    transport: "http"
+    advanced: true
+    advanced_reason: "Moves a door lock."
+    method: "POST"
+    path: "/v1.0/lock/{lock_id}/lock"
+    auth: ["api_token"]
+    parameters:
+      lock_id:
+        type: "integer"
+        required: true
+        description: "The id of the lock from list_locks."
+    verification: "reported"
+  unlock:
+    description: >-
+      Unlock the door. The header mode is optional: 0 normal, 2 force, 3 without pulling
+      the spring, 4 unlock or pull.
+    transport: "http"
+    advanced: true
+    advanced_reason: "Unlocks a door. It also opens it when automatic pull is on."
+    method: "POST"
+    path: "/v1.0/lock/{lock_id}/unlock"
+    auth: ["api_token"]
+    parameters:
+      lock_id:
+        type: "integer"
+        required: true
+        description: "The id of the lock from list_locks."
+    verification: "reported"
+  pull_spring:
+    description: "Pull the spring, which opens the door."
+    transport: "http"
+    advanced: true
+    advanced_reason: "Opens a door."
+    method: "POST"
+    path: "/v1.0/lock/{lock_id}/pull"
+    auth: ["api_token"]
+    parameters:
+      lock_id:
+        type: "integer"
+        required: true
+        description: "The id of the lock from list_locks."
+    verification: "reported"
+  add_webhook:
+    description: "Have the bridge call an address on every change."
+    transport: "http"
+    advanced: true
+    advanced_reason: "It makes the bridge send lock events to that address."
+    method: "POST"
+    path: "/v1.0/callback"
+    auth: ["api_token"]
+    headers:
+      Content-Type: "application/json"
+    body: "{\"url\":\"{url}\",\"method\":\"POST\",\"headers\":[]}"
+    parameters:
+      url:
+        type: "string"
+        required: true
+        description: "Address of your own server on the home network."
+    verification: "reported"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Once the local API is on, control needs no cloud."
+
+protocol_details:
+  hashed_token: >-
+    Header api_token = SHA-256, in hex, of the token followed by the time, and then the same time again. The
+    time is in milliseconds since 1970, as decimal digits. Each value works once, so take a new time for every
+    request. From the aiotedee client.
+  door_states:
+    0: "no door sensor"
+    1: "sensor not connected"
+    2: "open"
+    3: "closed"
+    4: "not calibrated"
+  lock_states:
+    0: "not calibrated"
+    1: "calibrating"
+    2: "unlocked"
+    3: "partly unlocked"
+    4: "unlocking"
+    5: "locking"
+    6: "locked"
+    7: "spring pulled"
+    8: "pulling the spring"
+    9: "unknown"
+    255: "letting the spring go"
+  answers:
+    204: "accepted"
+    401: "wrong token"
+    404: "no such lock"
+    403: "wrong unlock mode"
+    405: "lock not connected"
+    406: "the lock refused the command"
+
+remaining_unknowns:
+  - "Whether the bridge announces itself on the network."
+
+helpful_urls:
+  - title: "tedee Bridge API"
+    url: "https://docs.tedee.com/bridge-api"
+    description: "The maker's API description."
+  - title: "aiotedee"
+    url: "https://github.com/zweckj/aiotedee"
+    kind: "implementation"
+    description: "Python client, used by Home Assistant."

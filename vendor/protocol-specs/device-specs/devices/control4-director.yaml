@@ -1,0 +1,203 @@
+# Control4 controllers (Director) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - lawtancool/pyControl4, pyControl4/director.py
+#   - Control4 Android app (static analysis)
+
+device:
+  name: "Control4 controllers (Director)"
+  manufacturer: "Snap One"
+  manufacturer_status: "active"
+  aliases: ["Control4 CORE-1", "Control4 EA-1", "Control4 CA-1"]
+  testing:
+    status: "untested"
+    notes: "Not tried by this project. The API comes from the open pyControl4 library, which Home Assistant\
+      \ uses."
+  companion_apps:
+    - name: "Control4"
+      package: "com.control4.phoenix"
+      role: "primary"
+      platform: "android"
+  protocol: "wifi"
+  transport: "https"
+  category: "hub"
+  notes: "The controller of a Control4 home. It runs lights, music and locks, and has a local web API.\
+    \ The key for that API comes from the owner's Control4 account."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No vendor protocol document was found."
+  identification:
+    default_port: 443
+    default_scheme: "https"
+    notes: "The controller uses a certificate that it signed itself."
+  discovery:
+    none: "The app finds the controller with a search like SSDP, described in protocol_details.discovery.\
+      \ The fields of the reply are not known, so no rule is given here. Enter the address by hand or try that\
+      \ search."
+    identity:
+      stable_keys: ["serial"]
+      display: "name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "A dealer installs the system. The owner's account then gives a key for the controller."
+    methods:
+      - type: "cloud_account"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        basis: "lawtancool/pyControl4, pyControl4/director.py"
+        description: "Find the controller's address in the router."
+        cloud:
+          local_alternative: "Perhaps POST /api/v1/localjwt with a login of the controller itself. See protocol_details.local_login."
+        issues_credentials:
+          director_token:
+            user_entered: true
+            notes: "From the Control4 account. pyControl4 shows the sign-in."
+        steps:
+          - action: "Find the controller's address in the router."
+            actor: "user"
+          - action: "Sign in to the Control4 account and get a key for this controller. pyControl4 shows\
+              \ how."
+            actor: "client"
+          - action: "GET /api/v1/items with the key."
+            actor: "client"
+            expect: "A JSON list"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably. Nothing in the sources says a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "A client needs a key from the owner's Control4 account. If the cloud closes, no new key can\
+      \ be had, unless the local login works."
+
+helpful_urls:
+  - title: "Control4 quick start guide"
+    url: "https://docs.control4.com/docs/product/control4-system/quick-start-guide/english/latest/control4-system-quick-start-guide-rev-u.pdf"
+
+auth_schemes:
+  director_token:
+    type: "header"
+    credential: "director_token"
+    headers:
+      Authorization: "Bearer {director_token}"
+    description: "Key for one controller, from the Control4 account."
+
+commands:
+  list_items:
+    description: "Everything in the home."
+    transport: "http"
+    method: "GET"
+    path: "/api/v1/items"
+    auth: ["director_token"]
+    verification: "reported"
+  get_item:
+    description: "One item."
+    transport: "http"
+    method: "GET"
+    path: "/api/v1/items/{item_id}"
+    auth: ["director_token"]
+    verification: "reported"
+    parameters:
+      item_id:
+        type: "string"
+        required: true
+        description: "The id from list_items."
+  get_variables:
+    description: "Values of one item."
+    transport: "http"
+    method: "GET"
+    path: "/api/v1/items/{item_id}/variables"
+    auth: ["director_token"]
+    verification: "reported"
+    parameters:
+      item_id:
+        type: "string"
+        required: true
+        description: "The id from list_items."
+  list_item_commands:
+    description: "What an item can do."
+    transport: "http"
+    method: "GET"
+    path: "/api/v1/items/{item_id}/commands"
+    auth: ["director_token"]
+    verification: "reported"
+    parameters:
+      item_id:
+        type: "string"
+        required: true
+        description: "The id from list_items."
+  send_item_command:
+    description: "Run a command from list_item_commands."
+    transport: "http"
+    method: "POST"
+    path: "/api/v1/items/{item_id}/commands"
+    auth: ["director_token"]
+    verification: "reported"
+    headers:
+      Content-Type: "application/json"
+    body: "{\"async\":true,\"command\":\"{command}\",\"tParams\":{params}}"
+    parameters:
+      item_id:
+        type: "string"
+        required: true
+        description: "The id from list_items."
+      command:
+        type: "string"
+        required: true
+        description: "For example ON, OFF or SET_LEVEL."
+      params:
+        type: "string"
+        default: "{}"
+        description: "JSON object of arguments."
+    advanced: true
+    advanced_reason: "The same call can unlock doors and disarm alarms."
+
+protocol_details:
+  discovery:
+    verification: "reported"
+    source: "Control4 Android app (static analysis)"
+    send_to: "239.255.255.250, UDP port 1900, from port 1900"
+    message: "M-SEARCH * HTTP/1.1, then HOST: 239.255.255.250:1900, MAN: \"ssdp:discover\", MX: 5 and ST: c4:director. Each line ends with CR LF and an empty line closes it."
+    reply: "The app takes the sender's address from a reply that has the controller's own name in it. It listens for 6 seconds."
+    other_target: "The app can put another name after c4: in place of director."
+  local_login:
+    verification: "hypothesis"
+    source: "Control4 Android app (static analysis)"
+    description: "Probably for older systems. POST /api/v1/localjwt with JSON user and password of the controller. The answer has the key in token. When a controller accepts this is not known."
+  more_paths: "The app also reads /api/v1/director_info, /api/v1/items/variables, /api/v1/items/{id}/bindings and /api/v1/media_sessions."
+
+cloud:
+  required: true
+  vendor_service: "Control4"
+  notes: "Only to get the key. Control is local."
+
+remaining_unknowns: ["The fields of the discovery reply.", "How long a key lasts.", "Which controllers accept the local login."]
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "lawtancool/pyControl4"
+      url: "https://github.com/lawtancool/pyControl4"
+      description: "Python client for the Director API."
+    - type: "static_analysis"
+      artifact: "com.control4.phoenix"
+      description: "The paths, the discovery search and the local login. No device was contacted."

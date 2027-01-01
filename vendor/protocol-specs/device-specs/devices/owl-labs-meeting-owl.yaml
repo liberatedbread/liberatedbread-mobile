@@ -1,0 +1,122 @@
+# Owl Labs Meeting Owl — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - Meeting Owl Android app, read statically
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "Owl Labs Meeting Owl"
+  aliases: ["Meeting Owl Pro", "Meeting Owl 3", "Meeting Owl 4+", "Owl Bar", "Whiteboard Owl"]
+  manufacturer: "Owl Labs"
+  manufacturer_status: "active"
+  companion_apps:
+  - {name: "Meeting Owl", package: "com.owllabs.meetingowl", platform: "android", role: "primary"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "Read from the app. We have no Owl."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "camera"
+  type: "conference-camera"
+  integration: "identify_only"
+  notes: >-
+    Conference cameras. They work as a plain USB camera and speaker with no setup. Bluetooth is used for
+    Wi-Fi setup and registration. This entry only names the device, because we could not tell which number
+    does what.
+  identification:
+    service_uuids: ["39d6b333-adad-45c8-b6ee-eac6c4cd0000"]
+    notes: "Probably. We do not know which number of the family is advertised."
+  discovery:
+    methods:
+    - type: "ble_scan"
+      ble:
+        service_uuids: ["39d6b333-adad-45c8-b6ee-eac6c4cd0000"]
+      verification: "hypothesis"
+      notes: "Probably the main service, because it is the first number in the family."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "ble_direct"
+      name: "Connect directly"
+      verified: false
+      description: "Connect over Bluetooth LE. No network or account step is known to be needed."
+      ble:
+        pairing_required: false
+      steps:
+      - action: "Wake the device and bring it close."
+        actor: "user"
+      - action: "Connect and discover services."
+        actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Returns all settings to the factory defaults. The Owl has to be set up again."
+      procedures:
+      - name: "Reset in the app"
+        verified: false
+        basis: "Texts in the Meeting Owl app."
+        steps:
+        - action: "Connect to the Owl in the Meeting Owl app, open its settings and choose to reset the Owl."
+          actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The sources do not show whether the device asks for a bond."
+
+services:
+- uuid: "39d6b333-adad-45c8-b6ee-eac6c4cd0000"
+  name: "Meeting Owl service family"
+  notes: "The app uses 0000 to 0013, 0101 to 010a and 0111 in the last four digits. The role of each one\
+    \ is not known."
+
+protocol_details:
+  local_http:
+    verification: "hypothesis"
+    ap_ip: "192.168.43.1"
+    notes: >-
+      The app holds the addresses http://192.168.43.1:3312/ and https://192.168.43.1:3312/. They are probably a web
+      server on the Owl, reached over the Owl's own Wi-Fi network and used to send it a software update. The requests
+      were not read.
+  setup_values:
+    verification: "reported"
+    notes: >-
+      Values the app reads or writes over Bluetooth, by role. Which number holds which value is not known: fixed
+      properties, changing properties, the Owl's public key, the app's public key, Wi-Fi state, network status, new
+      Wi-Fi name, new Wi-Fi password and new Wi-Fi security type.
+  actions:
+  - "Scan for Wi-Fi networks, join one, forget one."
+  - "Swap public keys."
+  - "Enter a Bluetooth passcode of 6 digits or more, if the owner set one."
+  - "Load a certificate from the cloud account."
+
+evidence:
+  open_questions:
+  - "Which of the numbers are services and which are characteristics?"
+
+remaining_unknowns:
+- "The role of each number."
+- "The message layout."
+- "The encryption after the key swap."

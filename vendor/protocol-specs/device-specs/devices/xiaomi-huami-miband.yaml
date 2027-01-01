@@ -280,6 +280,25 @@ services:
 
 
 protocol_details:
+  other_amazfit_models:
+    verification: "reported"
+    description: >
+      Two more models, from public Android Bluetooth captures attached to Gadgetbridge issues. The
+      frames were only compared with the channels described here. No login was worked out.
+    helio_strap:
+      model: "A2445"
+      source: "Gadgetbridge issue 5843"
+      channels: "Service fee0 with the chunked pair 00000016 and 00000017, as on the Band 7. Activity data is on 00000005. Service 00001530 has 00001531 and 00001532. All end in -0000-3512-2118-0009af100700."
+      login: "Starts like the Band 7: small messages to 00000016 for endpoint 0082 (hex)."
+    stratos_3:
+      advertised_name: "Amazfit Stratos 3"
+      source: "Gadgetbridge issue 2091"
+      channels: "The older layout. It logs in on 00000009 and takes settings on 00000003. It also has 00000020, which older models use for chunks. Its services include fed0."
+      login: >
+        Three steps on 00000009. Write 01 00, answer 10 01 06. Write 02 00 02, answer 10 02 01 and
+        16 bytes. Write 03 00 and 16 bytes, answer 10 03 01. The 16 bytes sent back are probably the
+        random ones encrypted with the auth key, as on older bands. Not checked.
+      factory_reset: "On the watch: Settings, Device, Factory Reset (Amazfit support page)."
   huami_2021_chunked:
     applies_to: "Mi Band 7 (M2129B1), as captured; other generations not checked"
     verification: "reported"

@@ -1,0 +1,255 @@
+# GE Cync / C by GE Wi-Fi devices, local control by a stand-in server — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - baudneo/cync-lan at 8ffdfdd16adaa562baf7c79c784cc702c08067ca (MIT).
+#   - iburistu/cync-lan at 7e62b08562db6658a1ae53933e97677db97d0d74 (MIT), where the idea comes from.
+# Both run with real devices. This project tried neither.
+
+device:
+  name: "GE Cync Wi-Fi (local server)"
+  manufacturer: "GE Lighting, a Savant company"
+  manufacturer_status: "active"
+  aliases: ["C by GE Wi-Fi", "Cync Direct Connect", "Cync Full Color Direct Connect", "Cync Indoor Smart Plug", "Cync Outdoor Smart Plug", "CPLGOD2BLG1"]
+  companion_apps:
+    - {name: "Cync", package: "com.ge.cbyge", role: "primary", platform: "android"}
+    - {name: "Cync", package: "com.ge.cbyge1", role: "primary", platform: "ios"}
+  type: "smart-bulb"
+  protocol: "wifi"
+  category: "light"
+  category_hierarchy: ["light", "bulb"]
+  pictogram: "bulb"
+  integration: "identify_only"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No published protocol. Two open servers take the place of the cloud."
+  testing:
+    status: untested
+    notes: "From two open servers that their authors run with real devices. This project used none."
+  notes: >
+    Bulbs, strips, plugs and wired switches with Wi-Fi. They answer nothing on the home
+    network. Each one calls cm.gelighting.com on TCP port 23779 and takes its orders over
+    that connection. Answer that name with a server of your own and you can control it at
+    home. It is filed as identify-only because this format cannot describe a device that
+    calls its controller. What the server has to say is in protocol_details.
+
+    One connected device also passes commands on to the Cync and C by GE devices with
+    Bluetooth only, if they share its home.
+
+    You still need the Cync account once, for the devices' numbers, and again for every new
+    device.
+
+    Not covered: battery devices, cameras, the thermostat, Cync products made with Tuya, and
+    Matter. For phone-to-lamp Bluetooth, see the spec ge-cync-ble-mesh.
+
+  identification:
+    default_port: 23779
+    notes: "23779 is the port on the server that the device calls. The device opens none itself."
+
+  discovery:
+    none: "It only calls out. Look for DNS queries for cm.gelighting.com, cm-sec.gelighting.com or cm-ge.xlink.cn."
+    identity:
+      stable_keys: ["device_id"]
+      display: "device_id"
+      notes: "A one-byte number in its home, from the Cync account."
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "First the normal set-up, then a change to your own DNS."
+    methods:
+      - type: "cloud_account"
+        name: "Cync app, then your own server"
+        verified: false
+        basis: "The instructions of both open servers."
+        description: "The app puts the device on Wi-Fi and gives it its number."
+        cloud:
+          provider: "GE Cync"
+          local_alternative: "None for adding a device."
+        steps:
+          - action: "Add the device in the Cync app."
+            actor: "user"
+          - action: "Export the device list from the account with the open server's tool. It asks for the e-mail address, the password and a code sent by mail."
+            actor: "user"
+            notes: "The export holds account data. Keep it private."
+          - action: "Start the server with TLS on TCP port 23779. A certificate that you made yourself will do."
+            actor: "user"
+          - action: "On your router, answer cm.gelighting.com with the server's address. Some devices use cm-sec.gelighting.com or cm-ge.xlink.cn instead."
+            actor: "user"
+          - action: "Switch the device off and on."
+            actor: "user"
+            expect: "It connects to the server. Remove the DNS entry to go back to the cloud."
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "The device leaves its home and has to be added again. The steps differ by product: see the maker's page."
+      procedures:
+        - name: "Full colour light strip"
+          verified: false
+          basis: "The maker's installation guide."
+          applies_to: ["Full Color Direct Connect Light Strip"]
+          hold_seconds: 10
+          description: "For the strip only."
+          steps:
+            - action: "Hold the button on the controller for more than 10 seconds."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "In the Cync app."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Name and password of the home network", "A 4-byte connection number"]
+      issued_to_client: ["Device numbers, from the account"]
+      notes: "The server checks nothing about the device, and the device does not check the server's certificate."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "The device logs in to whoever answers the name. Anyone who can change your DNS can control it."
+
+cloud:
+  required: true
+  vendor_service: "GE Cync"
+  failure_mode: "Without the cloud or a server in its place, Wi-Fi control stops. Bluetooth from the app should still work nearby."
+  egress:
+    - host: "cm.gelighting.com"
+      contacted_by: "device"
+      roles: ["device_cloud"]
+      ports:
+        - {port: 23779, protocol: "tcp"}
+      when_blocked:
+        impact: "breaks"
+        effect: "No control over Wi-Fi."
+        workaround: "Answer the name with the address of your own server."
+      verification: "reported"
+      basis: "Both open servers depend on it."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Original firmware, with your own server in place of the cloud after a DNS change."
+  covers: ["on and off", "brightness", "white temperature", "colour", "effects", "state"]
+  not_covered: ["adding devices", "firmware updates", "schedules"]
+
+protocol_details:
+  replacement_server:
+    verification: "reported"
+    direction: "device -> your server"
+    port: 23779
+    tls: "Version 1.2. Devices ask for ECDHE-RSA-AES256-GCM-SHA384. Very new TLS libraries may refuse the other old ciphers some of them want."
+    certificate: "Your own. Devices take it unchecked."
+    dns_override_required: true
+    refusal: >
+      Some firmware refuses a private address for the name. Known: Direct Connect White Smart
+      Bulb 1.0.241. Redirecting the packets in the router instead of the name can help.
+    updates: "New firmware can end this at any time. Do not update a device that works."
+    frame: >
+      Type, 00 00, length in two bytes with the high byte first, then that many bytes. In most
+      frames those are the connection number (4), a message number (3) and data.
+    order:
+      - "The device sends 0x23. Its connection number is in bytes 6 to 9, counting from 0. This is one later than in other frames. Answer 28 00 00 00 02 00 00."
+      - "Wait half a second. Send a3 00 00 00 07, the connection number, two random bytes and 00. The device takes no commands before this."
+      - "Wait 1.5 seconds. Ask for the state of all devices: see state_request."
+      - "The device sends 0xc3. Answer c8 00 00 00 0b 0d 07 e8 03 0a 01 0c 04 1f fe 0c. Its meaning is not known. It looks like a date in 2024."
+      - "About every 20 seconds the device sends 0xd3. Answer d8 00 00 00 00."
+    answers:
+      "0x43": "48 00 00 00 03, the first two bytes of the message number, 00"
+      "0x83": "88 00 00 00 03, the message number"
+      "0x73 from the device": "78 00 00 00 07, the connection number, the message number"
+      "0xa3 from the device": "ab, a long fixed answer of 968 bytes. See build_a3_ack in cync-lan"
+      "0x7b, 0x78 and 0xab from the device": "none; these are answers themselves"
+  commands:
+    verification: "reported"
+    frame: >
+      Type 0x73, message number 00 00 00. Data: 7e, number, 00 00 00, f8, op, kind, 00, number,
+      00 00 00 00, device, outlet, op, values, sum, 7e. The number goes up by one each time.
+      The sum is the low byte of everything from the first op to the last value.
+    outlet: "0 for the whole device. 1 or 2 on a double plug."
+    power: {op: "d0", kind: "0d", values: "11 02 (1 on, 0 off) 00 00"}
+    brightness: {op: "f0", kind: "10", values: "11 02 01 (0 to 100) ff ff ff ff"}
+    white_temperature: {op: "f0", kind: "10", values: "11 02 01 ff (0 to 100) 00 00 00", notes: "0 is warmest and 100 coldest, in even steps over the lamp's own range. cync-lan assumes 2000 to 7000 K when it does not know the lamp."}
+    colour: {op: "f0", kind: "10", values: "11 02 01 ff fe red green blue"}
+    effect: {op: "e2", kind: "0e", values: "11 02 07 01 and two bytes from effects"}
+    sol_lamp: "The C by GE Sol lamp differs. Brightness: op d2, 11 02 (0 to 100) 00 00. White: op e2, 11 02 05 (0 to 100) 00."
+    effects:
+      candle: "01 f1"
+      rainbow: "02 7a"
+      volcanic: "04 f4"
+      aurora: "05 1c"
+      happy_holidays: "06 54"
+      red_white_blue: "07 4f"
+      vegas: "08 e3"
+      party_time: "09 06"
+      fireworks: "3a da"
+      cyber: "43 9f"
+    success: "The device sends 0x73 with f9 and the op, the same number, and 01 for done."
+    boundary: "7e marks both ends. What happens when 7e turns up inside is not recorded, so avoid a number, sum or value of 7e where you can."
+    several_bridges: "Any connected device of the home can carry a command to any other. cync-lan sends through more than one, in case one fails."
+    test_vectors:
+      - name: "device 5 on, connection number 0a0b0c0d"
+        bytes: "73 00 00 00 1f 0a 0b 0c 0d 00 00 00 7e 01 00 00 00 f8 d0 0d 00 01 00 00 00 00 05 00 d0 11 02 01 00 00 c7 7e"
+      - name: "device 5 orange, connection number 0a0b0c0d"
+        bytes: "73 00 00 00 22 0a 0b 0c 0d 00 00 00 7e 02 00 00 00 f8 f0 10 00 02 00 00 00 00 05 00 f0 11 02 01 ff fe ff 80 00 87 7e"
+      - notes: "Computed from the rules above. Not recorded from a device."
+  state_request:
+    verification: "reported"
+    data: "Type 0x73 with 7e 1f 00 00 00 f8 52 06 00 00 00 ff ff 00 00 56 7e"
+    answer: >
+      0x73 with f9 52, possibly in several parts. Counting from the byte after 7e: byte 8 is
+      the number of devices in this part, byte 12 the number in all. Records of 24 bytes start
+      at 14, or at 15 when byte 14 is 00.
+    record: {"0": "device", "2": "device type, on the first record only", "8": "on or off", "12": "brightness", "16": "white temperature", "20, 21, 22": "red, green, blue"}
+    acknowledge: "Type 0x73 with 7e 1e 00 00 00 f8 af 02 00 af 01 61 7e after each part"
+  state_reports:
+    verification: "reported"
+    internal: >
+      0x83. Data from byte 12 of the frame: 0 is 7e, 5 and 6 are fa db, 7 is 13 (hex), 14 device,
+      19 seen lately, 20 on or off, 21 brightness, 22 white temperature, 23 to 25 red, green,
+      blue, 26 the sum, 27 is 7e. The sum is the low byte of bytes 6 to 25. Check it.
+    broadcast: >
+      0x43. Records of 19 bytes: 3 device, 4 on or off, 5 brightness 0 to 100, 6 white
+      temperature, 7 to 9 red, green, blue. The rest is not understood. cync-lan logs these
+      and does not use them. Some records have 20 bytes, and no safe way to tell is known.
+    double_plug: "On device type 67, such as CPLGOD2BLG1, brightness is a set of bits: 1 for outlet 1, 2 for outlet 2."
+    motion: "0x83 with fa 54 in bytes 5 and 6 of the data: byte 9 is the device, byte 15 the motion flag. 0x43 records that start 02 00 02: byte 4 is the motion flag. On device type 96 byte 19 of the 0x83 state is motion, not seen lately."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "baudneo/cync-lan at 8ffdfdd16adaa562baf7c79c784cc702c08067ca"
+      url: "https://github.com/baudneo/cync-lan/tree/8ffdfdd16adaa562baf7c79c784cc702c08067ca"
+      description: "Login, answers, commands, state and TLS."
+    - type: "public_implementation"
+      artifact: "iburistu/cync-lan at 7e62b08562db6658a1ae53933e97677db97d0d74"
+      url: "https://github.com/iburistu/cync-lan/tree/7e62b08562db6658a1ae53933e97677db97d0d74"
+      description: "The DNS change, the port, the firmware that refuses."
+  open_questions: "One project's reading of the frames, built on the other's. Nobody has compared it with the vendor's code."
+
+remaining_unknowns:
+  - "How to add a device without the account."
+  - "Meaning of the fixed answers to 0xc3 and 0xa3."
+  - "Records of 20 bytes, and most other bytes of the 0x43 records."
+  - "The true Kelvin range of each lamp."
+  - "How 7e inside a frame is handled."
+  - "Which newer devices and firmware refuse a local server."
+
+helpful_urls:
+  - title: "baudneo/cync-lan"
+    url: "https://github.com/baudneo/cync-lan"
+    kind: "implementation"
+    description: "Server with MQTT for Home Assistant, a list of devices and DNS instructions."
+  - title: "iburistu/cync-lan"
+    url: "https://github.com/iburistu/cync-lan"
+    kind: "implementation"
+    description: "The first such server."
+  - title: "Factory reset your device"
+    url: "https://cyncsupport.gelighting.com/factory-reset-your-device"
+    kind: "vendor_support"
+    description: "The maker's reset steps by product."

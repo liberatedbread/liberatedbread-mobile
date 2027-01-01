@@ -1,0 +1,148 @@
+# PETLIBRO Lite camera feeders (PLAF203) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - louis-thiery/ha-petlibro-lite (MIT), commit c5de3d0, tested by its author on a PLAF203
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "PETLIBRO Lite camera feeders (PLAF203)"
+  aliases: ["PLAF203", "Granary camera feeder"]
+  manufacturer: "PETLIBRO"
+  manufacturer_status: "active"
+  companion_apps:
+  - {name: "PETLIBRO Lite", package: "com.dl.petlibro", platform: "android", role: "primary"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "The data points were tested by the author of the cited client. We have not run them."
+  protocol: "wifi"
+  transport: "tcp"
+  category: "appliance"
+  type: "pet-feeder"
+  integration: "identify_only"
+  notes: >-
+    PETLIBRO feeders that use the PETLIBRO Lite app are Tuya devices. They can be read and told to feed
+    on the local network once you hold the device ID and the local key. Feeders that use the main PETLIBRO
+    app are different and talk only to the cloud.
+  safety_advisory:
+    severity: "warning"
+    summary: "A feed command drops food at once."
+    detail: "A wrong number can give far too much food. Keep another way to feed the pet."
+    acknowledge_required: false
+  identification:
+    default_port: 6668
+    notes: >-
+      Built on Tuya. A Tuya answer on the network does not prove that it is a feeder --- every Tuya
+      product answers the same way --- so this spec does not claim the shared tuya-udp token as its
+      own identity. Recognise a generic Tuya device with the tuya-generic-device spec and confirm
+      the product in the Tuya account. No PETLIBRO-specific productKey was recovered to narrow it by.
+  discovery:
+    methods:
+    - type: "udp_broadcast"
+      udp_broadcast:
+        port: 6667
+        broadcast_address: "255.255.255.255"
+        passive_ok: true
+        response_format: "json_aes"
+        identity_mapping:
+          stable_keys:
+          - {source: "json:gwId", key: "gw_id"}
+          display: {source: "json:ip"}
+      verification: "hypothesis"
+      notes: "Probably. This is how other Tuya devices announce themselves. See the tuya-generic-device\
+        \ spec."
+    identity:
+      stable_keys: ["gw_id"]
+      display: "name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "cloud_account"
+      name: "PETLIBRO Lite app"
+      verified: false
+      description: "Set the feeder up in the app. Then read the device ID and local key from the account\
+        \ once."
+      cloud:
+        account_required: true
+        local_alternative: "After the local key is known, the feeder works on the local network alone."
+      steps:
+      - action: "Add the feeder in the app."
+        actor: "user"
+      - action: "Fetch the device ID and local key with the owner account."
+        actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not found in our sources."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Not recorded."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+      - "Tuya local key"
+      issued_to_client:
+      - "local_key"
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "Messages are encrypted with the local key. Setting the feeder up again changes the key."
+
+protocol_details:
+  reference_spec: "tuya-generic-device"
+  tuya_version: "3.4"
+  port: 6668
+  datapoints:
+    "101": "Main switch, true or false."
+    "109": "Three numbers as text, N|N|N. They stay at 0 on the PLAF203, so do not use them as a count of meals."
+    "231": "Schedule. Hex text with 5 bytes for each meal: days, hour, minute, portions, enabled."
+    "232": "Feed now. Write 1 to 50 portions. Cannot be read."
+    "233": "State: standby or feeding."
+    "236": "Warning. 0 is fine, 2 is a blocked outlet. An old warning can stay set after the outlet is clear."
+    "237": "Last planned meal."
+    "241": "Food level: full or low. Probably also empty."
+    "247": "Last manual meal: value and time."
+  schedule:
+  - "Day bits: bit 6 is Monday and bit 0 is Sunday. 7f is every day."
+  - "Example: 7f 08 00 02 00 is every day at 08:00, 2 portions, switched off."
+  - "Example: 70 01 00 01 01 is Monday to Wednesday at 01:00, 1 portion, switched on."
+  - "Probably at most 20 meals. Write the whole list each time."
+
+evidence:
+  artifacts:
+  - type: "public_repository"
+    artifact: "louis-thiery/ha-petlibro-lite"
+    url: "https://github.com/louis-thiery/ha-petlibro-lite"
+    description: "Data points and schedule layout for the PLAF203."
+  open_questions:
+  - "Do other PETLIBRO Lite models use the same data points?"
+
+remaining_unknowns:
+- "A local way to get the camera picture. The cited client starts the video through the Tuya cloud."
+- "The weight of one portion."
+- "Any local access to feeders that use the main app, such as PLAF103, PLAF107, PLAF108, PLAF205 and PLAF305."
+
+helpful_urls:
+- title: "ha-petlibro-lite"
+  url: "https://github.com/louis-thiery/ha-petlibro-lite"
+  kind: "implementation"
+  description: "Local client for the PLAF203."
+- title: "petlibro"
+  url: "https://github.com/jjjonesjr33/petlibro"
+  kind: "implementation"
+  description: "Cloud client for main app models."
+- title: "ha_petlibro"
+  url: "https://github.com/flifloo/ha_petlibro"
+  kind: "implementation"
+  description: "Older cloud client."

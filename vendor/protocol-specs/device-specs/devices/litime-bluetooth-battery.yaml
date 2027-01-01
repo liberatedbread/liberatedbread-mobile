@@ -1,0 +1,459 @@
+# LiTime / Redodo / Power Queen Bluetooth battery BLE device spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Scope: LiTime-made LiFePO4 batteries with Bluetooth. Read only: the app's
+# discharge switch, power-off, rename and update commands were not recovered.
+# Sources: chadj/litime-bluetooth-battery, konnexio-inc/litime-ble,
+# mirosieber/Litime_BMS_ESP32, patman15/aiobmsble, and strings in the vendor app.
+
+device:
+  name: "LiTime Bluetooth Battery"
+  manufacturer: "LiTime"
+  manufacturer_status: "active"
+  aliases: ["LiTime", "Redodo", "Power Queen", "Ampere Time", "LiTime Group 24", "Starry Sea"]
+  companion_apps:
+    - {name: "LiTime", package: "com.litime.ble", role: "primary", platform: "android", notes: "Version 3.2.0 was held. It is a Flutter app, so only its strings were read."}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/patman15/aiobmsble"
+    license: "Apache-2.0"
+  testing:
+    status: untested
+    notes: >
+      Not run on our hardware. Four open clients send the same request. Their
+      authors report a 12 V 100 Ah Group 24 and a 24 V 50 Ah pack. The sample
+      reply comes from one client's Redodo tests; its checksum is right and its
+      cells add up to the value at offset 12. Redodo and Power Queen are
+      the same family by that client's list, not by our test.
+  protocol: "ble"
+  category: "energy"
+  type: "battery-bms"
+  notes: >
+    Write the eight-byte request to ffe2 and read one reply from ffe1. Both
+    start 00 00, then a length, and end with the sum of all earlier bytes. In
+    the request the length 4 counts bytes 3 to 6.
+
+
+    Two clients accept any reply of 66 bytes or more and read no further. The
+    full reply is 105 bytes. Join notifications until the length byte is
+    satisfied: no client does this, and with a small MTU a reply would be split.
+
+
+    A sleeping battery does not advertise. The maker says to put a LiFePO4
+    charger on it for 3 to 10 seconds.
+  identification:
+    service_uuids:
+      - "0000ffe0-0000-1000-8000-00805f9b34fb"
+    require_name_and_service: true
+    notes: >
+      Names start with a brand letter and the voltage, such as L-12, LT-24,
+      R-12 or PQ-24. Service ffe0 is generic. One client also requires company
+      ID 0x585A in the advertisement. Names starting T-12, T-24 (another brand)
+      and S- are in that client's list but are left out here as too broad.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "regex", value: "^(L-12|L-24|L-51|LT-12...BG-A0[7-9]|LT-24...B-A|LT-51|R-12|R-24|RO-12|RO-24|P-12|P-24|PQ-12|PQ-24|SS-)"}
+          service_uuids: ["0000ffe0-0000-1000-8000-00805f9b34fb"]
+          require_name_and_service: true
+        verification: "reported"
+        notes: "The app lets an owner rename a battery. It is not known if that changes the advertised name."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to provision for reading. The vendor app can also add a battery offline by serial number."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect without pairing, subscribe, then read."
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Wake the battery with a charger if it does not appear.", actor: "user"}
+          - {action: "Connect and enable notifications on ffe1.", actor: "client"}
+          - {action: "Write read_status to ffe2. Clients differ on write with or without response; both are reported to work.", actor: "client", expect: "00 00 65 01 93 55 aa ... with a good checksum."}
+        timing:
+          poll_interval_s: "3-10"
+          notes: "Clients poll every 1 to 3 seconds."
+    factory_reset:
+      applicable: "unknown"
+      confidence: low
+      effect: "Not known."
+      description: "No reset command was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership. A new client just connects."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "The vendor app has an optional Bluetooth password. Its protocol was not recovered, and a locked battery may refuse to answer."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: >
+      Four clients read without pairing. The vendor app has an optional Bluetooth password that was not examined.
+
+services:
+  - uuid: "0000ffe0-0000-1000-8000-00805f9b34fb"
+    name: "Battery UART"
+    notes: "A generic UUID. Not proof of a LiTime battery."
+    initialization:
+      - characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+        subscribe: true
+        notes: "Subscribe first."
+      - characteristic: "0000ffe2-0000-1000-8000-00805f9b34fb"
+        write: [0x00, 0x00, 0x04, 0x01, 0x13, 0x55, 0xaa, 0x17]
+        notes: "First read."
+    characteristics:
+      - uuid: "0000ffe1-0000-1000-8000-00805f9b34fb"
+        name: "Replies"
+        properties: ["notify"]
+        role: "notify"
+        format_match: {offset: 4, value: 147, notes: "Reply code 0x93."}
+        format:
+          - {offset: 0, length: 2, name: "start", type: "bytes", role: "framing", notes: "00 00."}
+          - {offset: 2, length: 1, name: "length", type: "uint8", role: "framing", notes: "Bytes from offset 3 up to, but not including, the checksum. 0x65 = 101 in the sample, so 105 bytes in all."}
+          - {offset: 4, length: 1, name: "reply_code", type: "uint8", role: "framing", notes: "0x93: the request code 0x13 with the top bit set."}
+          - {offset: 8, length: 4, name: "pack_voltage", type: "uint32", endianness: "little", scale: 0.001, unit: "V", device_class: "voltage", notes: "Two sources disagree: some clients use offset 12 for this. In the sample reply offset 12 is exactly the sum of the cells, so offset 8 is the separate measurement."}
+          - {offset: 12, length: 4, name: "cell_voltage_sum", type: "uint32", endianness: "little", scale: 0.001, unit: "V", device_class: "voltage"}
+          - {offset: 16, length: 2, name: "cell_1_voltage", type: "uint16", endianness: "little", scale: 0.001, unit: "V", device_class: "voltage", no_reading: {values: {0: "no cell in this slot"}}}
+          - {offset: 18, length: 2, name: "cell_2_voltage", type: "uint16", endianness: "little", scale: 0.001, unit: "V", device_class: "voltage", no_reading: {values: {0: "no cell in this slot"}}}
+          - {offset: 20, length: 2, name: "cell_3_voltage", type: "uint16", endianness: "little", scale: 0.001, unit: "V", device_class: "voltage", no_reading: {values: {0: "no cell in this slot"}}}
+          - {offset: 22, length: 2, name: "cell_4_voltage", type: "uint16", endianness: "little", scale: 0.001, unit: "V", device_class: "voltage", no_reading: {values: {0: "no cell in this slot"}}}
+          - {offset: 24, length: 2, name: "cell_5_voltage", type: "uint16", endianness: "little", scale: 0.001, unit: "V", device_class: "voltage", no_reading: {values: {0: "no cell in this slot"}}}
+          - {offset: 26, length: 2, name: "cell_6_voltage", type: "uint16", endianness: "little", scale: 0.001, unit: "V", device_class: "voltage", no_reading: {values: {0: "no cell in this slot"}}}
+          - {offset: 28, length: 2, name: "cell_7_voltage", type: "uint16", endianness: "little", scale: 0.001, unit: "V", device_class: "voltage", no_reading: {values: {0: "no cell in this slot"}}}
+          - {offset: 30, length: 2, name: "cell_8_voltage", type: "uint16", endianness: "little", scale: 0.001, unit: "V", device_class: "voltage", no_reading: {values: {0: "no cell in this slot"}}}
+          - {offset: 32, length: 2, name: "cell_9_voltage", type: "uint16", endianness: "little", scale: 0.001, unit: "V", device_class: "voltage", no_reading: {values: {0: "no cell in this slot"}}}
+          - {offset: 34, length: 2, name: "cell_10_voltage", type: "uint16", endianness: "little", scale: 0.001, unit: "V", device_class: "voltage", no_reading: {values: {0: "no cell in this slot"}}}
+          - {offset: 36, length: 2, name: "cell_11_voltage", type: "uint16", endianness: "little", scale: 0.001, unit: "V", device_class: "voltage", no_reading: {values: {0: "no cell in this slot"}}}
+          - {offset: 38, length: 2, name: "cell_12_voltage", type: "uint16", endianness: "little", scale: 0.001, unit: "V", device_class: "voltage", no_reading: {values: {0: "no cell in this slot"}}}
+          - {offset: 40, length: 2, name: "cell_13_voltage", type: "uint16", endianness: "little", scale: 0.001, unit: "V", device_class: "voltage", no_reading: {values: {0: "no cell in this slot"}}}
+          - {offset: 42, length: 2, name: "cell_14_voltage", type: "uint16", endianness: "little", scale: 0.001, unit: "V", device_class: "voltage", no_reading: {values: {0: "no cell in this slot"}}}
+          - {offset: 44, length: 2, name: "cell_15_voltage", type: "uint16", endianness: "little", scale: 0.001, unit: "V", device_class: "voltage", no_reading: {values: {0: "no cell in this slot"}}}
+          - {offset: 46, length: 2, name: "cell_16_voltage", type: "uint16", endianness: "little", scale: 0.001, unit: "V", device_class: "voltage", no_reading: {values: {0: "no cell in this slot"}}}
+          - {offset: 48, length: 4, name: "current", type: "int32", endianness: "little", scale: 0.001, unit: "A", device_class: "current", notes: "Positive = charging."}
+          - {offset: 52, length: 2, name: "cell_temperature", type: "int16", endianness: "little", unit: "C", device_class: "temperature"}
+          - {offset: 54, length: 2, name: "mosfet_temperature", type: "int16", endianness: "little", unit: "C", device_class: "temperature", notes: "One client only calls it a second sensor."}
+          - {offset: 56, length: 2, name: "temperature_3", type: "int16", endianness: "little", unit: "C", device_class: "temperature", notes: "Probably. One client reads five sensors. Packs without it send 0, which cannot be told from 0 C."}
+          - {offset: 58, length: 2, name: "temperature_4", type: "int16", endianness: "little", unit: "C", device_class: "temperature", notes: "Probably. One client reads five sensors. Packs without it send 0, which cannot be told from 0 C."}
+          - {offset: 60, length: 2, name: "temperature_5", type: "int16", endianness: "little", unit: "C", device_class: "temperature", notes: "Probably. One client reads five sensors. Packs without it send 0, which cannot be told from 0 C."}
+          - {offset: 62, length: 2, name: "remaining_capacity", type: "uint16", endianness: "little", scale: 0.01, unit: "Ah"}
+          - {offset: 64, length: 4, name: "full_capacity", type: "uint32", endianness: "little", scale: 0.01, unit: "Ah", notes: "Older clients read two bytes. That wraps above 655 Ah."}
+          - {offset: 68, length: 4, name: "heater_state", type: "uint32", endianness: "little", notes: "0 = off. Other values not decoded."}
+          - {offset: 72, length: 4, name: "balance_memory", type: "bytes", notes: "Meaning not known."}
+          - {offset: 76, length: 4, name: "protection_state", type: "bytes", notes: "0 = no protection active. Bits not decoded."}
+          - {offset: 80, length: 4, name: "failure_state", type: "bytes", notes: "0 = no failure. Bits not decoded."}
+          - {offset: 84, length: 4, name: "balancing_cells", type: "uint32", endianness: "little", notes: "Non-zero while balancing. Probably one bit per cell."}
+          - {offset: 88, length: 2, name: "battery_state", type: "uint16", endianness: "little", notes: "Values not decoded."}
+          - {offset: 90, length: 2, name: "state_of_charge", type: "uint16", endianness: "little", unit: "%", device_class: "battery"}
+          - {offset: 92, length: 4, name: "state_of_health", type: "uint32", endianness: "little", unit: "%"}
+          - {offset: 96, length: 4, name: "discharge_count", type: "uint32", endianness: "little", notes: "Shown as cycles."}
+          - {offset: 100, length: 4, name: "total_discharged", type: "uint32", endianness: "little", notes: "Two readings possible. One client divides by 1000 for Ah; the sample value 351 then gives 0.351 Ah after three cycles of a 105 Ah pack, which is implausible. Whole Ah fits better. Left raw."}
+          - {offset: 104, length: 1, name: "checksum", type: "uint8", role: "framing", notes: "Sum of all earlier bytes, modulo 256."}
+      - uuid: "0000ffe2-0000-1000-8000-00805f9b34fb"
+        name: "Requests"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        commands:
+          read_status:
+            description: "Read the full status."
+            verification: "reported"
+            value: [0x00, 0x00, 0x04, 0x01, 0x13, 0x55, 0xaa, 0x17]
+            notes: "The last byte is a plain sum. One project document prints the bytes in another order; that form has a wrong checksum."
+
+protocol_details:
+  test_vectors:
+    status:
+      source: "aiobmsble test data, 8-cell Redodo pack"
+      hex: "00 00 65 01 93 55 aa 00 46 66 00 00 bc 67 00 00 f5 0c f7 0c fc 0c fb 0c f8 0c f2 0c fa 0c f5 0c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 65 fa ff ff 17 00 16 00 fe ff 00 00 00 00 e9 1a 04 29 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 41 00 64 00 00 00 03 00 00 00 5f 01 00 00 a2"
+      decodes_to: {pack_voltage: 26.182, cell_voltage_sum: 26.556, cell_1_voltage: 3.317, current: -1.435, cell_temperature: 23, mosfet_temperature: 22, temperature_3: -2, remaining_capacity: 68.89, full_capacity: 105.0, state_of_charge: 65, state_of_health: 100, discharge_count: 3}
+  module_firmware:
+    verification: "reported"
+    notes: >
+      The app carries six images for the Bluetooth module, versions 1.7.9 to
+      1.9.41. Each has a 16-byte header: a CRC-32 of the rest (no final XOR),
+      version, length in 32-bit words, the text BBBB, then FF FF 0C 00. How they
+      are sent was not recovered. Do not try: a failed update could disable a
+      sealed battery.
+
+entities:
+  - platform: "sensor"
+    name: "Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.01
+    state_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "pack_voltage"
+    commands:
+      poll: "read_status"
+  - platform: "sensor"
+    name: "Current"
+    device_class: "current"
+    unit: "A"
+    precision: 0.01
+    state_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "current"
+    commands:
+      poll: "read_status"
+  - platform: "sensor"
+    name: "State of Charge"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "state_of_charge"
+    commands:
+      poll: "read_status"
+  - platform: "sensor"
+    name: "State of Health"
+    unit: "%"
+    state_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "state_of_health"
+    commands:
+      poll: "read_status"
+  - platform: "sensor"
+    name: "Remaining Capacity"
+    unit: "Ah"
+    precision: 0.01
+    state_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "remaining_capacity"
+    commands:
+      poll: "read_status"
+  - platform: "sensor"
+    name: "Full Capacity"
+    unit: "Ah"
+    state_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "full_capacity"
+    commands:
+      poll: "read_status"
+  - platform: "sensor"
+    name: "Discharge Count"
+    state_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "discharge_count"
+    commands:
+      poll: "read_status"
+  - platform: "sensor"
+    name: "Cell Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_temperature"
+    commands:
+      poll: "read_status"
+  - platform: "sensor"
+    name: "MOSFET Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "mosfet_temperature"
+    commands:
+      poll: "read_status"
+  - platform: "sensor"
+    name: "Cell 1 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_1_voltage"
+    commands:
+      poll: "read_status"
+  - platform: "sensor"
+    name: "Cell 2 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_2_voltage"
+    commands:
+      poll: "read_status"
+  - platform: "sensor"
+    name: "Cell 3 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_3_voltage"
+    commands:
+      poll: "read_status"
+  - platform: "sensor"
+    name: "Cell 4 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_4_voltage"
+    commands:
+      poll: "read_status"
+  - platform: "sensor"
+    name: "Cell 5 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_5_voltage"
+    commands:
+      poll: "read_status"
+  - platform: "sensor"
+    name: "Cell 6 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_6_voltage"
+    commands:
+      poll: "read_status"
+  - platform: "sensor"
+    name: "Cell 7 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_7_voltage"
+    commands:
+      poll: "read_status"
+  - platform: "sensor"
+    name: "Cell 8 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_8_voltage"
+    commands:
+      poll: "read_status"
+  - platform: "sensor"
+    name: "Cell 9 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_9_voltage"
+    commands:
+      poll: "read_status"
+  - platform: "sensor"
+    name: "Cell 10 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_10_voltage"
+    commands:
+      poll: "read_status"
+  - platform: "sensor"
+    name: "Cell 11 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_11_voltage"
+    commands:
+      poll: "read_status"
+  - platform: "sensor"
+    name: "Cell 12 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_12_voltage"
+    commands:
+      poll: "read_status"
+  - platform: "sensor"
+    name: "Cell 13 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_13_voltage"
+    commands:
+      poll: "read_status"
+  - platform: "sensor"
+    name: "Cell 14 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_14_voltage"
+    commands:
+      poll: "read_status"
+  - platform: "sensor"
+    name: "Cell 15 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_15_voltage"
+    commands:
+      poll: "read_status"
+  - platform: "sensor"
+    name: "Cell 16 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_16_voltage"
+    commands:
+      poll: "read_status"
+
+evidence:
+  open_questions:
+    - "Is total_discharged in Ah or mAh?"
+    - "What do the protection, failure and battery-state bits mean?"
+    - "Does every model send the full 105 bytes?"
+remaining_unknowns:
+  - "Discharge switch, power-off, rename and Bluetooth password commands."
+  - "Alarm bit meanings."
+
+helpful_urls:
+  - title: "chadj/litime-bluetooth-battery"
+    url: "https://github.com/chadj/litime-bluetooth-battery"
+    description: "Web Bluetooth reader, tested on a 12 V 100 Ah Group 24."
+  - title: "mirosieber/Litime_BMS_ESP32"
+    url: "https://github.com/mirosieber/Litime_BMS_ESP32"
+    description: "ESP32 reader with the longer field map."
+  - title: "konnexio-inc/litime-ble"
+    url: "https://github.com/konnexio-inc/litime-ble"
+    description: "Python reader."
+  - title: "FCC filing 2BDSV12V100"
+    url: "https://fccid.io/2BDSV12V100"
+    description: "FCC filing for the 12 V 100 Ah battery."
+  - title: "LiTime app page"
+    url: "https://www.litime.com/pages/app-download"
+    description: "Maker's app page with a question list."

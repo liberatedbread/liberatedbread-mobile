@@ -1,0 +1,262 @@
+# Huawei Watch Fit 4 — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - One recording of Huawei Health with a Watch Fit 4, from Gadgetbridge
+#     issue 6098 (watch software 6.1.0.117).
+#   - Gadgetbridge, commit 0e89f16b (its Huawei driver).
+#   - Huawei user guide for the Watch Fit 4 and Fit 4 Pro.
+
+device:
+  name: "Huawei Watch Fit 4"
+  manufacturer: "Huawei"
+  manufacturer_status: "active"
+  aliases: ["Huawei Watch Fit 4 Pro", "SYA-B09", "SYA-B19", "SYA-B29"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://codeberg.org/Freeyourgadget/Gadgetbridge"
+    notes: "Gadgetbridge can set up and use this watch with no Huawei account. Its support is marked experimental."
+  testing:
+    status: untested
+    notes: >
+      No watch was used by this project. The frame and checksum were checked on
+      1,680 recorded frames, and the encryption on 728. The meaning of most
+      commands comes from Gadgetbridge. link_parameters is byte for byte what
+      the vendor app sent. get_battery was built from the rules.
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  category: "wearable"
+  type: "smartwatch"
+  integration: "identify_only"
+  companion_apps:
+    - platform: "android"
+      name: "Huawei Health"
+      package: "com.huawei.health"
+      role: "primary"
+  notes: >
+    This watch uses Bluetooth Classic for everything. It only uses BLE to say
+    that it is there. A BLE-only program cannot control it.
+
+    Most commands are refused or encrypted until a long security exchange is
+    done. That exchange is outlined here; Gadgetbridge has all of it. Many
+    other Huawei and Honor watches use the same messages.
+  safety_advisory:
+    severity: "caution"
+    summary: "Health values from this watch are estimates, not medical readings."
+    acknowledge_required: false
+  identification:
+    local_name_prefixes: ["HUAWEI WATCH FIT 4-", "HUAWEI WATCH FIT 4 PRO-"]
+    notes: "The name ends with the last part of the address."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "^HUAWEI WATCH FIT 4( PRO)?-"
+        verification: "reported"
+        notes: "The advert also has service data for fdee, 01 01 00 0f 01. Its meaning is not known. The advert stops once the watch is paired."
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name:
+            match: "prefix"
+            value: "HUAWEI WATCH FIT 4"
+          service_uuids: ["82ff3820-8411-400c-b85a-55bdb32cf060"]
+          requires_discoverable_mode: true
+        verification: "reported"
+        notes: "Other Huawei watches offer the same service."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "The order of messages was recorded. Nobody here has run it."
+    methods:
+      - type: "bt_classic_pairing"
+        name: "Pair and do the security exchange"
+        verified: false
+        description: "Pair over Bluetooth Classic, open the private service, then run the exchange."
+        steps:
+          - action: "Turn the watch on, choose a language and start pairing. Close Huawei Health."
+            actor: "user"
+          - action: "Pair from the phone. There is no code to type."
+            actor: "client"
+          - action: "Look up service 82ff3820-8411-400c-b85a-55bdb32cf060 and open it. It was channel 16."
+            actor: "client"
+          - action: "Send link_parameters, then follow protocol_details.security_exchange."
+            actor: "client"
+            expect: "A reply that starts with 5a and has service 01, command 01."
+          - action: "Accept the request on the watch."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known. No source says what a reset clears."
+      description: "The guide mentions a factory reset. The steps were not collected. Holding the up button for 12 seconds only restarts the watch."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Keep the long-term key from the first exchange. Later connections only need the second half."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Bluetooth link keys", "long-term key"]
+      issued_to_client: ["long-term key"]
+      notes: "No Huawei account is needed. The watch gives the phone a PIN during the exchange."
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "just_works"
+    bonding: "required"
+    enter_pairing_mode:
+      required: true
+      notes: "Pairing starts from the watch's first-start screen. To move to a new phone you probably need to reset the watch."
+  host_compatibility:
+    - stack: "android"
+      status: "compatible"
+      verification: "reported"
+      basis: "Recorded with an Android phone."
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "none_known"
+      verification: "reported"
+      basis: "CoreBluetooth has no RFCOMM."
+
+bluetooth_classic:
+  dual_mode: true
+  ble_role: "discovery_only"
+  profiles:
+    - profile: "vendor"
+      uuid: "82ff3820-8411-400c-b85a-55bdb32cf060"
+      channel: 16
+      role: "control"
+      secure: true
+      verification: "reported"
+      notes: "All watch messages. Look the channel up by UUID."
+    - profile: "vendor"
+      uuid: "65847aa1-102a-05e1-43b6-e2a3965be547"
+      channel: 17
+      role: "undocumented"
+      verification: "hypothesis"
+      notes: "Probably a second data channel. It was not used."
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      channel: 18
+      role: "unused"
+      verification: "reported"
+    - profile: "hfp"
+      role: "telephony"
+      verification: "reported"
+    - profile: "hid"
+      role: "input"
+      verification: "reported"
+      notes: "Listed as a keyboard. Probably for the camera button."
+    - profile: "a2dp"
+      role: "audio"
+      verification: "reported"
+      notes: "The watch is the player, for headphones."
+  serial:
+    profile_uuid: "82ff3820-8411-400c-b85a-55bdb32cf060"
+    encoding: "binary"
+    correlation: "prefix"
+    framing:
+      length_prefix: true
+      length_offset: 1
+      length_size: 2
+      length_endianness: "big"
+      length_adjust: 5
+      checksum: "crc16_xmodem"
+      max_frame_bytes: 1022
+      rx_start_bytes: ["5a"]
+      tx_start_bytes: "5a"
+      resync: "scan_to_start_bytes"
+      notes: >
+        5a, length (uint16 big-endian, from byte 3 to just before the CRC),
+        slice flag, service, command, data, CRC (uint16 big-endian, over
+        everything before it). Slice flag 0 is a whole message. 1, 2 and 3 are
+        the first, middle and last part, and a part number follows the flag.
+        Only part 1 has the service and command. One read can hold several
+        frames or part of one.
+  verification: "reported"
+
+commands:
+  link_parameters:
+    description: "Start a session. The watch answers with its frame size, security version and a random number."
+    transport: "rfcomm"
+    value: [0x5a, 0x00, 0x0b, 0x00, 0x01, 0x01, 0x01, 0x00, 0x02, 0x00, 0x03, 0x00, 0x04, 0x00, 0xf1, 0x3b]
+    verification: "reported"
+    response: {expected: "unknown", notes: "A frame with service 01, command 01."}
+  get_battery:
+    description: "Ask for the battery level. Works only after the security exchange."
+    transport: "rfcomm"
+    value: [0x5a, 0x00, 0x05, 0x00, 0x01, 0x08, 0x01, 0x00, 0xf5, 0x3d]
+    verification: "reported"
+    response: {expected: "unknown", notes: "Service 01, command 08. Field 01 is the percentage, one byte. 63 (hex) was 99%."}
+
+protocol_details:
+  fields:
+    verification: "reported"
+    layout: "Data is a list of fields: tag, length, value. In the length, seven bits count in each byte and the top bit means more follows, high part first. Numbers are big-endian. If the tag's top bit is set, the value is another list. To ask for a value, send its tag with length 0."
+    result: "Tag 7f holds a 4-byte result. 00 01 86 a0 (100000) is success."
+    not_lists: "28/06 (file data), 0a/05, 1c/05 and 2c/05 carry raw data."
+  encryption:
+    verification: "reported"
+    layout: "Tag 7c is 01, tag 7d is a random 16-byte IV, tag 7e is the data. AES-GCM with a 16-byte check at the end and no extra data. The service and command stay readable."
+    plain: "Battery, time reports, many short answers and file data were sent without encryption."
+  security_exchange:
+    verification: "reported"
+    implementation: "Gadgetbridge: HuaweiCrypto.java and GetHiChainRequest.java. The maths is not repeated here."
+    steps:
+      - "01/01 link parameters. The watch reports type 4, which means AES-GCM."
+      - "01/16 status."
+      - "01/33 agree on the security kind. The phone sends an ID and its model."
+      - "01/2c the watch sends a PIN, wrapped with a fixed key that Gadgetbridge has."
+      - "01/28 first run: make a long-term key from the PIN. Text messages in JSON. Only the first time."
+      - "01/28 second run: make the session key from the long-term key. Every time."
+  services: {"01": "device settings", "02": "alerts", "07": "activity data", "08": "alarms", "09": "updates", "0b": "disconnect alert", "0c": "language", "0f": "weather", "16": "not named", "17": "workouts", "18": "GPS and time", "1a": "account", "25": "music", "27": "watch faces", "28": "send a file", "2c": "fetch a file", "30": "not named", "32": "cycle tracking", "34": "messages between apps", "37": "data sync", "39": "not named"}
+  known_commands: {"01/02": "which services", "01/03": "which commands", "01/05": "time", "01/07": "model, versions and serial number", "01/08": "battery", "01/27": "battery changed (sent by the watch)", "09/15": "what is new in an update"}
+  send_file:
+    verification: "reported"
+    steps: "28/02 name, size and kind. 28/03 SHA-256. 28/04 the watch gives its limits. 28/05 the watch asks for a part. 28/06 parts: file number, part number, offset (uint32 big-endian), data. 28/07 result."
+    kinds: {1: "watch face", 2: "music", 3: "background", 6: "app", 7: "firmware"}
+    limits: "Shop watch faces need a licence signed by Huawei for that watch. Firmware needs a 384-byte signature."
+  related_watches:
+    verification: "reported"
+    notes: "From Gadgetbridge code only."
+    classic_huawei: "Watch Fit 2, 3 and 5, GT 2 to GT 7, Watch 3, 4 Pro and 5, D2, Ultimate. Same service."
+    classic_honor: "Honor Watch 4, 5 and 6. Service c9770a18-4c3d-453a-8aaf-d7ec7bbd2785."
+    ble_huawei: "Huawei Bands, the first Watch Fit, Watch GT. Service fe86, write fe01, notify fe02. Same frames."
+    ble_honor: "Honor Bands. Service c5f0ad48-cc27-48fd-9f67-8dc8e8f4a9cb, write 2a5fc8bd-3de4-43cb-9449-354bcdeccc70, notify a563d757-b216-48bc-8a0f-e8dde1f916aa."
+
+evidence:
+  open_questions: "What are services 16, 30 and 39?"
+  artifacts:
+    - type: "capture"
+      artifact: "Gadgetbridge issue 6098"
+      url: "https://codeberg.org/Freeyourgadget/Gadgetbridge/issues/6098"
+      description: "First pairing, a full sync and a watch face, 487 seconds."
+    - type: "source_code"
+      artifact: "Gadgetbridge at 0e89f16b, devices/huawei"
+      url: "https://codeberg.org/Freeyourgadget/Gadgetbridge"
+      description: "Field lists, security exchange and related models."
+
+remaining_unknowns:
+  - "About 19 commands that the vendor app uses and Gadgetbridge does not."
+  - "Whether the Fit 4 Pro differs."
+  - "How to reset the watch without its screen."
+
+helpful_urls:
+  - title: "Gadgetbridge: Huawei and Honor"
+    url: "https://gadgetbridge.org/gadgets/wearables/huawei-honor/"
+    kind: "other"
+    description: "Supported models and setup."
+  - title: "Gadgetbridge issue 6098"
+    url: "https://codeberg.org/Freeyourgadget/Gadgetbridge/issues/6098"
+    kind: "forum"
+    description: "Where the recording comes from."

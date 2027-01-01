@@ -1,0 +1,160 @@
+# WiFi UAV toy drones — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - chadol2/WiFiUAV_Drone at 7c6e307e.
+#   - FahrulRPutra/reversing-wifi-uav at b948d551.
+#   - NattawatAram/WiFiUAV_StreamVODS at f101e042.
+#   - WiFi UAV operation guide.
+
+device:
+  name: "WiFi UAV toy drones"
+  manufacturer: "Various (WiFi UAV app)"
+  manufacturer_status: "active"
+  aliases: ["LSRC-S1S drone", "S25 Pro drone", "V888 drone", "FLOW drone", "Z908 Pro Max"]
+  testing: {status: "untested", notes: "Three open projects found the same packets on different drones,\
+      \ one of them with captures. Nothing was tried here."}
+  protocol: "wifi"
+  transport: "udp"
+  category: "vehicle"
+  type: "toy-drone"
+  companion_apps:
+    - {name: "WiFi UAV", package: "com.lcfld.fldpublic", role: "primary", platform: "android"}
+  notes: >-
+    Cheap unbranded drones with a camera. The drone runs a Wi-Fi hotspot and takes UDP packets. Three
+    open projects found the same packets on three different drones. Flying needs a steady stream of
+    packets with a counter, so the single commands here are not enough to fly.
+  safety_advisory: {severity: "danger", summary: "The propellers can cut. Take them off for tests.\
+      \ The stop command cuts the motors, so a flying drone falls."}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - {url: "https://github.com/chadol2/WiFiUAV_Drone", title: "WiFiUAV_Drone", covers: "Full packet\
+          \ layout, checked with captures of a V888."}
+      - {url: "https://github.com/FahrulRPutra/reversing-wifi-uav", title: "reversing-wifi-uav", covers: "Control\
+          \ bytes and hardware of an LSRC-S1S."}
+  identification:
+    ssid_prefix: "FLOW"
+    default_port: 8800
+    notes: >-
+      Hotspots named FLOW- or FLOW_ and six characters were seen. Other drones use other names. No
+      search exists. The address 192.168.169.1 is the same on all.
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Join the drone's hotspot. Nothing is stored."
+    methods:
+      - type: "softap_udp"
+        description: "Join the drone's hotspot and send UDP packets."
+        verified: false
+        basis: "WiFi UAV operation guide and three open clients."
+        softap: {ssid_prefix: "FLOW", gateway_ip: "192.168.169.1"}
+        steps:
+          - {action: "Switch the drone on.", actor: "user"}
+          - {action: "Join its Wi-Fi network, such as FLOW- and six characters.", actor: "user"}
+          - {action: "Send packets to 192.168.169.1, UDP port 8800.", actor: "client"}
+    credentials: {wifi_passphrase_protection: "not_applicable", stored_on_device: [], issued_to_client: []}
+    factory_reset: {applicable: "unknown", confidence: "low", effect: "Not recorded."}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not recorded. Probably\
+        \ by running the setup again."}
+  pairing:
+    enter_pairing_mode: {required: false}
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    notes: "No password. Anyone in range can join and take control."
+
+http_endpoints:
+  - method: "GET"
+    path: "/"
+    name: "No HTTP interface"
+    status: "placeholder"
+    description: "Placeholder. The drone is controlled with UDP packets, see protocol_details."
+
+commands:
+  start_video:
+    description: "Ask for the camera picture."
+    transport: "udp"
+    path: "192.168.169.1:8800"
+    body: "ef000400"
+    verification: "reported"
+    notes: "Hexadecimal. The picture comes from UDP port 1234 in pieces."
+
+local_access: {status: "native", internet_block_safe: true, summary: "The phone talks straight to\
+    \ the drone. No internet."}
+
+protocol_details:
+  address: "192.168.169.1"
+  ports: {8800 udp: "control, start of video and requests for pictures", 1234 udp: "video"}
+  packet:
+    verification: "reported"
+    byte_order: "low byte first"
+    layout:
+      - "0: ef 02"
+      - "2: length of the whole packet, 2 bytes"
+      - "4: 02 02 00 01"
+      - "8: number of picture receipts at the end"
+      - "9: 00 00 00"
+      - "12: counter, 4 bytes, one more in each packet"
+      - "16: length of the control bytes, 2 bytes, 14 00"
+      - "18: control bytes, filled up with zeros to 64"
+      - "82: 32 4b 14 2d, probably the picture quality"
+      - "86: camera, 0 for the front one. Keep the same value in every packet"
+      - "87: 00"
+      - "88: picture receipts"
+    notes: "88 bytes without receipts are enough to fly."
+  control:
+    verification: "reported"
+    layout: "66 14 | roll | pitch | throttle | yaw | action | mode | ten zeros | checksum | 99"
+    sticks: "80 is the middle. More is right, forward, up and turn right."
+    checksum: "XOR of the six bytes from roll to mode."
+    actions: {"01": "take off or land", "02": "stop the motors at once", "04": "calibrate the gyroscope",
+      "08": "flip"}
+    action_notes: >-
+      Two sources disagree: one lists 03 as land, the other says 01 is used for both. Calibrate and
+      flip were not tested on the V888.
+    modes: {"02": "normal", "03": "headless", "06": "follow me"}
+    neutral: "6614808080800002000000000000000000000299"
+    danger: "On the V888, a short push of the throttle to the top also starts the motors."
+  receipts:
+    verification: "reported"
+    layout: "picture number, 8 | state, 4 | length of this entry, 4 | optional bits"
+    states: {"0": "receiving", "1": "complete", "2": "lost", "3": "delivered"}
+  video: >-
+    JPEG pictures, 640 by 360 on an S25 Pro, without the JPEG header. The client adds the header.
+    The next picture comes only after a receipt. An early source took it for H.264.
+  drone_bus: >-
+    Inside the drone, the camera board sends the same 20 control bytes to the flight board over a
+    serial line.
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "chadol2/WiFiUAV_Drone at 7c6e307e"
+      url: "https://github.com/chadol2/WiFiUAV_Drone"
+      description: "V888, packet layout checked with captures."
+    - type: "public_implementation"
+      artifact: "FahrulRPutra/reversing-wifi-uav at b948d551"
+      url: "https://github.com/FahrulRPutra/reversing-wifi-uav"
+      description: "LSRC-S1S, control bytes and serial line."
+    - type: "public_implementation"
+      artifact: "NattawatAram/WiFiUAV_StreamVODS at f101e042"
+      url: "https://github.com/NattawatAram/WiFiUAV_StreamVODS"
+      description: "S25 Pro, video."
+    - {type: "android_app", artifact: "com.lcfld.fldpublic", description: "The app for these drones."}
+  open_questions: ["Which value lands the drone on which model.", "The hotspot names of other brands."]
+
+helpful_urls:
+  - title: "WiFiUAV_Drone"
+    url: "https://github.com/chadol2/WiFiUAV_Drone"
+    kind: "implementation"
+    description: "Python and ESP32 client for a V888."
+  - title: "reversing-wifi-uav"
+    url: "https://github.com/FahrulRPutra/reversing-wifi-uav"
+    kind: "implementation"
+    description: "Notes and Python client for an LSRC-S1S."
+
+remaining_unknowns: ["Which value lands the drone on which model.", "The hotspot names of other brands.",]

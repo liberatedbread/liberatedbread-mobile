@@ -1,0 +1,204 @@
+# Melnor RainCloud water timer hub (15043) - what the hub expects from its server
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: community replacement servers (sunshower, melnor_decloudify,
+# LocalRain, melnor-raincloud-revival), raincloudy, and static reading of the
+# vendor app, which is only a web page viewer. No hub was used.
+
+device:
+  name: "Melnor RainCloud Water Timer Hub"
+  manufacturer: "Melnor"
+  manufacturer_status: "shutdown"
+  testing:
+    status: untested
+    notes: >
+      Not run against a hub by this project. Three separate replacement
+      servers report working hubs and agree on nearly all of this.
+  protocol: "wifi"
+  transport: "websocket"
+  category: "irrigation"
+  type: "irrigation-hub"
+  aliases: ["15043", "WiFi AquaTimer", "RainCloud", "Melnor 15043"]
+  notes: >
+    A hub on wired Ethernet with one or two battery valve units, four zones
+    each, over radio. The hub offers nothing to connect to. It calls two
+    servers, and both are gone: Melnor ended the service on 15 April 2026.
+
+    Local control means being that server. Make the home's DNS answer
+    ws.pusherapp.com and wifiaquatimer.com with your own computer, and speak
+    what follows on TCP port 80. Nothing is encrypted and there is no password.
+    This is not the Bluetooth timer in melnor-bluetooth.
+  safety_advisory:
+    severity: "caution"
+    summary: "These commands turn on real water."
+    detail: "A manual run always has a stop time. Check the next status report, because a command can get lost over the radio."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/schneemaier/LocalRain"
+    notes: "The community worked it out from captures."
+  variants:
+    - {model: "Hub with revision U501", notes: "Address prefix d8:80:39. Wired Ethernet board."}
+    - {model: "Hub with revision E400", notes: "Address prefix 7c:ec:79. Probably different hardware."}
+  identification:
+    mac_prefixes: ["d8:80:39", "7c:ec:79"]
+    notes: >
+      Both prefixes belong to chip makers, so they are only hints. The sure
+      sign is the hub's own request: a WebSocket to /app/<key> with
+      client=melnor and the Origin MelnorSprinklerSystem.
+  discovery:
+    none: "The hub cannot be searched for. It shows itself when it calls your server."
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Needs a computer on the network and control of its DNS."
+    methods:
+      - type: "wired"
+        name: "Your own server"
+        role: "primary"
+        verified: false
+        description: "From the community servers."
+        steps:
+          - action: "Run a server on TCP port 80 that speaks the messages in protocol_details."
+            actor: "client"
+          - action: "Make the DNS server answer ws.pusherapp.com and wifiaquatimer.com with that computer's address."
+            actor: "user"
+          - action: "Connect the hub to the router and restart it."
+            actor: "user"
+            expect: "A WebSocket request, then a status report with idhash=0000000000."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+      description: "The hub has a RESET button. What it erases is not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "The hub connects again by itself."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Valve unit numbers"]
+      issued_to_client: []
+      notes: "The idhash is any text the server picks. It proves nothing."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "The hub trusts whoever answers its two host names. It reports its own id and the valve unit ids, so nothing has to be typed in."
+
+local_access:
+  status: "bridge_hardware"
+  internet_block_safe: true
+  notes: "Needs an always-on computer that acts as the server. The product itself needs no change."
+
+cloud:
+  required: true
+  vendor_service: "Melnor RainCloud and the Pusher push service, ended 15 April 2026"
+  hosts: ["http://wifiaquatimer.com", "ws://ws.pusherapp.com"]
+  failure_mode: "With no server the hub does nothing. Valve units probably keep their last schedule. The phone app was only a view of the closed website."
+
+payload_formats:
+  StatusReport:
+    description: "From the hub about every 60 seconds, in the message value of GET /submit/. Base64 with - in place of +. 22 bytes, little-endian, no checksum."
+    fields:
+      - {name: "hub_id", description: "Bytes 0 to 5. The hub's address with its bytes reversed."}
+      - {name: "weekday", description: "Byte 6. Two sources disagree: 0 is Sunday in two servers and Monday in one."}
+      - {name: "unknown_7", description: "Byte 7. Always 0 so far."}
+      - {name: "clock", unit: "min", description: "Bytes 8 and 9, uint16. Minutes since midnight."}
+      - {name: "valve_unit_id", description: "Bytes 10 and 11, uint16. In hex it matches the label."}
+      - {name: "zones", description: "Byte 12. Low 4 bits: zones 1 to 4 running by hand. High 4 bits: started by the schedule or the server. Both bits of a zone can be set (0x11 is zone 1), so a zone is open when either bit is set."}
+      - {name: "battery", description: "Byte 13, raw. About 187 is empty and 255 is full. The scale is a guess."}
+      - {name: "moisture", description: "Byte 14. 0 with no sensor. Meaning otherwise not known."}
+      - {name: "link", description: "Byte 15.", values: {"0": "connected", "1": "lost just now", "2": "lost for over 5 minutes"}}
+      - {name: "second_unit", description: "Bytes 16 to 21. The same six bytes for a second valve unit. Id 0 and link 2 mean none."}
+    example: "0153005e00000300d00112ab18ff0000000000000002"
+  ManualRun:
+    description: "To the hub, event manual_sched. Base64. 18 bytes in captures: valve unit id (uint16 little-endian), four stop times (uint16 little-endian), eight zero bytes. One server sends 20 bytes, as two blocks of 10, to reach a second unit."
+    fields:
+      - {name: "valve_unit_id", description: "Bytes 0 and 1."}
+      - {name: "stop_times", unit: "min", description: "Bytes 2 to 9. One for each zone: the time to stop, in minutes since midnight by the hub's clock, 1 to 1439."}
+    parse_rules:
+      - "Two sources disagree on 0. One says it closes the zone. Another says it leaves the zone alone, and closes with the current minute. A third closes by sending a one-minute run, which should work either way."
+      - "All four zones go in one message. Send again the stop time of any zone that should go on running."
+    example: "12abe0010000000000000000000000000000"
+  DaySchedule:
+    description: "To the hub, events sched_day0 to sched_day6. Base64. 308 bytes: two valve units of 154 bytes."
+    fields:
+      - {name: "unit", description: "Valve unit id (uint16 little-endian), then four zones of 38 bytes."}
+      - {name: "zone", description: "Six periods of 6 bytes, then rain delay (1 byte), then use moisture sensor (1 byte)."}
+      - {name: "period", description: "Start and stop (uint16 little-endian each, probably minutes since midnight), then two bytes that are probably minutes on and minutes off for cycle and soak."}
+  Clock:
+    description: "To the hub, event timestamp. Base64. 3 bytes: minutes since midnight (uint16 little-endian) and weekday (see StatusReport)."
+    example: "d00103"
+
+protocol_details:
+  hub_requests:
+    verification: "reported"
+    push_channel:
+      host: "ws.pusherapp.com, TCP 80"
+      request: "GET /app/<key>?client=melnor&version=1.0&protocol=6 with Upgrade: WebSocket and Origin: MelnorSprinklerSystem"
+      notes: "The key is the same in all hubs. No replacement server checks it. Accept any. Compare the Upgrade header without regard to case."
+    reports:
+      host: "wifiaquatimer.com, TCP 80"
+      request: "GET /submit/?idhash=<text>&message=<base64 or ascii text>"
+      reply: "200. The body can be empty or OK."
+      notes: "About 22 stray bytes follow each request. A strict HTTP parser refuses them."
+  push_messages:
+    verification: "reported"
+    format: 'A JSON text frame: {"event": name, "data": text, "channel": hub id}. The hub id is 12 lower-case hex digits.'
+    quoting: "The original service put quotes inside the data text. The replacement servers do this only for some events, and hubs accept both."
+    events:
+      "pusher:connection_established": "First message from the server. Data is JSON with a socket_id such as 1.1."
+      "pusher:subscribe": "From the hub, for its own id."
+      "pusher_internal:subscription_succeeded": "Answer, data {}."
+      "pusher:ping, pusher:pong": "Answer each ping."
+      hash_key: "Any text of 10 to 16 characters. The hub uses it as idhash from then on."
+      "sched_day0 to sched_day6": "payload_formats.DaySchedule."
+      manual_sched: "payload_formats.ManualRun."
+      timestamp: "payload_formats.Clock."
+      rev_request: "Empty. The hub answers ascii--revisions--<a>--<b>--<c>."
+    acknowledgements: "The hub answers each event through /submit/ with message=ascii--<name>--ack--null. Names: hashkeyevnt, Day0scheduleevnt to Day6scheduleevnt, manualctrlevnt, timestampevnt."
+  session:
+    verification: "reported"
+    steps:
+      - "The hub opens the WebSocket. Send connection_established and confirm its subscription."
+      - "The hub sends a status report with idhash=0000000000. Send hash_key."
+      - "Send sched_day0 to sched_day6, then manual_sched, timestamp and rev_request. Wait for each answer."
+      - "From then on send timestamp every 60 seconds. If you send it only once, commands stop reaching the valves after one or two hours."
+      - "Ping the WebSocket at least every 90 seconds."
+  test_vectors:
+    notes: "Made for this spec with a documentation address. Not captured."
+    status: {base64: "AVMAXgAAAwDQARKrGP8AAAAAAAAAAg==", meaning: "Hub 00005e005301, weekday 3, 07:44, unit AB12, zone 4 by hand, zone 1 by schedule, battery 255, connected, no second unit."}
+    manual_run: {base64: "EqvgAQAAAAAAAAAAAAAAAAAA", meaning: "Unit AB12, zone 1 until 08:00."}
+    clock: {base64: "0AED", meaning: "07:44, weekday 3."}
+  radio: "Hub and valve unit talk on 915 MHz. That link is not documented."
+
+evidence:
+  open_source_code: "Three servers written by different people agree on hosts, events, the 22-byte report and the 308-byte schedule. One has unit tests with real frames."
+  app_static_analysis: "The phone app only shows the website."
+  open_questions: "Which weekday is 0, what a stop time of 0 does, and how to reach a second valve unit."
+
+remaining_unknowns:
+  - "Whether weekday 0 is Sunday or Monday. Compare byte 6 with the real day."
+  - "Whether a stop time of 0 closes a zone."
+  - "The moisture byte, and a second report layout seen with the sensor."
+  - "Units of the rain delay and of the two period bytes."
+  - "How the hub's own network settings are changed."
+
+helpful_urls:
+  - title: "jpjodoin/sunshower"
+    url: "https://github.com/jpjodoin/sunshower"
+    kind: "protocol_writeup"
+    description: "Server with the best protocol notes."
+  - title: "schneemaier/LocalRain"
+    url: "https://github.com/schneemaier/LocalRain"
+    kind: "implementation"
+    description: "Python server, tested by its author with three hubs."
+  - title: "FreshX-GmbH/melnor_decloudify"
+    url: "https://github.com/FreshX-GmbH/melnor_decloudify"
+    kind: "implementation"
+    description: "Node.js server with its own DNS."

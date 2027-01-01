@@ -1,0 +1,135 @@
+# LightMode Night Shift LED helmet kit — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The LightMode Android app (static analysis).
+#   - The maker's Night Shift user guide on its web site.
+# Nothing here was run on a device by this project.
+
+device:
+  name: "LightMode Night Shift"
+  aliases: ["LightMode LED helmet kit"]
+  manufacturer: "LightMode"
+  manufacturer_status: "active"
+  openness: {status: "undocumented", reverse_engineered: true}
+  testing:
+    status: untested
+    notes: "The words were read from the vendor app. No controller was used."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "light"
+  type: "wearable-light"
+  companion_apps:
+    - {name: "LightMode", package: "com.thomas.lightmode", role: "primary", platform: "android"}
+  notes: >
+    LED strips for a motorcycle helmet with a small controller. Commands are plain text: a word of four
+    letters and, for some, a number.
+  safety_advisory:
+    severity: "caution"
+    summary: "Change the lights before you ride. Lights on a helmet are not legal on every road."
+  identification:
+    local_names: ["LightMode Controller"]
+    service_uuids: ["4fafc201-1fb5-459e-8fcc-c5c9c331914b"]
+    notes: "The service and characteristic numbers come from a well-known ESP32 example, so many home-made devices have them. The name must match too."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {local_name: {match: "exact", value: "LightMode Controller"}}
+        verification: "reported"
+        notes: "The controller only shows itself in pairing mode. Check the service after connecting."
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Taken from the sources named below. We have not done it."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "The maker's user guide."
+        description: "Press the controller button shortly, then at once press and hold it. Let go when it flashes blue and green. Then connect."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Bluetooth only, as far as this spec goes. No network to rejoin."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: true
+      notes: "The button sequence is the only gate that the guide names."
+    notes: "The button sequence is the only gate that the guide names."
+services:
+  - uuid: "4fafc201-1fb5-459e-8fcc-c5c9c331914b"
+    name: "Controller"
+    characteristics:
+      - uuid: "beb5483e-36e1-4688-b7f5-ea07361b26a8"
+        name: "Text commands"
+        properties: ["write", "notify"]
+        role: "command"
+        framing: {description: "ASCII text both ways. The app sends these words without a line end. Only DONE has one (0d 0a). Answers can end with 0d 0a."}
+        commands:
+          turn_on: {description: "Lights on.", value: [0x4F, 0x4E, 0x2D, 0x2D], verification: "reported"}
+          turn_off: {description: "Lights off.", value: [0x4F, 0x46, 0x46, 0x2D], verification: "reported"}
+          get_version: {description: "Read the firmware version.", value: [0x56, 0x45, 0x52, 0x53], verification: "reported", notes: "The answer starts with the letter v, then the version, such as v3.1.9."}
+          get_battery: {description: "Read the battery. The app asks on a timer.", value: [0x50, 0x4F, 0x57, 0x52], verification: "reported", notes: "The answer is the word POWR, a space and the percentage as text, with a line end."}
+          brightness_low: {description: "Brightness low.", value: [0x42, 0x52, 0x49, 0x54, 0x20, 0x30, 0x31, 0x35], verification: "reported"}
+          brightness_standard: {description: "Brightness standard.", value: [0x42, 0x52, 0x49, 0x54, 0x20, 0x30, 0x34, 0x30], verification: "reported"}
+          brightness_high: {description: "Brightness high.", value: [0x42, 0x52, 0x49, 0x54, 0x20, 0x30, 0x38, 0x30], verification: "reported"}
+          pattern_solid: {description: "One steady colour.", value: [0x50, 0x41, 0x54, 0x54, 0x20, 0x30], verification: "reported"}
+          pattern_audialize: {description: "React to sound.", value: [0x50, 0x41, 0x54, 0x54, 0x20, 0x35], verification: "reported"}
+          pattern_wave: {description: "Wave.", value: [0x50, 0x41, 0x54, 0x54, 0x20, 0x31, 0x30, 0x30, 0x34], verification: "reported"}
+          pattern_meteor: {description: "Meteor.", value: [0x50, 0x41, 0x54, 0x54, 0x20, 0x31, 0x30, 0x30, 0x37], verification: "reported"}
+          pattern_hazards: {description: "Hazard lights.", value: [0x50, 0x41, 0x54, 0x54, 0x20, 0x31, 0x30, 0x31, 0x31], verification: "reported"}
+          colour_red: {description: "Set red. See protocol_details.colour.", value: [0x4F, 0x50, 0x54, 0x53, 0x20, 0x31, 0x32, 0x38, 0x31, 0x30, 0x30], verification: "reported"}
+          colour_green: {description: "Set green.", value: [0x4F, 0x50, 0x54, 0x53, 0x20, 0x32, 0x31, 0x33, 0x31, 0x30, 0x30], verification: "reported"}
+          colour_blue: {description: "Set blue.", value: [0x4F, 0x50, 0x54, 0x53, 0x20, 0x30, 0x34, 0x33, 0x31, 0x30, 0x30], verification: "reported"}
+          colour_white: {description: "Set white.", value: [0x4F, 0x50, 0x54, 0x53, 0x20, 0x31, 0x32, 0x38, 0x30, 0x30, 0x30], verification: "reported"}
+          close: {description: "Probably ends the session. The app names it but does not send it.", value: [0x51, 0x55, 0x49, 0x54], verification: "hypothesis"}
+entities:
+  - {platform: "button", name: "Lights on", commands: {press: "turn_on"}}
+  - {platform: "button", name: "Lights off", commands: {press: "turn_off"}}
+  - {platform: "button", name: "Brightness low", commands: {press: "brightness_low"}}
+  - {platform: "button", name: "Brightness standard", commands: {press: "brightness_standard"}}
+  - {platform: "button", name: "Brightness high", commands: {press: "brightness_high"}}
+  - {platform: "button", name: "Solid", commands: {press: "pattern_solid"}}
+  - {platform: "button", name: "Red", commands: {press: "colour_red"}}
+  - {platform: "button", name: "White", commands: {press: "colour_white"}}
+  - {platform: "button", name: "Audialize", commands: {press: "pattern_audialize"}}
+  - {platform: "button", name: "Meteor", commands: {press: "pattern_meteor"}}
+protocol_details:
+  patterns:
+    verification: "reported"
+    names: {"0": "Solid", "5": "Audialize", "1001": "Robocop", "1002": "Chromatic", "1003": "Spectrum", "1004": "Wave", "1005": "Portal", "1006": "Cybernetic", "1007": "Meteor", "1008": "Fire Power", "1009": "Technetium", "1010": "Looper", "1011": "Hazards", "1012": "Night Rider", "1013": "Fireball", "1014": "Yin Yang", "1015": "Black Hole", "1017": "Beacon", "1018": "Oxygen", "1019": "Sun Fade", "1020": "Bombs Away", "1021": "Pulsar", "1022": "Diffraction", "1023": "Star Power", "1024": "Dual Meteor", "1025": "Orbit", "1026": "Initialize", "1027": "Blockchain"}
+    notes: "Older controllers lack the newer ones."
+  colour:
+    verification: "reported"
+    text: "OPTS, a space, three digits of hue, three digits of strength. No space between the two numbers."
+    hue: "Hue as a part of the circle from 0 to 1, times 256, plus 128. Take away 256 if the result is 256 or more. Red is 128, green 213, blue 043."
+    strength: "100 is the full colour and 000 is white. The app goes in steps of 5."
+  brightness: "Three digits after BRIT. The app uses 015, 040 and 080. Other values are likely to work."
+  other_words:
+    verification: "hypothesis"
+    VRFY: "sent after connecting"
+    "BOTS 0": "boot sequence. Other numbers pick the start-up animation"
+    "STOR": "starts storing an animation. Pieces follow and DONE ends it"
+    "SSID, PASS, URLS, DFUU": "Wi-Fi name, Wi-Fi password, address of the firmware, start of the update. The password goes over Bluetooth as plain text"
+    "DFUQ": "asks for the update result: 1 done, 2 server failed, 3 timed out, 4 file not there, 5 no Wi-Fi"
+  button: "Hold: on or off. Press: change colour. Press, then hold: pairing mode."
+  led_at_start: "1 red blink: up to 25 percent. 2 red: up to 50. 3 red: up to 75. 4 green: above 75."
+local_access: {status: "native", internet_block_safe: true, summary: "Bluetooth only. Wi-Fi is used just for firmware updates, which come from the maker's server over plain HTTP."}
+evidence:
+  app_static_analysis: "Texts and UUIDs in the vendor app."
+  manual: "Button, LED and pairing text in the user guide."
+  open_questions: ["Is the battery answer a percentage on every version?"]
+remaining_unknowns: ["The use of VRFY and QUIT.", "The file format of stored animations."]
+helpful_urls: []

@@ -1,0 +1,324 @@
+# Hatch Rest (first generation) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only):
+#   - j2deen/hatch_ha_rest_ble (MIT), commit 5e36eec2124bc434a450d072b2d9b7eceac22f5e
+#   - kjoconnor/pyhatchbabyrest (MIT), commit dfe6181ad5c745797a43de64538e1fa1b7372267
+#   - Marcus-L/m4rcus.HatchBaby.Rest (MIT), commit e7139280f533ceca7dc4799299657347e09a15bc
+#   - Static read of the vendor app com.hatchbaby.rest 6.37.2 for
+#     interoperability: command letters, value ranges, feedback tags.
+#     No app code or names are reproduced.
+#   - Hatch Rest quick-start guide
+
+device:
+  name: "Hatch Rest (1st generation)"
+  manufacturer: "Hatch"
+  manufacturer_status: "active"
+  aliases: ["Hatch Baby Rest"]
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. Basic control comes from
+      three open clients. Favourites, schedules and the feedback tags come
+      from reading the vendor app.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "light"
+  type: "night-light-sound-machine"
+  notes: >
+    A Bluetooth night light and sound machine. Commands are short ASCII text
+    with hex digits. Only the first-generation Bluetooth Rest is covered.
+    Rest+ uses a different service (02340000-5efd-47eb-9c1a-de53f7a2b232),
+    which is not decoded here. The Wi-Fi models (Rest 2nd generation,
+    Restore) are different products.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/kjoconnor/pyhatchbabyrest"
+    license: "MIT"
+  identification:
+    service_uuids: ["02240001-5efd-47eb-9c1a-de53f7a2b232"]
+    manufacturer_data:
+      company_id: 1076
+      company_id_hex: "0x0434"
+      description: "Hatch. Shared by all Hatch products. For the Rest the next byte is ASCII R (0x52) or r (0x72)."
+    notes: "The owner can rename the device, so the name is not a matcher. Whether the service UUID is advertised is not shown."
+  companion_apps:
+    - name: "Hatch Sleep"
+      package: "com.hatchbaby.rest"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.hatchbaby.rest"
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          manufacturer_data: {company_id: 1076, match: "prefix", pattern: "52"}
+        notes: "ASCII R. Name and manufacturer data may arrive in separate packets."
+      - type: "ble_scan"
+        ble:
+          manufacturer_data: {company_id: 1076, match: "prefix", pattern: "72"}
+        notes: "ASCII r."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Plug it in and connect. No account is needed for local control."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        description: "Connect and write a command."
+        ble: {pairing_required: false}
+        steps:
+          - action: "Plug the Rest in."
+            actor: "user"
+          - action: "Connect, subscribe to 02240003-5efd-47eb-9c1a-de53f7a2b232 and 02260002-5efd-47eb-9c1a-de53f7a2b232."
+            actor: "client"
+          - action: "Write turn_on to 02240002-5efd-47eb-9c1a-de53f7a2b232."
+            actor: "client"
+            expect: "The reply OK, or an error text E01 to E06. Wait about one second before reading the state back."
+    factory_reset:
+      applicable: "unknown"
+      confidence: low
+      effect: "Unknown."
+      description: "No reset was found in the pages of the quick-start guide that were read."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No bond or owner binding is known."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Name", "Six favourites", "Ten schedules", "Clock"]
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    exclusivity:
+      single_connection: false
+      single_bond: false
+    enter_pairing_mode: {required: false}
+    notes: "The open clients connect without pairing. More than one connection at a time is reported to work."
+
+services:
+  - uuid: "02240001-5efd-47eb-9c1a-de53f7a2b232"
+    name: "Commands"
+    characteristics:
+      - uuid: "02240002-5efd-47eb-9c1a-de53f7a2b232"
+        name: "Command (write)"
+        properties: ["write"]
+        role: "command"
+        notes: "ASCII text with no line ending. The app sends hex digits in upper case; one open client sends lower case."
+        commands:
+          turn_on:
+            description: "Power on. ASCII SI01."
+            encoding: "bytes"
+            value: [0x53, 0x49, 0x30, 0x31]
+            verification: "reported"
+          turn_off:
+            description: "Power off. ASCII SI00."
+            encoding: "bytes"
+            value: [0x53, 0x49, 0x30, 0x30]
+            verification: "reported"
+          set_sound:
+            description: "Choose the sound. ASCII SN0 plus one hex digit."
+            encoding: "bytes"
+            template: [0x53, 0x4e, 0x30, "{sound}"]
+            parameters:
+              sound:
+                type: "uint8"
+                allowed: [0x30, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x39, 0x41, 0x42, 0x44, 0x45]
+                labels: ["none", "stream", "noise", "dryer", "ocean", "wind", "rain", "bird", "crickets", "brahms", "twinkle", "rock-a-bye"]
+            verification: "reported"
+          select_preset:
+            description: "Recall favourite 1 to 6. ASCII SP0 plus the digit."
+            encoding: "bytes"
+            template: [0x53, 0x50, 0x30, "{preset}"]
+            parameters:
+              preset: {type: "uint8", min: 0x31, max: 0x36, labels: ["1", "2", "3", "4", "5", "6"]}
+            verification: "reported"
+          set_volume:
+            description: "Set the volume. ASCII SV plus two hex digits, 00 to FF."
+            encoding: "bytes"
+            template: [0x53, 0x56, "{hex_digits}"]
+            parameters:
+              hex_digits: {type: "bytes", min_length: 2, max_length: 2}
+            verification: "reported"
+          set_colour:
+            description: "Set colour and brightness. ASCII SC plus eight hex digits: red, green, blue, brightness."
+            encoding: "bytes"
+            template: [0x53, 0x43, "{hex_digits}"]
+            parameters:
+              hex_digits: {type: "bytes", min_length: 8, max_length: 8}
+            verification: "reported"
+            notes: "Red, green and blue FE FE FE select the rainbow effect."
+          set_timer:
+            description: "Start an off timer. ASCII SD plus four hex digits, the time in seconds. 0000 cancels."
+            encoding: "bytes"
+            template: [0x53, 0x44, "{hex_digits}"]
+            parameters:
+              hex_digits: {type: "bytes", min_length: 4, max_length: 4}
+            verification: "reported"
+            notes: "The app sends turn_on first when the light is off."
+          get_power:
+            description: "Read power. ASCII GI."
+            encoding: "bytes"
+            value: [0x47, 0x49]
+            verification: "reported"
+          get_colour:
+            description: "Read colour and brightness. ASCII GC."
+            encoding: "bytes"
+            value: [0x47, 0x43]
+            verification: "reported"
+          get_sound:
+            description: "Read the sound. ASCII GN."
+            encoding: "bytes"
+            value: [0x47, 0x4e]
+            verification: "reported"
+          get_volume:
+            description: "Read the volume. ASCII GV."
+            encoding: "bytes"
+            value: [0x47, 0x56]
+            verification: "reported"
+          get_timer:
+            description: "Read the seconds left on the timer, in hex. ASCII GD."
+            encoding: "bytes"
+            value: [0x47, 0x44]
+            verification: "reported"
+          get_time:
+            description: "Read the clock. Reply yyyyMMddHHmmss. ASCII GT."
+            encoding: "bytes"
+            value: [0x47, 0x54]
+            verification: "reported"
+          unlock_update_mode:
+            description: "Ask for the update challenge. The answer is eight hex digits. See protocol_details.update_mode."
+            encoding: "bytes"
+            value: [0x47, 0x42, 0x4b]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "First step into the firmware bootloader."
+      - uuid: "02240003-5efd-47eb-9c1a-de53f7a2b232"
+        name: "Reply"
+        properties: ["read", "notify"]
+        role: "notify"
+        notes: "ASCII. A read command answers with data and then OK. Errors are E01 to E06 or Unknown. One client reads this 500 ms after the write instead of subscribing."
+  - uuid: "02260001-5efd-47eb-9c1a-de53f7a2b232"
+    name: "Feedback"
+    characteristics:
+      - uuid: "02260002-5efd-47eb-9c1a-de53f7a2b232"
+        name: "State"
+        properties: ["read", "notify"]
+        notes: >
+          Two sources disagree about notifications. The vendor app treats
+          the link as dead after about two seconds without one. An open
+          integration found that its unit never notifies, and reads every
+          30 seconds. Support both. The record is a list of tags; the
+          format below is its usual order. See payload_formats.Feedback for
+          a safe parser.
+        format_match: {offset: 5, value: 0x43}
+        format:
+          - {offset: 6, length: 1, name: "red", type: "uint8"}
+          - {offset: 7, length: 1, name: "green", type: "uint8"}
+          - {offset: 8, length: 1, name: "blue", type: "uint8"}
+          - {offset: 9, length: 1, name: "brightness", type: "uint8", notes: "0 to 255."}
+          - {offset: 11, length: 1, name: "sound", type: "uint8", values: {0: "none", 2: "stream", 3: "noise", 4: "dryer", 5: "ocean", 6: "wind", 7: "rain", 9: "bird", 10: "crickets", 11: "brahms", 13: "twinkle", 14: "rock-a-bye"}}
+          - {offset: 12, length: 1, name: "volume", type: "uint8", notes: "0 to 255."}
+          - {offset: 14, length: 1, name: "power_bits", type: "uint8", notes: "Both 0x80 and 0x40 set means off; neither means on. Sources disagree when only one is set: the vendor app says on, two Python clients say off."}
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery level"
+        properties: ["read"]
+        notes: "The app treats anything under 100 as running on battery. It is also in the advertisement's service data."
+        format:
+          - {offset: 0, length: 1, name: "battery", type: "uint8", unit: "%", device_class: "battery"}
+
+entities:
+  - platform: "switch"
+    name: "Power"
+    key: "power"
+    command_characteristic: "02240002-5efd-47eb-9c1a-de53f7a2b232"
+    commands: {turn_on: "turn_on", turn_off: "turn_off"}
+  - platform: "select"
+    name: "Sound"
+    command_characteristic: "02240002-5efd-47eb-9c1a-de53f7a2b232"
+    commands: {select_option: "set_sound"}
+    notes: "The state is a number in the feedback record, while the command takes an ASCII hex digit."
+  - platform: "select"
+    name: "Favourite"
+    command_characteristic: "02240002-5efd-47eb-9c1a-de53f7a2b232"
+    commands: {select_option: "select_preset"}
+  - {platform: "sensor", name: "Sound State", state_characteristic: "02260002-5efd-47eb-9c1a-de53f7a2b232", state_mapping: {value: "sound"}}
+  - {platform: "sensor", name: "Volume", state_characteristic: "02260002-5efd-47eb-9c1a-de53f7a2b232", state_mapping: {value: "volume"}}
+  - {platform: "sensor", name: "Brightness", state_characteristic: "02260002-5efd-47eb-9c1a-de53f7a2b232", state_mapping: {value: "brightness"}}
+  - {platform: "sensor", name: "Battery", device_class: "battery", unit: "%", state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb", state_mapping: {value: "battery"}}
+
+payload_formats:
+  Feedback:
+    description: "The state record on 02260002. Read a tag byte, take its data, repeat. Skip an unknown tag by one byte."
+    fields:
+      - {name: "time", description: "Tag 54 (T): four bytes, big-endian seconds."}
+      - {name: "colour", description: "Tag 43 (C): red, green, blue, brightness."}
+      - {name: "sound", description: "Tag 53 (S): sound number, volume."}
+      - {name: "power", description: "Tag 50 (P): power bits."}
+      - {name: "next_event", description: "Tag 45 (E): five bytes, next schedule event. Probably four bytes of big-endian seconds and the schedule number."}
+      - {name: "active_event", description: "Tag 65 (e): low seven bits schedule number, top bit timer running."}
+      - {name: "header", description: "Tag 34 or 13: seen only in the advertisement. Three bytes in all: the company number and R or r."}
+    parse_rules:
+      - "The app reads the same tags from the advertisement: after the company number and the R or r, the manufacturer data goes on with this record. So the state can be read without connecting. The app also takes company 0x3713."
+      - "Constructed example: colour 11 22 33, brightness 44, sound 5 (ocean), volume 66, power on."
+    example: "54 00 00 00 00 43 11 22 33 44 53 05 66 50 00"
+
+protocol_details:
+  clock: "ST + yyyyMMddHHmmss in local time. Newer firmware also takes a daylight-saving letter: U (US), E (EU) or N (none). The app adds it when the firmware version with its dots removed is 10380 or more."
+  rename: "SX + the new name."
+  button_mask: "SM + four hex digits + 0000, read with GM. Probably sets which buttons or functions are locked. The bits are not identified, so do not write it."
+  factory_flag: "GF reads a factory seal (FF means sealed). SF00 clears it. Do not write it."
+  favourites:
+    note: "Writing replaces what the owner stored."
+    read: "PGB + two-digit number returns one binary record. Older firmware: PGL, PGC, PGN, PGV, PGM, PGD."
+    record: "0 version (0 empty); 1 sound; 2 volume; 3-4 duration u16 LE; 5-7 mask; 9 brightness; 10 blue; 11 green; 12 red; 13 bits for which values apply (2 sound, 4 volume, 8 duration, 16 colour, 64 mask, 128 enabled); 14 bit 0 in use. Colour order is from the app and not confirmed on a unit."
+    write_order: ["PSB + number", "PSC colour", "PSN sound", "PSV volume", "PSL flags", "PSF"]
+  schedules:
+    note: "Ten slots. Writing replaces what the owner stored."
+    read: "EGB + two-digit number returns one binary record."
+    record: "0 version; 1-4 time u32 LE, seconds, local wall time; 5 sound; 6 volume; 7-8 duration u16 LE; 9-11 mask; 13 brightness; 14 blue; 15 green; 16 red; 18 weekdays (1 Sunday … 64 Saturday); 19-20 flags; 21-36 name, ends at 00."
+    write_order: ["ESB + number", "EST + yyyyMMddHHmmss", "ESD duration", "ESW weekdays", "ESI power", "ESC colour", "ESN sound", "ESV volume", "ESX name", "ESL flags (80 in use, 40 enabled)", "ESF"]
+    delete: ["ESB + number", "ESL00", "ESF"]
+  update_mode:
+    steps:
+      - "Write GBK. Read eight hex digits as a 32-bit number."
+      - "Add 0x42616279, keep 32 bits, and write SBK + the sum as eight upper-case hex digits."
+      - "The Nordic legacy update service 00001530-1212-efde-1523-785feabcd123 is then used. The app writes 01 04 to 00001531-1212-efde-1523-785feabcd123."
+    recovery_names: ["RestDFU", "NOSDDFU"]
+    warning: "A failed update can leave the unit unusable. No firmware image is described here."
+
+evidence:
+  artifacts:
+    - type: "apk"
+      artifact: "com.hatchbaby.rest 6.37.2 (xapk)"
+      sha256: "426e9d065e3180b6628391f7bbbf21350ded2e50b3f23e9d565dc8ca5129c434"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. Not redistributed."
+  open_questions:
+    - "Does the feedback characteristic notify on all firmware?"
+    - "What does one power bit on its own mean?"
+    - "What do the button mask bits lock?"
+
+remaining_unknowns:
+  - "Power state when only one of the two power bits is set."
+  - "Button mask bits and the next-event record."
+  - "Factory reset."
+  - "The Rest+ protocol."
+
+helpful_urls:
+  - {title: "kjoconnor/pyhatchbabyrest", url: "https://github.com/kjoconnor/pyhatchbabyrest", kind: "implementation", description: "Python client (MIT)."}
+  - {title: "j2deen/hatch_ha_rest_ble", url: "https://github.com/j2deen/hatch_ha_rest_ble", kind: "implementation", description: "Home Assistant integration (MIT) that polls the state."}
+  - {title: "Marcus-L/m4rcus.HatchBaby.Rest", url: "https://github.com/Marcus-L/m4rcus.HatchBaby.Rest", kind: "implementation", description: ".NET client (MIT)."}
+  - {title: "Hatch Rest quick-start guide", url: "https://assets.ctfassets.net/r946yuk5s8du/6iRdAb9b2oNrxyCXQaLby8/932e09ea7285a4148ca2635bf031a45c/qsg_rest.pdf", kind: "manual", description: "Quick-start guide for the first-generation Hatch Rest: power, buttons and touch ring."}

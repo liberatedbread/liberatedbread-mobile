@@ -1,0 +1,426 @@
+# haveltec ILOCKIT bike lock — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - ILOCKIT Android app 4.3.3, static reading
+
+device:
+  name: "haveltec ILOCKIT bike lock"
+  manufacturer: "haveltec"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: "Read in the vendor app, version 4.3.3. Nothing was sent to a lock."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "lock"
+  type: "bike-frame-lock"
+  notes: >-
+    A powered frame lock for bicycles. There are two ways to talk to it. Older firmware uses normal Bluetooth
+    bonding, and then one byte opens or closes the lock. Newer firmware and the Pro skip bonding and use
+    their own key exchange and AES. Both are described here. A lock may offer both.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/umstandsheini/ilockit_ha"
+  safety_advisory:
+    severity: "warning"
+    summary: "The bolt goes through the wheel. Never lock while the bike can move."
+    detail: "Only test a lock you own, with the bike standing still, and keep another way to open it. A lock left open lets the bike be stolen."
+  identification:
+    local_name_prefixes: ["ILOCKIT-"]
+    notes: >-
+      The rest of the name is the serial number, so do not log it. Seven digits mean Classic, Plus or
+      GPS. D, two letters, two digits, a dash and five digits mean Pro: DA has no GPS, DB has 2G and DE
+      has 4G. A number that starts with 1 is a Classic, 3 a Plus, 4 a GPS. The app bonds with the Classic
+      and older Plus, and uses the own key exchange with newer Plus, GPS and Pro.
+  companion_apps:
+    - {name: "ILOCKIT", package: "de.app.haveltec.ilockit", platform: "android"}
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "regex", value: "^ILOCKIT-([0-9]{7}|D[A-Z]{2}[0-9]{2}-[0-9]{5})$"}
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "ble_direct"
+        name: "Bonded lock"
+        role: "primary"
+        verified: false
+        description: "For a lock that offers service f00d."
+        ble: {pairing_required: true, bonding: "required"}
+        steps:
+          - {action: "Put the lock in pairing mode as the manual says.", actor: "user"}
+          - action: >-
+              Bond, then read the lock state from 0000baaa-1212-efde-1523-785fef13d123.
+            actor: "client"
+      - type: "ble_direct"
+        name: "Lock without bonding"
+        role: "variant"
+        verified: false
+        description: "For a lock that offers service f00f."
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Put the lock in pairing mode as the manual says.", actor: "user"}
+          - {action: "Run the key exchange in protocol_details.key_exchange.", actor: "client"}
+          - action: >-
+              Keep the phone number, the long-term key and the counter. Without them you have to pair
+              again.
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded in our research. Follow the manual."
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Paired phones", "Colour code", "Sharing code"]
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "optional"
+    enter_pairing_mode: {required: true, notes: "Follow the steps in setup."}
+    notes: >-
+      Bonding for the older service. The newer service has its own keys. The Bluetooth security level
+      was not checked.
+
+services:
+  - uuid: "0000f00d-1212-efde-1523-785fef13d123"
+    name: "Lock with bonding"
+    notes: "Properties are from how the app uses each one."
+    characteristics:
+      - uuid: "0000baaa-1212-efde-1523-785fef13d123"
+        name: "Lock state"
+        properties: ["read", "notify"]
+        format:
+          - offset: 0
+            length: 1
+            name: "state"
+            type: "uint8"
+            values:
+              0: "open"
+              1: "closed"
+              3: "not locked, bike moved"
+              4: "not unlocked, blocked"
+              5: "not locked, blocked"
+              6: "asks if bike is still"
+      - uuid: "0000beee-1212-efde-1523-785fef13d123"
+        name: "Lock control"
+        properties: ["write"]
+        role: "command"
+        commands:
+          unlock:
+            description: "Open the lock."
+            encoding: "bytes"
+            value: [0x01]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves a lock. Locking while the bike rolls can jam the wheel."
+          lock:
+            description: "Close the lock."
+            encoding: "bytes"
+            value: [0x02]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves a lock. Locking while the bike rolls can jam the wheel."
+      - uuid: "0000bbbb-1212-efde-1523-785fef13d123"
+        name: "Automatic open and close"
+        properties: ["read", "write"]
+      - uuid: "0000bccc-1212-efde-1523-785fef13d123"
+        name: "Distance to open"
+        properties: ["read", "write"]
+      - uuid: "0000bddd-1212-efde-1523-785fef13d123"
+        name: "Distance to close"
+        properties: ["read", "write"]
+      - uuid: "0000bfff-1212-efde-1523-785fef13d123"
+        name: "Alarm"
+        properties: ["read", "write", "notify"]
+        notes: "Write 00 for off, 01 for on. It reports 01 when the alarm is on and quiet, 02 when it sounds."
+        role: "command"
+        commands:
+          stop_alarm:
+            description: "Stop the alarm."
+            encoding: "bytes"
+            value: [0x03]
+            verification: "reported"
+      - uuid: "0000bffe-1212-efde-1523-785fef13d123"
+        name: "Alarm settings"
+        properties: ["read", "write"]
+      - uuid: "0000baaf-1212-efde-1523-785fef13d123"
+        name: "Alarm time"
+        properties: ["read", "write"]
+      - uuid: "0000baac-1212-efde-1523-785fef13d123"
+        name: "Sharing code"
+        properties: ["read", "write"]
+        notes: "A secret. Do not log it."
+      - uuid: "0000babf-1212-efde-1523-785fef13d123"
+        name: "Colour code"
+        properties: ["read", "write"]
+        notes: "A secret. Do not log it."
+      - uuid: "0000baab-1212-efde-1523-785fef13d123"
+        name: "Other commands"
+        properties: ["read", "write"]
+        role: "command"
+        commands:
+          bike_moving:
+            description: "Answer to 'asks if bike is still': it moves, so do not lock."
+            encoding: "bytes"
+            value: [0x09]
+            verification: "reported"
+          bike_still:
+            description: "Answer to 'asks if bike is still': it stands still, so lock."
+            encoding: "bytes"
+            value: [0x0a]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves a lock. Locking while the bike rolls can jam the wheel."
+          sharing_off:
+            description: "Turn the sharing code off."
+            encoding: "bytes"
+            value: [0x03]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Changes who can open the lock."
+          pairing_mode:
+            description: "Let another phone pair."
+            encoding: "bytes"
+            value: [0x05]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Changes who can open the lock."
+          reset:
+            description: "Reset the lock."
+            encoding: "bytes"
+            value: [0x02]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Erases paired phones and settings."
+      - uuid: "0000baad-1212-efde-1523-785fef13d123"
+        name: "Firmware version"
+        properties: ["read"]
+      - uuid: "0000baae-1212-efde-1523-785fef13d123"
+        name: "Sound"
+        properties: ["read", "write"]
+  - uuid: "0000f00e-1212-efde-1523-785fef13d123"
+    name: "Key fob"
+    notes: >-
+      Characteristic baaa here is the automatic mode, and bbbb is the reconnect interval. They share their
+      UUIDs with the lock state and the automatic setting, so always look inside the service.
+    characteristics:
+      - uuid: "0000bccc-1212-efde-1523-785fef13d123"
+        name: "Fob firmware"
+        properties: ["read"]
+  - uuid: "0000f00f-1212-efde-1523-785fef13d123"
+    name: "Lock without bonding"
+    characteristics:
+      - uuid: "0000baaa-1212-efde-1523-785fef13d123"
+        name: "Plain messages"
+        properties: ["write", "notify"]
+        role: "command"
+        notes: "Key exchange and lock events."
+        commands:
+          start_exchange:
+            description: "Ask for the serial number record."
+            encoding: "bytes"
+            value: [0x01, 0x00, 0x03, 0x00, 0x27, 0xa7]
+            verification: "reported"
+            notes: "Part of the key exchange."
+          ask_challenge:
+            description: "Ask for the first challenge."
+            encoding: "bytes"
+            value: [0x01, 0x00, 0x04, 0x00, 0xb0, 0x3e]
+            verification: "reported"
+            notes: "Part of the key exchange."
+          ask_challenge_gps:
+            description: "Ask for the first challenge on a GPS model."
+            encoding: "bytes"
+            value: [0x01, 0x00, 0x44, 0x00, 0x7c, 0x33]
+            verification: "reported"
+            notes: "Part of the key exchange."
+          ask_new_iv:
+            description: "On a later connection, ask for a fresh start value."
+            encoding: "bytes"
+            value: [0x01, 0x00, 0x09, 0x00, 0xec, 0x48]
+            verification: "reported"
+            notes: "Part of the key exchange."
+        format:
+          - offset: 2
+            length: 1
+            name: "event"
+            type: "uint8"
+            values:
+              0: "none"
+              1: "locking"
+              2: "locked"
+              3: "not locked, blocked"
+              4: "not locked, bike moved"
+              5: "asks if bike is still"
+              10: "unlocking"
+              11: "open"
+              12: "not unlocked, blocked"
+              15: "unknown"
+              16: "alarm"
+              32: "alarm stopped"
+              48: "authorised"
+              64: "battery low"
+              80: "pairing failed"
+              83: "reset done"
+              130: "chain in"
+              131: "chain out"
+              144: "error"
+              156: "too many connections"
+        format_match: {offset: 0, value: 0x0e}
+      - uuid: "0000bbbb-1212-efde-1523-785fef13d123"
+        name: "Encrypted messages"
+        properties: ["write", "notify"]
+        role: "bulk"
+        notes: >-
+          See protocol_details.encrypted_packet. Commands here need the keys, so they are not listed as
+          plain bytes.
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery level"
+        properties: ["read", "notify"]
+        format:
+          - offset: 0
+            length: 1
+            name: "battery"
+            type: "uint8"
+            unit: "%"
+            device_class: "battery"
+
+entities:
+  - platform: "sensor"
+    name: "Lock state"
+    state_characteristic: "0000baaa-1212-efde-1523-785fef13d123"
+    state_mapping: {value: "state"}
+    notes: "Only on a lock with service f00d, after bonding."
+  - platform: "button"
+    name: "Lock"
+    command_characteristic: "0000beee-1212-efde-1523-785fef13d123"
+    commands: {press: "lock"}
+  - platform: "button"
+    name: "Unlock"
+    command_characteristic: "0000beee-1212-efde-1523-785fef13d123"
+    commands: {press: "unlock"}
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "battery"}
+
+protocol_details:
+  crc: >-
+    CRC-16, polynomial 0x1021, start value 0xffff, low byte first, over everything before it.
+  key_exchange:
+    where: "Plain messages on characteristic baaa of service f00f."
+    steps:
+      - >-
+        Write 01 00 03 00 27 a7. The lock answers 03 with 8 bytes. Bytes 2 to 5 are its number. The first
+        key is SHA-256 of those 4 bytes.
+      - >-
+        Write 01 00 04 00 b0 3e (01 00 44 00 7c 33 on a GPS model). The lock answers 04 with a 32-byte
+        challenge.
+      - >-
+        Write 05 00, SHA-256 of first key and challenge, CRC. The lock sends a second 04.
+      - >-
+        Write 06 00, SHA-256 of phone number, own 32 random bytes and challenge, then phone number (8
+        bytes), the random bytes and the CRC. The app uses the account number, low byte first, as phone
+        number on the GPS and Pro, and 8 characters of the phone's own id on the others.
+      - >-
+        The lock sends 07 with 69 bytes: bytes 2 to 33 are SHA-256 of user number, lock random bytes and
+        own random bytes. Byte 34 is the user number. Bytes 35 to 66 are the lock random bytes. Check
+        the hash.
+      - >-
+        Write 08 00, SHA-256 of user number and lock random bytes, user number, CRC.
+      - >-
+        The lock sends 09 with 20 bytes. Bytes 2 to 17 are the start value for AES.
+      - >-
+        Go on encrypted, with the first key: ask for a challenge with 01 00 04 00. Answer with 10 00, the 32
+        bytes of the challenge and the 8 bytes of the phone number. There is no hash here. Then read the
+        seed in message 0a, bytes 4 to 35.
+      - >-
+        The long-term key is SHA-256 of the 32-byte seed, 16 zero bytes and the text "ILockIt Plus LTK".
+        Confirm with 0b 00.
+    later: >-
+      On a later connection write 01 00 09 00 ec 48 for a new start value, then answer one challenge.
+  encrypted_packet: >-
+    User number, length of the encrypted part plus 2, then AES-256 in CBC mode, filled up with zeros.
+    Inside: user number, length of everything inside up to and with the CRC (data plus 6), command low
+    byte, 00, data, CRC.
+  encrypted_commands:
+    "0x11": >-
+      lock control: counter u16, which starts at 1 and goes up by 1 each time, then 01 open, 02 close,
+      03 open chain, 04 close chain. 09 and 0a answer the question whether the bike stands still: 09 no, do
+      not lock, 0a yes, lock
+    "0x12": "colour code, 3 bytes"
+    "0x13": "alarm settings, 2 bytes"
+    "0x14": "sound, 1 byte"
+    "0x15": "automatic mode and two distances, 3 bytes"
+    "0x25": "the same on the Pro"
+    "0x16": "sharing code, 3 bytes, ff ff ff turns it off"
+    "0x18": >-
+      02 reset, 05 pairing mode, 0a stop alarm, 0b and 0c advanced theft mode on and off
+    "0x1a": "remove a paired phone"
+    "0x1d": "do not disturb"
+    "0x24": "beep"
+    "0x01": >-
+      ask for data: 0f settings, 0d Pro settings, 12 colour code, 23 GPS number
+  encrypted_replies:
+    "0x1b": "battery, percent in byte 4"
+    "0x0f": >-
+      settings. Byte 4 state (0b open, 0f unknown, otherwise closed), 5 alarm went off, 6 firmware, 7
+      type, 9 alarm on, 16 to 18 colour code, 19 to 21 sharing code, 22 do not disturb
+    "0x0d": >-
+      Pro settings. Counted from byte 4: 0 state, 1 chain, 2 alarm went off, 3 and 4 firmware, 5 bootloader,
+      6 hardware, 7 unknown state, 8 alarm on, 14 battery, 21 do not disturb, 22 key fob, 23 chain plugged
+      in
+  more_events: >-
+    30 and 31 mean authorised. 41 asks whether to lock with a low battery. b1, b2, b3, ba, bb, bc and
+    bf are chain states. 9b means the firmware update cannot start.
+
+evidence:
+  artifacts:
+    - type: "apk"
+      artifact: "de.app.haveltec.ilockit 4.3.3"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. Not redistributed."
+  open_questions: ["Which firmware of the Plus changed from bonding to the own key exchange?"]
+
+remaining_unknowns: ["Which Bluetooth security level the bond uses.", "Some of the setting bytes on the\
+    \ Classic."]
+
+helpful_urls:
+  - title: "umstandsheini/ilockit_ha"
+    url: "https://github.com/umstandsheini/ilockit_ha"
+    kind: "implementation"
+    description: "Home Assistant integration."
+  - title: "gbertsch/ilockit-hass"
+    url: "https://github.com/gbertsch/ilockit-hass"
+    kind: "implementation"
+    description: "Another Home Assistant integration."
+  - title: "haveltec/ncs_ilockit_pro"
+    url: "https://github.com/haveltec/ncs_ilockit_pro"
+    kind: "other"
+    description: "The maker's fork of the Nordic firmware kit for the Pro."
+  - title: "ILOCKIT user manual"
+    url: >-
+      https://cdn.shopify.com/s/files/1/0655/9498/2667/files/ILOCKIT__UserManual_Online_Download.pdf?v=1789630518
+    kind: "manual"
+    description: "Manual for the ILOCKIT Classic, Plus and GPS."
+  - title: "ILOCKIT Pro manual"
+    url: >-
+      https://cdn.shopify.com/s/files/1/0655/9498/2667/files/bedienungsanleitung_ILOCKIT-Pro_1-0_en.pdf?v=1717051816
+    kind: "manual"
+    description: "Manual for the ILOCKIT Pro."

@@ -1,0 +1,193 @@
+# Yamaha digital pianos (Smart Pianist) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - P-515 MIDI reference and owner's manual.
+#   - Smart Pianist for Android, static analysis.
+
+device:
+  name: "Yamaha digital pianos (Smart Pianist)"
+  manufacturer: "Yamaha"
+  manufacturer_status: "active"
+  aliases: ["Yamaha P-515", "Yamaha Clavinova CSP", "Yamaha Clavinova CLP", "Yamaha ARIUS YDP"]
+  testing: {status: "untested", notes: "Yamaha publishes the MIDI messages of the P-515. Nothing was\
+      \ tried."}
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "speaker"
+  type: "digital-piano"
+  companion_apps:
+    - {name: "Smart Pianist", package: "jp.co.yamaha.smartpianist", role: "primary", platform: "android"}
+  notes: >-
+    Digital pianos that take standard MIDI. It reaches them over USB, over Bluetooth on models that
+    have it, or over Wi-Fi with Yamaha's UD-WL01 adapter. The sound numbers here are from the P-515
+    and other models have other sounds. The app's own extra messages are not described.
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - url: "https://usa.yamaha.com/files/download/other_assets/8/1208458/p515_en_mr_a0.pdf"
+        title: "P-515 MIDI reference"
+        covers: "All MIDI messages and sound numbers of the P-515."
+  identification:
+    service_uuids: ["03b80e5a-ede8-4b33-a751-6ce34ec4c700"]
+    notes: >-
+      This is the standard Bluetooth MIDI service and many instruments have it. The Bluetooth names
+      of the pianos were not recorded, so a match only means some MIDI instrument. Ask the user.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["03b80e5a-ede8-4b33-a751-6ce34ec4c700"]}
+        verification: "hypothesis"
+        notes: "Finds every Bluetooth MIDI instrument, not only Yamaha pianos."
+      - type: "mdns"
+        mdns:
+          service_type: "_apple-midi._udp.local."
+          identity_mapping:
+            stable_keys:
+              - {source: "instance_name", key: "instance_name"}
+            display: {source: "instance_name"}
+        verification: "reported"
+        notes: "The app looks for this to find pianos on Wi-Fi. Computers with network MIDI announce\
+          \ it too."
+  setup:
+    confidence: "medium"
+    notes: >-
+      A USB cable always works. Whether Bluetooth is built in depends on the country and the model:
+      look for the Bluetooth logo on the panel. For Wi-Fi, plug in the UD-WL01, hold its WPS button
+      for 3 seconds, then press the one on the router within 2 minutes.
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "P-515 owner's manual."
+        description: "Bluetooth sound is a separate connection that is paired from the panel."
+        steps:
+          - {action: "Switch the piano on and check that Bluetooth is on in its menu.", actor: "user"}
+          - {action: "Connect and subscribe to the MIDI characteristic.", actor: "client"}
+    required: false
+    factory_reset: {applicable: "unknown", confidence: "low", effect: "Not recorded."}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Nothing to rejoin: there\
+        \ is no network setup."}
+    credentials: {wifi_passphrase_protection: "not_applicable", stored_on_device: [], issued_to_client: []}
+  pairing:
+    enter_pairing_mode: {required: "unknown"}
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    notes: "Not recorded for MIDI. The pairing steps in the manual are for Bluetooth sound."
+
+services:
+  - uuid: "03b80e5a-ede8-4b33-a751-6ce34ec4c700"
+    name: "Bluetooth MIDI"
+    characteristics:
+      - uuid: "7772e5db-3868-4112-a1a9-f2669d106bf3"
+        name: "MIDI messages"
+        properties: ["read", "write_without_response", "notify"]
+        role: "command"
+        notes: >-
+          Standard Bluetooth MIDI: each message has two time bytes in front. 80 80 works as a time
+          of zero. All commands use MIDI channel 1.
+        commands:
+          note_on:
+            description: "Press a key."
+            template: [0x80, 0x80, 0x90, "{note}", "{velocity}"]
+            parameters:
+              note: {type: "uint8", min: 21, max: 108, description: "60 is middle C."}
+              velocity: {type: "uint8", min: 1, max: 127, description: "How hard the key is hit."}
+            verification: "reported"
+          note_off:
+            description: "Let a key go."
+            template: [0x80, 0x80, 0x80, "{note}", 0x40]
+            parameters:
+              note: {type: "uint8", min: 21, max: 108, description: "The same number as in note on."}
+            verification: "reported"
+          all_notes_off: {description: "Stop all notes.", value: [0x80, 0x80, 0xB0, 0x7B, 0x00], verification: "reported"}
+          sustain_on: {description: "Press the sustain pedal.", value: [0x80, 0x80, 0xB0, 0x40, 0x7F],
+            verification: "reported"}
+          sustain_off: {description: "Let the sustain pedal go.", value: [0x80, 0x80, 0xB0, 0x40,
+              0x00], verification: "reported"}
+          set_volume:
+            description: "Set the volume of the whole instrument."
+            template: [0x80, 0x80, 0xF0, 0x7F, 0x7F, 0x04, 0x01, 0x00, "{volume}", 0x80, 0xF7]
+            parameters:
+              volume: {type: "uint8", min: 0, max: 127, description: "0 is silent."}
+            verification: "reported"
+          cfx_grand: {description: "P-515: choose the CFX Grand sound.", value: [0x80, 0x80, 0xB0,
+              0x00, 0x6C, 0x80, 0xB0, 0x20, 0x00, 0x80, 0xC0, 0x00], verification: "reported"}
+          stage_piano: {description: "P-515: choose the Stage E.Piano sound.", value: [0x80, 0x80,
+              0xB0, 0x00, 0x6C, 0x80, 0xB0, 0x20, 0x00, 0x80, 0xC0, 0x04], verification: "reported"}
+          jazz_organ: {description: "P-515: choose the Jazz Organ sound.", value: [0x80, 0x80, 0xB0,
+              0x00, 0x6C, 0x80, 0xB0, 0x20, 0x02, 0x80, 0xC0, 0x10], verification: "reported"}
+
+entities:
+  - platform: "number"
+    name: "Volume"
+    min: 0
+    max: 127
+    step: 1
+    command_characteristic: "7772e5db-3868-4112-a1a9-f2669d106bf3"
+    commands: {set_value: "set_volume"}
+    notes: "The piano does not report it back."
+  - platform: "button"
+    name: "All Notes Off"
+    command_characteristic: "7772e5db-3868-4112-a1a9-f2669d106bf3"
+    commands: {press: "all_notes_off"}
+
+local_access: {status: "native", internet_block_safe: true, summary: "MIDI runs straight to the piano."}
+
+protocol_details:
+  sounds:
+    verification: "reported"
+    model: "P-515"
+    how: >-
+      Controller 0 with 108, controller 32 with the second number, then a program change with the
+      third number minus 1.
+    list:
+      CFX Grand: [108, 0, 1]
+      Bösendorfer: [108, 6, 1]
+      Studio Grand: [108, 1, 3]
+      Bright Grand: [108, 0, 2]
+      Ballad Grand: [108, 1, 1]
+      Jazz Grand: [108, 6, 2]
+      HonkyTonk Pf: [108, 5, 4]
+      Stage E.Piano: [108, 0, 5]
+      DX E.Piano: [108, 0, 6]
+      Vintage EP: [108, 1, 5]
+      Jazz Organ: [108, 2, 17]
+      Rock Organ: [108, 0, 19]
+  system_messages:
+    verification: "reported"
+    master_volume: "f0 7f 7f 04 01 <low> <high> f7"
+    general_midi_on: "f0 7e 7f 09 01 f7"
+    xg_parameter: "f0 43 10 4c <address, 3 bytes> <data> f7"
+    xg_request: "f0 43 30 4c <address, 3 bytes> f7"
+  wifi: "Standard network MIDI (RTP-MIDI). The port comes from the announcement."
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "P-515 MIDI reference"
+      url: "https://usa.yamaha.com/files/download/other_assets/8/1208458/p515_en_mr_a0.pdf"
+      description: "Messages and sound numbers."
+    - {type: "android_app", artifact: "Smart Pianist", description: "Looks for network MIDI and uses\
+        \ Android's MIDI system."}
+  open_questions: ["The Bluetooth names of the pianos.", "Whether each piano takes MIDI over Bluetooth,\
+      \ or only sound.", "The app's own extra messages."]
+
+helpful_urls:
+  - title: "P-515 owner's manual"
+    url: "https://usa.yamaha.com/files/download/other_assets/6/1204086/p515_en_om_b0.pdf"
+    kind: "manual"
+    description: "Owner's manual of the P-515."
+  - title: "Smart device connection manual"
+    url: "https://usa.yamaha.com/files/download/other_assets/9/1179159/android_connect_En_D0_web.pdf"
+    kind: "manual"
+    description: "Cable and Wi-Fi connection of Yamaha instruments to Android."
+
+remaining_unknowns:
+  - "The Bluetooth names of the pianos."
+  - "Whether each piano takes MIDI over Bluetooth, or only sound."
+  - "The app's own extra messages."
+  - "Factory reset."

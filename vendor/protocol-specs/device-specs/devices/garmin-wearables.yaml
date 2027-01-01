@@ -1,0 +1,434 @@
+# Garmin watches and trackers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: our own static reading of Garmin Connect for Android 5.29 (facts only,
+# no code is copied). No watch was used and no recording was looked at.
+
+device:
+  name: "Garmin watch or fitness tracker"
+  manufacturer: "Garmin"
+  manufacturer_status: "active"
+  aliases: ["Garmin Forerunner", "Garmin fenix", "Garmin Venu", "Garmin Instinct", "Garmin vivoactive", "Garmin vivosmart", "Garmin vivofit", "Garmin vivoki"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Garmin publishes its file format (FIT) and its watch app kit, but not the Bluetooth protocol. Gadgetbridge has a working open client."
+  testing:
+    status: untested
+    notes: >
+      Everything comes from reading the vendor app. The service numbers,
+      message numbers, frames and stream setup are clear in its code. Most
+      message contents and one key step were not read, so this is not enough
+      to write a full client.
+  companion_apps:
+    - name: "Garmin Connect"
+      package: "com.garmin.android.apps.connectmobile"
+      role: "primary"
+      platform: "android"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "wearable"
+  type: "sport-watch"
+  integration: "identify_only"
+  notes: >
+    Garmin watches sync over BLE. Three generations of services exist. This
+    file says which is which, lists the messages, and describes the key
+    exchange. It cannot control a watch yet.
+
+    Bike radars use a different service. See garmin-varia.
+  safety_advisory:
+    severity: "caution"
+    summary: "Health values from these watches are estimates, not medical readings."
+    acknowledge_required: false
+  identification:
+    service_uuids:
+      - "6a4e2401-667b-11e3-949a-0800200c9a66"
+      - "9b012401-bc30-ce9a-e111-0f67e491abde"
+    notes: >
+      These two are the older sync services. Newer watches have 6a4e2800, but so
+      do Garmin's bike radars and lights, so it does not prove a watch. fe1f is
+      on most Garmin products. What the watches put in their adverts was not
+      recorded.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["6a4e2401-667b-11e3-949a-0800200c9a66", "9b012401-bc30-ce9a-e111-0f67e491abde"]
+        verification: "hypothesis"
+        notes: "The app looks for these after it connects. Whether a watch advertises them is not known."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Only the outline is known."
+    methods:
+      - type: "ble_direct"
+        name: "Pair with the watch in pairing mode"
+        role: "primary"
+        verified: false
+        basis: "Reading of the vendor app. The steps on the watch differ by model and were not collected."
+        description: "The watch either pairs with the phone or does Garmin's own key exchange."
+        ble:
+          pairing_required: true
+        steps:
+          - action: "Open the pair phone screen on the watch."
+            actor: "user"
+          - action: "Connect. Look for service 9b012401 or 6a4e2401 first, then 6a4e2800."
+            actor: "client"
+          - action: "Pair, and type the code from the watch if it shows one."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known. No source says what a reset clears."
+      description: "Differs by model. Not collected."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Not checked. No source says that a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["pairing keys", "account ID"]
+      issued_to_client: ["long-term key"]
+      notes: "Some watches also get Wi-Fi details from the phone. That was not looked at."
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: true
+      notes: "From the watch's menu. The exact menu differs by model."
+    notes: "The app allows Garmin's own key exchange when the phone is not paired with the watch, and always on VIVO phones."
+  variants:
+    - model: "Current watches (Multi-Link)"
+      identification: {service_uuids: ["6a4e2800-667b-11e3-949a-0800200c9a66"]}
+      notes: "Several streams share one pair of characteristics."
+    - model: "Older watches (v1)"
+      identification: {service_uuids: ["6a4e2401-667b-11e3-949a-0800200c9a66"]}
+      notes: "One stream."
+    - model: "Oldest watches (v0)"
+      identification: {service_uuids: ["9b012401-bc30-ce9a-e111-0f67e491abde"]}
+      notes: "One stream."
+    - model: "vivoki"
+      identification: {service_uuids: ["00001001-7791-11e2-9452-f23c91aec05e"]}
+      notes: "A tracker for companies. It carries ANT messages over BLE."
+
+services:
+  - uuid: "6a4e2800-667b-11e3-949a-0800200c9a66"
+    name: "Multi-Link"
+    variants: ["Current watches (Multi-Link)"]
+    characteristics:
+      - uuid: "6a4e2803-667b-11e3-949a-0800200c9a66"
+        name: "Information page"
+        properties: ["read"]
+        notes: "Product number, firmware version, address and a list of streams. The layout is not known."
+      - uuid: "6a4e2810-667b-11e3-949a-0800200c9a66"
+        name: "From watch 0"
+        properties: ["notify"]
+        role: "stream"
+        notes: "The app picks one of these ten at random."
+      - uuid: "6a4e2811-667b-11e3-949a-0800200c9a66"
+        name: "From watch 1"
+        properties: ["notify"]
+        role: "stream"
+      - uuid: "6a4e2812-667b-11e3-949a-0800200c9a66"
+        name: "From watch 2"
+        properties: ["notify"]
+        role: "stream"
+      - uuid: "6a4e2813-667b-11e3-949a-0800200c9a66"
+        name: "From watch 3"
+        properties: ["notify"]
+        role: "stream"
+      - uuid: "6a4e2814-667b-11e3-949a-0800200c9a66"
+        name: "From watch 4"
+        properties: ["notify"]
+        role: "stream"
+      - uuid: "6a4e2815-667b-11e3-949a-0800200c9a66"
+        name: "From watch 5"
+        properties: ["notify"]
+        role: "stream"
+      - uuid: "6a4e2816-667b-11e3-949a-0800200c9a66"
+        name: "From watch 6"
+        properties: ["notify"]
+        role: "stream"
+      - uuid: "6a4e2817-667b-11e3-949a-0800200c9a66"
+        name: "From watch 7"
+        properties: ["notify"]
+        role: "stream"
+      - uuid: "6a4e2818-667b-11e3-949a-0800200c9a66"
+        name: "From watch 8"
+        properties: ["notify"]
+        role: "stream"
+      - uuid: "6a4e2819-667b-11e3-949a-0800200c9a66"
+        name: "From watch 9"
+        properties: ["notify"]
+        role: "stream"
+      - uuid: "6a4e2820-667b-11e3-949a-0800200c9a66"
+        name: "To watch 0"
+        properties: ["write_without_response"]
+        role: "bulk"
+        notes: "Use the one with the same last digit as the one you listen to. The write type was not recorded."
+      - uuid: "6a4e2821-667b-11e3-949a-0800200c9a66"
+        name: "To watch 1"
+        properties: ["write_without_response"]
+        role: "bulk"
+      - uuid: "6a4e2822-667b-11e3-949a-0800200c9a66"
+        name: "To watch 2"
+        properties: ["write_without_response"]
+        role: "bulk"
+      - uuid: "6a4e2823-667b-11e3-949a-0800200c9a66"
+        name: "To watch 3"
+        properties: ["write_without_response"]
+        role: "bulk"
+      - uuid: "6a4e2824-667b-11e3-949a-0800200c9a66"
+        name: "To watch 4"
+        properties: ["write_without_response"]
+        role: "bulk"
+      - uuid: "6a4e2825-667b-11e3-949a-0800200c9a66"
+        name: "To watch 5"
+        properties: ["write_without_response"]
+        role: "bulk"
+      - uuid: "6a4e2826-667b-11e3-949a-0800200c9a66"
+        name: "To watch 6"
+        properties: ["write_without_response"]
+        role: "bulk"
+      - uuid: "6a4e2827-667b-11e3-949a-0800200c9a66"
+        name: "To watch 7"
+        properties: ["write_without_response"]
+        role: "bulk"
+      - uuid: "6a4e2828-667b-11e3-949a-0800200c9a66"
+        name: "To watch 8"
+        properties: ["write_without_response"]
+        role: "bulk"
+      - uuid: "6a4e2829-667b-11e3-949a-0800200c9a66"
+        name: "To watch 9"
+        properties: ["write_without_response"]
+        role: "bulk"
+  - uuid: "6a4e2401-667b-11e3-949a-0800200c9a66"
+    name: "Sync v1"
+    variants: ["Older watches (v1)"]
+    characteristics:
+      - uuid: "6a4ecd28-667b-11e3-949a-0800200c9a66"
+        name: "From watch"
+        properties: ["notify"]
+        role: "stream"
+      - uuid: "6a4e4c80-667b-11e3-949a-0800200c9a66"
+        name: "To watch"
+        properties: ["write_without_response"]
+        role: "bulk"
+        notes: "The write type was not recorded."
+  - uuid: "9b012401-bc30-ce9a-e111-0f67e491abde"
+    name: "Sync v0"
+    variants: ["Oldest watches (v0)"]
+    characteristics:
+      - uuid: "4acbcd28-7425-868e-f447-915c8f00d0cb"
+        name: "From watch"
+        properties: ["notify"]
+        role: "stream"
+      - uuid: "df334c80-e6a7-d082-274d-78fc66f85e16"
+        name: "To watch"
+        properties: ["write_without_response"]
+        role: "bulk"
+        notes: "The write type was not recorded."
+  - uuid: "6a4e2500-667b-11e3-949a-0800200c9a66"
+    name: "Live data"
+    characteristics:
+      - uuid: "6a4e2501-667b-11e3-949a-0800200c9a66"
+        name: "Heart rate"
+        properties: ["notify"]
+        role: "notify"
+        notes: "The layout is not known."
+      - uuid: "6a4e2502-667b-11e3-949a-0800200c9a66"
+        name: "Steps"
+        properties: ["notify"]
+        role: "notify"
+        notes: "The layout is not known."
+      - uuid: "6a4e2503-667b-11e3-949a-0800200c9a66"
+        name: "Calories"
+        properties: ["notify"]
+        role: "notify"
+        notes: "The layout is not known."
+      - uuid: "6a4e2504-667b-11e3-949a-0800200c9a66"
+        name: "Floors climbed"
+        properties: ["notify"]
+        role: "notify"
+        notes: "The layout is not known."
+      - uuid: "6a4e2505-667b-11e3-949a-0800200c9a66"
+        name: "Intensity minutes"
+        properties: ["notify"]
+        role: "notify"
+        notes: "The layout is not known."
+      - uuid: "6a4e2507-667b-11e3-949a-0800200c9a66"
+        name: "Heart rate variability"
+        properties: ["notify"]
+        role: "notify"
+        notes: "The layout is not known."
+      - uuid: "6a4e2508-667b-11e3-949a-0800200c9a66"
+        name: "Stress"
+        properties: ["notify"]
+        role: "notify"
+        notes: "The layout is not known."
+      - uuid: "6a4e2509-667b-11e3-949a-0800200c9a66"
+        name: "Accelerometer"
+        properties: ["notify"]
+        role: "notify"
+        notes: "The layout is not known."
+      - uuid: "6a4e250c-667b-11e3-949a-0800200c9a66"
+        name: "SpO2"
+        properties: ["notify"]
+        role: "notify"
+        notes: "The layout is not known."
+      - uuid: "6a4e250d-667b-11e3-949a-0800200c9a66"
+        name: "Body Battery"
+        properties: ["notify"]
+        role: "notify"
+        notes: "The layout is not known."
+  - uuid: "00001001-7791-11e2-9452-f23c91aec05e"
+    name: "ANT bridge"
+    variants: ["vivoki"]
+    characteristics:
+      - uuid: "00002101-7791-11e2-9452-f23c91aec05e"
+        name: "From tracker 2101"
+        properties: ["notify"]
+        role: "stream"
+      - uuid: "00002103-7791-11e2-9452-f23c91aec05e"
+        name: "From tracker 2103"
+        properties: ["notify"]
+        role: "stream"
+      - uuid: "00002105-7791-11e2-9452-f23c91aec05e"
+        name: "From tracker 2105"
+        properties: ["notify"]
+        role: "stream"
+      - uuid: "0000210a-7791-11e2-9452-f23c91aec05e"
+        name: "From tracker 210a"
+        properties: ["notify"]
+        role: "stream"
+      - uuid: "00002108-7791-11e2-9452-f23c91aec05e"
+        name: "To tracker"
+        properties: ["write_without_response"]
+        role: "bulk"
+        notes: "A header byte, a counter and up to 31 bytes. Header: length in the low 5 bits, 20 end of message, 40 first, 80 last in the queue."
+
+protocol_details:
+  order_of_search: "The app tries 9b012401 and 6a4e2401 first, then 6a4e2800."
+  other_services:
+    verification: "reported"
+    "16aa8022-3769-4c74-a755-877dde3a2930": "Connect IQ apps, oldest watches. Characteristics as in sync v0."
+    "6a4e8022-667b-11e3-949a-0800200c9a66": "Connect IQ apps. Characteristics as in sync v1."
+    "6a4e2403-667b-11e3-949a-0800200c9a66": "Sync for the golf app."
+    "6a4e4350-667b-11e3-949a-0800200c9a66": "Sync for the marine app."
+    "6a4e564b-667b-11e3-949a-0800200c9a66": "Sync for the vivofit jr. app."
+  streams:
+    verification: "reported"
+    notes: "Numbers of the streams inside Multi-Link. The app opens each one and gets a one-byte handle for it."
+    numbers: {1: "sync messages", 2: "NFC", 4: "registration", 6: "live data (6 to 21, and 26)", 15: "echo", 22: "keep alive, every 25 seconds"}
+  multi_link_commands:
+    verification: "reported"
+    notes: >
+      Sent on the chosen "To watch" characteristic. Answers come on the matching
+      "From watch" one. Byte 0 is handle 0, which is for commands. Byte 1 is the
+      command. Then comes the client ID, 8 bytes, which the app picks and the
+      watch repeats. Numbers are little-endian. Ignore answers with another
+      client ID.
+    register: "00 00 {client ID} {stream uint16} {flags}. Flags: 0 normal, 2 ask for the reliable mode."
+    register_answer: "00 01 {client ID} {stream uint16} {status}. Status 0 is followed by the handle and two optional bytes (bit 0 of the first: reliable mode). Status 1 is a wrong stream, 2 wait for the user, 3 in use on another characteristic (its 16-bit number follows), 4 refused."
+    close: "00 02 {client ID} {stream uint16} {handle}. Answer 00 03, with the same fields and a status."
+    bad_handle: "00 04, from the watch. The handle is at byte 14."
+    close_all: "00 05 {client ID} 00 00. Answer 00 06. The app sends this first, then opens stream 4."
+    data: "Every other packet is the handle, then a piece of the stream. This holds for normal mode. The reliable mode has its own header, which was not read."
+  framing:
+    verification: "reported"
+    layout: "uint16 total length, uint16 message number, data, uint16 CRC. All little-endian. The length counts itself and the CRC."
+    crc: "The CRC from the FIT file format (CRC-16/ARC: polynomial a001 reflected, start 0). It covers everything before it."
+    short_number: "If the top bit of the second number byte is set, the number is 5000 plus the first byte, and the low 7 bits of the second are a sequence number."
+    cobs: "The frame is then packed with COBS, with a zero byte before and after it."
+    encryption: "In an encrypted session the whole frame, CRC included, is encrypted before COBS."
+  messages:
+    verification: "reported"
+    5000: "answer"
+    5002: "download a file"
+    5003: "upload a file"
+    5004: "file data"
+    5005: "create a file"
+    5006: "delete a file"
+    5007: "choose files to list"
+    5008: "set file flags"
+    5009: "file ready"
+    5011: "FIT definition"
+    5012: "FIT data"
+    5014: "weather wanted"
+    5015: "weather alert"
+    5016: "LiveTrack wanted"
+    5019: "satellite data wanted"
+    5020: "satellite data"
+    5022: "cancel a transfer"
+    5023: "battery"
+    5024: "device information"
+    5026: "set device settings"
+    5027: "queued download"
+    5030: "system event"
+    5031: "supported file types"
+    5033: "alert source"
+    5034: "alert control"
+    5035: "alert data"
+    5036: "alert subscription"
+    5037: "sync wanted"
+    5039: "find my phone"
+    5040: "stop find my phone"
+    5041: "music control"
+    5042: "what music control can do"
+    5043: "protobuf request"
+    5044: "protobuf answer"
+    5045: "cancel protobuf"
+    5049: "music update"
+    5050: "configuration"
+    5052: "current time"
+    5054: "compressed file data"
+    5101: "start of the key exchange (5101 to 5112)"
+  key_exchange:
+    verification: "reported"
+    notes: >
+      This copies the older Bluetooth pairing method inside the sync messages,
+      with XXTEA in place of AES. Offsets count from the start of the message
+      data. The step that makes the short-term key could not be read, so the
+      exchange cannot be completed from this file.
+    cipher: "XXTEA with 16-byte keys. Words are little-endian."
+    steps:
+      - "5101, from the watch: uint32 at byte 1 lists the ciphers it has. The phone answers 0, whether it has a stored key, and uint32 1 for XXTEA."
+      - "5102, from the phone: the stored key's 2-byte and 8-byte IDs, if it has one."
+      - "5103, from the watch: uint16 at byte 1 is the time limit in seconds (0 means 30). Byte 5: 0 code shown on the watch, 1 no code (16 zero bytes), 2 code sent another way."
+      - "5104 and 5105: each side sends a 16-byte check value, then the random number behind it."
+      - "The check value is E(E(random) XOR address XOR random). E is XXTEA with the code. The address is low byte first, filled with zeros to 16 bytes."
+      - "5106: result."
+      - "5107, from the watch: one byte of unknown use, then 32 encrypted bytes: key (16), 2-byte ID, 8-byte ID, padding."
+      - "5108: each side gives 8 random bytes. The session key is XXTEA of the two together, watch first, with the long-term key."
+      - "5109: proves the session key."
+      - "5111: starts the encrypted session."
+    encrypted_message: "uint16 total length, then XXTEA of: uint32 counter, uint32 session number, the message, and 1 to 4 zero bytes to reach a multiple of 4."
+  firmware: "Sent as an ordinary file (firmware.gcd). The watch installs it by itself. It is not Nordic DFU."
+
+evidence:
+  open_questions: "How is the short-term key made, and what does the reliable Multi-Link mode look like on the wire?"
+  artifacts:
+    - type: "android_app"
+      artifact: "com.garmin.android.apps.connectmobile 5.29"
+      description: "Services, message numbers and the key exchange."
+
+remaining_unknowns:
+  - "What the watches advertise."
+  - "The information page layout, and the header of the reliable Multi-Link mode."
+  - "How the short-term key is made."
+  - "The layout of every live value."
+
+helpful_urls:
+  - title: "Gadgetbridge: Garmin"
+    url: "https://gadgetbridge.org/gadgets/wearables/garmin/"
+    kind: "other"
+    description: "An open client for many of these watches. It was not used as a source here, and it may fill the gaps."
+  - title: "FIT file format"
+    url: "https://developer.garmin.com/fit/overview/"
+    kind: "other"
+    description: "Garmin's own description of the activity files."

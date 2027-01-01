@@ -1,0 +1,332 @@
+# Uplift / Jiecang BLE standing desk — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - librick/uplift-ble, an unofficial Python library whose commands were
+#     reverse-engineered from the Uplift Android app. It notes the control box
+#     appears to be Jiecang white-label hardware.
+#   - No hardware and no packet capture were available to this project.
+
+device:
+  name: "Uplift / Jiecang BLE standing desk"
+  manufacturer: "Jiecang (white-label control box; retailed as Uplift Desk)"
+  manufacturer_status: "active"
+  aliases:
+    - "Uplift V2 / V2-Commercial desk"
+    - "Uplift Bluetooth adapter"
+    - "Jiecang standing desk"
+  testing:
+    status: untested
+    notes: >
+      Not run against a desk by this project, and no capture was found. The
+      characteristics, frame format and command opcodes are transcribed from an
+      open-source Python library (librick/uplift-ble) that reverse-engineered
+      the Uplift Android app. The control box is Jiecang white-label hardware,
+      so the same protocol likely reaches other Jiecang-based desks (the Desky
+      standing desk shares the 0xfe60-0xfe63 characteristics); treat the
+      identity as "a Jiecang-family desk" rather than specifically Uplift.
+  companion_apps:
+    - name: "Uplift Desk"
+      role: "primary"
+      platform: "android"
+      notes: "The library's commands were recovered from this app."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "motor"
+  notes: >
+    A motor-driven sit/stand desk. A BLE adapter on the control box accepts
+    movement and preset commands and reports height. No authentication is
+    required for movement, which is the safety concern below: any in-range
+    client can move any desk, and the protocol carries no device-selection or
+    confirmation of its own.
+
+    Frames are byte-oriented and share one layout in both directions, separated
+    only by the two sync bytes (0xF1 0xF1 for commands, 0xF2 0xF2 for
+    notifications).
+  safety_advisory:
+    severity: "warning"
+    summary: "Movement commands are unauthenticated and drive a heavy motorised desk."
+    detail: >
+      The control box accepts movement with no pairing or confirmation, so a
+      client must require an explicit, deliberate user action and, ideally, a
+      proximity check before sending one. Setting the maximum-height limit or
+      the calibration offset moves a limit the user cannot see and can let the
+      desk travel into an obstruction; treat those as advanced.
+    acknowledge_required: false
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No vendor protocol is published. librick/uplift-ble is the public source."
+
+  identification:
+    service_uuids:
+      - "0000fe60-0000-1000-8000-00805f9b34fb"
+      - "0000fe61-0000-1000-8000-00805f9b34fb"
+    notes: >
+      These 16-bit-based UUIDs are in a shared SIG range and are carried by
+      other Jiecang-based desks (Desky uses 0xfe60-0xfe63), so a match is
+      low-confidence and identifies the control-box family rather than the
+      Uplift brand. No advertised name prefix was recorded; confirm the product
+      from the owner. A scanner should treat this as a weak signal and show it
+      as such.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids:
+            - "0000fe60-0000-1000-8000-00805f9b34fb"
+            - "0000fe61-0000-1000-8000-00805f9b34fb"
+        verification: "hypothesis"
+        notes: >
+          The library connects to the 0xfe61 command / 0xfe62 notify pair. The
+          advertised name and service-data were not recorded, so this axis is
+          shared with other Jiecang desks; confirm after connecting.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "low"
+    notes: "No account, pairing or credential on the wire for movement, per the library."
+    methods:
+      - type: "ble_direct"
+        name: "Connect and control"
+        role: "primary"
+        verified: false
+        basis: "librick/uplift-ble."
+        description: "Connect, subscribe to the notify characteristic, and write framed commands to the command characteristic."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Connect and subscribe to 0000fe62-0000-1000-8000-00805f9b34fb for height and limit notifications."
+            actor: "client"
+          - action: "Write a framed command to 0000fe61-0000-1000-8000-00805f9b34fb."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No factory reset is documented. The calibration offset and max-height limit can be rewritten (advanced commands), but a full reset procedure is unknown."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "none"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: false
+    notes: >
+      The library requires no pairing or bonding for movement commands, and
+      warns that an unauthenticated command can move any in-range desk. Whether
+      the control box bonds at all was not established.
+
+services:
+  - uuid: "0000fe60-0000-1000-8000-00805f9b34fb"
+    name: "Desk control service"
+    characteristics:
+      - uuid: "0000fe61-0000-1000-8000-00805f9b34fb"
+        name: "Command (phone to desk)"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        notes: >
+          Frame = 0xF1 0xF1 | opcode | payload length | payload | checksum |
+          0x7E, where checksum = (opcode + length + sum(payload)) mod 256. The
+          fixed-byte commands below are precomputed with an empty payload.
+        commands:
+          move_up:
+            description: "Drive the desk up. Likely continuous while repeated; stops when commands stop."
+            encoding: "bytes"
+            value: [0xF1, 0xF1, 0x01, 0x00, 0x01, 0x7E]
+            verification: "reported"
+          move_down:
+            description: "Drive the desk down."
+            encoding: "bytes"
+            value: [0xF1, 0xF1, 0x02, 0x00, 0x02, 0x7E]
+            verification: "reported"
+          save_preset_1:
+            description: "Store the current height as preset 1."
+            encoding: "bytes"
+            value: [0xF1, 0xF1, 0x03, 0x00, 0x03, 0x7E]
+            verification: "reported"
+          save_preset_2:
+            description: "Store the current height as preset 2."
+            encoding: "bytes"
+            value: [0xF1, 0xF1, 0x04, 0x00, 0x04, 0x7E]
+            verification: "reported"
+          goto_preset_1:
+            description: "Move to stored preset 1."
+            encoding: "bytes"
+            value: [0xF1, 0xF1, 0x05, 0x00, 0x05, 0x7E]
+            verification: "reported"
+          goto_preset_2:
+            description: "Move to stored preset 2."
+            encoding: "bytes"
+            value: [0xF1, 0xF1, 0x06, 0x00, 0x06, 0x7E]
+            verification: "reported"
+          request_height_limits:
+            description: "Ask the desk to report its configured height limits on the notify characteristic."
+            encoding: "bytes"
+            value: [0xF1, 0xF1, 0x07, 0x00, 0x07, 0x7E]
+            verification: "reported"
+          set_max_height_limit:
+            description: "Set the maximum-height limit. Payload layout (height units) not established."
+            encoding: "bytes"
+            template: [0xF1, 0xF1, 0x11, "{length}", "{payload}", "{checksum}", 0x7E]
+            parameters:
+              length: {type: "uint8", min: 0, max: 255, notes: "payload length in bytes"}
+              payload: {type: "bytes", min_length: 0, max_length: 16, notes: "Height-limit bytes; unit and width unknown."}
+              checksum: {type: "uint8", auto: "checksum", checksum_start: 2, notes: "(opcode + length + sum(payload)) mod 256"}
+            advanced: true
+            advanced_reason: >
+              Moves a travel limit the user cannot see, which can let the desk
+              drive into a shelf or wall. Note the current limits (via
+              request_height_limits) before changing them.
+            verification: "hypothesis"
+          set_calibration_offset:
+            description: "Set the height calibration offset. Payload layout not established."
+            encoding: "bytes"
+            template: [0xF1, 0xF1, 0x10, "{length}", "{payload}", "{checksum}", 0x7E]
+            parameters:
+              length: {type: "uint8", min: 0, max: 255}
+              payload: {type: "bytes", min_length: 0, max_length: 16, notes: "Offset bytes; unit and width unknown."}
+              checksum: {type: "uint8", auto: "checksum", checksum_start: 2}
+            advanced: true
+            advanced_reason: >
+              Changes the zero point the desk reports and moves to, so every
+              later height and preset shifts. Record the current value first.
+            verification: "hypothesis"
+          set_constant_touch_mode:
+            description: "Switch between hold-to-move and one-touch movement. Payload meaning not established."
+            encoding: "bytes"
+            template: [0xF1, 0xF1, 0x19, "{length}", "{payload}", "{checksum}", 0x7E]
+            parameters:
+              length: {type: "uint8", min: 0, max: 255}
+              payload: {type: "bytes", min_length: 0, max_length: 4}
+              checksum: {type: "uint8", auto: "checksum", checksum_start: 2}
+            advanced: true
+            advanced_reason: >
+              Changes whether the desk keeps moving after a button is released,
+              which alters how every movement command behaves.
+            verification: "hypothesis"
+      - uuid: "0000fe62-0000-1000-8000-00805f9b34fb"
+        name: "Notify (desk to phone)"
+        properties: ["notify"]
+        role: "notify"
+        notes: >
+          Frame = 0xF2 0xF2 | opcode | length | payload | checksum | 0x7E, same
+          checksum rule. Carries current height and the height-limit reply. The
+          height field's byte offset, width and unit were not recovered from the
+          library and need a capture, so no reading is bound below.
+
+entities:
+  - platform: "button"
+    name: "Move up"
+    key: "up"
+    command_characteristic: "0000fe61-0000-1000-8000-00805f9b34fb"
+    commands: {press: "move_up"}
+  - platform: "button"
+    name: "Move down"
+    key: "down"
+    command_characteristic: "0000fe61-0000-1000-8000-00805f9b34fb"
+    commands: {press: "move_down"}
+  - platform: "button"
+    name: "Go to preset 1"
+    command_characteristic: "0000fe61-0000-1000-8000-00805f9b34fb"
+    commands: {press: "goto_preset_1"}
+  - platform: "button"
+    name: "Go to preset 2"
+    command_characteristic: "0000fe61-0000-1000-8000-00805f9b34fb"
+    commands: {press: "goto_preset_2"}
+  - platform: "button"
+    name: "Save preset 1"
+    command_characteristic: "0000fe61-0000-1000-8000-00805f9b34fb"
+    commands: {press: "save_preset_1"}
+  - platform: "button"
+    name: "Save preset 2"
+    command_characteristic: "0000fe61-0000-1000-8000-00805f9b34fb"
+    commands: {press: "save_preset_2"}
+
+protocol_details:
+  desky_app:
+    verification: "reported"
+    source: "Static analysis of the Desky Android app, a desk of the same family."
+    warning: "Commands that move the desk, change a limit or lock it need a person watching. They are listed here as numbers, not as controls."
+    frames: "Requests f1 f1 to 7e and replies f2 f2 to 7e, as above. The checksum is the sum from the command byte on."
+    other_services:
+      - {service: "0000ff12-0000-1000-8000-00805f9b34fb", write: "ff01", notify: "ff02", name: "ff06"}
+      - {service: "88121427-11e2-52a2-4615-ff00dec16800", characteristic: "88121427-11e2-52a2-4615-ff00dec16801"}
+    login:
+      service: "9e5d1e47-5c13-43a0-8635-82adffc0386f"
+      characteristic: "9e5d1e47-5c13-43a0-8635-82adffc1386f"
+      write: "01 16 02 38 38 38 38. The last four bytes are the digits 8888 in ASCII, probably a default code."
+    command_numbers:
+      "01": "up"
+      "02": "down"
+      "2b": "stop"
+      "05, 06, 27, 28": "go to preset 1 to 4"
+      "03, 04, 25, 26": "save preset 1 to 4"
+      "1b": "go to a height, uint16 big-endian"
+      "21, 22": "set the upper and lower limit"
+      "23": "clear a limit"
+      "20": "limit state"
+      "0c": "read the limits"
+      "07": "status"
+      "1d": "anti-collision sensitivity, 1 to 3"
+      "19": "touch mode"
+      "b2": "lock"
+      "b3, a3, a4": "vibration"
+      "b4, b5, b6": "light colour, lighting and brightness"
+      "b1": "reminder"
+      "fe": "handshake"
+    height_reply: "f2 f2 01 03, then uint16 big-endian"
+  framing:
+    verification: "reported"
+    layout: >
+      sync0 | sync1 | opcode | payload length | payload (length bytes) |
+      checksum | terminator 0x7E. Command sync bytes are 0xF1 0xF1; notification
+      sync bytes are 0xF2 0xF2.
+    checksum: "(opcode + payload_length + sum(payload)) mod 256."
+  known_opcodes:
+    "0x01": "move up"
+    "0x02": "move down"
+    "0x03": "save preset 1"
+    "0x04": "save preset 2"
+    "0x05": "go to preset 1"
+    "0x06": "go to preset 2"
+    "0x07": "request height limits"
+    "0x10": "set calibration offset (advanced)"
+    "0x11": "set max height limit (advanced)"
+    "0x19": "set constant-touch mode (advanced)"
+
+remaining_unknowns:
+  - "The advertised name / manufacturer data, so the match is currently a shared Jiecang-family signal."
+  - "The height reading's offset, width and unit in the 0xF2 notification."
+  - "The payload format of the calibration, max-limit and constant-touch commands."
+  - "Whether movement opcodes are one-shot or must be repeated to keep moving."
+
+evidence:
+  artifacts:
+    - type: "source_code"
+      artifact: "librick/uplift-ble"
+      url: "https://github.com/librick/uplift-ble"
+      description: "Unofficial Python library; characteristics, frame format, checksum and opcodes."
+  open_questions:
+    - "A capture decoding the 0xF2 height notification and the limit/calibration payloads."
+
+helpful_urls:
+  - title: "librick/uplift-ble"
+    url: "https://github.com/librick/uplift-ble"
+    kind: "implementation"
+    description: "Unofficial Python library for controlling Uplift/Jiecang desks over BLE."

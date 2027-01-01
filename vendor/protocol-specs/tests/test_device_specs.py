@@ -1139,6 +1139,177 @@ def test_entity_roles_come_from_the_documented_vocabulary(specs):
 # A camera spec is NOT in this state and is exempted below: its surface is the
 # `camera:` block, which a viewer consumes directly.
 ENTITYLESS_CONTROL_SURFACES = {
+    "fibaro-home-center": (
+        "Devices belong to each home and are addressed by an id, so no fixed "
+        "path can be bound."
+    ),
+    "raymarine-wifish": (
+        "Readings arrive as pushed UDP multicast messages told apart by an id; "
+        "no request returns them, so no entity can name a state command."
+    ),
+    "risco-panel": (
+        "Every message needs a CRC, and mostly a cipher keyed by the panel ID, "
+        "plus a login, so no fixed command can be bound."
+    ),
+    "samsung-galaxy-buds": (
+        "Status arrives as pushed RFCOMM frames that no request in the spec "
+        "returns, and the mode names are still a guess."
+    ),
+    "sofabaton-x-hub": (
+        "The hub connects back to a TCP server in the client and every key "
+        "press names a device and key of that household, so no fixed command "
+        "can be bound."
+    ),
+    "bestway-layz-spa": (
+        "The state bytes are not decoded, so nothing can be read or switched."
+    ),
+    "bond-bridge": (
+        "Devices behind the hub are only known at run time."
+    ),
+    "bose-bmap-headphones": (
+        "RFCOMM replies need a response mapping that depends on the model."
+    ),
+    "control4-director": (
+        "Items are only known at run time."
+    ),
+    "dlink-mydlink-home": (
+        "Every request needs a signature computed from the PIN and a fresh "
+        "challenge, which the spec format cannot express for a generic client."
+    ),
+    "dometic-cfx3-cooler": (
+        "Values arrive as numbered topics in pushed JSON messages, and "
+        "temperatures need two byte values, which the entity format cannot "
+        "bind."
+    ),
+    "ecovacs-deebot-setup": (
+        "Only setup is local. Control is in the cloud."
+    ),
+    "edimax-ic-3115w-camera": (
+        "No command or stream address is known."
+    ),
+    "gardena-smart-gateway": (
+        "One gateway serves many devices, and each request needs the id of one "
+        "of them. The entity format has no way to list them."
+    ),
+    "glinet-routers": (
+        "Every call needs the session number from the login, which an entity "
+        "cannot supply."
+    ),
+    "harvia-xenio-wifi": (
+        "Only setup messages are local."
+    ),
+    "hollyland-wireless-video": (
+        "The only command is the search. The picture is in the camera block."
+    ),
+    "hp-sprocket": (
+        "A printer. The commands read its state once. A print needs a picture."
+    ),
+    "hpe-instant-on": (
+        "The only call reads a health page as plain text."
+    ),
+    "huawei-hilink-router": (
+        "Calls need a session and a token from the login."
+    ),
+    "hubble-motorola-monitor": (
+        "The values come as plain text for each command. The picture is in the "
+        "camera block."
+    ),
+    "hubitat-hub": (
+        "Devices on the hub differ for each owner. The hub lists them."
+    ),
+    "humane-ai-pin": (
+        "Private lists and settings. Nothing that suits a simple control."
+    ),
+    "innovv-dashcam": (
+        "File list and video. The picture is in the camera block."
+    ),
+    "ismartgate": (
+        "Every call is encrypted with a key made from the owner's name and "
+        "password, and the answer is encrypted XML."
+    ),
+    "leviton-decora-smart-wifi": (
+        "HomeKit needs its own pairing and encryption, so a generic client "
+        "cannot show entities. Use a HomeKit controller."
+    ),
+    "loqed-smart-lock": (
+        "Every call carries a hash or an encrypted block made from the owner's "
+        "key, which no entity can carry yet."
+    ),
+    "miele-home": (
+        "Each request needs a computed signature and encryption, which the "
+        "command block cannot express."
+    ),
+    "pentair-erie-softener": (
+        "Only setup calls are local. They return no state to show."
+    ),
+    "polaroid-hi-print-gen2": (
+        "A print needs a picture and a dialogue, not a single command."
+    ),
+    "qolsys-iq-panel": (
+        "Arming needs a user code and a token for each message."
+    ),
+    "solarman-logger": (
+        "Readings are Modbus registers whose meaning depends on the inverter."
+    ),
+    "tablo-dvr": (
+        "Answers are lists of paths whose fields are not confirmed, so nothing "
+        "can be bound yet."
+    ),
+    "tedee-bridge": (
+        "The locks behind the bridge are only known at run time, and every "
+        "command needs a lock id."
+    ),
+    "wifi-uav-drones": (
+        "Flying needs a steady stream of packets with a counter and checksum. "
+        "Single buttons would be unsafe."
+    ),
+    "xiongmai-dvrip-cameras": (
+        "Every command needs a session number and a binary header, which the "
+        "app cannot build yet."
+    ),
+    "yolink-local-hub": (
+        "Each device has its own number and token, so a client has to read the "
+        "list first."
+    ),
+    "yoto-players": (
+        "Only the set-up is local."
+    ),
+    "zooz-zbox-hub": (
+        "Devices differ per home, so a client has to read the list first."
+    ),
+    "avm-fritzbox": (
+        "The devices belong to the box and differ in every home. Each command "
+        "needs an identifier (AIN or UID) read from the box first."
+    ),
+    "eq3-max-cube": (
+        "State and set points live in packed records inside base64 text, which "
+        "no entity mapping can address."
+    ),
+    "pppp-p2p-camera": (
+        "The session is its own protocol and needs a client; no single command "
+        "can be sent alone."
+    ),
+    "salus-it600": (
+        "Each write needs a device object copied from read_all, and values are "
+        "found by device, not by a fixed path."
+    ),
+    "skybell-chime": (
+        "Each request needs the current time, which an entity can't fill in."
+    ),
+    "skybell-doorbell": (
+        "The only local requests work during set-up."
+    ),
+    "wd-mycloud": (
+        "Replies on OS 5 are XML behind a cookie login, and the keys of the OS "
+        "3 JSON replies are not recorded."
+    ),
+    "davis-weatherlink-live": "Every reading sits in data.conditions, whose records "
+                              "differ in number and order by station, so no fixed "
+                              "path names a sensor.",
+    "ecowitt-gateways": "Live readings are arrays keyed by a sensor code, and plugs "
+                        "and valves need an id and model picked from a list.",
+    "kestrel-4500bt": "The order of the fields in the meter's answer is not known, "
+                      "so no reading can be bound.",
     "airzone-local-api": "Every command names a system and a zone that the owner "
                          "picks from the read_zones answer, and an entity has "
                          "no way to stand for one zone out of many.",
@@ -3844,6 +4015,8 @@ PLACEHOLDER_LAN_ADDRESSES = frozenset(
 # such a field needs no entry here at all — several below carry a stem only so
 # the device's cross-stem docs are covered too.
 PRODUCT_FIXED_LAN_ADDRESSES = {
+    # A BlackVue dashcam's own access point, the same on every camera.
+    "10.99.77.1": frozenset({"blackvue-dashcam"}),
     # Google Clips' own access point, as the camera reports it (firmware 1.8).
     "192.168.49.10": frozenset({"google-clips"}),
     # The Samsung SmartCam's set-up network and the SanDisk stick's own network.
@@ -3855,8 +4028,8 @@ PRODUCT_FIXED_LAN_ADDRESSES = {
     # ServerlessNabaztag's head-button setup AP uses the same product-fixed IP.
     "192.168.0.1": frozenset({
         "frigidaire-portable-ac", "frigidaire-window-ac", "nabaztag-tag-serverless",
-        "tplink-tapo-klap",
-        "docs/devices/frigidaire-local-api-audit.md", "docs/devices/frigidaire-ac.md",
+        "tplink-tapo-klap", "docs/devices/frigidaire-local-api-audit.md",
+        "docs/devices/frigidaire-ac.md", "lg-thinq", "tplink-archer-routers",
     }),
     # docker-wyze-bridge's documented STREAM_AUTH example client addresses.
     "192.168.0.10": frozenset({"wyze-bridge-camera"}),
@@ -3864,8 +4037,9 @@ PRODUCT_FIXED_LAN_ADDRESSES = {
     "192.168.0.20": frozenset({"wyze-bridge-camera"}),
     # AR.Drone 1.0/2.0 AP; Govee SoftAP provisioning socket; OpenWrt's own default.
     "192.168.1.1": frozenset({
-        "parrot-arsdk-drone", "govee-rgb-light", "govee-rgbic-light",
-        "govee-home-apk-v7.5.30", "docs/router-setup.md",
+        "parrot-arsdk-drone", "govee-rgb-light", "govee-rgbic-light", "govee-home-apk-v7.5.30",
+        "docs/router-setup.md", "lg-thinq", "lippert-onecontrol-ble", "skybell-doorbell",
+        "starlink-dish", "tplink-archer-routers", "glinet-routers",
     }),
     # MikroTik RouterOS's own default.
     "192.168.88.1": frozenset({"docs/router-setup.md", "mikrotik-routeros"}),
@@ -3876,13 +4050,14 @@ PRODUCT_FIXED_LAN_ADDRESSES = {
     # Hikvision's documented factory-default camera address.
     "192.168.1.64": frozenset({"hikvision-isapi-camera"}),
     # Novatek dashcam AP default (INNOVV K-series web UI).
-    "192.168.1.254": frozenset({"innovv-k7-capture-plan"}),
+    "192.168.1.254": frozenset({"innovv-k7-capture-plan", "novatek-dashcam", "innovv-dashcam"}),
     # ESP-style SoftAP default (SP108E, LED Space, BanlanX, ESPHome fallback…).
     "192.168.4.1": frozenset({
         "banlanx-sp6xxe", "govee-rgbic-light", "led-shop-sp108e", "led-space",
-        "autobaba-led-backpack", "flowtoys-props", "esphome-device",
-        "govee-home-apk-v7.5.30", "docs/AUTODETECTION.md", "neurio-w1-hem",
-        "flame-boss-controllers", "ecoflow-ble", "picobrew-picostill",
+        "autobaba-led-backpack", "flowtoys-props", "esphome-device", "govee-home-apk-v7.5.30",
+        "docs/AUTODETECTION.md", "neurio-w1-hem", "flame-boss-controllers", "ecoflow-ble",
+        "picobrew-picostill", "cielo-mrcool-smarthvac", "mill-heat", "harvia-xenio-wifi",
+        "petkit-wifi-appliances",
     }),
     # The Tank Utility propane monitor's set-up network.
     "192.168.14.1": frozenset({"tank-utility-monitor"}),
@@ -3892,7 +4067,9 @@ PRODUCT_FIXED_LAN_ADDRESSES = {
         "docs/devices/frigidaire-local-api-audit.md", "docs/devices/frigidaire-ac.md",
     }),
     # Valetudo provisioning AP; June oven's captive-DNS answer.
-    "192.168.8.1": frozenset({"valetudo", "docs/devices/june-oven-lan-recon.md"}),
+    "192.168.8.1": frozenset({
+        "valetudo", "docs/devices/june-oven-lan-recon.md", "ezviz-camera", "glinet-routers",
+    }),
     # Aqara hub setup-AP HTTPS default (from the Aqara Home 4.2.1 app binary; the
     # address is the app's built-in default, the path is a placeholder).
     "192.168.5.1": frozenset({"aqara-hub", "valetudo"}),
@@ -3902,14 +4079,16 @@ PRODUCT_FIXED_LAN_ADDRESSES = {
     # the iKamand's setup AP.
     "192.168.10.1": frozenset({
         "rachio-controller", "rabbit-air-purifier", "schlage-wifi-local-surface",
-        "kamado-joe-ikamand",
+        "kamado-joe-ikamand", "ryze-tello", "innovv-dashcam",
     }),
     # Parrot Bebop/Anafi and Insta360 camera APs.
     "192.168.42.1": frozenset({"parrot-arsdk-drone", "insta360-camera"}),
     # Dyson setup-AP MQTT broker (non-EC categories).
     "192.168.60.1": frozenset({"dyson-air-purifier"}),
     # OpenGarage device-AP web UI.
-    "192.168.100.1": frozenset({"opengarage"}),
+    "192.168.100.1": frozenset({
+        "opengarage", "starlink-dish", "happiest-baby-snoo", "holystone-drone",
+    }),
     # iRobot Create 3 over USB-C RNDIS Ethernet.
     "192.168.186.2": frozenset({"irobot-create3"}),
     # HF-LPB100 module SoftAP (Mi-Light bridge and kin).
@@ -3928,6 +4107,25 @@ PRODUCT_FIXED_LAN_ADDRESSES = {
     "172.16.0.1": frozenset({"lifx-z"}),
     # Enphase Envoy AP-mode gateway.
     "172.30.1.1": frozenset({"enphase-envoy"}),
+    "10.201.126.241": frozenset({"amazon-echo-dot"}),
+    "192.168.11.1": frozenset({"amazon-echo-dot"}),
+    "192.168.178.1": frozenset({"avm-fritzbox"}),
+    "192.168.86.1": frozenset({"google-wifi-onhub"}),
+    "192.168.120.254": frozenset({"lg-thinq"}),
+    "192.168.137.1": frozenset({"microsoft-xbox-smartglass"}),
+    "192.168.43.22": frozenset({"novatek-dashcam"}),
+    "192.168.240.1": frozenset({"ring-doorbell"}),
+    "192.168.68.1": frozenset({"tplink-deco"}),
+    "192.168.0.222": frozenset({"eq3-max-cube"}),
+    "192.168.1.2": frozenset({"lippert-onecontrol-ble", "xiongmai-dvrip-cameras"}),
+    "192.168.51.1": frozenset({"generac-mobile-link"}),
+    "10.5.5.9": frozenset({"gopro-camera"}),
+    "192.168.10.100": frozenset({"growatt-inverter"}),
+    "192.168.218.10": frozenset({"hollyland-wireless-video"}),
+    "192.168.218.15": frozenset({"hollyland-wireless-video"}),
+    "192.168.218.255": frozenset({"hollyland-wireless-video"}),
+    "172.16.10.1": frozenset({"holystone-drone"}),
+    "192.168.2.1": frozenset({"hubble-motorola-monitor"}),
 }
 
 # Two of the product-fixed addresses are ALSO the commonest home-router

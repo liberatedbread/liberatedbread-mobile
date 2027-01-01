@@ -1,0 +1,400 @@
+# Motiv Ring — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Our own static reading of the withdrawn Android app, 2.0.12 (see evidence).
+#   - The vendor's user manual.
+# No ring was contacted. Message layouts are `reported`; guesses say `hypothesis`.
+
+device:
+  name: "Motiv Ring"
+  manufacturer: "Motiv"
+  manufacturer_status: "shutdown"
+  type: "smart-ring"
+  category: "wearable"
+  protocol: "ble"
+  transport: "ble-gatt"
+  integration: "identify_only"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "Evidence is a static reading of the Android app. Nothing was sent to a ring, and no capture was available."
+  companion_apps:
+    - name: "Motiv"
+      package: "com.motiv.providerRepository"
+      role: "historical"
+      platform: "android"
+      notes: "Version 2.0.12 was read. Its servers no longer resolve (checked 2026-11-01)."
+  notes: >
+    A ring that records steps, heart rate and sleep. Consumer sales stopped after
+    the company was bought in April 2020, and the account servers are gone, so the
+    official app cannot sign in. The ring holds about two days of data and the
+    Bluetooth side needs no server.
+
+    A client needs a session handler: say hello, read versions, announce itself,
+    then acknowledge chunks that the ring sends. That is why integration is
+    identify_only.
+
+  identification:
+    service_uuids: ["0000fe54-0000-1000-8000-00805f9b34fb"]
+    notes: >
+      FE54 is assigned to Motiv by the Bluetooth SIG. The ring also sends FE54
+      service data. The advertised name is not recorded.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["0000fe54-0000-1000-8000-00805f9b34fb"]
+          verification: "reported"
+        notes: >
+          The service data carries the serial number and a mode byte (see
+          protocol_details.advertisement). Do not log the serial number.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+
+  setup:
+    required: false
+    confidence: "low"
+    notes: "The app pairs inside its own session. The manual says not to pair in the phone's Bluetooth settings."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "Vendor manual and static reading of app 2.0.12."
+        description: "Connect and run the session. No account is checked by the ring in this app version."
+        steps:
+          - action: "Put the ring on its charger near the phone or computer."
+            actor: "user"
+            expect: "The light is red while charging and green when full."
+          - action: "Connect, subscribe to the notify characteristic, then send hello, get_versions and connected with mode 2 (pair)."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset is recorded. The manual unpairs from the app."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Assumed, because no reset is known. Whether a ring paired to an old account accepts a new client is not known."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["A two-factor secret, if that feature was set up"]
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+      notes: "No button. The manual asks for the ring to be on the charger."
+    unpair:
+      supported: "unknown"
+      notes: "The manual unpairs from the app, which cannot sign in now."
+    notes: "The hello reply can carry a 32-bit challenge and an 'authorized' flag. This app version goes on without answering the challenge."
+
+services:
+  - uuid: "0000fe54-0000-1000-8000-00805f9b34fb"
+    name: "Motiv service"
+    characteristics:
+      - uuid: "00002a1a-0000-1000-8000-00805f9b34fb"
+        name: "Battery power state"
+        properties: ["read"]
+        verification: "reported"
+        notes: "Standard Battery Power State, found inside the Motiv service."
+  - uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "Session (Nordic UART)"
+    characteristics:
+      - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Client to ring"
+        properties: ["write"]
+        role: "command"
+        verification: "reported"
+        notes: "Writes are at most 20 bytes. Every message starts with a 16-bit number, little-endian. There is no length and no checksum."
+        commands:
+          hello:
+            description: "Open the session and set the ring's clock. Send this first."
+            template: [0x00, 0x70, 0x00, 0x00, "{unix_time}", 0x00, 0x00, "{milliseconds}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            parameters:
+              unix_time:
+                type: "uint32"
+                endianness: "little"
+                unit: "s"
+                description: "Seconds since 1970."
+              milliseconds:
+                type: "uint16"
+                endianness: "little"
+                min: 0
+                max: 999
+                unit: "ms"
+            verification: "reported"
+          get_versions:
+            description: "Ask for the seven firmware and hardware versions."
+            value: [0x01, 0x70, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]
+            verification: "reported"
+          connected:
+            description: "Say what the client wants. The ring answers by starting the data transfer."
+            template: [0x03, 0x70, "{mode}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, "{platform}", "{collection}", 0x00, 0x00]
+            parameters:
+              mode:
+                type: "uint16"
+                endianness: "little"
+                min: 1
+                max: 2
+                labels: ["sync", "pair"]
+              platform:
+                type: "uint16"
+                endianness: "little"
+                min: 1
+                max: 2
+                labels: ["iOS", "Android"]
+                default: 2
+              collection:
+                type: "uint16"
+                endianness: "little"
+                min: 0
+                max: 1
+                labels: ["normal", "background"]
+                default: 0
+            notes: "Bytes 4 to 9 are the app type, version and version offset. The app sends zero."
+            verification: "reported"
+          accept_sync:
+            description: "Answer the ring's sync status (23 70) and ask for the data."
+            value: [0x23, 0xF0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]
+            notes: "Bytes 4 to 7 are a size. The app starts with FFFFFFFF."
+            verification: "reported"
+          accept_chunk:
+            description: "Answer the start of a chunk (19 70)."
+            template: [0x19, 0xF0, "{interval}", 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]
+            parameters:
+              interval:
+                type: "uint16"
+                endianness: "little"
+                unit: "ms"
+                default: 9
+                description: "Time between packets. The app uses 9."
+            verification: "reported"
+          resend_from:
+            description: "Ask the ring to send the chunk again from an offset."
+            template: [0x1A, 0xF0, "{offset}", "{interval}", 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]
+            parameters:
+              offset:
+                type: "uint16"
+                endianness: "little"
+                description: "The next byte the client still needs."
+              interval:
+                type: "uint16"
+                endianness: "little"
+                unit: "ms"
+                default: 9
+            verification: "reported"
+          chunk_complete:
+            description: "Say the whole chunk arrived. The ring then sends the next chunk or says it is done."
+            value: [0x1B, 0x70, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]
+            notes: "The ring may delete data once it is acknowledged. Save the chunk first."
+            verification: "reported"
+          disconnect:
+            description: "End the session. The app does not send it while the ring is on the charger."
+            value: [0x04, 0x70, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]
+            verification: "reported"
+          discoverable:
+            description: "Probably makes the ring advertise so it can be found. Only the message number and its reply are known."
+            value: [0x34, 0x70]
+            verification: "hypothesis"
+          configuration_start:
+            description: "Start sending settings records."
+            template: [0x30, 0x70, "{size}"]
+            parameters:
+              size:
+                type: "uint32"
+                endianness: "little"
+                unit: "bytes"
+                description: "Total size of the records."
+            advanced: true
+            advanced_reason: "Changes how the ring measures. Some records hold security keys."
+            verification: "reported"
+          configuration_data:
+            description: "Send 16 bytes of settings records."
+            template: [0x31, 0x70, "{sequence}", "{data}"]
+            parameters:
+              sequence:
+                type: "uint16"
+                endianness: "little"
+                min: 1
+                description: "Counts from 1."
+              data:
+                type: "bytes"
+                min_length: 16
+                max_length: 16
+            advanced: true
+            advanced_reason: "Changes how the ring measures. Some records hold security keys."
+            verification: "reported"
+          configuration_complete:
+            description: "Apply the settings records."
+            value: [0x32, 0x70]
+            advanced: true
+            advanced_reason: "Changes how the ring measures. Some records hold security keys."
+            verification: "reported"
+      - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Ring to client"
+        properties: ["notify"]
+        role: "notify"
+        verification: "reported"
+        notes: "Replies use the request number with the top bit set: 00 70 is answered by 00 F0. See protocol_details.replies."
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery level"
+        properties: ["read"]
+        verification: "reported"
+        format:
+          - {offset: 0, length: 1, name: "battery_level", type: "uint8", unit: "%", device_class: "battery"}
+  - uuid: "00001530-1212-efde-1523-785feabcd123"
+    name: "Firmware update (Nordic legacy DFU)"
+    characteristics:
+      - uuid: "00001531-1212-efde-1523-785feabcd123"
+        name: "DFU control point"
+        properties: ["write", "notify"]
+        verification: "reported"
+      - uuid: "00001532-1212-efde-1523-785feabcd123"
+        name: "DFU packet"
+        properties: ["write_without_response"]
+        verification: "reported"
+      - uuid: "00001534-1212-efde-1523-785feabcd123"
+        name: "DFU version"
+        properties: ["read"]
+        verification: "reported"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "The Bluetooth session needs no server. The official app does, and that server is gone."
+  covers: ["steps", "heart rate", "sleep records", "battery", "versions", "clock"]
+  not_covered: ["two-factor sign-in", "anything stored in the old account"]
+
+protocol_details:
+  advertisement:
+    service_data_mode_byte:
+      offset: 13
+      meaning: "Mode. The first byte of the FE54 service data, after the UUID, is byte 0."
+      values:
+        0: "manual sync"
+        1: "automatic sync"
+        2: "main chip in bootloader"
+        3: "main chip in bootloader, forced by the charger"
+        4: "sensor chip in bootloader"
+        5: "sensor chip in bootloader, forced by the charger"
+        6: "iBeacon"
+        7: "manufacturing test"
+        8: "unknown"
+    serial: "12 characters, at bytes 1 to 12 of the service data, before the mode byte."
+    verification: "reported"
+    notes: >
+      The app reads this in two ways that agree: the mode at byte 13 of the service
+      data, and the serial at bytes 12 to 23 and the mode at byte 24 of the whole
+      advertisement. The service data starts at byte 11 there, after the flags, the
+      service list and its own header.
+  sync_version_characteristic:
+    uuid: "cd336c86-0b2f-1136-b512-3e1d05defe78"
+    notes: "Used for notifications in an older compatibility mode. Its service and layout are not known."
+  session_order:
+    - "client: hello (00 70), ring: 00 F0"
+    - "client: get_versions (01 70), ring: 01 F0"
+    - "client: connected (03 70)"
+    - "ring: sync status (23 70), client: accept_sync (23 F0)"
+    - "ring: chunk start (19 70), client: accept_chunk (19 F0)"
+    - "ring: chunk data (1A 70), repeated; client: resend_from (1A F0) if one is missing"
+    - "client: chunk_complete (1B 70)"
+    - "ring: another chunk start, or upload done (08 70)"
+    - "client: disconnect (04 70)"
+  timeouts: "The app waits 15 seconds for bulk data and 2 seconds for short answers."
+  replies:
+    "0xF000 hello":
+      - "bytes 12-13, uint16 LE: 1 when on the charger"
+      - "byte 14: 0x02 manual sync, 0x04 authorized, 0x08 on a finger"
+      - "bytes 16-19, uint32 LE: challenge, only when the reply is 20 bytes or longer"
+    "0xF001 versions": "From byte 2, seven pairs of minor then major: sensor bootloader, sensor app, sensor algorithm, main bootloader, main app, radio stack, hardware."
+    "0x7023 sync status": "bytes 4-7, uint32 LE: bytes waiting on the ring"
+    "0x7019 chunk start": "bytes 2-3, uint16 LE: chunk length. The first 16 bytes of the chunk start at byte 4. A length of 14 or less ends the transfer."
+    "0x701A chunk data": "bytes 2-3, uint16 LE: offset. 16 bytes of data start at byte 4. The first offset is 16."
+    "0xF030 configuration start": "bytes 2-3, uint16 LE: size received"
+    "0xF032 configuration complete":
+      layout: "bytes 2-3, uint16 LE: status. bytes 4-5: which packets arrived."
+      status: {0: "ok", 1: "incomplete", 2: "version", 3: "size", 4: "checksum", 5: "unknown record", 6: "decryption failed", 7: "decrypted data too small", 8: "no memory"}
+    "0x7006 acknowledge": "16 bytes: answer (6 yes, 21 no, 0 none), code, sequence, each uint16 LE, then FF"
+  other_messages:
+    "0x7005": "upload request"
+    "0x7007": "upload start"
+    "0x7008": "upload done"
+    "0x7009": "ring data"
+    "0x700F": "start the sensor chip's update"
+    "0x7010": "download request, from the ring"
+    "0x7011": "download start"
+    "0x7012": "download record"
+    "0x7013": "download done: version u16, FFFF, packet count u16, CRC-32, size u32"
+  records:
+    layout: "type uint16 LE, length uint16 LE, then the body. The body starts with a uint16 LE checksum."
+    checksum: "CRC-16/CCITT-FALSE (start FFFF, polynomial 1021) over the body, with its first two bytes set to zero."
+    offsets: "Offsets below count from just after the checksum."
+    types:
+      "0x07":
+        name: "sleep"
+        fields: "start uint32 LE, end uint32 LE (seconds since 1970), kind uint8 (4 session, 5 drawing), state uint8 (0 awake, 1 asleep)"
+      "0x16":
+        name: "steps"
+        fields: "start uint32 LE, duration uint8 in seconds, steps uint8, activity uint8 (0 inactive, 1 run, 2 walk)"
+      "0x22":
+        name: "heart rate"
+        fields: "time uint32 LE, beats per minute uint8, one unused byte"
+      "0x28":
+        name: "restlessness"
+        fields: "time uint32 LE, raw int64 LE. The unit is not known."
+      "0x2F":
+        name: "measurement settings"
+        fields: "11 bytes: algorithm major, minor, start heart-rate threshold, stop heart-rate threshold, pace threshold, start delay, stop heart-rate delay, stop pace delay, asleep sample period, awake sample period, ignore finger detection. Units are not known."
+      "0x30": {name: "two-factor secret"}
+      "0x31": {name: "user authentication"}
+    test_vector:
+      record: "22 00 08 00 fe ec 00 e1 f5 05 48 00"
+      meaning: "Made up for this spec: heart rate 72 at time 100000000."
+  firmware:
+    radio_chip: "Nordic nRF51, legacy DFU package. Its image check is CRC-16 only."
+    sensor_chip: "NXP KL15, sent through the vendor's own messages (0x700F, 0x7010 to 0x7013)."
+    signing: "Not known."
+  wearer_notes:
+    sync: "The ring syncs by itself every 7 to 10 minutes."
+    manual_sync: "Hold the hand flat with the sensor underneath and the light facing you, then turn the wrist inward."
+    lights: {blue: "sending data", red: "charging", green: "full", yellow: "updating on the charger; off the charger it is stuck in its bootloader, so charge it for three minutes"}
+
+evidence:
+  static_analysis: >
+    Message numbers, lengths, padding and who starts each step were read from the
+    app's own encoder and decoder. An earlier note of ours had the two UART
+    characteristics the wrong way round; this spec follows the code.
+  artifacts:
+    - type: "static_analysis"
+      artifact: "com.motiv.providerRepository 2.0.12 (7962)"
+      sha256: "1f33e1495ba028d559deaafb3118103db655734f9d7fd9f9fb22bec70e124400"
+      description: "Read for facts only. Not in this repository."
+  open_questions:
+    - "Does a ring tied to an old account accept a new client?"
+
+remaining_unknowns:
+  - "The advertised name."
+  - "Whether the ring insists on an answer to its challenge in any firmware."
+  - "When the ring deletes data: after chunk_complete or at the end of the session."
+  - "The layout of the two-factor and authentication records."
+  - "Units of the restlessness value and the measurement settings."
+
+helpful_urls:
+  - title: "Motiv Ring user manual"
+    url: "https://mymotiv.com/static/assets/the-motiv-ring-users-manual.pdf"
+    kind: "manual"
+    description: "Lights, charging, syncing and pairing."

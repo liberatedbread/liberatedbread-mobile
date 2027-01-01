@@ -1,0 +1,295 @@
+# PETKIT Bluetooth accessories — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only):
+#   - Static read of the vendor app com.petkit.oversea 13.10.0 (XAPK SHA-256
+#     1bb42e01164791fce62268ebf306cc210e92d03d768ecab4e1e8416a8aa62f47).
+#     No app code or names are reproduced.
+#   - The frame and login are shared with petkit-eversweet, which lists the
+#     open clients that confirm them.
+
+device:
+  name: "PETKIT Bluetooth Accessories (K3, AQ, R2, AQH1, HG, P3)"
+  manufacturer: "PETKIT"
+  manufacturer_status: "active"
+  aliases: ["PETKIT Pura Air K3", "PETKIT aquarium light and pump", "PETKIT aquarium heater", "PETKIT dryer box", "PETKIT smart tag"]
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "appliance"
+  type: "pet-accessory"
+  testing:
+    status: untested
+    notes: "The layouts come from one read of the vendor app. The frame and login are confirmed by open clients, but for the fountains only."
+  notes: >
+    Small PETKIT devices that speak the same frame and login as the Eversweet
+    fountains: an odour spray (K3), a fish tank with light and pump (AQ,
+    AQ1S, AQR), an aquarium heater (R2, AQH1), a pet dryer box (HG) and a pet
+    tag (P3). Each has its own tables. Read the advertised name first, and
+    never decode one with another's table.
+
+    The heater and the dryer make heat. Those commands are marked advanced.
+  openness: {status: "undocumented", reverse_engineered: true}
+  safety_advisory:
+    severity: "warning"
+    summary: "The aquarium heater and the dryer box make heat around live animals."
+    detail: "A heater that runs dry can break or start a fire. A wrong target can kill fish or hurt a pet in the dryer. Nothing here was tried on a device. Keep the maker's own limits and alarms in use."
+    acknowledge_required: true
+  companion_apps:
+    - {name: "PETKIT", package: "com.petkit.oversea", platform: "android", role: "primary"}
+  identification:
+    local_name_prefixes: ["Petkit_K3", "Petkit_AQ", "Petkit_R2", "Petkit_HG", "Petkit_P3"]
+    notes: "Names in the app: Petkit_K3, AQ, AQ_2, AQ1S, AQR, AQH1, AQH1_H, AQH1_L, R2, HG, HG_P, P3, P3C, P3D. Petkit_AQ also matches the AQH1 heater, so test Petkit_AQH1 first. The service UUID is a short vendor number, so match the name."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "prefix", values: ["Petkit_K3", "Petkit_AQ", "Petkit_R2", "Petkit_HG", "Petkit_P3"]}
+        notes: "Fountains also start Petkit_. See petkit-eversweet."
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "A device already in the vendor app needs its existing secret. A new one probably takes the zero secret, as the fountains do."
+    methods:
+      - type: "ble_direct"
+        description: "Log in on every connection, as for the fountains."
+        verified: false
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Connect and subscribe to aaa1.", actor: "client"}
+          - {action: "Send get_device_id. Keep the eight-byte ID.", actor: "client"}
+          - {action: "Send command 86 with the eight-byte secret, or zeros when the ID is zero.", actor: "client", expect: "One byte, 01."}
+          - {action: "Send command 84 with the time. See petkit-eversweet.", actor: "client"}
+          - {action: "Send get_state and get_settings.", actor: "client"}
+    factory_reset:
+      effect: "Probably clears the device ID and secret, as on the fountains."
+      applicable: "unknown"
+      confidence: low
+      description: "No reset steps were found for these models."
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "A client that knows the secret can connect at any time."}
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Device ID", "Eight-byte secret", "Schedules and settings"]
+      issued_to_client: ["Eight-byte secret, set by whoever initialises the device"]
+      notes: "The secret is sent in the clear over BLE."
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "none"
+    exclusivity: {single_connection: true, single_bond: false, recovery: "Close the PETKIT app. A PETKIT litter box can also hold the link to a K3."}
+    enter_pairing_mode: {required: false}
+  variants:
+    - {model: "K3 odour spray", notes: "payload_formats K3State and K3Settings"}
+    - {model: "AQ, AQ1S and AQR fish tank", notes: "payload_formats TankState and TankSettings"}
+    - {model: "R2 and AQH1 aquarium heater", notes: "payload_formats HeaterState and HeaterSettings"}
+    - {model: "HG dryer box", notes: "payload_formats DryerState and DryerSettings"}
+    - {model: "P3 tag", notes: "protocol_details.tag"}
+
+services:
+  - uuid: "0000aaa0-0000-1000-8000-00805f9b34fb"
+    name: "PETKIT commands"
+    characteristics:
+      - uuid: "0000aaa1-0000-1000-8000-00805f9b34fb"
+        name: "Replies"
+        properties: ["notify"]
+        role: "notify"
+        notes: "Same frame as commands. Match a reply by command and sequence number. Layouts are in payload_formats."
+      - uuid: "0000aaa2-0000-1000-8000-00805f9b34fb"
+        name: "Commands"
+        properties: ["write_without_response"]
+        role: "command"
+        notes: "The frames below use sequence 0. Count byte 5 up for each command. There is no checksum. Log in first."
+        commands:
+          get_device_id:
+            description: "Read the device ID and serial. First step of the login."
+            encoding: "bytes"
+            value: [0xfa, 0xfc, 0xfd, 0xd5, 0x01, 0x00, 0x00, 0x00, 0xfb]
+            verification: "reported"
+          get_state:
+            description: "Read the running state. The layout depends on the model."
+            encoding: "bytes"
+            value: [0xfa, 0xfc, 0xfd, 0xd2, 0x01, 0x00, 0x00, 0x00, 0xfb]
+            verification: "reported"
+          get_settings:
+            description: "Read the settings. The layout depends on the model."
+            encoding: "bytes"
+            value: [0xfa, 0xfc, 0xfd, 0xd3, 0x01, 0x00, 0x00, 0x00, 0xfb]
+            verification: "reported"
+          get_battery:
+            description: "Read battery voltage. Used by the K3 and the tag."
+            encoding: "bytes"
+            value: [0xfa, 0xfc, 0xfd, 0x42, 0x01, 0x00, 0x00, 0x00, 0xfb]
+            verification: "reported"
+          acknowledge_push:
+            description: "Answer a state push (230)."
+            encoding: "bytes"
+            value: [0xfa, 0xfc, 0xfd, 0xe6, 0x02, 0x00, 0x01, 0x00, 0x01, 0xfb]
+            verification: "reported"
+          aquarium_heater_on:
+            description: "Turn on the aquarium heater (R2, AQH1)."
+            encoding: "bytes"
+            value: [0xfa, 0xfc, 0xfd, 0xdc, 0x01, 0x00, 0x01, 0x00, 0x01, 0xfb]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Starts a heater. It must be under water."
+          aquarium_heater_off:
+            description: "Turn off the aquarium heater (R2, AQH1)."
+            encoding: "bytes"
+            value: [0xfa, 0xfc, 0xfd, 0xdc, 0x01, 0x00, 0x01, 0x00, 0x00, 0xfb]
+            verification: "reported"
+          dryer_on:
+            description: "Start the dryer box (HG)."
+            encoding: "bytes"
+            value: [0xfa, 0xfc, 0xfd, 0xdc, 0x01, 0x00, 0x01, 0x00, 0x01, 0xfb]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Starts a heater and fan, maybe with an animal inside."
+          dryer_off:
+            description: "Stop the dryer box (HG)."
+            encoding: "bytes"
+            value: [0xfa, 0xfc, 0xfd, 0xdc, 0x01, 0x00, 0x01, 0x00, 0x00, 0xfb]
+            verification: "reported"
+          find_tag:
+            description: "Make the tag beep (P3)."
+            encoding: "bytes"
+            value: [0xfa, 0xfc, 0xfd, 0xdc, 0x01, 0x00, 0x00, 0x00, 0xfb]
+            verification: "reported"
+          start_firmware_mode:
+            description: "Restart into firmware update mode."
+            encoding: "bytes"
+            value: [0xfa, 0xfc, 0xfd, 0x53, 0x01, 0x00, 0x00, 0x00, 0xfb]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Leaves normal operation."
+
+entities:
+  - {platform: "button", name: "Heater Off", variants: ["R2 and AQH1 aquarium heater"], command_characteristic: "0000aaa2-0000-1000-8000-00805f9b34fb", commands: {press: "aquarium_heater_off"}, notes: "Needs the login first."}
+  - {platform: "button", name: "Dryer Off", variants: ["HG dryer box"], command_characteristic: "0000aaa2-0000-1000-8000-00805f9b34fb", commands: {press: "dryer_off"}}
+  - {platform: "button", name: "Find Tag", variants: ["P3 tag"], command_characteristic: "0000aaa2-0000-1000-8000-00805f9b34fb", commands: {press: "find_tag"}}
+
+payload_formats:
+  K3State:
+    description: "Answer to 210 on the K3. A push (230) has the same six bytes first, and the settings from byte 7."
+    fields:
+      - {name: "battery", index: 0, length: 1, type: "uint8", description: "Percent."}
+      - {name: "liquid", index: 1, length: 1, type: "uint8", description: "Liquid left. Probably percent."}
+      - {name: "spraying", index: 2, length: 1, type: "uint8", description: "Spraying now."}
+      - {name: "light", index: 3, length: 1, type: "uint8", description: "Light state."}
+      - {name: "voltage", index: 4, length: 2, type: "uint16_be", description: "Probably mV."}
+  K3Settings:
+    description: "Answer to 211 on the K3. Command 221 writes a 4-byte head and 16 slots of 3 bytes."
+    fields:
+      - {name: "low_liquid_alarm", index: 0, length: 1, type: "uint8", description: "On or off."}
+      - {name: "linked", index: 1, length: 1, type: "uint8", description: "Linked to a litter box."}
+      - {name: "timer_on", index: 2, length: 1, type: "uint8", description: "Timed spray on or off."}
+      - {name: "count", index: 3, length: 1, type: "uint8", description: "Number of slots."}
+      - {name: "slots", index: 4, description: "Each: time u16, minutes after midnight, then a day byte. Bits 0 to 5 are Monday to Saturday, bit 6 is Sunday."}
+  TankState:
+    description: "Answer to 210 on the AQ family. 32 bytes. The AQR uses byte 6 for white brightness and 7 to 9 for its white colour instead."
+    fields:
+      - {name: "power", index: 0, length: 1, type: "uint8", description: "On or off."}
+      - {name: "fault", index: 1, length: 1, type: "uint8", description: "Fault code."}
+      - {name: "pump", index: 2, length: 1, type: "uint8", description: "Pump state."}
+      - {name: "mode", index: 3, length: 1, type: "uint8", description: "Light mode."}
+      - {name: "cold_white", index: 6, length: 1, type: "uint8", description: "Cold light level."}
+      - {name: "warm_white", index: 7, length: 1, type: "uint8", description: "Warm light level."}
+      - {name: "sunrise", index: 8, length: 1, type: "uint8", description: "Moving light effect."}
+      - {name: "white_level", index: 9, length: 1, type: "uint8", description: "White brightness."}
+      - {name: "colour_level", index: 12, length: 1, type: "uint8", description: "Colour brightness."}
+      - {name: "colour", index: 13, length: 3, type: "bytes", description: "Red, green, blue."}
+      - {name: "effect_level", index: 18, length: 1, type: "uint8", description: "Effect brightness."}
+      - {name: "effect_speed", index: 19, length: 1, type: "uint8", description: "Effect speed."}
+      - {name: "effect_colours", index: 20, length: 12, type: "bytes", description: "Four RGB colours."}
+    parse_rules: ["Levels have no stated unit or range."]
+  TankSettings:
+    description: "Answer to 211 on the AQ family."
+    fields:
+      - {name: "light_timer", index: 0, length: 1, type: "uint8", description: "On or off."}
+      - {name: "light_on", index: 1, length: 2, type: "bytes", description: "Hour, minute."}
+      - {name: "light_off", index: 3, length: 2, type: "bytes", description: "Hour, minute."}
+      - {name: "pump_timer", index: 7, length: 1, type: "uint8", description: "On or off."}
+      - {name: "pump_on", index: 8, length: 2, type: "bytes", description: "Hour, minute."}
+      - {name: "pump_off", index: 10, length: 2, type: "bytes", description: "Hour, minute."}
+  HeaterState:
+    description: "Answer to 210 on the R2 and AQH1. 23 bytes."
+    fields:
+      - {name: "power", index: 0, length: 1, type: "uint8", description: "On or off."}
+      - {name: "heating_since", index: 1, length: 4, type: "uint32_be", description: "Time of the heating state."}
+      - {name: "heating", index: 5, length: 1, type: "uint8", description: "Heating state."}
+      - {name: "reading_time", index: 6, length: 4, type: "uint32_be", description: "Time of the temperature reading."}
+      - {name: "water_temperature", index: 10, length: 2, type: "int16_be", description: "Divide by 10 for °C."}
+      - {name: "time_left", index: 12, length: 2, type: "uint16_be", description: "Unit not known."}
+      - {name: "current", index: 14, length: 2, type: "uint16_be", description: "Raw."}
+      - {name: "voltage", index: 16, length: 2, type: "uint16_be", description: "Raw."}
+      - {name: "warnings", index: 18, length: 5, type: "bytes", description: "One byte each: no water, current, voltage, too hot, not warming up."}
+  HeaterSettings:
+    description: "Answer to 211 and data of 221 on the R2 and AQH1."
+    fields:
+      - {name: "target", index: 0, length: 2, type: "uint16_be", description: "Divide by 10 for °C."}
+      - {name: "light_mode", index: 2, length: 1, type: "uint8", description: "Light mode."}
+      - {name: "light_start", index: 3, length: 2, type: "uint16_be", description: "Probably minutes after midnight."}
+      - {name: "light_end", index: 5, length: 2, type: "uint16_be", description: "Probably minutes after midnight."}
+  DryerState:
+    description: "Answer to 210 (15, 16 or 19 bytes) and start of the push 230 (22, 23 or 28 bytes) on the HG."
+    fields:
+      - {name: "power", index: 0, length: 1, type: "uint8", description: "On or off."}
+      - {name: "light", index: 1, length: 1, type: "uint8", description: "On or off."}
+      - {name: "ioniser", index: 2, length: 1, type: "uint8", description: "On or off."}
+      - {name: "temperature", index: 3, length: 2, type: "uint16_be", description: "Raw. Probably tenths of a °C, because the app multiplies targets by 10. Not confirmed."}
+      - {name: "humidity", index: 5, length: 1, type: "uint8", description: "Percent."}
+      - {name: "time_left", index: 6, length: 2, type: "uint16_be", description: "Unit not known."}
+      - {name: "time_total", index: 8, length: 2, type: "uint16_be", description: "Unit not known."}
+      - {name: "status", index: 10, length: 1, type: "uint8", description: "Code. Meanings not read."}
+      - {name: "fault", index: 11, length: 2, type: "uint16_be", description: "Fault code."}
+      - {name: "fault_data", index: 13, length: 2, type: "uint16_be", description: "Fault detail."}
+      - {name: "warming_up", index: 15, length: 1, type: "uint8", description: "Longer forms only."}
+    parse_rules: ["The longest push adds an ozone state at byte 16 and ozone time left at 17-18."]
+  DryerSettings:
+    description: "Answer to 211 and start of 221 on the HG."
+    fields:
+      - {name: "target", index: 0, length: 2, type: "uint16_be", description: "Raw target temperature. ffff leaves it as it is."}
+      - {name: "fan", index: 2, length: 1, type: "uint8", description: "Fan speed step."}
+      - {name: "time", index: 3, length: 2, type: "uint16_be", description: "Drying time. Unit not known."}
+
+protocol_details:
+  frame:
+    layout: "fa fc fd | command | type (1 request, 2 answer) | sequence | length u16 little-endian | data | fb"
+    numbers_in_data: "High byte first."
+    see: "petkit-eversweet has the login, the clock and the history frame."
+  k3:
+    "212": "Settings of the spray itself: time to empty u16, one spray time, light time, brightness, two limits and the low voltage limit. Command 222 writes them."
+    "220": "Two bytes: an action and 3. The action codes were not read, so no spray command is offered."
+    history: "Six-byte records: unix time u32, kind, cause."
+  tank:
+    writes: "220, 221 and 222 write the same layouts as 210, 211 and 212. Read first, change one value, write the whole block."
+    limits: "212 has colour temperature limits u16, effect limits, key lock at byte 10, pump at 11, UTC offset plus 12 at byte 12, sound at 13, then twelve on and off times."
+  heater:
+    write: "221 sets the target and the light. No range was read. Use the maker's printed range."
+    history: "Six-byte records: unix time u32, temperature i16 in tenths of a °C."
+  dryer:
+    write: "221 sets target, fan and time. 222 sets the unit. 65 with 1 or 0 turns the unit's activation on or off."
+  tag:
+    state: "210 gives a sound number and an interval."
+    settings: "221 with sound, 10, 0, 0."
+    activity: "211 starts a compressed activity stream. It was not decoded with enough certainty to publish a table."
+    battery: "66 gives a voltage u16, high byte first, probably mV. The app shows 100 % from 3150, 90 at 3050, 42 at 2800, 16 at 2450 and 5 at 2150."
+
+evidence:
+  artifacts:
+    - {type: "app_static_analysis", artifact: "com.petkit.oversea 13.10.0", sha256: "1bb42e01164791fce62268ebf306cc210e92d03d768ecab4e1e8416a8aa62f47", description: "Vendor app, read for interoperability."}
+  open_questions:
+    - "Do these models take the zero secret when new?"
+    - "What scale does the dryer use for temperature?"
+    - "Which action codes make the K3 spray?"
+
+remaining_unknowns:
+  - "Units of the times on the heater and the dryer."
+  - "Dryer temperature scale."
+  - "K3 action codes."
+  - "Reset steps."
+
+helpful_urls:
+  - {title: "aavdberg/ha-petkit", url: "https://github.com/aavdberg/ha-petkit", kind: "implementation", description: "Open client for the fountains. It shows the shared frame and login."}

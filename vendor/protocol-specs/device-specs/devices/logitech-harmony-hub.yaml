@@ -85,8 +85,8 @@ device:
         notes: >
           Hubs answer SSDP for urn:myharmony-com:device:harmony:1 (this is the
           search target Home Assistant's discovery uses). The community
-          harmonyhubjs-discover tool alternatively listens on a local UDP port
-          for hub responses.
+          harmonyhubjs-discover tool and Logitech's own app use another way, see
+          protocol_details.reverse_discovery.
     identity:
       stable_keys: ["udn"]
       display: "friendlyName"
@@ -222,6 +222,28 @@ http_endpoints:
           description: "The hub's user-set name."
 
 protocol_details:
+  reverse_discovery:
+    verification: "reported"
+    description: >
+      Logitech's Android app sends a UDP broadcast to port 5224 every three seconds. It then
+      waits on TCP port 5446. Each hub opens a connection to that port and sends its facts as
+      text, in the form key:value;key:value.
+    probe_text: >
+      Lines of text: "_logitech-reverse-bonjour._tcp.local.", then "5446", then the phone's own IPv4
+      address, then the word "string". The app leaves the last two out when it does not know its
+      address. There is no line end after the last one.
+  bluetooth_wifi_setup:
+    verification: "reported"
+    description: >
+      Logitech's app can also put a hub on Wi-Fi over Bluetooth Classic. It opens a serial channel
+      with service UUID 7e220001-04c0-4909-bd23-665c48550a83 and sends text commands for scanning
+      and joining networks (wifi.networks, wifi.connect, wifi.status). The device names are HarmonyHub,
+      Harmony Smart Keyboard and HarmonyExpress Hub.
+    message: >
+      A header, then JSON with cmd, id and sometimes data. The header is ff 08 00 01 01 02 01 and the
+      length of the JSON: one byte, 80 (hex) plus the length, up to 62 characters. Longer texts use
+      two bytes, c0 (hex) plus the high part and then the low part. wifi.connect takes ssid, password
+      and encryption in data. Read from the app, not captured.
   # Narrative and history. The executable half -- where the socket is and
   # how a command becomes a frame -- is the root `websocket` block; the
   # invocations are in `commands`. Both are transcribed from the open-source

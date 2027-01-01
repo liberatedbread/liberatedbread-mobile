@@ -1,0 +1,134 @@
+# GE iTwinkle Wi-Fi light strings — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: one open client, saw/node-itwinkle. Nothing was driven here.
+
+device:
+  name: "GE iTwinkle Wi-Fi lights"
+  manufacturer: "GE"
+  manufacturer_status: "unsupported"
+  aliases: ["iTwinkle Wi-Fi", "GE iTwinkle 36-light Wi-Fi"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/saw/node-itwinkle"
+    notes: "No protocol was published."
+  testing:
+    status: untested
+    notes: "Everything here is from one open client. Its author used it on real lights. There is no second source."
+  protocol: "wifi"
+  transport: "udp"
+  category: "light"
+  type: "holiday-lights"
+  integration: "identify_only"
+  notes: >
+    The control box makes its own Wi-Fi network. A client joins it and sends
+    short text messages to UDP port 1281. There is no account and no cloud.
+
+    The address 192.168.1.100 is fixed in the client. It is probably the box's
+    own address on its network, but the client does not say so.
+
+    The Bluetooth iTwinkle uses another protocol: see ge-itwinkle.
+  discovery:
+    none: "No discovery message is known. Join the lights' own Wi-Fi network and send to 192.168.1.100, port 1281."
+    identity:
+      stable_keys: ["host"]
+      display: "host"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "The client assumes the computer has already joined the lights' network."
+    methods:
+      - type: "none"
+        verified: false
+        description: "Join the Wi-Fi network the control box makes, then send. No way to put the lights on a home network is known."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known."
+      description: "No reset was found."
+    rejoin:
+      in_place_supported: false
+      requires_factory_reset: false
+      notes: "The box is its own network, so a new home router changes nothing."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "The box is never given a home Wi-Fi password in this client."
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "none"
+    bonding: "none"
+    exclusivity:
+      single_connection: "unknown"
+      recovery: "Not known."
+    enter_pairing_mode:
+      required: false
+    notes: "Anyone on the box's network can control the lights."
+
+commands:
+  turn_on:
+    description: "Lights on, blue at full. The text is kleCMD28ff0f0000(&'+ and one zero byte."
+    transport: "udp"
+    body: "6b 6c 65 43 4d 44 32 38 66 66 30 66 30 30 30 30 28 26 27 2b 00"
+    body_encoding: "hex"
+    verification: "reported"
+  turn_off:
+    description: "Lights off. The text is kleCMD2800000000(&'+ and two zero bytes."
+    transport: "udp"
+    body: "6b 6c 65 43 4d 44 32 38 30 30 30 30 30 30 30 30 28 26 27 2b 00 00"
+    body_encoding: "hex"
+    verification: "reported"
+  wave:
+    description: "Start the wave effect. The text is kleCMD2a00000000(&'+. with no zero byte."
+    transport: "udp"
+    body: "6b 6c 65 43 4d 44 32 61 30 30 30 30 30 30 30 30 28 26 27 2b 2e"
+    body_encoding: "hex"
+    verification: "reported"
+  fade:
+    description: "Fade in and out. The text is kleCMD2100000000(&'+. with no zero byte."
+    transport: "udp"
+    body: "6b 6c 65 43 4d 44 32 31 30 30 30 30 30 30 30 30 28 26 27 2b 2e"
+    body_encoding: "hex"
+    verification: "reported"
+    notes: "From the capture notes in the client's repository. The client itself does not send it."
+
+entities:
+  - platform: "switch"
+    name: "Lights"
+    commands: {turn_on: "turn_on", turn_off: "turn_off"}
+    notes: "No state comes back. On is always blue."
+  - platform: "button"
+    name: "Wave"
+    commands: {press: "wave"}
+  - platform: "button"
+    name: "Fade"
+    commands: {press: "fade"}
+
+protocol_details:
+  port: 1281
+  ap_ip: "192.168.1.100"
+  ap_ip_notes: "Probably fixed in the product. It is hard-coded in the client."
+  repeat: "The client sends each message three times, because nothing confirms it."
+  text_form: "kleCMD, a command in hex text, values in hex text, then the four characters (&'+ and one zero byte."
+  color_all: "kleCMD28ff, then blue, green and red as two hex digits each from 00 to 0f, then (&'+ and a zero byte. The capture notes also show fe in place of ff. It may be the brightness."
+  color_group: "kleCMD050, one hex digit 0 to c for the group, then the color as above, then (&'+ and a zero byte. A group is three bulbs."
+  link_to_bluetooth: "Commands 28 and the 0 to 15 colors in blue, green, red order match the Bluetooth model. The shape around them does not."
+
+evidence:
+  client: "saw/node-itwinkle at e7e9029."
+  open_questions: "What network name does the box use, and can it join a home network?"
+  artifacts:
+    - {type: "public_implementation", artifact: "saw/node-itwinkle", url: "https://github.com/saw/node-itwinkle", description: "Node client."}
+
+remaining_unknowns:
+  - "The name and password of the box's network."
+  - "Whether the box answers any message."
+  - "The dimmer and the other patterns. They may use the Bluetooth command numbers."
+
+helpful_urls:
+  - {title: "node-itwinkle", url: "https://github.com/saw/node-itwinkle", kind: "implementation", description: "The only known client."}

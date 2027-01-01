@@ -1,0 +1,304 @@
+# A. O. Smith iCOMM water heaters — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static analysis of the maker's Android app.
+#   - Voltex owner manual.
+
+device:
+  name: "A. O. Smith iCOMM water heaters"
+  manufacturer: "A. O. Smith"
+  manufacturer_status: "active"
+  aliases: ["iCOMM", "Voltex", "Signature 900", "ProLine XE"]
+  testing:
+    status: "untested"
+    notes: "Read in the maker's Android app. Nothing was tried on a heater by this project."
+  protocol: "ble"
+  type: "water-heater"
+  category: "appliance"
+  notes: "Water heaters with built-in Wi-Fi and Bluetooth, mostly heat pumps. The app can talk to the heater over\
+    \ Bluetooth with no internet: read the state, set the temperature and choose the mode. The older add-on module\
+    \ is not covered."
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: "Hot water can scald."
+    detail: "Keep the set temperature at or below 49 C (120 F) unless there is a mixing valve. Children and older\
+      \ people burn faster."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The maker publishes no protocol."
+  identification:
+    local_names: ["iCOMM-"]
+    service_uuids: ["69400001-b5a3-f393-e0a9-e50e24dcca99"]
+    notes: "The name starts with iCOMM- and goes on with the number of the module. Part of the name is the PIN."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {"match": "prefix", "value": "iCOMM-"}
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "The first registration works while the heater is in pairing mode. See protocol_details.session."
+    methods:
+      - type: "ble_direct"
+        name: "Turn on Bluetooth, write the PIN and start a session"
+        verified: false
+        basis: "Static analysis of the maker's app, and the owner manual for the button."
+        description: "The first registration works while the heater is in pairing mode. See protocol_details.session."
+        steps:
+          - action: "Press the Bluetooth button on the panel once."
+            actor: "user"
+          - action: "Connect to the heater whose name starts with iCOMM-."
+            actor: "client"
+          - action: "Write the PIN from the name as ASCII text to the write characteristic."
+            actor: "client"
+          - action: "Let the system pair and turn on notifications."
+            actor: "client"
+          - action: "Register the pair key, ask for the random number and send the hash."
+            actor: "client"
+            expect: "An answer with code 80."
+          - action: "Read the state."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "required"
+    enter_pairing_mode:
+      required: true
+      notes: "Press the Bluetooth button on the panel."
+
+services:
+  - uuid: "69400001-b5a3-f393-e0a9-e50e24dcca99"
+    name: "Heater control"
+    characteristics:
+      - uuid: "69400003-b5a3-f393-e0a9-e50e24dcca99"
+        name: "To the heater"
+        properties: ["write"]
+        commands:
+          get_random:
+            description: "Start a session. The answer carries a random number."
+            value: [0xBD, 0xF4, 0x04, 0x6F]
+            verification: "reported"
+          read_state:
+            description: "Read mode, set temperature and units."
+            value: [0xBD, 0xA0, 0x07, 0x1A, 0x00, 0x03, 0x3A]
+            verification: "reported"
+          read_temperature_limits:
+            description: "Read the highest and lowest set temperature."
+            value: [0xBD, 0xA0, 0x07, 0x1B, 0x31, 0x02, 0x26]
+            verification: "reported"
+          read_leak_sensor:
+            description: "Read the leak settings, leak sensor and module faults."
+            value: [0xBD, 0xA0, 0x07, 0x1A, 0x23, 0x04, 0x2D]
+            verification: "reported"
+          read_next_generation_state:
+            description: "Read 16 values of block 0b on the newer heat pumps."
+            value: [0xBD, 0xA0, 0x07, 0x0B, 0x00, 0x10, 0xA4]
+            verification: "reported"
+          set_temperature:
+            description: "Set the water temperature in Fahrenheit."
+            advanced: true
+            advanced_reason: "Changes how hot the water gets or how it is heated. Water above 49 C (120 F) can\
+              \ scald within minutes. Set it back on the panel of the heater."
+            template: [0xBD, 0x40, 0x08, 0x1A, 0x01, 0x00, "{temperature}", "{crc}"]
+            parameters:
+              temperature: {"type": "uint8", "min": 95, "max": 140, "unit": "F", "description": "Read the limits\
+                  \ of the heater first and stay inside them."}
+              crc: {"type": "uint8", "description": "CRC-8/MAXIM over all bytes before it. Polynomial 31 reflected,\
+                  \ start 0. Work it out yourself: this is not the plain CRC-8."}
+            verification: "reported"
+          mode_hybrid:
+            description: "Choose the hybrid mode."
+            advanced: true
+            advanced_reason: "Changes how the heater works. It may cost more energy or leave you with cold water.\
+              \ Set it back on the panel of the heater."
+            value: [0xBD, 0x40, 0x08, 0x1A, 0x00, 0x00, 0x10, 0x4E]
+            verification: "reported"
+          mode_efficiency:
+            description: "Choose the efficiency mode."
+            advanced: true
+            advanced_reason: "Changes how the heater works. It may cost more energy or leave you with cold water.\
+              \ Set it back on the panel of the heater."
+            value: [0xBD, 0x40, 0x08, 0x1A, 0x00, 0x00, 0x08, 0x11]
+            verification: "reported"
+          mode_electric:
+            description: "Choose the electric mode."
+            advanced: true
+            advanced_reason: "Changes how the heater works. It may cost more energy or leave you with cold water.\
+              \ Set it back on the panel of the heater."
+            value: [0xBD, 0x40, 0x08, 0x1A, 0x00, 0x00, 0x20, 0xF0]
+            verification: "reported"
+          mode_standard:
+            description: "Choose the standard mode."
+            advanced: true
+            advanced_reason: "Changes how the heater works. It may cost more energy or leave you with cold water.\
+              \ Set it back on the panel of the heater."
+            value: [0xBD, 0x40, 0x08, 0x1A, 0x00, 0x00, 0x02, 0x6F]
+            verification: "reported"
+          mode_smart:
+            description: "Choose the smart mode."
+            advanced: true
+            advanced_reason: "Changes how the heater works. It may cost more energy or leave you with cold water.\
+              \ Set it back on the panel of the heater."
+            value: [0xBD, 0x40, 0x08, 0x1A, 0x00, 0x00, 0x01, 0x8D]
+            verification: "reported"
+          mode_vacation:
+            description: "Choose the vacation mode."
+            advanced: true
+            advanced_reason: "Changes how the heater works. It may cost more energy or leave you with cold water.\
+              \ Set it back on the panel of the heater."
+            value: [0xBD, 0x40, 0x08, 0x1A, 0x00, 0x00, 0x04, 0xB2]
+            verification: "reported"
+      - uuid: "69400002-b5a3-f393-e0a9-e50e24dcca99"
+        name: "From the heater"
+        properties: ["notify", "indicate"]
+        notes: "See payload_formats.ReadAnswer."
+
+payload_formats:
+  WriteValue:
+    description: "Changes one value. The example sets 120 F."
+    fields:
+      - {"index": 0, "length": 1, "name": "start", "type": "uint8", "role": "framing", "description": "bd."}
+      - {"index": 1, "length": 1, "name": "command", "type": "uint8", "role": "framing", "description": "40."}
+      - {"index": 2, "length": 1, "name": "length", "type": "uint8", "role": "framing", "description": "The whole\
+          \ frame: data plus 6."}
+      - {"index": 3, "length": 1, "name": "block", "type": "uint8"}
+      - {"index": 4, "length": 1, "name": "number", "type": "uint8", "description": "Which value in the block."}
+      - {"index": 5, "length": 2, "name": "value", "type": "uint16", "endianness": "big"}
+      - {"index": 7, "length": 1, "name": "crc", "type": "uint8", "role": "framing"}
+    parse_rules:
+      - "The last byte of every frame is CRC-8/MAXIM over all bytes before it."
+    example: "bd 40 08 1a 01 00 78 42"
+  ReadValues:
+    description: "Asks for a row of values. The example reads mode, temperature and units."
+    fields:
+      - {"index": 0, "length": 1, "name": "start", "type": "uint8", "role": "framing", "description": "bd."}
+      - {"index": 1, "length": 1, "name": "command", "type": "uint8", "role": "framing", "description": "a0."}
+      - {"index": 2, "length": 1, "name": "length", "type": "uint8", "role": "framing", "description": "07."}
+      - {"index": 3, "length": 1, "name": "block", "type": "uint8"}
+      - {"index": 4, "length": 1, "name": "first", "type": "uint8"}
+      - {"index": 5, "length": 1, "name": "count", "type": "uint8"}
+      - {"index": 6, "length": 1, "name": "crc", "type": "uint8", "role": "framing"}
+    example: "bd a0 07 1a 00 03 3a"
+  ReadAnswer:
+    description: "Five header bytes, then one 16 bit value per number asked for, high byte first, then the CRC."
+    fields:
+      - {"index": 0, "length": 5, "name": "header", "type": "bytes", "role": "framing"}
+      - {"index": 5, "length": 2, "name": "first_value", "type": "uint16", "endianness": "big"}
+
+entities:
+  - platform: "button"
+    name: "Refresh State"
+    command_characteristic: "69400003-b5a3-f393-e0a9-e50e24dcca99"
+    commands:
+      press: "read_state"
+  - platform: "button"
+    name: "Refresh Leak Sensor"
+    command_characteristic: "69400003-b5a3-f393-e0a9-e50e24dcca99"
+    commands:
+      press: "read_leak_sensor"
+  - platform: "button"
+    name: "Hybrid Mode"
+    command_characteristic: "69400003-b5a3-f393-e0a9-e50e24dcca99"
+    commands:
+      press: "mode_hybrid"
+  - platform: "button"
+    name: "Efficiency Mode"
+    command_characteristic: "69400003-b5a3-f393-e0a9-e50e24dcca99"
+    commands:
+      press: "mode_efficiency"
+  - platform: "button"
+    name: "Electric Mode"
+    command_characteristic: "69400003-b5a3-f393-e0a9-e50e24dcca99"
+    commands:
+      press: "mode_electric"
+  - platform: "button"
+    name: "Vacation Mode"
+    command_characteristic: "69400003-b5a3-f393-e0a9-e50e24dcca99"
+    commands:
+      press: "mode_vacation"
+
+protocol_details:
+  verification: "reported"
+  pin:
+    rule: "If the name is longer than 21 characters, the PIN is the last 6. If not, it starts at character 16\
+      \ and stops 4 characters before the end. The app falls back to 000000."
+    caution: "The app was written with the name of one module type in mind. Try both rules if one fails."
+  session:
+    verification: "hypothesis"
+    description: "Probably right, but read from compressed code and not tried. Every frame ends with the CRC."
+    pair_key: "18 bytes of ASCII. The app takes them from the account id or the id of the heater in the cloud.\
+      \ Any fixed 18 bytes may work on a heater that has a free slot. An empty slot holds zeros."
+    register_key: "bd f0 16, the 18 bytes, CRC. Only needed once."
+    get_random: "bd f4 04, CRC. The last two bytes before the status and the CRC are the random number."
+    prove: "HMAC-SHA1 with the two random bytes as the key and the pair key text as the message. Send bd f1 19 01,\
+      \ the 20 byte result, CRC. The 01 is the slot and comes before the result."
+    slots: "bd f2 05 and a slot number reads a stored key. bd f3 05 and a slot number deletes it, and that locks\
+      \ out the phone that uses it, so it is not offered."
+    status: "The byte before the CRC is a set of bits. 80 success, 40 wrong CRC, 20 wrong random number, 10 session\
+      \ ended, 08 key not found, 04 key list full, 02 pairing timed out."
+  blocks:
+    "1a": "0 mode, 1 set temperature (F), 2 units (0 F, 1 C), 3 clock minute and hour, 4 clock date, 5 Bluetooth\
+      \ connected, 6 Wi-Fi state, 32 Wi-Fi bars, 35 leak detection on, 36 leak sensor (0 dry, 1 water, 2 no sensor,\
+      \ 3 unplugged), 37 hot water left, 38 module faults (bit 0 leak)"
+    "1b": "0 firmware, 28 to 48 network name, 49 highest temperature, 50 lowest temperature"
+    "0d": "0 online, 2 remote temperature, 3 remote mode, 4 highest temperature, 9 remote control (3 on, 2 off),\
+      \ 11 faults"
+    "08": "2 set temperature in use"
+    "0b": "Newer heat pumps: 0 temperature in use, 6 remote temperature (both in C times 256), 15 mode (low byte) and days (high byte), 17 vacation days left,\
+      \ 18 guest days left, 19 electric days left, 20 extra hot water level"
+  modes: "1 smart, 2 standard, 4 vacation, 8 efficiency, 16 hybrid, 32 electric. A heater has only some of them."
+  remote_control: "The app turns remote control on and sets the clock before the first change."
+  newer_heat_pumps:
+    verification: "reported"
+    description: "The temperature in block 0b is in Celsius times 256, high byte first. The app shows it in Fahrenheit.\
+      \ For these models the app writes number 0 (temperature) and number 15 (mode) of block 0b. The\
+      \ fixed set_temperature and mode commands here use block 1a, which the app uses only for the older heat pump."
+    modes: "Not the numbers of block 1a: 1 electric, 2 vacation, 3 guest, 4 hybrid, 5 heat pump."
+    example_set_120f: "bd 40 08 0b 00 30 e4 c1"
+    example_hybrid: "bd 40 08 0b 0f 00 04 5a"
+
+remaining_unknowns:
+  - "Whether any pair key is accepted or only the one from the cloud."
+  - "Which product names use block 0b in place of 1a. The app sorts heaters by a type from the cloud."
+  - "How long a session lasts."
+
+helpful_urls:
+  - title: "py-aosmith"
+    url: "https://github.com/bdr99/py-aosmith"
+    kind: "implementation"
+    description: "Cloud client. Useful for the names of the modes."
+  - title: "aosmith-water-heater"
+    url: "https://github.com/ericboehs/aosmith-water-heater"
+    kind: "implementation"
+    description: "Local control of some models through the wired EcoPort (CTA-2045)."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "A. O. Smith app for Android 14.1.0, com.aosmith.icomm"
+      sha256: "60c4754f0bc1740541d7ab470c25c9d166ec7bc9ac26c2815b66ab8c50ae9a37"
+      description: "Service, PIN, session, frames, blocks and modes."
+  documentation_review: "The Voltex owner manual describes the Bluetooth and Wi-Fi buttons."
