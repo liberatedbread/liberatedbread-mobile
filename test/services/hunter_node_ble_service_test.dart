@@ -126,6 +126,16 @@ void main() {
   Future<void> send(String body) =>
       ble.writeCharacteristic('d', _msg, _request, utf8.encode(body));
 
+  /// For a test about anything but silence: its reply clock must not race CI.
+  Future<void> bePatient() async {
+    ble = HunterNodeBleService(
+      radio,
+      pinOf: (_) async => pin,
+      replyTimeout: const Duration(hours: 1),
+    );
+    await ble.discoverServices('d');
+  }
+
   test('the PIN is proved once and requests go in 20-byte pieces', () async {
     if (!hostRustLibLoaded) return;
     await send(_start);
@@ -199,6 +209,7 @@ void main() {
 
   test('stop overtakes a start in flight and drops the one behind', () async {
     if (!hostRustLibLoaded) return;
+    await bePatient();
     await send(_read);
     unit.requests.clear();
     unit.replies.remove(_start);
@@ -231,6 +242,7 @@ void main() {
 
   test('a link lost mid-request fails it', () async {
     if (!hostRustLibLoaded) return;
+    await bePatient();
     unit.replies.remove(_read);
     final failed = expectLater(
       send(_read),
