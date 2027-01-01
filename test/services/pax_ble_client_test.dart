@@ -89,10 +89,15 @@ class _Pax extends FakeBleService {
 void main() {
   useHostRustLib();
 
-  PaxBleClient client(_Pax unit) => PaxBleClient(
+  // Only a test of a silent unit waits this out. For the rest it is how long a
+  // loaded machine has, and 300 ms was not always enough.
+  PaxBleClient client(
+    _Pax unit, {
+    Duration answerWait = const Duration(seconds: 10),
+  }) => PaxBleClient(
     ble: unit,
     deviceId: 'pax',
-    answerWait: const Duration(milliseconds: 300),
+    answerWait: answerWait,
     pollEvery: const Duration(hours: 1),
   );
 
@@ -159,7 +164,7 @@ void main() {
   test('a unit that answers nothing is reported', () async {
     if (skipUnlessRust()) return;
     final unit = _Pax(notifies: false);
-    final reader = client(unit);
+    final reader = client(unit, answerWait: const Duration(milliseconds: 300));
     await expectLater(
       reader.watch(),
       emitsError(
