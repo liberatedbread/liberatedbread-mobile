@@ -91,7 +91,6 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
   Color? _color;
   bool _touchedBrightness = false;
   bool _touchedColor = false;
-  bool _seeded = false;
 
   /// The values before the current drag or tap, to put back when the write
   /// is refused.
@@ -380,14 +379,23 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
         .roundToDouble();
   }
 
-  double get _brightnessMin =>
-      _setBrightness?.min ??
-      (_colorValue == null ? _colorBrightness?.min : 0) ??
-      kUndeclaredBrightnessMin;
-  double get _brightnessMax =>
-      _setBrightness?.max ??
-      (_colorValue == null ? _colorBrightness?.max : 100) ??
-      kUndeclaredBrightnessMax;
+  /// A spec may state only one bound, which can lie past the assumed other
+  /// one: put in order, or `clamp` throws.
+  ({double min, double max}) get _brightnessRange {
+    var min =
+        _setBrightness?.min ??
+        (_colorValue == null ? _colorBrightness?.min : 0) ??
+        kUndeclaredBrightnessMin;
+    var max =
+        _setBrightness?.max ??
+        (_colorValue == null ? _colorBrightness?.max : 100) ??
+        kUndeclaredBrightnessMax;
+    if (min > max) (min, max) = (max, min);
+    return (min: min, max: max);
+  }
+
+  double get _brightnessMin => _brightnessRange.min;
+  double get _brightnessMax => _brightnessRange.max;
 
   /// The unit the spec declares on the parameter the slider sends, spelled
   /// the way the typed command card spells it — so the two cards for one
@@ -601,7 +609,6 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
   void _absorb(EntityLiveValue? value) {
     if (value == null || value.status != EntityValueStatus.live) return;
     if (!identical(value.decoded, _assumedBaseline)) _assumedOn = null;
-    if (_seeded && (_touchedBrightness || _touchedColor)) return;
 
     final entity = widget.entity;
     if (!_touchedBrightness) {
@@ -623,7 +630,6 @@ class _LightControlCardState extends ConsumerState<LightControlCard> {
         );
       }
     }
-    _seeded = true;
   }
 
   @override

@@ -133,6 +133,29 @@ void main() {
     expect(commits.single, inInclusiveRange(1, 254));
   });
 
+  testWidgets('inverted brightness bounds still draw a usable slider', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        HubChildLightCard(
+          label: 'Desk',
+          isOn: true,
+          brightness: 150,
+          brightnessMin: 254,
+          brightnessMax: 100,
+          onToggle: (_) {},
+          onBrightness: (_) {},
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    final slider = tester.widget<Slider>(find.byType(Slider));
+    expect(slider.min, 100);
+    expect(slider.max, 254);
+    expect(slider.value, 150);
+  });
+
   testWidgets('busy disables the controls and shows progress', (tester) async {
     await tester.pumpWidget(
       _wrap(

@@ -468,6 +468,29 @@ void main() {
       expect(sent.single.$1, 'set_color');
       expect(sent.single.$2.keys.toSet(), {'red', 'green', 'blue'});
     });
+
+    testWidgets('inverted or one-sided bounds still draw usable sliders', (
+      tester,
+    ) async {
+      await pump(tester, [
+        generic('set_brightness', ['brightness'], min: 200, max: 100),
+        generic('set_color_temperature', ['ct'], min: 10000),
+      ]);
+      expect(tester.takeException(), isNull);
+      final sliders = tester
+          .widgetList<Slider>(find.byType(Slider))
+          .toList(growable: false);
+      expect(
+        sliders.any((s) => s.min == 100 && s.max == 200),
+        isTrue,
+        reason: 'the reversed brightness bounds are sorted',
+      );
+      expect(
+        sliders.any((s) => s.min == 9000 && s.max == 10000),
+        isTrue,
+        reason: 'a lone minimum above the default maximum is sorted',
+      );
+    });
   });
 
   group('the generic path shows the device, not its own guess', () {
