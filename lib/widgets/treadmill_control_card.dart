@@ -209,11 +209,9 @@ _resolve(
         'start_or_resume',
         'start_prepared',
         'start',
-        // UREVO's proprietary FT/UR classes: prepare/ready is the belt's start,
-        // and continue resumes from a pause the same button would.
-        'ur_training_prepared',
-        'ur_training_continue',
-        'ft_prepared',
+        // Nothing for UREVO: its start wants a workout mode nobody has
+        // recovered, and a guess must not move a belt. Its resume is a button
+        // of the spec's own.
       ]);
   var pause =
       verbFromEntity(EntityKeyIndex.pauseSlot) ??
@@ -224,11 +222,9 @@ _resolve(
         'stop',
         'training_stop',
         // KingSmith's WiLink belt has no stop opcode of its own; stop_belt is the
-        // speed-0 frame the spec names for exactly this button. UREVO's classes
-        // each carry their own stop.
+        // speed-0 frame the spec names for exactly this button.
         'stop_belt',
         'ur_training_stop',
-        'ft_stop',
       ]);
   // FTMS's Treadmill Control Point has one Stop-or-Pause opcode whose action
   // byte picks the verb; it stands in for whichever dedicated verb the spec
@@ -263,10 +259,8 @@ _resolve(
           'set_speed',
           'set_target_speed',
           'set_speed_and_slope',
-          // UREVO's combined speed+slope write; its slope param defaults to 0
-          // in the spec, so the card can drive speed alone without owning an
-          // incline.
-          'ur_set_speed_and_slope',
+          // Not UREVO's 'ur_set_speed_and_slope': it counts steps of a size
+          // only the pad knows, so a slider over it says nothing true.
         ]);
   if (speedEntry != null) {
     // The speed parameter is the entity action's own (when the entity layer

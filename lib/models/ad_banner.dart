@@ -85,7 +85,7 @@ class AdBanner {
         specKeys: [
           'Brother QL-1110NWB Label Printer|Brother Industries',
           'NIIMBOT D110 / B21 Thermal Label Printer|NIIMBOT (Wuhan Jingchen '
-              'Intelligent Identification Technology Co., Ltd., FCC ID 2ARXB)',
+              'Intelligent Identification Technology Co., Ltd., FCC grantee code 2ARXB)',
           'Fichero / AiYin D11 Thermal Label Printer|Xiamen Print Future '
               'Technology Co., Ltd',
           'Cat Printer Mini Thermal Printer|Unbranded / Yu Tian (YT01) / '

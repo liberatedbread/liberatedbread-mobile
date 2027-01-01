@@ -92,9 +92,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **More buttons for Bluetooth LED lights and panels**: brighter, dimmer, faster
   and slower on the SP105E, next and previous effect, play and pause, invert,
   and a panel's torch. Not yet tried on real hardware.
-- **Set a device's clock from the phone in one tap**, for blood pressure cuffs,
-  radon meters, radiator valves and others whose clock had to be dialled in
-  field by field. Not yet tried on real hardware.
+- **Set a device's clock from the phone in one tap**, for radon meters,
+  radiator valves and others whose clock had to be dialled in field by field.
+  Not yet tried on real hardware.
 - **Settings that were hidden under Advanced.** A thermometer's units or a radon
   meter's alarm now have a card of their own, and the settings of a mug or a toy
   that also has a light are back in sight. Not yet tried on real hardware.
@@ -359,6 +359,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A Beurer BM92's readings decode correctly.** The app read its numbers back
+  to front, and took the irregular heartbeat flag from the wrong byte. The app
+  also recognises the BM69 now. Not yet tried on real hardware.
+- **An OBDLink MX+ is driven over classic Bluetooth**, which is what its maker
+  says it has. Not yet tried on real hardware.
+- **A UREVO walking pad no longer gets a Start button or a speed slider the app
+  would have to guess at.** Its start needs a workout mode nobody has worked
+  out, and its speed counts steps of an unknown size. Pause, Resume and Stop
+  are there. Not yet tried on real hardware.
 - **Sony Bravia remote keys carry the TV's pre-shared key.** Every key press
   went out without it, so a TV that asks for one refused them all, and a press
   that worked was reported as a failure. Not yet tried on real hardware.

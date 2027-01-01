@@ -348,6 +348,14 @@ fn every_obd_adapter_asks_the_car_the_same_way() {
     assert_eq!(spec.encode("read_vin", &HashMap::new()).unwrap(), b"0902\r");
     let vin = spec.commands.iter().find(|c| c.name == "read_vin").unwrap();
     assert_eq!(vin.reply, Reply::Text);
+    // Its own protocol is Classic, and its commands still come from the
+    // characteristic its serial stream points at.
+    let parsed = parse_device_spec(&yaml).unwrap();
+    assert_eq!(
+        parsed.device.protocol,
+        Protocol::Other("bluetooth_classic".into())
+    );
+    assert_eq!(spec.encode("reset", &HashMap::new()).unwrap(), b"ATZ\r");
 }
 
 fn pill_box(name: &str) -> ClassicSpec {

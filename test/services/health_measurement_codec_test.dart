@@ -129,12 +129,12 @@ void main() {
         charUuid: '00002a35-0000-1000-8000-00805f9b34fb',
         bytes: [
           0x02,
-          0x00,
           0x78,
           0x00,
           0x50,
           0x00,
           0x5D,
+          0x00,
           0xEA,
           0x07,
           11,
@@ -142,11 +142,11 @@ void main() {
           14,
           32,
           15,
-          0x00,
           0x48,
+          0x00,
           2,
-          0,
           0x44,
+          0,
         ],
       );
       final reading = sample.bloodPressure;

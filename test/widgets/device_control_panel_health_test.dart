@@ -137,12 +137,12 @@ void main() {
 
       notify.add([
         0x02,
-        0x00,
         0x78,
         0x00,
         0x50,
         0x00,
         0x5D,
+        0x00,
         0xEA,
         0x07,
         11,
@@ -150,11 +150,11 @@ void main() {
         14,
         32,
         15,
-        0x00,
         0x48,
+        0x00,
         1,
-        0,
         0x40,
+        0,
       ]);
       for (var index = 0; index < 50; index++) {
         await tester.runAsync(

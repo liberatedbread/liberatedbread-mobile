@@ -501,98 +501,94 @@ void main() {
     expect(ble.writes.single.value, [0xF7, 0xA3]);
   });
 
-  testWidgets("UREVO's proprietary verbs drive the card", (tester) async {
-    // The FT/UR classes name start/pause/stop/speed differently; the card
-    // resolves them so a UREVO pad gets real buttons, not raw hex.
-    final spec = _spedSpec(const [
-      CommandDto(
-        name: 'ur_training_prepared',
-        description: 'Start',
-        parameters: [],
-        isFixed: true,
-        isEncodable: true,
-        unsupportedEncoding: null,
-        advanced: false,
-      ),
-      CommandDto(
-        name: 'ur_training_pause',
-        description: 'Pause',
-        parameters: [],
-        isFixed: true,
-        isEncodable: true,
-        unsupportedEncoding: null,
-        advanced: false,
-      ),
-      CommandDto(
-        name: 'ur_training_stop',
-        description: 'Stop',
-        parameters: [],
-        isFixed: true,
-        isEncodable: true,
-        unsupportedEncoding: null,
-        advanced: false,
-      ),
-      CommandDto(
-        name: 'ur_set_speed_and_slope',
-        description: 'Set speed and slope',
-        isFixed: false,
-        isEncodable: true,
-        unsupportedEncoding: null,
-        advanced: false,
-        parameters: [
-          ParameterDto(
-            name: 'speed',
-            valueType: 'uint8',
-            min: 0,
-            max: 255,
-            userSettable: true,
-          ),
-          // The slope defaults to 0 in the spec, so the card sends speed alone.
-          ParameterDto(
-            name: 'slope',
-            valueType: 'uint8',
-            min: 0,
-            max: 255,
-            userSettable: true,
-          ),
-          ParameterDto(
-            name: 'checksum',
-            valueType: 'uint8',
-            auto: 'checksum',
-            userSettable: false,
-          ),
-        ],
-      ),
-    ]);
-    final ble = FakeBleService();
-    final codec = FakeSpecCodec(encoded: Uint8List.fromList([0x02, 0x53]));
-    await tester.pumpWidget(_wrap(ble: ble, codec: codec, spec: spec));
+  testWidgets(
+    'a UREVO pad gets Pause and Stop, and no guessed Start or speed',
+    (tester) async {
+      // Its start takes a workout mode nobody has recovered, and its speed
+      // counts steps of a size only the pad knows. Neither may move a belt.
+      final spec = _spedSpec(const [
+        CommandDto(
+          name: 'ur_training_prepared',
+          description: 'Start',
+          parameters: [
+            ParameterDto(
+              name: 'mode',
+              valueType: 'uint16',
+              min: 0,
+              max: 65535,
+              userSettable: true,
+            ),
+          ],
+          isFixed: false,
+          isEncodable: true,
+          unsupportedEncoding: null,
+          advanced: false,
+        ),
+        CommandDto(
+          name: 'ur_training_pause',
+          description: 'Pause',
+          parameters: [],
+          isFixed: true,
+          isEncodable: true,
+          unsupportedEncoding: null,
+          advanced: false,
+        ),
+        CommandDto(
+          name: 'ur_training_stop',
+          description: 'Stop',
+          parameters: [],
+          isFixed: true,
+          isEncodable: true,
+          unsupportedEncoding: null,
+          advanced: false,
+        ),
+        CommandDto(
+          name: 'ur_set_speed_and_slope',
+          description: 'Set speed and slope',
+          isFixed: false,
+          isEncodable: true,
+          unsupportedEncoding: null,
+          advanced: false,
+          parameters: [
+            ParameterDto(
+              name: 'speed',
+              valueType: 'uint8',
+              min: 0,
+              max: 255,
+              userSettable: true,
+            ),
+            ParameterDto(
+              name: 'slope',
+              valueType: 'uint8',
+              min: 0,
+              max: 255,
+              userSettable: true,
+            ),
+            ParameterDto(
+              name: 'checksum',
+              valueType: 'uint8',
+              auto: 'checksum',
+              userSettable: false,
+            ),
+          ],
+        ),
+      ]);
+      final ble = FakeBleService();
+      final codec = FakeSpecCodec(encoded: Uint8List.fromList([0x02, 0x53]));
+      await tester.pumpWidget(_wrap(ble: ble, codec: codec, spec: spec));
 
-    expect(find.text('Start'), findsOneWidget);
-    expect(find.text('Pause'), findsOneWidget);
-    expect(find.text('Stop'), findsOneWidget);
-    expect(
-      find.byType(Slider),
-      findsOneWidget,
-      reason: 'the speed+slope write is the card speed control',
-    );
+      expect(find.text('Start'), findsNothing);
+      expect(find.text('Pause'), findsOneWidget);
+      expect(find.text('Stop'), findsOneWidget);
+      expect(find.byType(Slider), findsNothing);
 
-    // Stop resolves to the UR stop, and it is not gated behind a confirm.
-    await tester.tap(find.text('Stop'));
-    await tester.pumpAndSettle();
-    expect(codec.encodeCalls.single.commandName, 'ur_training_stop');
+      // Stop resolves to the UR stop, and it is not gated behind a confirm.
+      await tester.tap(find.text('Stop'));
+      await tester.pumpAndSettle();
+      expect(codec.encodeCalls.single.commandName, 'ur_training_stop');
+    },
+  );
 
-    // The speed control sends only the speed param; the slope rides its spec
-    // default, so nothing here fabricates an incline the pad does not have.
-    tester.widget<Slider>(find.byType(Slider)).onChangeEnd!(10);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pumpAndSettle();
-    final speedCall = codec.encodeCalls.lastWhere(
-      (c) => c.commandName == 'ur_set_speed_and_slope',
-    );
-    expect(speedCall.params.keys, ['speed']);
-  });
   testWidgets('an entity-bound verb beats the command-name list', (
     tester,
   ) async {
