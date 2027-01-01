@@ -1110,8 +1110,12 @@ class _MatchedSpecHeader extends StatelessWidget {
       ),
     );
     // A spec that says nothing local is known to work says so directly under
-    // its name, above what would otherwise be an unexplained empty panel.
-    if (localAccessWarning(chosen.spec.localAccessStatus) == null) return card;
+    // its name, above what would otherwise be an unexplained empty panel; one
+    // that names third-party software says what to use instead.
+    if (localAccessWarning(chosen.spec.localAccessStatus) == null &&
+        chosen.spec.localAccessSoftware.isEmpty) {
+      return card;
+    }
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1120,6 +1124,7 @@ class _MatchedSpecHeader extends StatelessWidget {
         LocalAccessNotice(
           status: chosen.spec.localAccessStatus,
           summary: chosen.spec.localAccessSummary,
+          software: chosen.spec.localAccessSoftware,
           padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
         ),
       ],

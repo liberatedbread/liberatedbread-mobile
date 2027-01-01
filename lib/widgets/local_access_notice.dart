@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/log.dart';
+import '../core/web_link.dart';
 import '../providers/spec_codec_provider.dart';
-import '../src/rust/api/device_api.dart' show DeviceSpecDto;
+import '../src/rust/api/device_api.dart'
+    show DeviceSpecDto, LocalAccessSoftwareDto;
 
 /// What a spec's `local_access.status` means for someone holding the device,
 /// or null for a status that needs no warning (`native`, or none stated).
@@ -35,25 +37,39 @@ import '../src/rust/api/device_api.dart' show DeviceSpecDto;
   return null;
 }
 
-/// The notice itself. Renders nothing for a status that needs no warning.
+/// The notice itself. Renders nothing when the status needs no warning and
+/// the spec names no third-party software.
 class LocalAccessNotice extends StatelessWidget {
   final String? status;
 
   /// The spec's own sentence or two on what works and what does not.
   final String? summary;
+
+  /// Third-party software the spec names as providing local control
+  /// (`local_access.software`).
+  final List<LocalAccessSoftwareDto> software;
+  final LinkLauncher launcher;
   final EdgeInsetsGeometry padding;
 
   const LocalAccessNotice({
     super.key,
     required this.status,
     this.summary,
+    this.software = const [],
+    this.launcher = launchExternally,
     this.padding = const EdgeInsets.only(bottom: 12),
   });
 
   @override
   Widget build(BuildContext context) {
     final warning = localAccessWarning(status);
-    if (warning == null) return const SizedBox.shrink();
+    if (warning == null && software.isEmpty) return const SizedBox.shrink();
+    final heading =
+        warning ??
+        (
+          title: 'Local control uses third-party software',
+          icon: Icons.extension_outlined,
+        );
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final detail = summary?.trim() ?? '';
@@ -69,7 +85,7 @@ class LocalAccessNotice extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               ExcludeSemantics(
-                child: Icon(warning.icon, color: scheme.onTertiaryContainer),
+                child: Icon(heading.icon, color: scheme.onTertiaryContainer),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -77,7 +93,7 @@ class LocalAccessNotice extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      warning.title,
+                      heading.title,
                       style: text.titleSmall?.copyWith(
                         color: scheme.onTertiaryContainer,
                         fontWeight: FontWeight.w600,
@@ -92,12 +108,81 @@ class LocalAccessNotice extends StatelessWidget {
                         ),
                       ),
                     ],
+                    for (final item in software) ...[
+                      const SizedBox(height: 10),
+                      _SoftwareEntry(item: item, launcher: launcher),
+                    ],
                   ],
                 ),
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+String _softwareRoleLabel(String role) => switch (role) {
+  'controller' => 'Controller',
+  'bridge_daemon' => 'Bridge daemon',
+  'credential_tool' => 'Credential tool',
+  'reference_implementation' => 'Reference implementation',
+  _ => role,
+};
+
+class _SoftwareEntry extends StatelessWidget {
+  final LocalAccessSoftwareDto item;
+  final LinkLauncher launcher;
+
+  const _SoftwareEntry({required this.item, required this.launcher});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final meta = [
+      _softwareRoleLabel(item.role),
+      if (item.language?.trim().isNotEmpty ?? false) item.language!.trim(),
+      if (item.vendor?.trim().isNotEmpty ?? false) item.vendor!.trim(),
+    ].join(' · ');
+    final covers = item.covers?.trim() ?? '';
+    final url = item.url?.trim() ?? '';
+    final openable = isWebLink(Uri.tryParse(url));
+    return Container(
+      key: ValueKey('local-access-software-${item.name}'),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: scheme.surface.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            item.name,
+            style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 2),
+          Text(meta, style: text.bodySmall),
+          if (covers.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(covers, style: text.bodySmall),
+          ],
+          if (openable)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 44),
+                  padding: EdgeInsets.zero,
+                ),
+                onPressed: () => openWebLink(context, url, launcher: launcher),
+                icon: const Icon(Icons.open_in_new, size: 17),
+                label: Text('Open ${item.name}'),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -149,6 +234,7 @@ class _SpecLocalAccessNoticeState extends ConsumerState<SpecLocalAccessNotice> {
         return LocalAccessNotice(
           status: spec.localAccessStatus,
           summary: spec.localAccessSummary,
+          software: spec.localAccessSoftware,
           padding: widget.padding,
         );
       },

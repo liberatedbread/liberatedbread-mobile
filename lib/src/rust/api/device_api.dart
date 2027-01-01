@@ -9,7 +9,7 @@ import '../frb_generated.dart';
 import '../spec/types.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `agreeing`, `all_company_ids`, `all_service_types`, `all_service_uuids`, `analog_format`, `answered_protocol_tokens`, `ask_first_dto`, `best_mac_prefix`, `ble_provisioning_profiles_over`, `brightness_to_byte`, `brother_ql_media`, `brother_ql_test_canvas`, `check_stored_layer_edges`, `confidence`, `decode_with_protocol`, `encode_command_with_spec`, `encode_command_writes_with_spec`, `encode_entity_value_with_spec`, `entity_dto`, `find_entity`, `finite`, `forget_service_uuids`, `format_mac`, `format_number`, `from_lifx`, `from`, `groups_governing`, `handler_surface`, `header_dtos`, `http_scheme_of`, `image_plan_dto`, `image_plan_in`, `image_upload_dto`, `is_empty`, `is_narrowed`, `is_platform_company_id`, `is_shared_service_type`, `is_sig_assigned_service`, `lan_protocol_fallbacks`, `lan_protocol_groups`, `lifx_network_entities`, `list_network_instances_with_spec`, `local_access_text`, `mac_prefix_confidence`, `match_axes`, `match_connected_device`, `match_network_axes`, `match_network_over`, `match_scanned_over`, `network_surface_for`, `normalize_mac_prefix`, `normalize_mac`, `option_dtos`, `patch_current`, `present`, `promotion_evidence`, `rank_matches`, `read_network_entity_roles_with_spec`, `read_network_entity_with_spec`, `read_network_instance_with_spec`, `reading_to_dto`, `regex_for`, `render_network_http_state_request_with_spec`, `render_network_state_request_with_spec`, `require_name_and_service`, `resolve_query_source`, `roomba_network_entities`, `scroll_from_str`, `select_entity`, `select_reading_entity`, `service_data_evidence`, `services_dto`, `setup_instructions_with_spec`, `soft_ap_profiles_over`, `standard_characteristic`, `standard_parameter`, `stored_plan_to_dto`, `stored_play_dto`, `stored_upload_dto`, `strip_hex`, `txt_conditions_hold`, `txt_group_holds`, `udn_node`, `value_matches`
+// These functions are ignored because they are not marked as `pub`: `agreeing`, `all_company_ids`, `all_service_types`, `all_service_uuids`, `analog_format`, `answered_protocol_tokens`, `ask_first_dto`, `best_mac_prefix`, `ble_provisioning_profiles_over`, `brightness_to_byte`, `brother_ql_media`, `brother_ql_test_canvas`, `check_stored_layer_edges`, `confidence`, `decode_with_protocol`, `encode_command_with_spec`, `encode_command_writes_with_spec`, `encode_entity_value_with_spec`, `entity_dto`, `find_entity`, `finite`, `forget_service_uuids`, `format_mac`, `format_number`, `from_lifx`, `from`, `groups_governing`, `handler_surface`, `header_dtos`, `http_scheme_of`, `image_plan_dto`, `image_plan_in`, `image_upload_dto`, `is_empty`, `is_narrowed`, `is_platform_company_id`, `is_shared_service_type`, `is_sig_assigned_service`, `lan_protocol_fallbacks`, `lan_protocol_groups`, `lifx_network_entities`, `list_network_instances_with_spec`, `local_access_software`, `local_access_text`, `mac_prefix_confidence`, `match_axes`, `match_connected_device`, `match_network_axes`, `match_network_over`, `match_scanned_over`, `network_surface_for`, `normalize_mac_prefix`, `normalize_mac`, `option_dtos`, `patch_current`, `present`, `promotion_evidence`, `rank_matches`, `read_network_entity_roles_with_spec`, `read_network_entity_with_spec`, `read_network_instance_with_spec`, `reading_to_dto`, `regex_for`, `render_network_http_state_request_with_spec`, `render_network_state_request_with_spec`, `require_name_and_service`, `resolve_query_source`, `roomba_network_entities`, `scroll_from_str`, `select_entity`, `select_reading_entity`, `service_data_evidence`, `services_dto`, `setup_instructions_with_spec`, `soft_ap_profiles_over`, `standard_characteristic`, `standard_parameter`, `stored_plan_to_dto`, `stored_play_dto`, `stored_upload_dto`, `strip_hex`, `txt_conditions_hold`, `txt_group_holds`, `udn_node`, `value_matches`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ConnectedMatch`, `MatchAxes`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore).
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
@@ -2447,6 +2447,79 @@ class CharacteristicDto {
           formatFields == other.formatFields;
 }
 
+/// One characteristic on a client-hosted GATT service.
+class ClientHostedCharacteristicDto {
+  final String uuid;
+  final String name;
+  final List<String> properties;
+  final String? notes;
+
+  const ClientHostedCharacteristicDto({
+    required this.uuid,
+    required this.name,
+    required this.properties,
+    this.notes,
+  });
+
+  @override
+  int get hashCode =>
+      uuid.hashCode ^ name.hashCode ^ properties.hashCode ^ notes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ClientHostedCharacteristicDto &&
+          runtimeType == other.runtimeType &&
+          uuid == other.uuid &&
+          name == other.name &&
+          properties == other.properties &&
+          notes == other.notes;
+}
+
+/// One GATT service the phone hosts for the device.
+class ClientHostedServiceDto {
+  final String uuid;
+  final String name;
+  final String? requirement;
+  final String? link;
+  final bool? advertised;
+  final List<ClientHostedCharacteristicDto> characteristics;
+  final String? notes;
+
+  const ClientHostedServiceDto({
+    required this.uuid,
+    required this.name,
+    this.requirement,
+    this.link,
+    this.advertised,
+    required this.characteristics,
+    this.notes,
+  });
+
+  @override
+  int get hashCode =>
+      uuid.hashCode ^
+      name.hashCode ^
+      requirement.hashCode ^
+      link.hashCode ^
+      advertised.hashCode ^
+      characteristics.hashCode ^
+      notes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ClientHostedServiceDto &&
+          runtimeType == other.runtimeType &&
+          uuid == other.uuid &&
+          name == other.name &&
+          requirement == other.requirement &&
+          link == other.link &&
+          advertised == other.advertised &&
+          characteristics == other.characteristics &&
+          notes == other.notes;
+}
+
 class CommandDto {
   final String name;
   final String description;
@@ -2855,6 +2928,15 @@ class DeviceSpecDto {
   /// device — what works, what does not, what it would take.
   final String? localAccessSummary;
 
+  /// Third-party software the spec names as providing or restoring local
+  /// control (`local_access.software`) — a controller library, bridge
+  /// daemon, credential tool or reference implementation.
+  final List<LocalAccessSoftwareDto> localAccessSoftware;
+
+  /// GATT services the phone hosts for the device (`client_hosted_services`).
+  /// Never part of the device's own [`Self::services`].
+  final List<ClientHostedServiceDto> clientHostedServices;
+
   /// Named consumer-side protocol handler (`daniao_ddp`, `rabbit_air`,
   /// `roomba_mqtt`, …), when the spec declares one. Surfaced so Dart can
   /// select a spec by the handler it implements instead of matching
@@ -2919,6 +3001,8 @@ class DeviceSpecDto {
     required this.services,
     this.localAccessStatus,
     this.localAccessSummary,
+    this.localAccessSoftware = const [],
+    this.clientHostedServices = const [],
     this.protocolHandler,
     required this.entities,
     required this.hiddenEntityNames,
@@ -2961,6 +3045,8 @@ class DeviceSpecDto {
       services.hashCode ^
       localAccessStatus.hashCode ^
       localAccessSummary.hashCode ^
+      localAccessSoftware.hashCode ^
+      clientHostedServices.hashCode ^
       protocolHandler.hashCode ^
       entities.hashCode ^
       hiddenEntityNames.hashCode ^
@@ -3005,6 +3091,8 @@ class DeviceSpecDto {
           services == other.services &&
           localAccessStatus == other.localAccessStatus &&
           localAccessSummary == other.localAccessSummary &&
+          localAccessSoftware == other.localAccessSoftware &&
+          clientHostedServices == other.clientHostedServices &&
           protocolHandler == other.protocolHandler &&
           entities == other.entities &&
           hiddenEntityNames == other.hiddenEntityNames &&
@@ -4000,6 +4088,62 @@ class LimitlessledFrameDto {
           runtimeType == other.runtimeType &&
           bytes == other.bytes &&
           delayAfterMs == other.delayAfterMs;
+}
+
+/// One entry of a spec's `local_access.software`: known third-party software
+/// that provides or restores local control.
+class LocalAccessSoftwareDto {
+  final String name;
+  final String? vendor;
+  final String? url;
+
+  /// `controller`, `bridge_daemon`, `credential_tool` or
+  /// `reference_implementation`.
+  final String role;
+  final String? language;
+  final String? license;
+  final String? covers;
+  final bool? transcribed;
+  final String? notes;
+
+  const LocalAccessSoftwareDto({
+    required this.name,
+    this.vendor,
+    this.url,
+    required this.role,
+    this.language,
+    this.license,
+    this.covers,
+    this.transcribed,
+    this.notes,
+  });
+
+  @override
+  int get hashCode =>
+      name.hashCode ^
+      vendor.hashCode ^
+      url.hashCode ^
+      role.hashCode ^
+      language.hashCode ^
+      license.hashCode ^
+      covers.hashCode ^
+      transcribed.hashCode ^
+      notes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LocalAccessSoftwareDto &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          vendor == other.vendor &&
+          url == other.url &&
+          role == other.role &&
+          language == other.language &&
+          license == other.license &&
+          covers == other.covers &&
+          transcribed == other.transcribed &&
+          notes == other.notes;
 }
 
 /// One MAC prefix a spec declares, and how much of the block is really this

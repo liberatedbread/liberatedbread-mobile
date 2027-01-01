@@ -19733,6 +19733,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  ClientHostedCharacteristicDto dco_decode_client_hosted_characteristic_dto(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return ClientHostedCharacteristicDto(
+      uuid: dco_decode_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+      properties: dco_decode_list_String(arr[2]),
+      notes: dco_decode_opt_String(arr[3]),
+    );
+  }
+
+  @protected
+  ClientHostedServiceDto dco_decode_client_hosted_service_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    return ClientHostedServiceDto(
+      uuid: dco_decode_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+      requirement: dco_decode_opt_String(arr[2]),
+      link: dco_decode_opt_String(arr[3]),
+      advertised: dco_decode_opt_box_autoadd_bool(arr[4]),
+      characteristics: dco_decode_list_client_hosted_characteristic_dto(arr[5]),
+      notes: dco_decode_opt_String(arr[6]),
+    );
+  }
+
+  @protected
   CodeplugBlockDto dco_decode_codeplug_block_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -19814,8 +19847,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   DeviceSpecDto dco_decode_device_spec_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 38)
-      throw Exception('unexpected arr length: expect 38 but see ${arr.length}');
+    if (arr.length != 40)
+      throw Exception('unexpected arr length: expect 40 but see ${arr.length}');
     return DeviceSpecDto(
       deviceName: dco_decode_String(arr[0]),
       manufacturer: dco_decode_String(arr[1]),
@@ -19854,11 +19887,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       services: dco_decode_list_service_dto(arr[30]),
       localAccessStatus: dco_decode_opt_String(arr[31]),
       localAccessSummary: dco_decode_opt_String(arr[32]),
-      protocolHandler: dco_decode_opt_String(arr[33]),
-      entities: dco_decode_list_entity_dto(arr[34]),
-      hiddenEntityNames: dco_decode_list_String(arr[35]),
-      imageUpload: dco_decode_opt_box_autoadd_image_upload_dto(arr[36]),
-      storedUpload: dco_decode_opt_box_autoadd_stored_upload_dto(arr[37]),
+      localAccessSoftware: dco_decode_list_local_access_software_dto(arr[33]),
+      clientHostedServices: dco_decode_list_client_hosted_service_dto(arr[34]),
+      protocolHandler: dco_decode_opt_String(arr[35]),
+      entities: dco_decode_list_entity_dto(arr[36]),
+      hiddenEntityNames: dco_decode_list_String(arr[37]),
+      imageUpload: dco_decode_opt_box_autoadd_image_upload_dto(arr[38]),
+      storedUpload: dco_decode_opt_box_autoadd_stored_upload_dto(arr[39]),
     );
   }
 
@@ -20927,6 +20962,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<ClientHostedCharacteristicDto>
+  dco_decode_list_client_hosted_characteristic_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_client_hosted_characteristic_dto)
+        .toList();
+  }
+
+  @protected
+  List<ClientHostedServiceDto> dco_decode_list_client_hosted_service_dto(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_client_hosted_service_dto)
+        .toList();
+  }
+
+  @protected
   List<CodeplugBlockDto> dco_decode_list_codeplug_block_dto(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_codeplug_block_dto).toList();
@@ -21100,6 +21154,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<Uint8List> dco_decode_list_list_prim_u_8_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_list_prim_u_8_strict).toList();
+  }
+
+  @protected
+  List<LocalAccessSoftwareDto> dco_decode_list_local_access_software_dto(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_local_access_software_dto)
+        .toList();
   }
 
   @protected
@@ -21584,6 +21648,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return (raw as List<dynamic>)
         .map(dco_decode_wemo_connect_attempt_dto)
         .toList();
+  }
+
+  @protected
+  LocalAccessSoftwareDto dco_decode_local_access_software_dto(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    return LocalAccessSoftwareDto(
+      name: dco_decode_String(arr[0]),
+      vendor: dco_decode_opt_String(arr[1]),
+      url: dco_decode_opt_String(arr[2]),
+      role: dco_decode_String(arr[3]),
+      language: dco_decode_opt_String(arr[4]),
+      license: dco_decode_opt_String(arr[5]),
+      covers: dco_decode_opt_String(arr[6]),
+      transcribed: dco_decode_opt_box_autoadd_bool(arr[7]),
+      notes: dco_decode_opt_String(arr[8]),
+    );
   }
 
   @protected
@@ -26302,6 +26385,48 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  ClientHostedCharacteristicDto sse_decode_client_hosted_characteristic_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_uuid = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_properties = sse_decode_list_String(deserializer);
+    var var_notes = sse_decode_opt_String(deserializer);
+    return ClientHostedCharacteristicDto(
+      uuid: var_uuid,
+      name: var_name,
+      properties: var_properties,
+      notes: var_notes,
+    );
+  }
+
+  @protected
+  ClientHostedServiceDto sse_decode_client_hosted_service_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_uuid = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_requirement = sse_decode_opt_String(deserializer);
+    var var_link = sse_decode_opt_String(deserializer);
+    var var_advertised = sse_decode_opt_box_autoadd_bool(deserializer);
+    var var_characteristics = sse_decode_list_client_hosted_characteristic_dto(
+      deserializer,
+    );
+    var var_notes = sse_decode_opt_String(deserializer);
+    return ClientHostedServiceDto(
+      uuid: var_uuid,
+      name: var_name,
+      requirement: var_requirement,
+      link: var_link,
+      advertised: var_advertised,
+      characteristics: var_characteristics,
+      notes: var_notes,
+    );
+  }
+
+  @protected
   CodeplugBlockDto sse_decode_codeplug_block_dto(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_addr = sse_decode_u_16(deserializer);
@@ -26451,6 +26576,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_services = sse_decode_list_service_dto(deserializer);
     var var_localAccessStatus = sse_decode_opt_String(deserializer);
     var var_localAccessSummary = sse_decode_opt_String(deserializer);
+    var var_localAccessSoftware = sse_decode_list_local_access_software_dto(
+      deserializer,
+    );
+    var var_clientHostedServices = sse_decode_list_client_hosted_service_dto(
+      deserializer,
+    );
     var var_protocolHandler = sse_decode_opt_String(deserializer);
     var var_entities = sse_decode_list_entity_dto(deserializer);
     var var_hiddenEntityNames = sse_decode_list_String(deserializer);
@@ -26494,6 +26625,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       services: var_services,
       localAccessStatus: var_localAccessStatus,
       localAccessSummary: var_localAccessSummary,
+      localAccessSoftware: var_localAccessSoftware,
+      clientHostedServices: var_clientHostedServices,
       protocolHandler: var_protocolHandler,
       entities: var_entities,
       hiddenEntityNames: var_hiddenEntityNames,
@@ -27910,6 +28043,35 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<ClientHostedCharacteristicDto>
+  sse_decode_list_client_hosted_characteristic_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <ClientHostedCharacteristicDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_client_hosted_characteristic_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<ClientHostedServiceDto> sse_decode_list_client_hosted_service_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <ClientHostedServiceDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_client_hosted_service_dto(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<CodeplugBlockDto> sse_decode_list_codeplug_block_dto(
     SseDeserializer deserializer,
   ) {
@@ -28265,6 +28427,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <Uint8List>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_list_prim_u_8_strict(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<LocalAccessSoftwareDto> sse_decode_list_local_access_software_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <LocalAccessSoftwareDto>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_local_access_software_dto(deserializer));
     }
     return ans_;
   }
@@ -29150,6 +29326,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       ans_.add(sse_decode_wemo_connect_attempt_dto(deserializer));
     }
     return ans_;
+  }
+
+  @protected
+  LocalAccessSoftwareDto sse_decode_local_access_software_dto(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_name = sse_decode_String(deserializer);
+    var var_vendor = sse_decode_opt_String(deserializer);
+    var var_url = sse_decode_opt_String(deserializer);
+    var var_role = sse_decode_String(deserializer);
+    var var_language = sse_decode_opt_String(deserializer);
+    var var_license = sse_decode_opt_String(deserializer);
+    var var_covers = sse_decode_opt_String(deserializer);
+    var var_transcribed = sse_decode_opt_box_autoadd_bool(deserializer);
+    var var_notes = sse_decode_opt_String(deserializer);
+    return LocalAccessSoftwareDto(
+      name: var_name,
+      vendor: var_vendor,
+      url: var_url,
+      role: var_role,
+      language: var_language,
+      license: var_license,
+      covers: var_covers,
+      transcribed: var_transcribed,
+      notes: var_notes,
+    );
   }
 
   @protected
@@ -34446,6 +34649,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_client_hosted_characteristic_dto(
+    ClientHostedCharacteristicDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.uuid, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_list_String(self.properties, serializer);
+    sse_encode_opt_String(self.notes, serializer);
+  }
+
+  @protected
+  void sse_encode_client_hosted_service_dto(
+    ClientHostedServiceDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.uuid, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_opt_String(self.requirement, serializer);
+    sse_encode_opt_String(self.link, serializer);
+    sse_encode_opt_box_autoadd_bool(self.advertised, serializer);
+    sse_encode_list_client_hosted_characteristic_dto(
+      self.characteristics,
+      serializer,
+    );
+    sse_encode_opt_String(self.notes, serializer);
+  }
+
+  @protected
   void sse_encode_codeplug_block_dto(
     CodeplugBlockDto self,
     SseSerializer serializer,
@@ -34563,6 +34796,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_list_service_dto(self.services, serializer);
     sse_encode_opt_String(self.localAccessStatus, serializer);
     sse_encode_opt_String(self.localAccessSummary, serializer);
+    sse_encode_list_local_access_software_dto(
+      self.localAccessSoftware,
+      serializer,
+    );
+    sse_encode_list_client_hosted_service_dto(
+      self.clientHostedServices,
+      serializer,
+    );
     sse_encode_opt_String(self.protocolHandler, serializer);
     sse_encode_list_entity_dto(self.entities, serializer);
     sse_encode_list_String(self.hiddenEntityNames, serializer);
@@ -35686,6 +35927,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_client_hosted_characteristic_dto(
+    List<ClientHostedCharacteristicDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_client_hosted_characteristic_dto(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_client_hosted_service_dto(
+    List<ClientHostedServiceDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_client_hosted_service_dto(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_codeplug_block_dto(
     List<CodeplugBlockDto> self,
     SseSerializer serializer,
@@ -35994,6 +36259,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_list_prim_u_8_strict(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_local_access_software_dto(
+    List<LocalAccessSoftwareDto> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_local_access_software_dto(item, serializer);
     }
   }
 
@@ -36789,6 +37066,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     for (final item in self) {
       sse_encode_wemo_connect_attempt_dto(item, serializer);
     }
+  }
+
+  @protected
+  void sse_encode_local_access_software_dto(
+    LocalAccessSoftwareDto self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.name, serializer);
+    sse_encode_opt_String(self.vendor, serializer);
+    sse_encode_opt_String(self.url, serializer);
+    sse_encode_String(self.role, serializer);
+    sse_encode_opt_String(self.language, serializer);
+    sse_encode_opt_String(self.license, serializer);
+    sse_encode_opt_String(self.covers, serializer);
+    sse_encode_opt_box_autoadd_bool(self.transcribed, serializer);
+    sse_encode_opt_String(self.notes, serializer);
   }
 
   @protected
