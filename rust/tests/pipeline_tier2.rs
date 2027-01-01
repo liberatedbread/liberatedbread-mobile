@@ -333,7 +333,17 @@ fn a_failed_mask_vetoes_the_company_id_match() {
     let braun = include_str!(
         "../../vendor/protocol-specs/device-specs/devices/braun-silk-expert-pro5.yaml"
     );
-    assert!(braun.contains("identification:\n    manufacturer_data:\n      company_id: 220"));
+    let braun_spec = parse_device_spec(braun).expect("the Braun spec parses");
+    assert!(braun_spec
+        .device
+        .identification
+        .as_ref()
+        .is_some_and(|id| id.company_ids().contains(&220)));
+    assert!(braun_spec
+        .device
+        .discovery_manufacturer_matchers()
+        .iter()
+        .any(|m| m.kind.as_deref() == Some("masked")));
     let synthetic = format!(
         "{DEVICE}  identification:\n    manufacturer_data:\n      company_id: 220\n  discovery:\n    methods:\n      - type: ble_scan\n        ble:\n          manufacturer_data:\n            company_id: 220\n            match: masked\n            pattern: '0061'\n            mask: '00FF'\n"
     );

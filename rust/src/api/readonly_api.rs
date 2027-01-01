@@ -431,15 +431,40 @@ pub fn acp_ctr_apply(
     ))
 }
 
-/// The status, once the decrypted reply body holds its end marker; `None`
-/// while more is needed.
+/// The status, once the whole decrypted reply body is in; `None` while more
+/// is needed.
+///
+/// A reply states its body's length and Adler-32, or states neither (-1) and
+/// streams its elements up to an end marker. The cipher does not notice a
+/// changed byte, so a stated checksum is held to before anything is shown. A
+/// streamed reply has none to hold.
 #[flutter_rust_bridge::frb(sync)]
 pub fn acp_feed_status(header: Vec<u8>, body: Vec<u8>) -> anyhow::Result<Option<AcpStatusDto>> {
     let header = apple_acp::decode_header(&header)?;
-    match apple_acp::feed_property_list(&body)? {
-        None => Ok(None),
-        Some(elements) => Ok(Some(apple_acp::decode_status(&header, &elements)?)),
+    if header.error_code != 0 {
+        // A refusal need not carry a body: say what it was, not wait for one.
+        return Ok(Some(apple_acp::decode_status(&header, &[])?));
     }
+    // Read before the length is, for its bound on how much may pile up.
+    let streamed = apple_acp::feed_property_list(&body)?;
+    let elements = if header.body_size == -1 {
+        streamed
+    } else {
+        let size = usize::try_from(header.body_size)
+            .map_err(|_| anyhow::anyhow!("ACP: the reply states an impossible body size"))?;
+        let Some(stated) = body.get(..size) else {
+            return Ok(None);
+        };
+        if apple_acp::adler32(stated) != header.body_checksum {
+            anyhow::bail!("ACP: body checksum does not match");
+        }
+        let whole = apple_acp::feed_property_list(stated)?
+            .ok_or_else(|| anyhow::anyhow!("ACP: the reply ends before its end marker"))?;
+        Some(whole)
+    };
+    elements
+        .map(|elements| Ok(apple_acp::decode_status(&header, &elements)?))
+        .transpose()
 }
 
 /// Read one datagram a JuiceBox sent to this phone's listener. There is no
@@ -560,5 +585,53 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    /// A GET_PROPERTY reply header, sealed with its own checksum.
+    fn acp_reply_header(body_checksum: u32, body_size: i32, error: i32) -> Vec<u8> {
+        let mut h = vec![0u8; apple_acp::HEADER_LEN];
+        h[..4].copy_from_slice(b"acpp");
+        h[4..8].copy_from_slice(&0x0003_0001u32.to_be_bytes());
+        h[12..16].copy_from_slice(&body_checksum.to_be_bytes());
+        h[16..20].copy_from_slice(&body_size.to_be_bytes());
+        h[28..32].copy_from_slice(&0x14u32.to_be_bytes());
+        h[32..36].copy_from_slice(&error.to_be_bytes());
+        let sum = apple_acp::adler32(&h);
+        h[8..12].copy_from_slice(&sum.to_be_bytes());
+        h
+    }
+
+    #[test]
+    fn a_base_stations_sized_reply_is_held_to_its_checksum() {
+        let mut body = b"syNm\0\0\0\0\0\0\0\x04Loft".to_vec();
+        body.extend([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0]);
+        let (sum, size) = (apple_acp::adler32(&body), body.len() as i32);
+        let name = |header: Vec<u8>, body: &[u8]| {
+            acp_feed_status(header, body.to_vec()).map(|s| s.and_then(|s| s.name))
+        };
+        let sized = || acp_reply_header(sum, size, 0);
+        assert_eq!(name(sized(), &body).unwrap().as_deref(), Some("Loft"));
+        // Still arriving, up to the last byte.
+        assert_eq!(name(sized(), &body[..body.len() - 1]).unwrap(), None);
+
+        let mut changed = body.clone();
+        changed[12] ^= 1;
+        let error = name(sized(), &changed).unwrap_err().to_string();
+        assert!(error.contains("checksum"), "{error}");
+
+        // Elements that close before the stated length, or never do.
+        let long = acp_reply_header(sum, size + 1, 0);
+        assert_eq!(name(long.clone(), &body).unwrap(), None);
+        assert!(name(long, &[&body[..], &[0]].concat()).is_err());
+        let open = &body[..16];
+        assert!(name(acp_reply_header(apple_acp::adler32(open), 16, 0), open).is_err());
+        assert!(name(acp_reply_header(sum, -2, 0), &body).is_err());
+
+        // A streamed reply states no length, and 1 where a checksum would be.
+        let streamed = acp_reply_header(1, -1, 0);
+        assert_eq!(name(streamed, &body).unwrap().as_deref(), Some("Loft"));
+        // A refusal is said at once, body or none.
+        let error = name(acp_reply_header(1, -1, -16), &[]).unwrap_err();
+        assert!(error.to_string().contains("invalid key"), "{error}");
     }
 }
