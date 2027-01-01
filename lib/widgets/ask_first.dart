@@ -12,6 +12,7 @@ import '../core/value_format.dart';
 import '../providers/ble_provider.dart';
 import '../providers/spec_codec_provider.dart';
 import '../services/spec_codec.dart';
+import 'announce.dart';
 
 /// The device is not in a state to be sent this.
 class NotSentException extends MessageException {
@@ -206,6 +207,13 @@ class _AskFirstDialogState extends State<_AskFirstDialog> {
         ..clear()
         ..addAll(errors);
     });
+    // Focus stays on the button, so nothing else would say what is wrong.
+    final first = widget.params.firstWhere((p) => errors.containsKey(p.name));
+    announce(
+      context,
+      '${humanizeName(first.name)}: ${errors[first.name]}',
+      assertive: true,
+    );
   }
 
   @override
