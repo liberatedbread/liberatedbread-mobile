@@ -52,7 +52,9 @@ uses-permission: name='android.permission.BLUETOOTH_ADMIN' maxSdkVersion='30'
 uses-permission: name='android.permission.ACCESS_FINE_LOCATION'
 uses-permission: name='android.permission.ACCESS_COARSE_LOCATION'
 uses-permission: name='android.permission.INTERNET'
-uses-permission: name='android.permission.CHANGE_WIFI_MULTICAST_STATE'"
+uses-permission: name='android.permission.ACCESS_WIFI_STATE'
+uses-permission: name='android.permission.CHANGE_WIFI_MULTICAST_STATE'
+uses-permission: name='android.permission.RECORD_AUDIO'"
 
 status=0
 
@@ -79,8 +81,8 @@ expect() {
 without() { printf '%s\n' "$GOOD" | grep -v "name='$1'"; }
 
 expect "every required permission present passes" 0 "" "$GOOD"
-for perm in ACCESS_COARSE_LOCATION CHANGE_WIFI_MULTICAST_STATE \
-  BLUETOOTH BLUETOOTH_ADMIN; do
+for perm in ACCESS_COARSE_LOCATION ACCESS_WIFI_STATE \
+  CHANGE_WIFI_MULTICAST_STATE RECORD_AUDIO BLUETOOTH BLUETOOTH_ADMIN; do
   expect "a stripped $perm fails" 1 \
     "does not declare android.permission.$perm " \
     "$(without "android.permission.$perm")"
