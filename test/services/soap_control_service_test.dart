@@ -95,6 +95,29 @@ void main() {
       );
     });
 
+    test('reads a root-level URLBase and resolves against it', () async {
+      final withUrlBase = _setupXml.replaceFirst(
+        '<device>',
+        '<URLBase>http://10.0.0.5:49153/upnp/</URLBase>\n  <device>',
+      );
+      final client = SoapControlClient(
+        httpClient: MockClient(
+          (request) async => http.Response(withUrlBase, 200),
+        ),
+      );
+      final description = await client.fetchDescription('10.0.0.5', 49153);
+      expect(description.urlBase, 'http://10.0.0.5:49153/upnp/');
+      expect(
+        resolveControlUri(
+          host: '10.0.0.5',
+          port: 49153,
+          controlUrl: 'control/basicevent1',
+          urlBase: description.urlBase,
+        ).toString(),
+        'http://10.0.0.5:49153/upnp/control/basicevent1',
+      );
+    });
+
     test('reads the Wemo rtos/iot markers when present, null when not', () async {
       // A Wemo setup.xml carries <rtos>/<iot>; they pick the credential layout.
       final withMarkers = _setupXml.replaceFirst(

@@ -1298,22 +1298,14 @@ class RealNetworkScanService implements NetworkScanService {
        isApplePlatform =
            isApplePlatform ?? (Platform.isIOS || Platform.isMacOS);
 
-  /// The scan currently entitled to the lock, or null between scans.
-  ///
-  /// Only ever compared by identity — a finishing scan checks whether it is
-  /// still this one before releasing anything shared.
-  _ScanSession? _session;
-
   /// Every scan still running on this instance, newest last.
   ///
   /// `networkScanServiceProvider` hands out ONE instance and two callers use
   /// it — the Wi-Fi tab and the adoption flow's provisioning verifier — so a
   /// second scan can start while the first is still in its post-enumeration
-  /// wait. [_session] tracks only the newest, which is right for the
-  /// multicast lock (one platform-wide flag, last taker releases it) but
-  /// wrong for stopping: `stopScan()` ended the newest and left the older one
-  /// holding its sockets, so the ports it had bound stayed bound — on Android
-  /// the exclusive binds that makes the NEXT scan fail outright.
+  /// wait. Each session holds its own claim on the multicast lock until it
+  /// ends, and `stopScan()` ends every one of them so no ports stay bound —
+  /// on Android the exclusive binds that makes the NEXT scan fail outright.
   final Set<_ScanSession> _live = {};
 
   @override
@@ -1335,7 +1327,6 @@ class RealNetworkScanService implements NetworkScanService {
     // rendered as "Local Network access is off" to a user whose permission was
     // never the problem.
     final session = _ScanSession();
-    _session = session;
     _live.add(session);
 
     void emit(NetworkDevice device) {
@@ -3540,23 +3531,19 @@ class RealNetworkScanService implements NetworkScanService {
     }
   }
 
-  /// End [session]: stop its transports, and give the multicast lock back if
-  /// it is still the session holding it.
+  /// End [session]: stop its transports, and give back its claim on the
+  /// multicast lock.
   ///
   /// Every path out of a scan runs this — normal finish, cancel, error, and
   /// [stopScan] — which is what keeps the lock from outliving the scan that
   /// took it. Holding it costs battery for the whole device, not just this app.
   ///
-  /// The identity check is what stops a late finisher from disarming a live
-  /// scan: the lock is a single platform-wide flag with no reference counting,
-  /// so releasing one an overlapping scan is relying on silences it outright.
-  /// Whichever session is current took the lock last and will release it when
-  /// its own turn comes.
+  /// Only the first call for a session does anything: a cancelled scan's body
+  /// still runs on to its own teardown, and releasing twice would drop the
+  /// claim another overlapping scan is relying on.
   Future<void> _end(_ScanSession session) async {
+    if (!_live.remove(session)) return;
     session.stop();
-    _live.remove(session);
-    if (!identical(_session, session)) return;
-    _session = null;
     await multicastLock.release();
   }
 

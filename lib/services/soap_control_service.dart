@@ -321,10 +321,17 @@ class SoapDeviceDescription {
       }
     }
 
+    // UDA 1.0 puts URLBase on the root, beside <device>, not inside it.
+    String? rootText(String name) => document.rootElement.childElements
+        .where((e) => e.localName == name)
+        .firstOrNull
+        ?.innerText
+        .trim();
+
     return SoapDeviceDescription(
       host: host,
       port: port,
-      urlBase: text('URLBase'),
+      urlBase: rootText('URLBase') ?? text('URLBase'),
       friendlyName: text('friendlyName'),
       deviceType: text('deviceType'),
       udn: text('UDN'),

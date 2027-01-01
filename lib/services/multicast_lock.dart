@@ -30,7 +30,12 @@ class MulticastLock {
   /// How many of these want the lock. The platform side holds one and does not
   /// count, so a short exchange ending must not take it from a running scan.
   static int _holders = 0;
-  bool _held = false;
+
+  /// How many times this instance has taken the lock without giving it back.
+  /// One scan service is shared by overlapping scans, so the same instance can
+  /// be acquired more than once; counting per instance is what keeps the first
+  /// scan to finish from releasing the lock the other is still using.
+  int _acquires = 0;
 
   MulticastLock({bool? isSupported})
     : isSupported = isSupported ?? Platform.isAndroid;
@@ -41,17 +46,24 @@ class MulticastLock {
   /// back empty; a scan that fails outright because of it is strictly worse, so
   /// the failure is logged and the scan proceeds.
   Future<void> acquire() {
-    if (!_held) _holders++;
-    _held = true;
+    final first = _acquires == 0;
+    _acquires++;
+    _holders++;
+    if (!first) return Future<void>.value();
     return _invoke('acquire');
   }
 
   /// Release the lock. Safe to call when it was never taken — the platform side
   /// is idempotent — so teardown paths do not need to track whether they got it.
   Future<void> release() async {
-    if (_held) _holders--;
-    _held = false;
-    if (_holders == 0) await _invoke('release');
+    if (_acquires > 0) {
+      _acquires--;
+      _holders--;
+    }
+    if (_holders <= 0) {
+      _holders = 0;
+      await _invoke('release');
+    }
   }
 
   Future<void> _invoke(String method) async {

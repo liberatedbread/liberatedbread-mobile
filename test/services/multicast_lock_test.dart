@@ -49,6 +49,39 @@ void main() {
     expect(calls, isEmpty);
   });
 
+  test(
+    'overlapping claims on one lock release it only when the last ends',
+    () async {
+      // One scan service is shared by overlapping scans, so the same lock
+      // instance is acquired twice; the first scan to finish must not drop the
+      // lock the other is still using.
+      final lock = MulticastLock(isSupported: true);
+      await lock.acquire();
+      await lock.acquire();
+      expect(calls, ['acquire']);
+
+      await lock.release();
+      expect(calls, ['acquire']);
+
+      await lock.release();
+      expect(calls, ['acquire', 'release']);
+    },
+  );
+
+  test('separate lock instances share one platform lock', () async {
+    final scan = MulticastLock(isSupported: true);
+    final exchange = MulticastLock(isSupported: true);
+    await scan.acquire();
+    await exchange.acquire();
+    expect(calls, ['acquire', 'acquire']);
+
+    await exchange.release();
+    expect(calls, ['acquire', 'acquire']);
+
+    await scan.release();
+    expect(calls, ['acquire', 'acquire', 'release']);
+  });
+
   test('a platform failure does not propagate', () async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(MulticastLock.channel, (call) async {
