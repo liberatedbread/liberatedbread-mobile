@@ -449,6 +449,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         if (!identical(current, session)) {
           session = current;
           await _keyboardSub?.cancel();
+          if (!mounted) return;
           _keyboardSub = current.textEditFocusChanges.listen(
             _setKeyboardFocused,
           );
@@ -914,11 +915,14 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         // remote of stateless buttons has none, and the poll is a no-op.
         await _refreshState();
       }
+      // Left while the load was in flight: do not start the poll timer or
+      // touch the providers through a disposed ref.
+      if (!mounted) return;
       // Drop the spinner now — the buttons, readings and D-pad are ready. The
       // device-sourced option lists (a Roku's channels) are a slower, gated
       // fetch that must not hold the remote hostage: they load in the
       // background under the select card's own indicator. See [_loadingOptions].
-      if (mounted) setState(() => _loading = false);
+      setState(() => _loading = false);
       _startStatePoll();
       unawaited(_refreshQuerySources());
       unawaited(_fetchEffects());
@@ -1875,6 +1879,7 @@ class _NetworkDeviceScreenState extends ConsumerState<NetworkDeviceScreen> {
         declaredByFilled.keys.toList(),
       );
       await _mqttStateSub?.cancel();
+      if (!mounted) return;
       _mqttStateSub = stream.listen(
         (message) {
           final declared = declaredByFilled[message.topic];

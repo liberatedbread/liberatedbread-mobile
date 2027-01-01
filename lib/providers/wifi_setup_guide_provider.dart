@@ -289,8 +289,12 @@ List<WifiSetupRoute> profilesForRoutes(
 /// [specEntriesByKey]'s, as everywhere else.
 final wifiSetupGuideProvider =
     FutureProvider.autoDispose<List<WifiSetupGuideEntry>>((ref) async {
-      final catalogue = await ref.watch(specCatalogueProvider.future);
-      final adoptable = await ref.watch(adoptableDevicesProvider.future);
+      // Both watched before the first await: a watch after one throws if the
+      // screen went away meanwhile.
+      final catalogueFuture = ref.watch(specCatalogueProvider.future);
+      final adoptableFuture = ref.watch(adoptableDevicesProvider.future);
+      final catalogue = await catalogueFuture;
+      final adoptable = await adoptableFuture;
       final driven = {for (final d in adoptable) d.profile.specName};
 
       final candidates = [

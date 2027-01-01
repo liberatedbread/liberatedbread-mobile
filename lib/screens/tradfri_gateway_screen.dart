@@ -196,9 +196,11 @@ class _TradfriGatewayScreenState extends ConsumerState<TradfriGatewayScreen> {
       _pairing = true;
       _error = null;
     });
+    // Read before the await: if the screen is left while the gateway is
+    // enrolling, the credentials it issues still have to be kept.
+    final store = ref.read(deviceCredentialStoreProvider);
     try {
       final issued = await _gateway.enrol(widget.device.host, _code.text);
-      final store = ref.read(deviceCredentialStoreProvider);
       for (final MapEntry(key: name, :value) in issued.entries) {
         await store.save(_identity, name, value);
       }

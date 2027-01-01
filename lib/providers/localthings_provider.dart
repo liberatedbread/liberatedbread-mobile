@@ -39,14 +39,18 @@ enum LocalThingsStatus {
 /// gets a fresh answer rather than a stale "not installed".
 final localThingsStatusProvider = FutureProvider.autoDispose<LocalThingsStatus>(
   (ref) async {
+    // Watched before the first await: a watch after one throws if the card
+    // went away while the config was loading.
+    final api = ref.watch(haApiClientProvider);
     final config = await ref.watch(haConfigProvider.future);
     if (config == null || config.baseUrl.isEmpty || config.token.isEmpty) {
       return LocalThingsStatus.noHomeAssistant;
     }
     try {
-      final components = await ref
-          .watch(haApiClientProvider)
-          .loadedComponents(baseUrl: config.baseUrl, token: config.token);
+      final components = await api.loadedComponents(
+        baseUrl: config.baseUrl,
+        token: config.token,
+      );
       return hasLocalThings(components)
           ? LocalThingsStatus.installed
           : LocalThingsStatus.notLoaded;

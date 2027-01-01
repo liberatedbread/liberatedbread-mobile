@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/error_text.dart';
+import '../core/web_link.dart';
 import 'roomba_transport_screen.dart';
 import '../providers/ha_provider.dart' show urlOpenerProvider;
 import '../providers/roomba_provider.dart';
@@ -575,7 +576,11 @@ class _RoombaAdoptionScreenState extends ConsumerState<RoombaAdoptionScreen> {
     });
   }
 
-  Future<void> _open(Uri url) => ref.read(urlOpenerProvider)(url);
+  Future<void> _open(Uri url) => openWebLink(
+    context,
+    url.toString(),
+    launcher: ref.read(urlOpenerProvider),
+  );
 }
 
 /// The end of the flow, and the reason it is a screen rather than a sheet.

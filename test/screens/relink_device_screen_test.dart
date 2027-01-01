@@ -4,6 +4,8 @@
 // "Find and re-link": a saved row whose identifier this phone cannot resolve
 // is matched to the device on air and moved to its identifier here. One match
 // is linked at once; several are never chosen between silently.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -41,11 +43,30 @@ late SharedPreferences _prefs;
 IoTDevice? _popped;
 bool _closed = false;
 
-Widget _wrap(FakeBleService fake, {SavedDevice? saved}) => ProviderScope(
+/// Holds up the re-link once it reaches the stored keys, so a test can leave
+/// the screen while the move is still running.
+class _DelayedKeyReadStore extends InMemorySettingsStore {
+  final Completer<void> gate;
+  _DelayedKeyReadStore(this.gate);
+
+  @override
+  Future<String?> read(String key) async {
+    if (key.startsWith('rabbitair.')) await gate.future;
+    return super.read(key);
+  }
+}
+
+Widget _wrap(
+  FakeBleService fake, {
+  SavedDevice? saved,
+  InMemorySettingsStore? settings,
+}) => ProviderScope(
   overrides: [
     bleServiceProvider.overrideWithValue(fake),
     sharedPreferencesProvider.overrideWithValue(_prefs),
-    settingsStoreProvider.overrideWithValue(InMemorySettingsStore()),
+    settingsStoreProvider.overrideWithValue(
+      settings ?? InMemorySettingsStore(),
+    ),
     // No catalogue in this test: a device the catalogue cannot place is not
     // ruled out, which is the path every candidate here takes.
     scanGuessProvider.overrideWith((ref, identity) async => null),
@@ -75,8 +96,9 @@ Future<ProviderContainer> _open(
   WidgetTester tester,
   FakeBleService fake, {
   SavedDevice? saved,
+  InMemorySettingsStore? settings,
 }) async {
-  await tester.pumpWidget(_wrap(fake, saved: saved));
+  await tester.pumpWidget(_wrap(fake, saved: saved, settings: settings));
   final container = ProviderScope.containerOf(
     tester.element(find.text('open')),
   );
@@ -286,6 +308,32 @@ void main() {
     expect(fake.scanTimeouts.length, scansBefore + 1);
     await tester.pump(relinkScanWindow);
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('leaving while linking does not close the screen underneath', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    final fake = FakeBleService(devicesToEmit: [_heard('NEW', 'Desk lamp')]);
+    await _open(tester, fake, settings: _DelayedKeyReadStore(gate));
+
+    // The scan window closes and the single match starts linking, stopping at
+    // the delayed key read.
+    await tester.pump(relinkScanWindow);
+    await tester.pump();
+    expect(find.text('Linking…'), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(_closed, isTrue, reason: 'the user backed out');
+
+    // The move finishes after the screen is gone. It must not pop the route
+    // that was underneath it.
+    gate.complete();
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('open'), findsOneWidget);
   });
 
   testWidgets('a nameless row the catalogue cannot place is not linked', (
