@@ -46,6 +46,22 @@ class _LightModesCardState extends ConsumerState<LightModesCard> {
   static const _warmest = 2700.0;
   static const _coldest = 6500.0;
 
+  @override
+  void didUpdateWidget(LightModesCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.deviceId == widget.deviceId &&
+        oldWidget.specYaml == widget.specYaml) {
+      return;
+    }
+    // What was picked of one spec's modes means nothing to another's, even
+    // where a command's name repeats.
+    _picked.clear();
+    _timers.clear();
+    _warmth.clear();
+    _colors.clear();
+    _error = null;
+  }
+
   Future<bool> _write(LightMode mode, Map<String, double> params) async {
     await sendServiceCommand(
       ProviderScope.containerOf(context, listen: false),

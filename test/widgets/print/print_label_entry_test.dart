@@ -3,6 +3,8 @@
 //
 // PrintLabelEntry: the device panel's way into the label composer, shown only
 // for a printer this build can drive over BLE.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -33,9 +35,10 @@ RasterPrintDto _raster({
   hardwareTested: true,
 );
 
-Future<void> _pump(
+Future<void> _pumpWith(
   WidgetTester tester,
-  RasterPrintDto? raster, {
+  FakeSpecCodec codec, {
+  String specYaml = 'spec',
   Set<String>? matchedVariants,
 }) async {
   useSurface(tester, const Size(800, 2400));
@@ -45,16 +48,14 @@ Future<void> _pump(
     ProviderScope(
       overrides: [
         sharedPreferencesProvider.overrideWithValue(prefs),
-        specCodecProvider.overrideWithValue(
-          FakeSpecCodec(rasterPrintResult: raster),
-        ),
+        specCodecProvider.overrideWithValue(codec),
         bleServiceProvider.overrideWithValue(FakeBleService()),
       ],
       child: MaterialApp(
         home: Scaffold(
           body: PrintLabelEntry(
             deviceId: 'AA:BB',
-            specYaml: 'spec',
+            specYaml: specYaml,
             deviceName: 'Fichero D11',
             matchedVariants: matchedVariants,
           ),
@@ -63,6 +64,28 @@ Future<void> _pump(
     ),
   );
   await tester.pump();
+}
+
+Future<void> _pump(
+  WidgetTester tester,
+  RasterPrintDto? raster, {
+  Set<String>? matchedVariants,
+}) => _pumpWith(
+  tester,
+  FakeSpecCodec(rasterPrintResult: raster),
+  matchedVariants: matchedVariants,
+);
+
+class _PerSpecCodec extends FakeSpecCodec {
+  _PerSpecCodec(this.bySpec);
+
+  final Map<String, Future<RasterPrintDto?>> bySpec;
+
+  @override
+  Future<RasterPrintDto?> rasterPrintForSpec({
+    required String specYaml,
+    String? variant,
+  }) => bySpec[specYaml] ?? Future.value();
 }
 
 void main() {
@@ -120,5 +143,31 @@ void main() {
     expect(find.text('Print a label'), findsOneWidget);
     await _pump(tester, _raster(variants: const ['D110']));
     expect(find.text('Print a label'), findsOneWidget);
+  });
+
+  testWidgets('a previous spec\'s surface does not arrive after a swap', (
+    tester,
+  ) async {
+    final oldResult = Completer<RasterPrintDto?>();
+    final newResult = Completer<RasterPrintDto?>();
+    final codec = _PerSpecCodec({
+      'old': oldResult.future,
+      'new': newResult.future,
+    });
+    await _pumpWith(tester, codec, specYaml: 'old');
+    expect(find.text('Print a label'), findsNothing);
+
+    await _pumpWith(tester, codec, specYaml: 'new');
+    newResult.complete(null);
+    await tester.pump();
+    expect(find.text('Print a label'), findsNothing);
+
+    oldResult.complete(_raster());
+    await tester.pump();
+    expect(
+      find.text('Print a label'),
+      findsNothing,
+      reason: 'the old spec\'s printer surface belongs to the old spec',
+    );
   });
 }

@@ -290,6 +290,86 @@ void main() {
     expect(ble.writes, hasLength(2));
   });
 
+  testWidgets(
+    'a polled reading with no notifications is read back on refresh',
+    (tester) async {
+      const readOnly = BleDiscoveredService(
+        uuid: _svc,
+        characteristics: [
+          BleDiscoveredCharacteristic(
+            uuid: _stateChar,
+            canRead: true,
+            canWrite: false,
+            canNotify: false,
+          ),
+          BleDiscoveredCharacteristic(
+            uuid: _writeChar,
+            canRead: false,
+            canWrite: true,
+            canNotify: false,
+          ),
+        ],
+      );
+      final readValues = {
+        _stateChar: [80],
+      };
+      final ble = FakeBleService(
+        servicesToReturn: const [readOnly],
+        readValues: readValues,
+      );
+      final codec = FakeSpecCodec(
+        decodedFor: (charUuid, bytes) => [
+          DecodedValueDto(
+            name: 'battery_level',
+            valueType: 'uint',
+            display: '${bytes[0]}',
+            uintValue: bytes[0],
+            rawNumber: bytes[0].toDouble(),
+            decodedNumber: bytes[0].toDouble(),
+            decodedText: '${bytes[0]}',
+            decimals: 0,
+          ),
+        ],
+      );
+      const entity = EntityDto(
+        options: [],
+        name: 'Battery',
+        platform: 'sensor',
+        unit: '%',
+        stateCharacteristic: _stateChar,
+        canNotify: false,
+        hasFormat: true,
+        valueField: 'battery_level',
+        onWhenNonzero: false,
+        actions: [],
+        variants: [],
+        poll: _poll,
+      );
+      await tester.pumpWidget(
+        _host(ble, codec, [
+          const EntitySensorCard(
+            deviceId: 'd',
+            serviceUuid: _svc,
+            entity: entity,
+            specYaml: 'y',
+          ),
+        ]),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('80'), findsOneWidget);
+      final readsBefore = ble.reads.length;
+
+      readValues[_stateChar] = [55];
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 1100)),
+      );
+      await tester.tap(find.byTooltip('Refresh Battery'));
+      await tester.pumpAndSettle();
+      expect(ble.reads.length, greaterThan(readsBefore));
+      expect(find.text('55'), findsOneWidget);
+    },
+  );
+
   testWidgets('a streaming tile keeps its live mark and has no refresh', (
     tester,
   ) async {

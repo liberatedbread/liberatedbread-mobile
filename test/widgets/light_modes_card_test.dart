@@ -248,6 +248,39 @@ void main() {
     expect(find.textContaining('did not accept'), findsOneWidget);
   });
 
+  testWidgets('a spec swap forgets what was picked for the old one', (
+    tester,
+  ) async {
+    LightMode choice(String first, String second) => _mode(
+      _command('set_scene', [_p('scene_lo'), _p('scene_hi')]),
+      LightModeShape.choice,
+      picker: 'scene_lo',
+      choices: [(value: 1, label: first), (value: 2, label: second)],
+    );
+    await pump(tester, card([choice('Sunset', 'Movie')]));
+    await tester.tap(find.text('Sunset'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Sunset'))
+          .selected,
+      isTrue,
+    );
+
+    // Same command key, different choices: the old pick is not this spec's.
+    await pump(
+      tester,
+      LightModesCard(
+        deviceId: 'AA',
+        specYaml: 'other',
+        modes: [choice('New', 'Other')],
+      ),
+    );
+    await tester.pumpAndSettle();
+    final chips = tester.widgetList<ChoiceChip>(find.byType(ChoiceChip));
+    expect(chips.where((chip) => chip.selected), isEmpty);
+  });
+
   group('music by the phone', () {
     final target = PhoneMusicTarget(
       serviceUuid: 'svc',
@@ -330,6 +363,35 @@ void main() {
       await tester.tap(find.byType(Switch));
       await tester.pumpAndSettle();
       expect(find.text('Not allowed.'), findsOneWidget);
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+    });
+
+    testWidgets('a different target stops listening and starts off', (
+      tester,
+    ) async {
+      await pump(tester, music());
+      await tester.tap(find.byType(Switch));
+      await tester.pump();
+      expect(sound.controller.hasListener, isTrue);
+
+      await pump(
+        tester,
+        PhoneMusicCard(
+          deviceId: 'AA',
+          specYaml: 'yaml',
+          target: PhoneMusicTarget(
+            serviceUuid: 'svc',
+            charUuid: 'other',
+            command: _command('set_color', [
+              _p('red'),
+              _p('green'),
+              _p('blue'),
+            ]),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(sound.stops, greaterThan(0));
       expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
     });
   });
