@@ -101,15 +101,21 @@ class MainActivity : FlutterActivity() {
      */
     private fun readShare(intent: Intent?): Map<String, Any?>? {
         intent ?: return null
-        val uri: Uri = when (intent.action) {
-            Intent.ACTION_SEND -> if (Build.VERSION.SDK_INT >= 33) {
-                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-            } else {
-                @Suppress("DEPRECATION")
-                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+        // A hostile share can carry an extra that unparcels badly; that is
+        // not a share to act on, and must not crash the app on launch.
+        val uri: Uri = try {
+            when (intent.action) {
+                Intent.ACTION_SEND -> if (Build.VERSION.SDK_INT >= 33) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+                Intent.ACTION_VIEW -> intent.data
+                else -> null
             }
-            Intent.ACTION_VIEW -> intent.data
-            else -> null
+        } catch (_: RuntimeException) {
+            null
         } ?: return null
         // A share names its file by content:// URI. The VIEW filter says so in
         // the manifest; SEND cannot, so another app could hand over a file://
