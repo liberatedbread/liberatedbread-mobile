@@ -46,8 +46,13 @@ class _EufyAccountScreenState extends ConsumerState<EufyAccountScreen> {
       _error = null;
     });
     var accepted = false;
+    // Captured before the first await: the screen may be gone by the time
+    // the sign-in answers, and the saved keys must still be announced to the
+    // providers holding the old account.
+    final container = ProviderScope.containerOf(context, listen: false);
+    final store = ref.read(eufyCredentialStoreProvider);
+    final trust = ref.read(tlsTrustProvider);
     try {
-      final store = ref.read(eufyCredentialStoreProvider);
       final account = await ref
           .read(eufyCloudServiceProvider)
           .fetchAccount(
@@ -62,8 +67,8 @@ class _EufyAccountScreenState extends ConsumerState<EufyAccountScreen> {
       _codeNeeded = null;
       await store.save(account);
       // A new sign-in is how a new certificate is accepted.
-      await ref.read(tlsTrustProvider).forget(E1CloudLink.pinOf(account));
-      ref.invalidate(eufyAccountProvider);
+      await trust.forget(E1CloudLink.pinOf(account));
+      container.invalidate(eufyAccountProvider);
       if (mounted) setState(() => _saved = account);
     } catch (e) {
       if (mounted) {
@@ -97,10 +102,15 @@ class _EufyAccountScreenState extends ConsumerState<EufyAccountScreen> {
       confirmLabel: 'Sign out',
     );
     if (!confirmed || !mounted) return;
+    // Captured before the awaits so the keys are still removed and the
+    // providers still told when the screen is popped mid-sign-out.
+    final container = ProviderScope.containerOf(context, listen: false);
+    final trust = ref.read(tlsTrustProvider);
+    final store = ref.read(eufyCredentialStoreProvider);
     setState(() => _busy = true);
     try {
-      await ref.read(tlsTrustProvider).forget(E1CloudLink.pinOf(account));
-      await ref.read(eufyCredentialStoreProvider).forgetAll();
+      await trust.forget(E1CloudLink.pinOf(account));
+      await store.forgetAll();
       if (mounted) showSnack(context, 'Signed out of eufyMake');
     } on Object catch (e) {
       if (mounted) {
@@ -114,11 +124,9 @@ class _EufyAccountScreenState extends ConsumerState<EufyAccountScreen> {
         );
       }
     } finally {
-      if (mounted) {
-        // After a failure too: some of it may have gone.
-        ref.invalidate(eufyAccountProvider);
-        setState(() => _busy = false);
-      }
+      // After a failure too: some of it may have gone.
+      container.invalidate(eufyAccountProvider);
+      if (mounted) setState(() => _busy = false);
     }
   }
 

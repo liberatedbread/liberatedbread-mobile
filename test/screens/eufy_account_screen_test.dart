@@ -319,6 +319,81 @@ void main() {
       expect(find.text('Sign in and get my printers'), findsOneWidget);
     });
 
+    testWidgets('leaving while signing out still removes the keys', (
+      tester,
+    ) async {
+      tall(tester);
+      final gate = Completer<void>();
+      final delayed = _DelayedPinDeleteStore(gate);
+      await EufyCredentialStore(delayed).save(
+        const EufyAccount(
+          userId: '42',
+          email: 'someone@example.com',
+          broker: 'broker.example',
+          devices: [
+            EufyDevice(
+              stationSn: 'ST-001',
+              secretKey: '00',
+              name: 'Garage E1',
+              model: 'V8260',
+            ),
+          ],
+        ),
+      );
+      await CertificatePinStore(delayed).save(pin, 'aa');
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            settingsStoreProvider.overrideWithValue(delayed),
+            eufyCloudServiceProvider.overrideWithValue(
+              EufyCloudService(client: _eufy(), seal: _fakeSeal),
+            ),
+          ],
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: Center(
+                  child: FilledButton(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const EufyAccountScreen(),
+                      ),
+                    ),
+                    child: const Text('open'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final container = ProviderScope.containerOf(
+        tester.element(find.text('open')),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(container.read(e1PrintersProvider), hasLength(1));
+
+      await tester.tap(find.text('Sign out and remove keys'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Sign out'));
+      await tester.pump();
+      await tester.pump();
+      expect(delayed.waiting, isTrue);
+
+      // Back out while the pin delete is still running.
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      gate.complete();
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      expect(delayed.values.keys.where((k) => k.startsWith('eufy.')), isEmpty);
+      expect(await CertificatePinStore(delayed).pin(pin), null);
+      expect(container.read(e1PrintersProvider), isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('changing your mind changes nothing', (tester) async {
       final container = await open(tester);
       final before = {...settings.values};
@@ -364,6 +439,23 @@ void main() {
       await tester.pump(const Duration(minutes: 2));
     });
   });
+}
+
+/// Holds up the sign-out at its first keychain delete, so a test can leave
+/// the screen while it is running.
+class _DelayedPinDeleteStore extends InMemorySettingsStore {
+  final Completer<void> gate;
+  bool waiting = false;
+  _DelayedPinDeleteStore(this.gate);
+
+  @override
+  Future<void> delete(String key) async {
+    if (key.startsWith('tls.pin.')) {
+      waiting = true;
+      await gate.future;
+    }
+    return super.delete(key);
+  }
 }
 
 /// A request can be sent only once.
