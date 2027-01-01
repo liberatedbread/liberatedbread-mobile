@@ -1169,6 +1169,24 @@ void main() {
       expect(said.single, contains('same network'));
     });
 
+    testWidgets('a scan under another screen says nothing', (tester) async {
+      final said = captureAnnouncements(tester);
+      await tester.pumpWidget(_wrap(_FakeNetworkScanService()));
+      final scan = tester
+          .widget<FloatingActionButton>(find.byType(FloatingActionButton))
+          .onPressed!;
+      unawaited(
+        tester
+            .state<NavigatorState>(find.byType(Navigator))
+            .push(MaterialPageRoute<void>(builder: (_) => const Scaffold())),
+      );
+      await tester.pumpAndSettle();
+      scan();
+      await tester.pumpAndSettle();
+
+      expect(said, isEmpty);
+    });
+
     testWidgets('a scan behind another tab says nothing', (tester) async {
       final said = captureAnnouncements(tester);
       await tester.pumpWidget(

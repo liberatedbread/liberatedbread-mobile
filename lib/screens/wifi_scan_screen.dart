@@ -159,7 +159,7 @@ class _WifiScanScreenState extends ConsumerState<WifiScanScreen>
             if (!mounted) return;
             final first = _found.isEmpty;
             setState(() => _found[device.host] = device);
-            if (first && widget.active) announce(context, '1 device found');
+            if (first) _announce('1 device found');
           },
           onError: (Object e) {
             if (!mounted) return;
@@ -244,9 +244,14 @@ class _WifiScanScreenState extends ConsumerState<WifiScanScreen>
         'all.';
   }
 
-  void _announceStatus({bool assertive = false}) {
+  void _announceStatus({bool assertive = false}) =>
+      _announce('$_headline. $_subhead', assertive: assertive);
+
+  /// Nothing is said behind another tab, or under a device's screen or sheet.
+  void _announce(String message, {bool assertive = false}) {
     if (!mounted || !widget.active) return;
-    announce(context, '$_headline. $_subhead', assertive: assertive);
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    announce(context, message, assertive: assertive);
   }
 
   @override
