@@ -15,6 +15,7 @@ import 'package:liberated_bread_mobile/services/uv/simulated_uv_printer.dart';
 import 'package:liberated_bread_mobile/services/uv/uv_printer_controller.dart';
 
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/announcements.dart';
 import '../helpers/surface.dart';
 import '../helpers/uv_fixtures.dart';
 
@@ -261,9 +262,11 @@ void main() {
   testWidgets('a refusal is told in the words the printer used', (
     tester,
   ) async {
+    final said = captureAnnouncements(tester);
     final store = await _pump(tester, _LidOpen());
     await _tap(tester, find.text('Go'));
     expect(find.text('The lid is open.'), findsOneWidget);
+    expect(said, ['The lid is open.']);
     // It was not done, so it is not written down as done.
     expect(store.values, isNot(contains(UvCareLogNotifier.key)));
   });

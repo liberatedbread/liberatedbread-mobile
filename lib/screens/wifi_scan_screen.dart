@@ -30,6 +30,7 @@ import '../services/network_scan_service.dart';
 import '../services/number_registry.dart';
 import '../services/spec_codec.dart';
 import '../widgets/ad_banner_bar.dart';
+import '../widgets/announce.dart';
 import '../widgets/app_settings_menu.dart';
 import '../widgets/adopt_device_card.dart';
 import '../widgets/device_list_tile.dart';
@@ -46,7 +47,11 @@ import 'network_controls_launcher.dart';
 /// not overlap: modern local-first devices announce over mDNS only, while Wemo
 /// and older Hue bridges are SSDP-only.
 class WifiScanScreen extends ConsumerStatefulWidget {
-  const WifiScanScreen({super.key});
+  /// Whether this tab is the one on screen, so a scan finishing behind
+  /// another tab does not talk over it.
+  final bool active;
+
+  const WifiScanScreen({super.key, this.active = true});
 
   @override
   ConsumerState<WifiScanScreen> createState() => _WifiScanScreenState();
@@ -152,7 +157,9 @@ class _WifiScanScreenState extends ConsumerState<WifiScanScreen>
         .listen(
           (device) {
             if (!mounted) return;
+            final first = _found.isEmpty;
             setState(() => _found[device.host] = device);
+            if (first) _announce('1 device found');
           },
           onError: (Object e) {
             if (!mounted) return;
@@ -185,6 +192,7 @@ class _WifiScanScreenState extends ConsumerState<WifiScanScreen>
                 );
               }
             });
+            _announceStatus(assertive: true);
           },
           onDone: () {
             if (!mounted) return;
@@ -192,6 +200,7 @@ class _WifiScanScreenState extends ConsumerState<WifiScanScreen>
               _isScanning = false;
               _hasScanned = true;
             });
+            _announceStatus();
           },
           cancelOnError: true,
         );
@@ -233,6 +242,16 @@ class _WifiScanScreenState extends ConsumerState<WifiScanScreen>
     }
     return 'Finds bridges, plugs and other devices that have no Bluetooth at '
         'all.';
+  }
+
+  void _announceStatus({bool assertive = false}) =>
+      _announce('$_headline. $_subhead', assertive: assertive);
+
+  /// Nothing is said behind another tab, or under a device's screen or sheet.
+  void _announce(String message, {bool assertive = false}) {
+    if (!mounted || !widget.active) return;
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    announce(context, message, assertive: assertive);
   }
 
   @override

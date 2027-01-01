@@ -1440,6 +1440,53 @@ void main() {
     expect(codec.encodeCalls.single.params, {'setpoint': 0.0, 'timer': 600.0});
   });
 
+  testWidgets('an invalid answer to the question is announced', (tester) async {
+    const timer = ParameterDto(
+      name: 'timer',
+      valueType: 'uint32',
+      min: 0,
+      max: 1,
+      userSettable: false,
+    );
+    const start = CharacteristicDto(
+      uuid: _char,
+      name: 'Command write',
+      canRead: false,
+      canWrite: true,
+      canNotify: false,
+      commands: [
+        CommandDto(
+          name: 'start_cooking',
+          description: 'Start',
+          parameters: [timer],
+          isFixed: false,
+          isEncodable: true,
+          unsupportedEncoding: null,
+          advanced: false,
+          askFirst: AskFirstDto(
+            message: 'This turns the heater on.',
+            confirmLabel: 'Start heating',
+            params: [timer],
+          ),
+        ),
+      ],
+      formatFields: [],
+    );
+    final said = captureAnnouncements(tester);
+    final ble = FakeBleService();
+    final codec = FakeSpecCodec(encoded: Uint8List.fromList([1]));
+    await tester.pumpWidget(_wrap(ble: ble, codec: codec, specChar: start));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ElevatedButton));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('ask-timer')), '5');
+    await tester.tap(find.widgetWithText(FilledButton, 'Start heating'));
+    await tester.pumpAndSettle();
+
+    expect(codec.encodeCalls, isEmpty);
+    expect(said, ['Timer: From 0 to 1.']);
+  });
+
   testWidgets('a send its handler declares a stop goes without the question', (
     tester,
   ) async {

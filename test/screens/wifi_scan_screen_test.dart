@@ -39,6 +39,7 @@ import 'package:liberated_bread_mobile/widgets/ad_banner_bar.dart';
 import '../fakes/fake_ha_api_client.dart';
 import '../fakes/fake_spec_codec.dart';
 import '../fakes/in_memory_settings_store.dart';
+import '../helpers/announcements.dart';
 import '../helpers/spec_dtos.dart';
 
 /// Emits a canned set of hosts, or an error.
@@ -143,6 +144,7 @@ Widget _wrap(
   _FakeNetworkScanService service, {
   List<ScanMatch> Function(NetworkDeviceDto)? matchFor,
   DeviceSpecDto? spec,
+  bool active = true,
 }) => ProviderScope(
   overrides: [
     networkScanServiceProvider.overrideWithValue(service),
@@ -152,7 +154,7 @@ Widget _wrap(
       FakeSpecCodec(spec: spec ?? _spec, networkMatches: matchFor),
     ),
   ],
-  child: const MaterialApp(home: WifiScanScreen()),
+  child: MaterialApp(home: WifiScanScreen(active: active)),
 );
 
 void main() {
@@ -1116,6 +1118,88 @@ void main() {
         opened.single.toString(),
         'https://github.com/mbillow/localthings',
       );
+    });
+  });
+
+  group('spoken status', () {
+    testWidgets('a failed scan is announced, with what to do', (tester) async {
+      final said = captureAnnouncements(tester);
+      await tester.pumpWidget(
+        _wrap(_FakeNetworkScanService(error: StateError('boom'))),
+      );
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+
+      expect(said, hasLength(1));
+      expect(said.single, startsWith('Scan failed. '));
+      expect(said.single, contains('Scanning failed'));
+    });
+
+    testWidgets('the first result and the end of the scan are announced', (
+      tester,
+    ) async {
+      final said = captureAnnouncements(tester);
+      await tester.pumpWidget(
+        _wrap(
+          _FakeNetworkScanService(
+            devices: [
+              _device(host: '192.168.1.40'),
+              _device(host: '192.168.1.41'),
+            ],
+          ),
+          matchFor: (_) => const [],
+        ),
+      );
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+
+      expect(said, hasLength(2));
+      expect(said.first, '1 device found');
+      expect(said.last, startsWith('2 devices found. '));
+    });
+
+    testWidgets('an empty scan says so and what to check', (tester) async {
+      final said = captureAnnouncements(tester);
+      await tester.pumpWidget(_wrap(_FakeNetworkScanService()));
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+
+      expect(said, hasLength(1));
+      expect(said.single, startsWith('No devices found. '));
+      expect(said.single, contains('same network'));
+    });
+
+    testWidgets('a scan under another screen says nothing', (tester) async {
+      final said = captureAnnouncements(tester);
+      await tester.pumpWidget(_wrap(_FakeNetworkScanService()));
+      final scan = tester
+          .widget<FloatingActionButton>(find.byType(FloatingActionButton))
+          .onPressed!;
+      unawaited(
+        tester
+            .state<NavigatorState>(find.byType(Navigator))
+            .push(MaterialPageRoute<void>(builder: (_) => const Scaffold())),
+      );
+      await tester.pumpAndSettle();
+      scan();
+      await tester.pumpAndSettle();
+
+      expect(said, isEmpty);
+    });
+
+    testWidgets('a scan behind another tab says nothing', (tester) async {
+      final said = captureAnnouncements(tester);
+      await tester.pumpWidget(
+        _wrap(
+          _FakeNetworkScanService(devices: [_device(host: '192.168.1.40')]),
+          matchFor: (_) => const [],
+          active: false,
+        ),
+      );
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+
+      expect(said, isEmpty);
     });
   });
 

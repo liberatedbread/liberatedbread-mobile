@@ -12,6 +12,7 @@ import '../core/light_color_params.dart';
 import '../core/sound_analysis.dart';
 import '../services/sound_source.dart';
 import '../services/spec_codec.dart';
+import 'announce.dart';
 import 'decoded_value_widget.dart';
 
 /// Where the sound goes: a light's colour, or a panel's own spectrum bars.
@@ -225,17 +226,19 @@ class _PhoneMusicCardState extends ConsumerState<PhoneMusicCard>
     final sound = _sound;
     _sound = null;
     if (mounted) {
+      final message = error == null
+          ? null
+          : friendlyErrorText(
+              error,
+              context: 'follow music on ${widget.deviceId}',
+              fallback: 'The lights stopped following the music.',
+            );
       setState(() {
         _on = false;
-        if (error != null) {
-          _error = friendlyErrorText(
-            error,
-            context: 'follow music on ${widget.deviceId}',
-            fallback: 'The lights stopped following the music.',
-          );
-        }
+        if (message != null) _error = message;
       });
       updateKeepAlive();
+      if (message != null) announce(context, message, assertive: true);
     }
     final source = mounted ? ref.read(soundSourceProvider) : null;
     // Not after the cancel: the microphone goes off at once.

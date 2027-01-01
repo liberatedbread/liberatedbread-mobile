@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/linked_light.dart';
+import 'announce.dart';
 
 /// What [askLinkedLight] was answered: a light to keep, or null to remove the
 /// one being edited.
@@ -47,11 +48,11 @@ class _LinkedLightDialogState extends State<_LinkedLightDialog> {
   void _submit() {
     final address = LinkedLight.parseAddress(_address.text);
     if (address == null || widget.taken.contains(address)) {
-      setState(
-        () => _addressError = address == null
-            ? 'Enter six digits and letters A to F'
-            : 'You have added this one already',
-      );
+      final message = address == null
+          ? 'Enter six digits and letters A to F'
+          : 'You have added this one already';
+      setState(() => _addressError = message);
+      announce(context, message, assertive: true);
       return;
     }
     final typed = _name.text.trim();

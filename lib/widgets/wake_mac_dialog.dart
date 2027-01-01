@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/wake_on_lan_service.dart';
+import 'announce.dart';
 
 /// What a TV has to allow for a wake signal to do anything.
 const wakeHint =
@@ -39,7 +40,9 @@ class _WakeMacDialogState extends State<_WakeMacDialog> {
   void _submit() {
     final mac = parseWakeMac(_controller.text);
     if (mac == null) {
-      setState(() => _error = 'Enter 12 digits and letters A to F');
+      const message = 'Enter 12 digits and letters A to F';
+      setState(() => _error = message);
+      announce(context, message, assertive: true);
       return;
     }
     Navigator.of(context).pop(mac);

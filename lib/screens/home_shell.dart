@@ -126,7 +126,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                   _Tab.nearby => ScanScreen(active: current == _Tab.nearby),
                   _Tab.saved => const SavedDevicesScreen(),
                   _Tab.groups => const GroupsScreen(),
-                  _Tab.wifi => const WifiScanScreen(),
+                  _Tab.wifi => WifiScanScreen(active: current == _Tab.wifi),
                   _Tab.usb => UsbScanScreen(active: current == _Tab.usb),
                   _Tab.radio => const RadioScreen(),
                 },

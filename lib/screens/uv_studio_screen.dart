@@ -22,6 +22,7 @@ import '../services/uv/uv_layout.dart';
 import '../services/uv/uv_previews.dart';
 import '../services/uv/uv_printer_controller.dart';
 import '../widgets/ad_banner_bar.dart';
+import '../widgets/announce.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/device_list_tile.dart' show SectionHeader;
 import '../widgets/uv/mm_field.dart';
@@ -103,7 +104,10 @@ class _UvStudioScreenState extends ConsumerState<UvStudioScreen> {
         context: 'UV studio',
         fallback: fallback,
       );
-      if (mounted) setState(() => _error = message);
+      if (mounted) {
+        setState(() => _error = message);
+        sayFailure(context, message);
+      }
     } finally {
       if (mounted) setState(() => _busy = null);
     }

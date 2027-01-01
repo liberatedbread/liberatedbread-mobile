@@ -870,10 +870,9 @@ class _RabbitAirKeyDialogState extends State<_RabbitAirKeyDialog> {
   void _save() {
     final key = _controller.text.trim();
     if (!RabbitAirKeyStore.isValidUserKey(key)) {
-      setState(
-        () => _validation =
-            'The user key is exactly 32 hex characters (0-9, a-f).',
-      );
+      const message = 'The user key is exactly 32 hex characters (0-9, a-f).';
+      setState(() => _validation = message);
+      announce(context, message, assertive: true);
       return;
     }
     Navigator.of(context).pop(key);
