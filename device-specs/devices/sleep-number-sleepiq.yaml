@@ -1,0 +1,345 @@
+# Sleep Number smart beds (SleepIQ) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only):
+#   - kristofferR/ha-adjustable-bed (MIT), commit dc18b6b: Sleep Number
+#     command tables, both controllers, their tests and docs/beds notes
+#   - Static read of the vendor app com.selectcomfort.SleepIQ 5.4.11 for
+#     interoperability: service numbers, start order, frame marker, checksum
+#     and session bind. No app code or names are reproduced.
+#   - Sleep Number user guides and support articles
+
+device:
+  name: "Sleep Number Smart Bed (SleepIQ)"
+  manufacturer: "Sleep Number"
+  manufacturer_status: "active"
+  aliases: ["Sleep Number 360", "Climate360", "FlexFit", "i8", "SleepIQ bed"]
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. The commands come from one
+      open integration that took them from the vendor app. Its authors say
+      the newer controls still wait for a test on a real bed.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "appliance"
+  type: "smart-bed"
+  notes: >
+    Air beds with adjustable firmness, and on some models a moving base,
+    lights, foot warming and cooling. Two separate Bluetooth protocols exist.
+    Newer beds (Climate360, newer FlexFit) use framed text commands on
+    service 09d23fae. Older beds (360, i8, FlexFit 2) use binary frames on
+    service ffffd1fd. Choose by service, not by model name.
+  safety_advisory:
+    severity: "danger"
+    summary: "A moving base can trap a person, child or pet. Move it only when you can see the whole bed."
+    detail: >
+      An answer to a move command does not mean the bed arrived or that the
+      way is clear. Keep the stop command ready and read the motion state
+      until it ends. Do not work round a homing or obstruction error. Never
+      move the bed from a schedule or from another room.
+    acknowledge_required: true
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/kristofferR/ha-adjustable-bed"
+    license: "MIT"
+  identification:
+    service_uuids:
+      - "09d23fae-90e6-44c2-95b6-0b3d0f1abf25"
+      - "ffffd1fd-388d-938b-344a-939d1f6efee0"
+  companion_apps:
+    - {name: "Sleep Number (SleepIQ)", package: "com.selectcomfort.SleepIQ", platform: "android"}
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["09d23fae-90e6-44c2-95b6-0b3d0f1abf25"]}
+        notes: "Newer beds (text protocol)."
+      - type: "ble_scan"
+        ble: {service_uuids: ["ffffd1fd-388d-938b-344a-939d1f6efee0"]}
+        notes: "Older beds (binary protocol)."
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Local control needs no account and no Wi-Fi. The bed's own sleep tracking needs both."
+    methods:
+      - type: "ble_direct"
+        name: "Newer beds: bond, then read the session"
+        role: "primary"
+        verified: false
+        description: "The order matters. Notifications do not work before a good session read."
+        ble: {pairing_required: true}
+        steps:
+          - action: "Close the vendor app. Connect and bond if there is no bond yet."
+            actor: "client"
+          - action: "Read 8d4675a5-b5fa-42b2-b587-0ee71c46b709."
+            actor: "client"
+            expect: "16 bytes, the session number. An empty or short value, or the number one, means the bond failed. All zeros means too many connections: try later and keep the bond."
+          - action: "Enable notifications on 421e00f3-ae76-4c49-ab6e-39e4df4a5333 and 0ec9a5a3-8ac3-4582-92f3-1666421f323d."
+            actor: "client"
+          - action: "Send get_capabilities and offer only what the bed has."
+            actor: "client"
+      - type: "ble_direct"
+        name: "Older beds: bind"
+        role: "variant"
+        verified: false
+        description: "See protocol_details.older_beds.bind."
+        ble: {pairing_required: false}
+        steps:
+          - action: "Enable notifications on ffffd1fd-388d-938b-344a-939d1f6efee1 and send the bind frame with a random eight-byte number. Keep that number for later sessions."
+            actor: "client"
+            expect: "An answer that gives the two addresses to use."
+    factory_reset:
+      applicable: "unknown"
+      confidence: low
+      effect: "Unknown. An installer/factory reset clears the bed's configuration; its scope on a 360/Climate360 base was not established."
+      description: "The guides describe unplugging a base for 30 seconds as a restart. The app also carries an installer factory reset. It is an advanced action and is bound to no entity: a wrong reset can clear the bed's pairing and configuration, so have the app and the bed's setup details ready before one. The research names it but did not recover its BLE frame or characteristic, so no command is built here; it was not recovered."
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Each Bluetooth adapter or proxy needs its own bond."}
+    credentials:
+      wifi_passphrase_protection: unknown
+      stored_on_device: ["Home Wi-Fi details", "Bluetooth bonds", "Favourite settings"]
+      issued_to_client: ["Session number (newer beds)", "Session addresses (older beds)"]
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "optional"
+    exclusivity: {single_connection: "unknown", single_bond: false, recovery: "Close the vendor app on every phone."}
+    enter_pairing_mode:
+      required: "unknown"
+      notes: "For a remote, the support site says to hold the favourite button on the side of the base, or the button on the control box. Whether a phone needs it is not stated."
+    unpair: {supported: "unknown"}
+    notes: "Newer beds need a bond, with no PIN seen. Older beds use their own bind instead."
+  variants:
+    - model: "Newer beds (Climate360, newer FlexFit)"
+      identification: {service_uuids: ["09d23fae-90e6-44c2-95b6-0b3d0f1abf25"]}
+    - model: "Older beds (360, i8, FlexFit 2)"
+      identification: {service_uuids: ["ffffd1fd-388d-938b-344a-939d1f6efee0"]}
+
+services:
+  - uuid: "09d23fae-90e6-44c2-95b6-0b3d0f1abf25"
+    name: "Newer beds"
+    characteristics:
+      - {uuid: "8d4675a5-b5fa-42b2-b587-0ee71c46b709", name: "Session number", properties: ["read"]}
+      - {uuid: "e8d06e2a-c987-48f8-93a8-4d18d56b4337", name: "Transfer information", properties: ["read"], notes: "Not decoded."}
+      - {uuid: "421e00f3-ae76-4c49-ab6e-39e4df4a5333", name: "Session notifications", properties: ["notify"]}
+      - uuid: "0ec9a5a3-8ac3-4582-92f3-1666421f323d"
+        name: "Commands and answers"
+        properties: ["read", "write_without_response", "notify"]
+        role: "command"
+        notes: >
+          Split a frame to the connection's write size and send each part
+          once. A 16-byte notification equal to the session number, or all
+          zeros, means an answer is ready. Then read this characteristic
+          until the frame is complete.
+        commands:
+          get_capabilities:
+            description: "Ask what the bed has. Text: SYCG."
+            encoding: "bytes"
+            value: [0x66, 0x55, 0x7a, 0x49, 0x6f, 0x4e, 0x13, 0x00, 0x00, 0x00, 0x53, 0x59, 0x43, 0x47, 0x20, 0x3c, 0xb4, 0xf0, 0xd0]
+            verification: "reported"
+          get_bed_type:
+            description: "Ask for mattress size, base type and chambers. Text: SYAG."
+            encoding: "bytes"
+            value: [0x66, 0x55, 0x7a, 0x49, 0x6f, 0x4e, 0x13, 0x00, 0x00, 0x00, 0x53, 0x59, 0x41, 0x47, 0x20, 0x52, 0x60, 0x74, 0xd3]
+            verification: "reported"
+          get_motion:
+            description: "Ask which motors are moving. Text: ACTM."
+            encoding: "bytes"
+            value: [0x66, 0x55, 0x7a, 0x49, 0x6f, 0x4e, 0x13, 0x00, 0x00, 0x00, 0x41, 0x43, 0x54, 0x4d, 0x20, 0x5a, 0x9a, 0xf2, 0x16]
+            verification: "reported"
+          get_homing:
+            description: "Ask whether the base needs homing. Text: ACHG."
+            encoding: "bytes"
+            value: [0x66, 0x55, 0x7a, 0x49, 0x6f, 0x4e, 0x13, 0x00, 0x00, 0x00, 0x41, 0x43, 0x48, 0x47, 0x20, 0xc4, 0x28, 0x21, 0xf9]
+            verification: "reported"
+          get_firmness_left:
+            description: "Read the left firmness. Text: SNCG left."
+            encoding: "bytes"
+            value: [0x66, 0x55, 0x7a, 0x49, 0x6f, 0x4e, 0x17, 0x00, 0x00, 0x00, 0x53, 0x4e, 0x43, 0x47, 0x20, 0x6c, 0x65, 0x66, 0x74, 0x70, 0x97, 0x65, 0x26]
+            verification: "reported"
+          get_firmness_right:
+            description: "Read the right firmness. Text: SNCG right."
+            encoding: "bytes"
+            value: [0x66, 0x55, 0x7a, 0x49, 0x6f, 0x4e, 0x18, 0x00, 0x00, 0x00, 0x53, 0x4e, 0x43, 0x47, 0x20, 0x72, 0x69, 0x67, 0x68, 0x74, 0xc4, 0x5b, 0x6e, 0xf1]
+            verification: "reported"
+          get_light:
+            description: "Read the under-bed light. Text: UBLG."
+            encoding: "bytes"
+            value: [0x66, 0x55, 0x7a, 0x49, 0x6f, 0x4e, 0x13, 0x00, 0x00, 0x00, 0x55, 0x42, 0x4c, 0x47, 0x20, 0x3f, 0xd6, 0xf4, 0xd3]
+            verification: "reported"
+          light_off:
+            description: "Turn the under-bed light off. Text: UBLS off 0."
+            encoding: "bytes"
+            value: [0x66, 0x55, 0x7a, 0x49, 0x6f, 0x4e, 0x18, 0x00, 0x00, 0x00, 0x55, 0x42, 0x4c, 0x53, 0x20, 0x6f, 0x66, 0x66, 0x20, 0x30, 0x30, 0x1b, 0x35, 0xd8]
+            verification: "reported"
+          light_low:
+            description: "Under-bed light low for 60 minutes. Text: UBLS low 60."
+            encoding: "bytes"
+            value: [0x66, 0x55, 0x7a, 0x49, 0x6f, 0x4e, 0x19, 0x00, 0x00, 0x00, 0x55, 0x42, 0x4c, 0x53, 0x20, 0x6c, 0x6f, 0x77, 0x20, 0x36, 0x30, 0xdd, 0x86, 0x5a, 0x5e]
+            verification: "reported"
+          light_medium:
+            description: "Under-bed light medium for 60 minutes. Text: UBLS medium 60."
+            encoding: "bytes"
+            value: [0x66, 0x55, 0x7a, 0x49, 0x6f, 0x4e, 0x1c, 0x00, 0x00, 0x00, 0x55, 0x42, 0x4c, 0x53, 0x20, 0x6d, 0x65, 0x64, 0x69, 0x75, 0x6d, 0x20, 0x36, 0x30, 0x4c, 0x5e, 0xeb, 0x31]
+            verification: "reported"
+          light_high:
+            description: "Under-bed light high for 60 minutes. Text: UBLS high 60."
+            encoding: "bytes"
+            value: [0x66, 0x55, 0x7a, 0x49, 0x6f, 0x4e, 0x1a, 0x00, 0x00, 0x00, 0x55, 0x42, 0x4c, 0x53, 0x20, 0x68, 0x69, 0x67, 0x68, 0x20, 0x36, 0x30, 0x26, 0xc7, 0x88, 0x77]
+            verification: "reported"
+          stop_all_motion:
+            description: "Stop every motor, on both sides. Text: ACHA."
+            encoding: "bytes"
+            value: [0x66, 0x55, 0x7a, 0x49, 0x6f, 0x4e, 0x13, 0x00, 0x00, 0x00, 0x41, 0x43, 0x48, 0x41, 0x20, 0x42, 0x8f, 0x7b, 0xaf]
+            verification: "reported"
+          flat_left:
+            description: "Move the left side flat. Text: ASTP left flat."
+            encoding: "bytes"
+            value: [0x66, 0x55, 0x7a, 0x49, 0x6f, 0x4e, 0x1c, 0x00, 0x00, 0x00, 0x41, 0x53, 0x54, 0x50, 0x20, 0x6c, 0x65, 0x66, 0x74, 0x20, 0x66, 0x6c, 0x61, 0x74, 0x4c, 0x86, 0x07, 0x51]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves the bed. Someone could be trapped under or between moving parts."
+          flat_right:
+            description: "Move the right side flat. Text: ASTP right flat."
+            encoding: "bytes"
+            value: [0x66, 0x55, 0x7a, 0x49, 0x6f, 0x4e, 0x1d, 0x00, 0x00, 0x00, 0x41, 0x53, 0x54, 0x50, 0x20, 0x72, 0x69, 0x67, 0x68, 0x74, 0x20, 0x66, 0x6c, 0x61, 0x74, 0x8d, 0x16, 0x48, 0x8e]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves the bed. Someone could be trapped under or between moving parts."
+  - uuid: "ffffd1fd-388d-938b-344a-939d1f6efee0"
+    name: "Older beds"
+    characteristics:
+      - {uuid: "ffffd1fd-388d-938b-344a-939d1f6efee1", name: "Answers", properties: ["notify"]}
+      - {uuid: "ffffd1fd-388d-938b-344a-939d1f6efee2", name: "Frames", properties: ["write"], role: "command", notes: "Every frame carries addresses from the bind answer, so no fixed frame is listed here. See protocol_details.older_beds."}
+
+entities:
+  - platform: "button"
+    name: "Stop All Motion"
+    variants: ["Newer beds (Climate360, newer FlexFit)"]
+    command_characteristic: "0ec9a5a3-8ac3-4582-92f3-1666421f323d"
+    commands: {press: "stop_all_motion"}
+    notes: "Do not treat it as an emergency stop."
+  - platform: "button"
+    name: "Under-Bed Light Off"
+    variants: ["Newer beds (Climate360, newer FlexFit)"]
+    command_characteristic: "0ec9a5a3-8ac3-4582-92f3-1666421f323d"
+    commands: {press: "light_off"}
+  - platform: "button"
+    name: "Under-Bed Light Low"
+    variants: ["Newer beds (Climate360, newer FlexFit)"]
+    command_characteristic: "0ec9a5a3-8ac3-4582-92f3-1666421f323d"
+    commands: {press: "light_low"}
+  - platform: "button"
+    name: "Under-Bed Light High"
+    variants: ["Newer beds (Climate360, newer FlexFit)"]
+    command_characteristic: "0ec9a5a3-8ac3-4582-92f3-1666421f323d"
+    commands: {press: "light_high"}
+
+protocol_details:
+  newer_beds:
+    frame: "ASCII fUzIoN | total length u32 little-endian | text | CRC-32 u32 little-endian"
+    length: "Counts the whole frame."
+    crc: "The common CRC-32 (zlib) over everything before it."
+    text: "Four letters, a space, then the values with spaces between. Keep the space when there are no values."
+    example: {text: "ACTS left head 10", frame: "66557a496f4e1f00000041435453206c6566742068656164203130db92c46b"}
+    answers: "PASS: and the values, or FAIL:0 unknown command, FAIL:1 timeout, FAIL:2 other error."
+    sides: ["left", "right"]
+    read_commands:
+      SYCG: "16 values: chambers, pressure, base, light, fast sleep, temperature (none, heat_cool, cool), four motors, six presets. yes or no unless stated."
+      SYAG: "mattress size, base type, single or dual"
+      SNCG: "side -> adjusting 0 or 1, actual firmness, set firmness"
+      SNFG: "side -> favourite firmness"
+      ACTG: "side, head or foot -> position"
+      ACTM: "right head, right foot, left head, left foot: 1 when moving"
+      ACHG: "done, in_progress, required or error"
+      AGCP: "side -> current preset"
+      ACGP: "side -> timed preset, time left"
+      UBLG: "light level, timer"
+      UBAG: "automatic light true or false, level"
+      FWPG: "side -> foot warming fitted"
+      FWTG: "side -> level, time left, total time left"
+      CLPG: "side -> cooling module fitted"
+      CLMG: "side -> cooling mode, time left"
+      THPG: "side -> heating and cooling module fitted"
+      THMG: "side -> mode, time left"
+      LRAG: "side -> automatic firmness 0 or 1"
+      LBPG: "side -> in, out or unknown"
+      SPRG: "sleep tracking active or paused"
+      TTPG: "side -> temperature programs, JSON"
+    write_commands:
+      PSNS: "side, firmness 5 to 100 in steps of 5"
+      PSNI: "stop a firmness change"
+      SNFS: "side, favourite firmness"
+      UBLS: "off, low, medium or high, then minutes up to 180"
+      UBAS: "true or false, level"
+      FWTS: "side, off, low, medium or high, minutes up to 360"
+      CLMS: "side, off, cooling_pull_low, _med or _high, minutes up to 600"
+      THMS: "side, those modes, cooling_push_high, heating_push_low, _med or _high, minutes up to 600"
+      LRAS: "side, 0 or 1"
+      SPRS: "active or paused"
+    motion_commands:
+      warning: "Each one moves the base, except ACHA, which stops it."
+      ACTS: "side, head or foot, position 0 to 100"
+      ASTM: "the same as ACTS in a form for held buttons"
+      ASTP: "side, flat, favorite, snore, zero_g, watch_tv or read"
+      ACSP: "side, preset, timer. Timer unit unknown."
+      ACHS: "start homing"
+      ACHA: "stop all motors on both sides"
+    left_out: "Restart, presence override, program migration, factory reset, stress tests and Wi-Fi setup also exist. They are not needed for control."
+  older_beds:
+    frame: "16 16 | node | client address u16 | bed address u16 | node again | client address u16 | function | side x 16 + data length | data | checksum u16. Addresses and checksum are high byte first. Node and function numbers here are hex."
+    checksum: "Start with s = 0 and r = 0. For each byte after 16 16: add it to s, then add s to r. Send r, low 16 bits."
+    sides: "0 right, 1 left. The side field is also used as a sub-command."
+    answers: "The function number has its top bit set."
+    bind: "Node 02, function 00, all addresses zero, data: a random eight-byte number that is not zero. The answer's data holds the client address at bytes 8-9, and its header gives the bed address."
+    timing: "Wait up to 0.9 s for an answer and try again up to three times."
+    requests:
+      firmness_read: "node 02 function 12. Answer: busy, left, right."
+      firmness_stop: "node 02 function 02"
+      firmness_set: "node 02 function 11, side, data 00 and the firmness 5 to 100. Send firmness_stop first."
+      favourites_read: "node 02 function 14. Answer: right, left."
+      base_features: "node 42 function 25"
+      base_state: "node 42 function 12. Positions in percent at bytes 1-4: right head, left head, right foot, left foot. Byte 0: bit 0 moving, bit 5 needs homing, bit 6 configured."
+      obstruction_state: "node 42 function 28"
+      foot_warming: "node 42 function 29, side, data level (0, 31, 57 or 72 decimal) and minutes u16 little-endian"
+      outlet: "node 42 function 13, sub-command 1-2 night stand, 3 under-bed light, 4 night light. Data: on or off, seconds u16 little-endian."
+      massage: "node 42 function 11, side, 12 bytes of ff with head at 4, foot at 5, mode at 6 (0 to 3), seconds at 10-11"
+    motion_requests:
+      warning: "These move the base."
+      preset: "node 42 function 15, side, data preset and 00. 1 favourite, 2 read, 3 watch TV, 4 flat, 5 zero G, 6 snore."
+      position: "node 42 function 11, side, 12 bytes of ff with the head target and 00 at 0-1, or the foot target and 00 at 2-3. Keep asking for the state while it moves."
+      stop: "node 52 function 1b, data MFHR110 (right) or MFHL110 (left) in ASCII"
+    examples:
+      note: "Made-up addresses 1234 (client) and 5678 (bed)."
+      bind: "16 16 02 00 00 00 00 02 00 00 00 08 01 02 03 04 05 06 07 08 00 fe"
+      firmness_read: "16 16 02 12 34 56 78 02 12 34 12 00 08 92"
+      firmness_left_50: "16 16 02 12 34 56 78 02 12 34 11 12 00 32 0b d6"
+      stop_right: "16 16 52 12 34 56 78 52 12 34 1b 07 4d 46 48 52 31 31 30 23 cf"
+
+evidence:
+  artifacts:
+    - type: "apk"
+      artifact: "com.selectcomfort.SleepIQ 5.4.11"
+      sha256: "8b0ab92839ddf064caea701b571282efc3f4b5bbd3d25f6a2582a68da7ae6474"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. The open integration cites a different hash for the same version, so the two files are not identical."
+  open_questions:
+    - "Do the newer controls work on a real Climate360?"
+    - "Does a phone have to be in the bed's pairing mode?"
+    - "What unit does the preset timer use?"
+
+remaining_unknowns:
+  - "Any hardware confirmation by this project."
+  - "How the bed behaves at an obstruction."
+  - "Advertised names."
+  - "Which beds have which protocol, beyond the examples given."
+
+helpful_urls:
+  - {title: "kristofferR/ha-adjustable-bed", url: "https://github.com/kristofferR/ha-adjustable-bed", kind: "implementation", description: "Home Assistant integration (MIT) for both protocols."}
+  - {title: "ha-adjustable-bed: Sleep Number notes", url: "https://github.com/kristofferR/ha-adjustable-bed/blob/master/docs/beds/sleep_number.md", kind: "protocol_writeup", description: "Connection order, features and open issues."}
+  - {title: "Sleep Number smart bed user guide (10-2024)", url: "https://support.sleepnumber.com/hc/article_attachments/40940648394519", kind: "manual", description: "User guide for Sleep Number smart beds of the ComfortNext and Climate era."}
+  - {title: "Climate360 user guide (09-2023)", url: "https://support.sleepnumber.com/hc/article_attachments/40940923006743", kind: "manual", description: "User guide for the Climate360 smart bed."}

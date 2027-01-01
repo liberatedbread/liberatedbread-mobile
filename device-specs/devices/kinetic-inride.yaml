@@ -1,0 +1,532 @@
+# Kinetic by Kurt inRide, Smart Control and R1 — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - Static analysis of the Kinetic Fit app 1.4.23 and the device library in
+#     it. The packet transforms were checked against the compiled code.
+#   - Kinetic's inRide 3 installation guide and sensor-generation guide.
+#   - Bluetooth SIG Fitness Machine Service 1.0 and its field definitions.
+
+device:
+  name: "Kinetic inRide / Smart Control"
+  manufacturer: "Kinetic by Kurt (Kurt Manufacturing)"
+  manufacturer_status: "unsupported"
+  aliases: ["Kinetic inRide 2", "Kinetic inRide 3", "Kinetic Smart Control", "Kinetic R1", "T-2005", "Kurt Kinetic"]
+  testing:
+    status: untested
+    notes: >
+      Nobody here has tried this on a sensor or trainer, and no packet capture
+      was found. The layouts are read from the vendor app's code. The example
+      packets are made by us from that code, not recorded from a device.
+  companion_apps:
+    - name: "Kinetic Fit"
+      package: "com.kinetic.fit"
+      role: "primary"
+      platform: "android"
+      notes: "Version 1.4.23 was studied. The Play Store page was gone when checked."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "fitness"
+  type: "indoor-trainer-sensor"
+  notes: >
+    Kinetic sold several sensors and trainers that do not talk alike.
+
+    inRide 3 (green) uses the standard Fitness Machine service. inRide 2
+    (black) uses a vendor service with a scrambled packet. inRide 1 (black,
+    marked "Powered By Wahoo" on the back) uses a Wahoo protocol that the app
+    does not contain, so it is not covered here.
+
+    Smart Control trainers and the R1 can change resistance. They use a second
+    vendor service with its own scrambling. A third vendor service is in the
+    app too, but the app's own code for it looks broken.
+
+    An inRide sensor only measures. It cannot change the trainer's resistance.
+
+  safety_advisory:
+    severity: "caution"
+    summary: "Resistance commands change how hard the pedals push back, at once."
+    detail: "On a Smart Control trainer, keep a rider ready for the change and start with small steps."
+    acknowledge_required: false
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - url: "https://www.bluetooth.com/specifications/specs/fitness-machine-service-1-0/"
+        title: "Bluetooth SIG Fitness Machine Service 1.0"
+        covers: "inRide 3 telemetry."
+    notes: "Kinetic has not published the vendor services."
+
+  identification:
+    service_uuids:
+      - "e9410100-b434-446b-b5cc-36592fc4c724"
+      - "e9410200-b434-446b-b5cc-36592fc4c724"
+      - "e9410300-b434-446b-b5cc-36592fc4c724"
+    notes: >
+      The three vendor services are unique to Kinetic. inRide 3 only offers
+      standard services, which many machines share, so ask the owner to
+      confirm it. No advertised name is known for any model.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids:
+            - "e9410100-b434-446b-b5cc-36592fc4c724"
+            - "e9410200-b434-446b-b5cc-36592fc4c724"
+            - "e9410300-b434-446b-b5cc-36592fc4c724"
+        verification: "reported"
+        notes: "The vendor app scans for these, and for 1826, 1818, 1816 and 180d."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No account is needed on the wire. The vendor app's library does a weekly licence check online; that is the app's rule, not the sensor's."
+    methods:
+      - type: "ble_direct"
+        name: "Connect to inRide 3"
+        role: "primary"
+        verified: false
+        basis: "Installation guide and the vendor app."
+        description: "Wake the sensor and read standard Indoor Bike Data."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Pedal until the roller turns. That wakes the sensor."
+            actor: "user"
+          - action: "Connect from the app, not from the phone's Bluetooth settings, and subscribe to 00002ad2-0000-1000-8000-00805f9b34fb."
+            actor: "client"
+            expect: "Speed, and power when its flag is set."
+      - type: "ble_direct"
+        name: "Connect to inRide 2"
+        role: "variant"
+        verified: false
+        basis: "The vendor app's code."
+        description: "Read the sensor's ID, then unscramble its packets."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Pedal until the roller turns."
+            actor: "user"
+          - action: "Read the System ID 00002a23-0000-1000-8000-00805f9b34fb. Keep its six bytes for commands."
+            actor: "client"
+          - action: "Subscribe to e9410101-b434-446b-b5cc-36592fc4c724 and decode with protocol_details.inride_2."
+            actor: "client"
+      - type: "ble_direct"
+        name: "Connect to a Smart Control trainer"
+        role: "variant"
+        verified: false
+        basis: "The vendor app's code."
+        description: "Subscribe, then decode with protocol_details.smart_control."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Power the trainer and pedal."
+            actor: "user"
+          - action: "Subscribe to e9410201-b434-446b-b5cc-36592fc4c724."
+            actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Restarts an inRide 3 that has stopped responding. The guide does not say that it clears any setting."
+      procedures:
+        - name: "Flip the battery (inRide 3)"
+          verified: false
+          basis: "Kinetic's inRide 3 installation guide."
+          steps:
+            - action: "Take the coin battery out and put it in upside down."
+              actor: "user"
+            - action: "Take it out again and put it in the right way up."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "Pedalling wakes the sensor. Do not pair it in the phone's Bluetooth settings."
+    notes: "The vendor app never bonds. The scrambling below is not a secret: every input is in the packet or readable."
+
+  variants:
+    - model: "inRide 3"
+      identification:
+        service_uuids: ["00001826-0000-1000-8000-00805f9b34fb"]
+      notes: "Green. 2018 and later, model T-2005. Also sends ANT+."
+    - model: "inRide 2"
+      identification:
+        service_uuids: ["e9410100-b434-446b-b5cc-36592fc4c724"]
+      notes: "Black, without the Wahoo mark."
+    - model: "Smart Control / R1"
+      identification:
+        service_uuids: ["e9410200-b434-446b-b5cc-36592fc4c724"]
+      notes: "Trainers that can change resistance."
+    - model: "Third vendor service"
+      identification:
+        service_uuids: ["e9410300-b434-446b-b5cc-36592fc4c724"]
+      notes: "Which product has it is not known."
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["nordic_secure_dfu", "nordic_legacy_dfu"]
+      transport: "ble"
+      image:
+        signing: "unknown"
+        source: "unknown"
+        notes: "The app checks no signature itself. The bootloader may."
+      enter:
+        how: "unknown"
+      recovery:
+        interrupted: "unknown"
+      verification: "reported"
+      notes: "The app looks for 0000fe59-0000-1000-8000-00805f9b34fb (secure) and 00001530-1212-efde-1523-785feabcd123 (legacy). Which sensor uses which of the two is not clear. Smart Control trainers also take firmware over their own control characteristic. Do not try any of these without a way to recover."
+
+services:
+  - uuid: "00001826-0000-1000-8000-00805f9b34fb"
+    name: "Fitness Machine"
+    variants: ["inRide 3"]
+    characteristics:
+      - uuid: "00002ad2-0000-1000-8000-00805f9b34fb"
+        name: "Indoor Bike Data"
+        properties: ["notify"]
+        notes: "Standard. Flags first, then the fields in payload_formats.IndoorBikeData."
+        format:
+          - {offset: 0, length: 2, name: "flags", type: "uint16", endianness: "little", role: "framing"}
+      - uuid: "00002ad9-0000-1000-8000-00805f9b34fb"
+        name: "Fitness Machine Control Point"
+        properties: ["write", "indicate"]
+        notes: >
+          Standard. The app can write to it, but an inRide 3 has nothing to
+          control, so what it accepts is not known. The app sends its
+          resistance command with opcode 08, which the standard uses for stop
+          and pause. The standard opcode is 04. Do not copy the app there.
+
+  - uuid: "e9410100-b434-446b-b5cc-36592fc4c724"
+    name: "inRide 2 power service"
+    variants: ["inRide 2"]
+    characteristics:
+      - uuid: "e9410101-b434-446b-b5cc-36592fc4c724"
+        name: "Measurement"
+        properties: ["notify"]
+        notes: "20 scrambled bytes. See protocol_details.inride_2."
+      - uuid: "e9410104-b434-446b-b5cc-36592fc4c724"
+        name: "Configuration"
+        properties: ["read"]
+        notes: "20 bytes, not scrambled. Only the spindown time is understood."
+        format:
+          - {offset: 8, length: 4, name: "spindown_time", type: "int32", endianness: "little", scale: 0.000030517578125, unit: "s", notes: "The app treats 4.7 to 6.5 seconds as the heavy Pro flywheel."}
+      - uuid: "e9410102-b434-446b-b5cc-36592fc4c724"
+        name: "Control"
+        properties: ["write", "notify"]
+        role: "command"
+        notes: >
+          Every command starts with two bytes picked from the six-byte System
+          ID: key0 = id[id[3] mod 6] and key1 = id[id[5] mod 6].
+        commands:
+          start_calibration:
+            description: "Start a spindown test."
+            encoding: "bytes"
+            template: ["{key0}", "{key1}", 0x03]
+            parameters:
+              key0: {type: "uint8", min: 0, max: 255, notes: "id[id[3] mod 6]"}
+              key1: {type: "uint8", min: 0, max: 255, notes: "id[id[5] mod 6]"}
+            advanced: true
+            advanced_reason: "Replaces the stored spindown time, which changes every later power reading."
+            verification: "reported"
+          stop_calibration:
+            description: "Stop a spindown test."
+            encoding: "bytes"
+            template: ["{key0}", "{key1}", 0x04]
+            parameters:
+              key0: {type: "uint8", min: 0, max: 255}
+              key1: {type: "uint8", min: 0, max: 255}
+            verification: "reported"
+          set_update_rate:
+            description: "Choose how often measurements come. Smaller is faster."
+            encoding: "bytes"
+            template: ["{key0}", "{key1}", 0x01, 0x5a, 0x02, 0x8f, 0x02, 0xb6, 0x03, 0x47, 0x01, "{rate}", 0x00, 0x08, 0x00]
+            parameters:
+              key0: {type: "uint8", min: 0, max: 255}
+              key1: {type: "uint8", min: 0, max: 255}
+              rate:
+                type: "uint8"
+                min: 8
+                max: 32
+                allowed: [8, 16, 32]
+                labels: ["250 ms", "500 ms", "1000 ms"]
+            verification: "reported"
+            notes: "Bytes 3 to 10 are copied from the app. Their meaning is not known."
+          set_spindown_time:
+            description: "Store a spindown time without doing the test. The app has this command but never uses it."
+            encoding: "bytes"
+            template: ["{key0}", "{key1}", 0x05, "{spindown}"]
+            parameters:
+              key0: {type: "uint8", min: 0, max: 255}
+              key1: {type: "uint8", min: 0, max: 255}
+              spindown: {type: "int32", endianness: "little", min: 0, max: 262144, notes: "Seconds x 32768."}
+            advanced: true
+            advanced_reason: "A wrong value spoils every later power reading."
+            verification: "hypothesis"
+          set_name:
+            description: "Change the sensor's name."
+            encoding: "bytes"
+            template: ["{key0}", "{key1}", 0x02, "{name}"]
+            parameters:
+              key0: {type: "uint8", min: 0, max: 255}
+              key1: {type: "uint8", min: 0, max: 255}
+              name: {type: "string", min_length: 3, max_length: 8}
+            advanced: true
+            advanced_reason: "Changes the name other apps look for."
+            verification: "reported"
+
+  - uuid: "e9410200-b434-446b-b5cc-36592fc4c724"
+    name: "Smart Control service"
+    variants: ["Smart Control / R1"]
+    characteristics:
+      - uuid: "e9410201-b434-446b-b5cc-36592fc4c724"
+        name: "Measurement"
+        properties: ["notify"]
+        notes: "Scrambled. See protocol_details.smart_control."
+      - uuid: "e9410202-b434-446b-b5cc-36592fc4c724"
+        name: "Configuration"
+        properties: ["read", "notify"]
+        notes: "Scrambled. Calibration state and spindown time."
+      - uuid: "e9410203-b434-446b-b5cc-36592fc4c724"
+        name: "Control"
+        properties: ["write", "notify"]
+        role: "command"
+        notes: "Scrambled, so commands cannot be fixed bytes. See protocol_details.smart_control.commands. Write with response."
+      - uuid: "e9410204-b434-446b-b5cc-36592fc4c724"
+        name: "Debug"
+        properties: ["notify"]
+        notes: "Layout not known."
+
+  - uuid: "e9410300-b434-446b-b5cc-36592fc4c724"
+    name: "Third vendor service"
+    variants: ["Third vendor service"]
+    characteristics:
+      - uuid: "e9410301-b434-446b-b5cc-36592fc4c724"
+        name: "Configuration"
+        properties: ["notify"]
+      - uuid: "e9410302-b434-446b-b5cc-36592fc4c724"
+        name: "Control"
+        properties: ["write", "notify"]
+        role: "command"
+        notes: "See protocol_details.third_service."
+      - uuid: "e9410303-b434-446b-b5cc-36592fc4c724"
+        name: "Debug"
+        properties: ["notify"]
+      - uuid: "e9410304-b434-446b-b5cc-36592fc4c724"
+        name: "System weight"
+        properties: ["read"]
+        notes: "Unit and layout not known."
+
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information"
+    characteristics:
+      - uuid: "00002a23-0000-1000-8000-00805f9b34fb"
+        name: "System ID"
+        properties: ["read"]
+        notes: "The standard says 8 bytes. The app wants exactly 6 from an inRide 2. It identifies one unit, so do not publish it."
+
+payload_formats:
+  IndoorBikeData:
+    description: "Standard Indoor Bike Data, low byte first. A field is present only when its flag is set, except speed."
+    fields:
+      - {index: 0, length: 2, name: "flags", role: "framing", description: "Bits below."}
+      - {index: 2, length: 2, name: "speed", unit: "km/h", scale: 0.01, description: "Present when bit 0 is CLEAR."}
+      - {index: 4, length: 2, name: "average_speed", unit: "km/h", scale: 0.01, description: "Bit 1."}
+      - {index: 6, length: 2, name: "cadence", unit: "rpm", scale: 0.5, description: "Bit 2."}
+      - {index: 8, length: 2, name: "average_cadence", unit: "rpm", scale: 0.5, description: "Bit 3."}
+      - {index: 10, length: 3, name: "distance", unit: "m", description: "Bit 4."}
+      - {index: 13, length: 1, name: "resistance", description: "Bit 5. One byte in the SIG field list. This app reads two."}
+      - {index: 14, length: 2, name: "power", unit: "W", description: "Bit 6. Signed."}
+      - {index: 16, length: 2, name: "average_power", unit: "W", description: "Bit 7. Signed."}
+      - {index: 18, length: 5, name: "energy", description: "Bit 8. Total kcal (2), kcal per hour (2), kcal per minute (1). ffff or ff means not available."}
+      - {index: 23, length: 1, name: "heart_rate", unit: "bpm", description: "Bit 9."}
+      - {index: 24, length: 1, name: "metabolic_equivalent", scale: 0.1, description: "Bit 10."}
+      - {index: 25, length: 2, name: "elapsed_time", unit: "s", description: "Bit 11."}
+      - {index: 27, length: 2, name: "remaining_time", unit: "s", description: "Bit 12."}
+    parse_rules:
+      - "The index numbers assume every field is there. Walk the flags instead."
+      - "Flags 0044 with speed 2500, cadence 180 and power 250 means 25.0 km/h, 90 rpm and 250 W."
+    example: "44 00 c4 09 b4 00 fa 00"
+
+protocol_details:
+  inride_2:
+    verification: "reported"
+    transform:
+      steps:
+        - "k = wire[0] >> 6."
+        - "For i from 1 to 19: tmp[i] = wire[i] xor ((P[(k+1) mod 4][i-1] + P[(k+2) mod 4][i-1]) and ff)."
+        - "out[0] = wire[0]. For i from 0 to 18: out[i+1] = tmp[P[k][i]]."
+      permutations:
+        - [14, 15, 12, 16, 11, 5, 17, 3, 2, 1, 19, 13, 6, 4, 8, 9, 10, 18, 7]
+        - [12, 14, 8, 11, 16, 4, 7, 13, 18, 1, 3, 19, 6, 15, 9, 5, 10, 17, 2]
+        - [11, 5, 1, 9, 4, 18, 7, 15, 6, 2, 10, 12, 16, 3, 14, 13, 19, 17, 8]
+        - [13, 5, 18, 1, 3, 12, 15, 10, 14, 19, 16, 8, 6, 11, 2, 9, 4, 17, 7]
+    decoded_layout:
+      byte_0_bits_4_5: "State: 0 normal, 1 spindown idle, 2 spindown ready, 3 spindown running."
+      byte_0_low_nibble: "Result of the last command: 1 done, 2 not supported, 3 bad request, 10 calibration result, 15 unknown error."
+      bytes_1_3: "Not known. The app ignores them."
+      bytes_4_7: "Time T, unsigned, low byte first, in 1/32768 s."
+      byte_8: "Roller count N in that time."
+      bytes_9_12: "A second time. The app uses it with byte 13 to notice coasting."
+      byte_13: "A second count."
+      bytes_14_15: "Cadence, unsigned, low byte first, raw. See cadence_rpm."
+      bytes_16_19: "Last spindown time, unsigned, low byte first, in 1/32768 s."
+    formulas:
+      speed_kmh: "N x 19974.826517 / T. Zero if N or T is zero."
+      roller_rpm: "N / (T / 32768) x 60."
+      cadence_rpm: "raw x 0.8652 + 5.2617. Zero if raw is zero. The app then smooths it over several packets."
+    power_estimate:
+      verification: "reported"
+      note: "The sensor sends no power. The app works it out from speed and the spindown time. This is the app's formula, not a measurement."
+      steps:
+        - "v = speed in mph (km/h x 0.621371). t = spindown time in milliseconds; the app starts from 1750."
+        - "base = 5.24482 x v + 0.019168 x v^3."
+        - "Normal flywheel: extra = 236.2 + 4.55 x t x base x 0.00001 - 0.1425 x t."
+        - "Pro flywheel: extra = 104.97 + 2.62 x t x base x 0.00001 - 0.021 x t."
+        - "power = base + extra, cut to a whole number and never below 0. Zero while coasting."
+    spindown_result: "1.5 to 2.0 s is good for a normal flywheel and 4.7 to 6.5 s for a Pro. Below 1.5 s is too fast and above 6.5 s too slow."
+    vector:
+      source: "Made by us from the algorithm. Not a recording."
+      wire: "80 1b 14 7c 25 0e 11 20 0d 15 14 23 15 0c 0f 1e 12 0e 23 ee"
+      decoded: "80 00 00 00 05 34 00 00 14 00 00 00 00 00 62 00 00 e0 00 00"
+      speed_kmh: 30.0
+      cadence_rpm: 90.1
+
+  smart_control:
+    verification: "reported"
+    transform:
+      table: "T[x] is the CRC-8 table for the reflected polynomial e0: shift x right eight times, xor e0 each time a 1 falls out. T[01] = 91, T[80] = e0."
+      encode:
+        - "Pick a random seed byte. state = T[hex 42 xor seed]."
+        - "For each plain byte p: wire byte = p xor state, then state = T[state xor p]."
+        - "Put the seed, unscrambled, at the end."
+      decode: "Same, but p is the byte you just decoded."
+      note: "All numbers in the plain data are high byte first."
+    commands:
+      set_target_power: "00 00 <watts u16>"
+      set_fluid_level: "00 01 <level 0-9>"
+      set_resistance: "00 02 <u16, 0 to 65535 for 0 to 100 percent>"
+      simulate: "00 03 <weight kg x 100 u16> <rolling resistance x 10000 u16> <wind resistance x 10000 u16> <grade x 100 s16, limited to 45 percent> <wind speed x 100 s16>. The wind speed unit is not stated; probably m/s."
+      start_calibration: "03 01. Replaces the stored spindown time."
+      stop_calibration: "03 00"
+    measurement:
+      length: "At least 13 plain bytes plus the seed. A longer form has at least 17 plain bytes plus the seed."
+      fields:
+        - "0: mode. 0 target power, 1 fluid, 2 resistance, 3 simulation."
+        - "1-2: resistance, u16. The app treats it as the target."
+        - "3-4: power, u16, watts."
+        - "5-6: wheel timing, u16."
+        - "12: cadence, rpm."
+        - "13-16, long form only: speed, u32, 1/1000 km/h."
+      speed_without_the_long_form: "km/h = 6107.256119 / timing. Zero if timing is 0 or 65535."
+    configuration:
+      fields:
+        - "7: calibration state. 0 not done, 1 starting, 2 speed up, 3 start coasting, 4 coasting, 5 speed went up again, 10 done."
+        - "8-11: spindown time, u32, 1/10000 s."
+    firmware_frames:
+      note: "Advanced. Can leave the trainer unusable. Recorded for repair work only."
+      layout: "01 <80 for the first chunk, else (position / 17) and 3f> <up to 17 bytes>, then scrambled. Images are under 65536 bytes."
+      old_builds: "Radio builds below 1024 (decimal) start the scrambling from the system ID instead of hex 42: s = 0, then s = T[s xor b] for each byte."
+    vector:
+      source: "Made by us from the algorithm. This is set_target_power 200 W with seed 5a."
+      plain: "00 00 00 c8"
+      wire: "12 ff cf 23 5a"
+
+  third_service:
+    verification: "hypothesis"
+    note: "Probably a later trainer. The app's own code for it looks broken, so treat every line as a guess."
+    operations:
+      - "09 set name"
+      - "0a start range test"
+      - "0b firmware chunk. Replies: 40 send the next, 7f finished, 80 to bf out of order, c0 failed."
+      - "0c <ramp> anti-rattle"
+    replies: "Byte 1 repeats the operation and byte 2 is the result."
+
+entities:
+  - platform: "sensor"
+    name: "Stored spindown time"
+    variants: ["inRide 2"]
+    unit: "s"
+    device_class: "duration"
+    state_characteristic: "e9410104-b434-446b-b5cc-36592fc4c724"
+    state_mapping:
+      value: "spindown_time"
+  - platform: "sensor"
+    name: "Power"
+    variants: ["inRide 3"]
+    device_class: "power"
+    unit: "W"
+    notes: "payload_formats.IndoorBikeData, when flag bit 6 is set."
+  - platform: "sensor"
+    name: "Speed"
+    variants: ["inRide 3"]
+    device_class: "speed"
+    unit: "km/h"
+    notes: "payload_formats.IndoorBikeData, when flag bit 0 is clear."
+  - platform: "sensor"
+    name: "Cadence"
+    variants: ["inRide 3"]
+    unit: "rpm"
+    notes: "payload_formats.IndoorBikeData, when flag bit 2 is set."
+
+cloud:
+  required: false
+  notes: "The sensors work locally. The app itself asks a server about its licence about once a week."
+
+remaining_unknowns:
+  - "The advertised name of every model."
+  - "Which fields an inRide 3 really sends, and whether it accepts any control write."
+  - "Bytes 1 to 3 of the inRide 2 packet."
+  - "Which product uses the third vendor service."
+  - "The inRide 1 protocol."
+
+evidence:
+  artifacts:
+    - type: "android_app"
+      artifact: "com.kinetic.fit 1.4.23 (220)"
+      sha256: "ff5399a36c8606f947b9537959f6ed0b6601e153a0a3ce6879c806e4d4eb98f9"
+      obtained_via: "apk_mirror"
+      description: "Services, transforms, field layouts, formulas and commands."
+    - type: "vendor_documentation"
+      artifact: "Kinetic inRide 3 installation guide"
+      url: "https://fccid.io/2AO8MT2005/User-Manual/User-Manual-3836771.pdf"
+      description: "Waking, connecting and restarting the sensor."
+    - type: "standard"
+      artifact: "Bluetooth SIG Fitness Machine Service 1.0"
+      url: "https://www.bluetooth.com/specifications/specs/fitness-machine-service-1-0/"
+      description: "Indoor Bike Data."
+  open_questions:
+    - "A capture from each generation, with the speed on a wheel computer beside it."
+
+helpful_urls:
+  - title: "Which generation inRide sensor do I have?"
+    url: "https://www.kurtkinetic.com/support-sub/hc/en-us/articles/360008888632-Which-generation-inRide-sensor-do-I-have-"
+    kind: "vendor_support"
+    description: "Pictures of the three sensors."
+  - title: "inRide 3 installation guide (PDF)"
+    url: "https://fccid.io/2AO8MT2005/User-Manual/User-Manual-3836771.pdf"
+    kind: "manual"
+    description: "Fitting, waking and restarting the sensor."
+  - title: "TrainerRoad: Kurt Kinetic inRide"
+    url: "https://support.trainerroad.com/hc/en-us/articles/201377324-Kurt-Kinetic-inRide-Power-Meter"
+    kind: "other"
+    description: "How another app uses the sensor."

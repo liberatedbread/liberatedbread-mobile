@@ -1,0 +1,307 @@
+# FlightScope Mevo Gen2 launch monitor — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - divotmaker/ironsight, commit e03bca49 (MIT / Apache-2.0): wire, sequence
+#     and camera notes, and the client itself.
+#   - Static analysis of FS Golf 8.4.67, including its native library. It
+#     confirms the network name, address, escaping and checksum.
+#   - FlightScope Mevo Gen2 user manual.
+
+device:
+  name: "FlightScope Mevo Gen2"
+  manufacturer: "FlightScope"
+  manufacturer_status: "active"
+  aliases: ["Mevo Gen2", "FS MG2", "FS Golf"]
+  testing:
+    status: untested
+    notes: >
+      Not tried on a launch monitor by this project. The facts come from one
+      open-source client whose authors say it works on a Mevo Gen2. The
+      vendor's app agrees on the network name, address, escaping and checksum.
+      Most message layouts were first worked out on the older Mevo+, so check
+      them on a Gen2.
+  companion_apps:
+    - name: "FS Golf"
+      package: "com.flightscope.golf"
+      role: "primary"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.flightscope.golf"
+      notes: "Version 8.4.67 was studied. The vendor offers a newer 9.0.13."
+  protocol: "wifi"
+  transport: "tcp"
+  category: "fitness"
+  type: "golf-launch-monitor"
+  notes: >
+    A radar that stands behind a golf ball and measures each shot. It makes its
+    own Wi-Fi network. A client joins it and talks to one TCP port. No internet
+    or account is needed for shot data.
+
+    Shots only arrive after a long start-up exchange that ends with an "arm"
+    command. After every shot the client must arm it again. If it does not, the
+    radar stops answering until the client reconnects.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/divotmaker/ironsight"
+    upstream_docs:
+      - url: "https://github.com/divotmaker/ironsight/blob/main/docs/WIRE.md"
+        title: "ironsight wire notes"
+        covers: "Frames, number formats and every known message."
+      - url: "https://github.com/divotmaker/ironsight/blob/main/docs/SEQUENCE.md"
+        title: "ironsight sequence notes"
+        covers: "Start-up, keep-alive and what to do after a shot."
+    notes: "FlightScope publishes nothing about this link."
+
+  identification:
+    ssid_prefix: "FS MG2-"
+    default_port: 5100
+    notes: >
+      The network name is FS MG2- and six digits that belong to one unit. The
+      older Mevo+ uses FS M2- instead. Generation check: see
+      protocol_details.radar.generation.
+
+  discovery:
+    none: >
+      Nothing to find on a home network. The radar is its own access point.
+      Look for its name in a Wi-Fi scan (identification.ssid_prefix), join it,
+      and connect to its fixed address.
+    identity:
+      stable_keys: ["ssid"]
+      display: "ssid"
+    static_ip_required: true
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "There is nothing to set up. You join the radar's own network."
+    methods:
+      - type: "none"
+        name: "Join the radar's network and connect"
+        role: "primary"
+        verified: false
+        basis: "User manual, ironsight and the vendor app's default settings."
+        description: "The phone has no internet on this network."
+        steps:
+          - action: "Turn the radar on and open its kickstand. Scan the QR code on the radar to join its Wi-Fi."
+            actor: "user"
+            expect: "A network named FS MG2- and six digits."
+          - action: "Open TCP port 5100 at the address in protocol_details.radar.link."
+            actor: "client"
+          - action: "Send the status request F0 40 10 AA 01 01 00 FC F1."
+            actor: "client"
+            expect: "A status message from 40 that starts with 46 on a Gen2."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset procedure was found in the manual."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Join the network and connect again. Do the whole start-up again."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["The radar's own Wi-Fi name and password"]
+      issued_to_client: []
+      notes: "Any client on the network can ask for the password in plain text with message DE. Do not log that answer."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "Joining the Wi-Fi is the only check. The link itself has no login."
+
+local_access:
+  status: "native"
+  notes: "Shot data is fully local over TCP 5100, with no account."
+
+protocol_details:
+  radar:
+    link:
+      gateway_ip: "192.168.2.1"
+      port: 5100
+      verification: "reported"
+      note: "Two sources agree. Only one request at a time: wait for the answer before you send the next."
+    frame:
+      verification: "reported"
+      layout: "F0, then escaped [to, from, type, payload..., checksum high, checksum low], then F1."
+      addresses: {"10": "client", "12": "camera computer", "30": "main processor", "40": "radar processor"}
+      escapes: {"f0": "fd 01", "f1": "fd 02", "fd": "fd 03", "fa": "fd 04"}
+      checksum: "Add up every byte from 'to' to the end of the payload AFTER escaping. Keep 16 bits. High byte first. The checksum bytes are then escaped too."
+      example: "f0 40 10 aa 01 01 00 fc f1"
+    numbers:
+      byte_order: "High byte first."
+      int24: "Three bytes, signed."
+      float40: "Signed 16-bit exponent e, then signed 24-bit mantissa m. Value = m x 2^(e - 23). Zero is five zero bytes."
+      float40_examples: {"1.0": "00 01 40 00 00", "12.5": "00 04 64 00 00", "-2.3": "00 02 b6 66 67", "100.0": "00 07 64 00 00"}
+    reply_type: "Usually the request type plus 80. 21 is answered by a0 and 23 by a2."
+    generation:
+      verification: "reported"
+      request: "Type 48 to 40, no payload."
+      reply: "Type c8 with three bytes. Byte 1 is c0 on a Gen2 and 80 on a Mevo+. A Gen2 sends 02 c0 0e."
+    status:
+      request: "Type aa. Payload 01 01 to 30 and 40, 01 03 to 12."
+      radar_processor_gen2: "71 bytes. Byte 0 is 46 and byte 1 is the state. Battery, power and temperature are not worked out. Do not use the Mevo+ positions."
+      main_processor: "25 bytes, first worked out on a Mevo+. Byte 1 is 0 idle, 1 armed, 2 arming, 3 tracking. From byte 15, FLOAT40 tilt. From byte 20, FLOAT40 roll, with the sign reversed. Temperature is probably FLOAT40 from byte 10, but the source gives another field that overlaps it."
+    requests:
+      verification: "reported"
+      safe_reads:
+        "67": "Model, firmware and serial number as text. Answer e7. Do not publish the serial."
+        "48": "Generation."
+        "aa": "Status."
+        "21": "Radar settings. Answer a0."
+        "be": "Read one setting: 03 00 00 <number>. Answer bf."
+      advanced:
+        note: "These change how the radar works. Send them only as part of the whole sequence. A single arm command is not a safe test."
+        "bf": "Write one setting: 06 00 00 <number> <int24>, or 08 00 00 <number> <float40>."
+        "a5": "Shot mode: 02 00 <mode>."
+        "a4": "Position: 06 <distance to tee in mm, u16> 00 <surface height in mm> 00 00."
+        "b0": "01 00 saves the settings. 01 01 arms the radar."
+        "69": "Shot data received. No payload."
+        "6d": "Ask for the club result again."
+        "81": "01 01 starts the camera."
+        "82": "Camera settings, 52 bytes."
+      acknowledgement: "Type 95: 02, who answers, and the request type without its top bit."
+      settings: {"06": "Ball: 0 normal, 1 marked for radar (RCT)", "26": "Driver tee height in metres, float40", "0f": "Minimum tracked part of the flight, 0.6 to 1.0, float40. Its exact use is not known."}
+      modes: {"3": "Putting", "5": "Chipping", "8": "Outdoor, full flight", "9": "Limited flight, for a net or screen", "1": "Indoor, not tried by the source", "2": "Long indoor, only used for a moment during start-up", "4": "Club only, not tried by the source"}
+    start_up:
+      verification: "reported"
+      steps:
+        - "To 40: aa, 48, 67, fd (01 00, 01 08, 01 09), 21."
+        - "To 30: aa twice, 67 twice, be 0c and 0d, 21, d2, d0, 23, be 64, then 9b to set the clock. If it answers 94 02 30 2a it is still starting; ask again after a second."
+        - "To 12: aa, 67, be 0a, 83 (02 01 05) twice, de twice, then the other be reads."
+        - "To 30: each bf setting, then a5, then a4. Send b0 01 00 after every one."
+        - "To 12: 82, then 81 01 01, then bf 02 = 10."
+        - "To 40: aa. To 30: b0 01 01. Wait for a text message (type e3) that contains ARMED."
+      note: "The exact d2, d0 and 9b payloads are in the source. Type 90 is for licences and is not needed. It was not studied."
+    keep_alive: "About once a second, ask 40, then 30, then 12 for status."
+    after_a_shot:
+      verification: "reported"
+      steps:
+        - "Results arrive by themselves. Type e5 with the text PROCESSED marks the end, but some can still come later."
+        - "Send 69 twice to 30. Read everything until e5 says IDLE."
+        - "On a Gen2, do not send 21 here or wait for its answer. The Mevo+ needs it."
+        - "Send 6d. Go on even if it is not answered."
+        - "Send b0 01 01 and wait for ARMED."
+      warning: "If the client stops before the last step, the radar stops answering. Reconnect to recover."
+    message_types:
+      "e8": "Early ball result"
+      "d4": "Ball result"
+      "ed": "Club result. Sent twice."
+      "ef": "Spin result"
+      "d9": "Club speed curve. May be only 2 bytes."
+      "e9": "Tracking state"
+      "ec": "Raw ball points"
+      "ee": "Raw club points"
+      "e3": "Log text"
+      "e5": "Event text"
+      "84": "A camera picture is ready"
+  camera:
+    verification: "reported"
+    control: "TCP port 1258. UTF-8 JSON messages, each ended by a zero byte. One source page says newline instead, but the detailed page and the code use zero."
+    message_types: ["CONFIG_REQUEST", "CONFIG", "STATUS", "TRIGGER", "LOG", "MT_GOLF_EXPECTED_CLUB_TRACK", "MT_GOLF_EXPECTED_TRACK", "RESULT", "MT_VIDEO_AVAILABLE"]
+    read_settings: '{"type":"CONFIG_REQUEST","version":1}'
+    video: "HTTP port 8080, MJPEG. The vendor app gets one picture from /?action=snapshot."
+    note: "Not needed for shot data."
+
+payload_formats:
+  BallResult:
+    description: "Type d4, 158 bytes. Byte 0 is 9c. Then INT24 values, high byte first."
+    fields:
+      - {index: 1, length: 3, name: "shot_count"}
+      - {index: 4, length: 3, name: "track_time", unit: "s", scale: 0.001}
+      - {index: 16, length: 3, name: "launch_speed", unit: "m/s", scale: 0.001}
+      - {index: 19, length: 3, name: "launch_direction", unit: "°", scale: 0.001, description: "Below 0 is right."}
+      - {index: 22, length: 3, name: "launch_angle", unit: "°", scale: 0.001}
+      - {index: 25, length: 3, name: "carry_distance", unit: "m", scale: 0.001}
+      - {index: 28, length: 3, name: "flight_time", unit: "s", scale: 0.001}
+      - {index: 31, length: 3, name: "max_height", unit: "m", scale: 0.001}
+      - {index: 43, length: 3, name: "backspin", unit: "rpm"}
+      - {index: 46, length: 3, name: "sidespin", unit: "rpm"}
+      - {index: 85, length: 3, name: "club_speed", unit: "m/s", scale: 0.001}
+      - {index: 91, length: 3, name: "attack_angle", unit: "°", scale: 0.001}
+      - {index: 103, length: 3, name: "club_loft", unit: "°", scale: 0.001}
+      - {index: 106, length: 3, name: "face_angle", unit: "°", scale: 0.001}
+      - {index: 109, length: 3, name: "curve_scale", description: "Divide the 15 curve numbers by this."}
+      - {index: 112, length: 45, name: "flight_curve", description: "5 numbers each for forward, up and side. position = c0 + c1 t + c2 t^2 + c3 t^3 + c4 t^4."}
+    parse_rules:
+      - "index counts from the first payload byte, after the escapes are removed."
+      - "The first shot of a session may have wrong values after byte 27."
+      - "Bytes 70 to 84 hold roll and total distance, but the radar does not fill them in."
+      - "With a net or screen in full-flight mode, launch speed and angle are 0. Use EarlyBallResult."
+  EarlyBallResult:
+    description: "Type e8, 94 bytes. Byte 0 is 5d."
+    fields:
+      - {index: 1, length: 3, name: "shot_count"}
+      - {index: 7, length: 3, name: "ball_speed", unit: "m/s", scale: 0.001}
+      - {index: 10, length: 3, name: "flight_time", unit: "s", scale: 0.001}
+      - {index: 13, length: 3, name: "distance", unit: "m", scale: 0.001}
+      - {index: 16, length: 3, name: "height", unit: "m", scale: 0.001}
+      - {index: 22, length: 3, name: "launch_angle", unit: "°", scale: 0.001}
+      - {index: 25, length: 3, name: "launch_direction", unit: "°", scale: 0.001}
+      - {index: 34, length: 3, name: "backspin", unit: "rpm"}
+  ClubResult:
+    description: "Type ed, 167 to 172 bytes."
+    fields:
+      - {index: 5, length: 3, name: "club_speed", unit: "m/s", scale: 0.01, description: "Before impact."}
+      - {index: 8, length: 3, name: "club_speed_after", unit: "m/s", scale: 0.01}
+      - {index: 11, length: 3, name: "club_path", unit: "°", scale: 0.01}
+      - {index: 14, length: 3, name: "attack_angle", unit: "°", scale: 0.01}
+      - {index: 17, length: 3, name: "face_angle", unit: "°", scale: 0.01}
+      - {index: 20, length: 3, name: "dynamic_loft", unit: "°", scale: 0.01}
+      - {index: 23, length: 3, name: "smash_factor", scale: 0.001}
+  SpinResult:
+    description: "Type ef, 138 bytes. Byte 0 is 89."
+    fields:
+      - {index: 108, length: 2, name: "total_spin", unit: "rpm"}
+      - {index: 110, length: 2, name: "spin_confidence", description: "0 to 100."}
+      - {index: 132, length: 2, name: "spin_axis", unit: "°", scale: 0.1, description: "The sign is the reverse of what golf apps show."}
+    parse_rules:
+      - "backspin = total x cos(axis). sidespin = total x sin(axis)."
+
+entities:
+  - {platform: "sensor", name: "Ball speed", unit: "m/s", device_class: "speed", notes: "payload_formats.BallResult launch_speed."}
+  - {platform: "sensor", name: "Launch angle", unit: "°", notes: "payload_formats.BallResult launch_angle."}
+  - {platform: "sensor", name: "Carry distance", unit: "m", device_class: "distance", notes: "payload_formats.BallResult carry_distance."}
+  - {platform: "sensor", name: "Total spin", unit: "rpm", notes: "payload_formats.SpinResult total_spin."}
+  - {platform: "sensor", name: "Club speed", unit: "m/s", device_class: "speed", notes: "payload_formats.ClubResult club_speed."}
+
+cloud:
+  required: false
+  notes: "Not needed for shot data. Some paid features in the vendor app use a licence, which was not studied."
+
+remaining_unknowns:
+  - "Where a Gen2 reports battery, power and temperature."
+  - "Which layouts differ between a Mevo+ and a Gen2."
+  - "How Gen2 firmware is packed, signed and recovered."
+  - "What a newer vendor app or firmware changed."
+
+evidence:
+  artifacts:
+    - type: "public_protocol_writeup"
+      artifact: "divotmaker/ironsight at e03bca49"
+      url: "https://github.com/divotmaker/ironsight"
+      description: "Frames, messages, sequences and camera. Its own 198 offline tests passed here."
+    - type: "android_app"
+      artifact: "com.flightscope.golf 8.4.67 (712)"
+      description: "Network name, address, port, escaping, checksum and the camera picture address."
+    - type: "vendor_documentation"
+      artifact: "FlightScope Mevo Gen2 user manual"
+      description: "Lights, QR code and Wi-Fi."
+  open_questions:
+    - "A recording of one full session with a Gen2, with the serial and password removed."
+
+helpful_urls:
+  - title: "ironsight"
+    url: "https://github.com/divotmaker/ironsight"
+    kind: "implementation"
+    description: "Open-source client and full protocol notes."
+  - title: "FS Golf and firmware downloads"
+    url: "https://flightscope.com/pages/firmware-apps"
+    kind: "vendor_support"
+    description: "FlightScope's own apps and updates."

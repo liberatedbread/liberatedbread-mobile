@@ -1,0 +1,338 @@
+# Boogey Lights GEN2 LED controllers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Boogey Lights GEN2 app for Android 1.0.7, static analysis.
+#   - jfmoots/Boogey_Lights, an open-source Home Assistant client.
+#   - The vendor's GEN2 app and controller manuals.
+
+device:
+  name: "Boogey Lights GEN2 LED Controllers"
+  manufacturer: "Boogey Inc. (Boogey Lights)"
+  manufacturer_status: "active"
+  aliases: ["BLRC-G2P-KF", "BLRC-G2S", "BLRC-G2HD", "BLRC-G2DZ", "Boogey Lights GEN2"]
+  testing:
+    status: untested
+    notes: >
+      Not tried by this project. The frame layout comes from the vendor's app. An
+      independent client sends the same RGB and on/off frames, and its author reports
+      using it with a BLRC-G2DZ. The timer, white-channel, rotation and password
+      frames come from the app alone.
+  protocol: "ble"
+  type: "led-controller"
+  category: "light"
+  category_hierarchy: ["light", "led"]
+  companion_apps:
+    - name: "Boogey Lights GEN2"
+      package: "com.boogey.light"
+      role: "primary"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.boogey.light"
+      notes: "1.0.7 was read. The iOS app is id 6449463100."
+  notes: >
+    12 V controllers for LED strips on motorcycles, RVs and trucks, sold since June
+    2023. The model on the face of the controller has G2 in it. Older controllers use
+    a different protocol; see boogey-lights-gen1.
+
+    The PLUS model drives RGB only. SUPER and HD also drive a white or two-white (X)
+    output. DZ has two zones. A command for an output that is not there is accepted
+    and does nothing you can see.
+
+    There is no way to read the lights' state. A client can only remember what it
+    sent, and the RF remote can change the lights behind its back.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - url: "https://github.com/jfmoots/Boogey_Lights"
+        title: "jfmoots/Boogey_Lights"
+        covers: "RGB, effects, zones and on/off for GEN2."
+    notes: "The vendor publishes manuals and an app, but no protocol."
+
+  safety_advisory:
+    severity: "caution"
+    acknowledge_required: false
+    summary: >-
+      These lights are fitted to vehicles. Do not change them while riding or driving.
+    detail: >-
+      Some effects strobe, which can trigger seizures in people with photosensitive
+      epilepsy. Coloured or flashing lights on a moving vehicle are illegal in many
+      places.
+
+  identification:
+    local_name_prefixes: ["BLE#"]
+    notes: >
+      Low confidence. The app accepts any name that starts with BLE. The community
+      client saw BLE#0x followed by the address. Both the name and the service are
+      used by other products, and whether ffe0 is advertised is not recorded. Ask the
+      user to confirm, or check after connecting that ffe0 has both fff5 and ffe2.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "BLE#"
+        verification: "reported"
+        notes: "Confirm the device with the user. This name form is shared by other makes."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Connect and send the password check. There is no account."
+    methods:
+      - type: "ble_direct"
+        name: "Connect and check the password"
+        verified: false
+        basis: "Static analysis of the vendor's app, and the vendor's manual."
+        description: "Connect, turn on notifications, and check the password before sending anything else."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Close the vendor's app on every phone. The controller takes one connection at a time."
+            actor: "user"
+          - action: "Connect and turn on notifications on 0000ffe2."
+            actor: "client"
+          - action: "Send check_password. The factory password is AAAA."
+            actor: "client"
+            expect: "A reply with command 13 and result 1."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Clears the password and the pairing with the RF remote."
+      procedures:
+        - name: "Reset Pairing button"
+          verified: false
+          basis: "The vendor's controller manual."
+          steps:
+            - action: "Hold the RESET button on the face of the controller for 7 seconds."
+              actor: "user"
+              expect: "The green light flashes quickly."
+            - action: "To keep using an RF remote, pair it again within 30 seconds."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["A four-character password"]
+      issued_to_client: []
+      notes: "The password is sent as plain text."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    exclusivity:
+      single_connection: true
+      single_bond: false
+      recovery: "Close the vendor's app on the other phone, or cut the controller's power."
+      notes: "One phone at a time, per the vendor's manual."
+    notes: "A four-character password inside the protocol, not a Bluetooth pairing."
+
+services:
+  - uuid: "0000ffe0-0000-1000-8000-00805f9b34fb"
+    name: "Controller"
+    notes: "From how the app looks the characteristics up. No list of services from a real controller was found."
+    characteristics:
+      - uuid: "0000fff5-0000-1000-8000-00805f9b34fb"
+        name: "Command"
+        properties: ["write"]
+        notes: >
+          24 6c 79 40, version 01, command, payload length, payload, four zero bytes,
+          XOR of everything before it, 71 21. Long frames are split into 20-byte
+          writes. Leave 250 to 300 ms between frames. The community client writes with
+          response.
+        commands:
+          all_rgb_on:
+            description: "Turn all RGB outputs on with their last settings."
+            value: [0x24, 0x6C, 0x79, 0x40, 0x01, 0x12, 0x05, 0x41, 0, 0, 0, 0, 0, 0, 0, 0, 0x26, 0x71, 0x21]
+            verification: "reported"
+          all_rgb_off:
+            description: "Turn all RGB outputs off."
+            value: [0x24, 0x6C, 0x79, 0x40, 0x01, 0x12, 0x05, 0x40, 0, 0, 0, 0, 0, 0, 0, 0, 0x27, 0x71, 0x21]
+            verification: "reported"
+          set_output_power:
+            description: "Turn one output, or everything, on or off."
+            template: [0x24, 0x6C, 0x79, 0x40, 0x01, 0x12, 0x05, "{action}", 0, 0, 0, 0, 0, 0, 0, 0, "{checksum}", 0x71, 0x21]
+            parameters:
+              action:
+                type: "uint8"
+                allowed: [16, 17, 32, 33, 48, 49, 64, 65, 80, 81, 96, 97, 112, 113]
+                labels: ["Everything off", "Everything back on", "Zone 1 RGB off", "Zone 1 RGB on", "Zone 2 RGB off", "Zone 2 RGB on", "All RGB off", "All RGB on", "Zone 1 white off", "Zone 1 white on", "Zone 2 white off", "Zone 2 white on", "All white off", "All white on"]
+                description: "High digit: which output. Low digit: 0 off, 1 on."
+              checksum: {type: "uint8", auto: "xor_checksum", checksum_start: 0, description: "XOR of every byte before it."}
+            verification: "reported"
+          set_rgb:
+            description: "Set colour, brightness and effect of the RGB outputs."
+            template: [0x24, 0x6C, 0x79, 0x40, 0x01, 0x01, 0x0E, "{channel}", "{effect}", 1, "{speed}", "{brightness}", "{red}", "{green}", "{blue}", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "{checksum}", 0x71, 0x21]
+            parameters:
+              channel: {type: "uint8", min: 0, max: 2, labels: ["Both zones", "Zone 1", "Zone 2"], default: 0, description: "Output to change."}
+              effect:
+                type: "uint8"
+                min: 1
+                max: 7
+                labels: ["Steady", "Strobe", "Seven-colour strobe", "Seven-colour switching", "Breathing", "Seven-colour breathing", "Seven-colour morph"]
+                default: 1
+                description: "3, 4, 6 and 7 use their own colours."
+              speed: {type: "uint8", min: 0, max: 255, default: 128, description: "Effect speed. Comes before brightness here. The default is ours."}
+              brightness: {type: "uint8", min: 0, max: 255, default: 255, description: "0 to 255."}
+              red: {type: "uint8", min: 0, max: 255, default: 255, description: "Red."}
+              green: {type: "uint8", min: 0, max: 255, default: 255, description: "Green."}
+              blue: {type: "uint8", min: 0, max: 255, default: 255, description: "Blue."}
+              checksum: {type: "uint8", auto: "xor_checksum", checksum_start: 0, description: "XOR of every byte before it."}
+            verification: "reported"
+          set_rotation:
+            description: "Probably rotates through two or three colours. From the app only. The app appears to send effect 0 first and then this."
+            template: [0x24, 0x6C, 0x79, 0x40, 0x01, 0x01, 0x0E, "{channel}", "{effect}", "{count}", "{speed}", "{brightness}", "{red_1}", "{green_1}", "{blue_1}", "{red_2}", "{green_2}", "{blue_2}", "{red_3}", "{green_3}", "{blue_3}", 0, 0, 0, 0, "{checksum}", 0x71, 0x21]
+            parameters:
+              channel: {type: "uint8", min: 0, max: 2, labels: ["Both zones", "Zone 1", "Zone 2"], default: 0, description: "Output to change."}
+              effect: {type: "uint8", min: 8, max: 9, labels: ["Rolling", "Breathing"], default: 8, description: "How one colour changes to the next."}
+              count: {type: "uint8", min: 2, max: 3, default: 3, description: "Number of colours."}
+              speed: {type: "uint8", min: 0, max: 255, default: 128, description: "Rotation speed."}
+              brightness: {type: "uint8", min: 0, max: 255, default: 255, description: "0 to 255."}
+              red_1: {type: "uint8", default: 255, description: "First colour."}
+              green_1: {type: "uint8", default: 0, description: "First colour."}
+              blue_1: {type: "uint8", default: 0, description: "First colour."}
+              red_2: {type: "uint8", default: 0, description: "Second colour."}
+              green_2: {type: "uint8", default: 255, description: "Second colour."}
+              blue_2: {type: "uint8", default: 0, description: "Second colour."}
+              red_3: {type: "uint8", default: 0, description: "Third colour."}
+              green_3: {type: "uint8", default: 0, description: "Third colour."}
+              blue_3: {type: "uint8", default: 255, description: "Third colour."}
+              checksum: {type: "uint8", auto: "xor_checksum", checksum_start: 0, description: "XOR of every byte before it."}
+            verification: "hypothesis"
+          set_white:
+            description: "Set the white (X) output. Here brightness comes before speed."
+            template: [0x24, 0x6C, 0x79, 0x40, 0x01, 0x02, 0x05, "{channel}", "{effect}", "{blend}", "{brightness}", "{speed}", 0, 0, 0, 0, "{checksum}", 0x71, 0x21]
+            parameters:
+              channel: {type: "uint8", min: 0, max: 2, labels: ["Both zones", "Zone 1", "Zone 2"], default: 0, description: "Output to change."}
+              effect: {type: "uint8", allowed: [1, 2, 5], labels: ["Steady", "Strobe", "Breathing"], default: 1, description: "The manual says the other numbers are not used."}
+              blend: {type: "uint8", min: 0, max: 255, default: 128, description: "Mix of the two whites. Which end is warm is not known."}
+              brightness: {type: "uint8", min: 0, max: 255, description: "0 to 255."}
+              speed: {type: "uint8", min: 0, max: 255, default: 128, description: "Effect speed."}
+              checksum: {type: "uint8", auto: "xor_checksum", checksum_start: 0, description: "XOR of every byte before it."}
+            verification: "reported"
+          cancel_timer:
+            description: "Cancel the running timer. While one runs, the controller ignores other commands."
+            value: [0x24, 0x6C, 0x79, 0x40, 0x01, 0x11, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x71, 0x71, 0x21]
+            verification: "hypothesis"
+            notes: "The app fills in the current time here as well. Whether zeros are accepted is not known."
+          set_timer:
+            description: "Set the daily or countdown timer. The length byte says 16, but the app sends 17 bytes."
+            template: [0x24, 0x6C, 0x79, 0x40, 0x01, 0x11, 0x10, "{action}", "{now_year}", "{now_month}", "{now_day}", "{now_hour}", "{now_minute}", "{now_second}", "{end_year}", "{end_month}", "{end_day}", "{end_hour}", "{end_minute}", "{end_second}", "{on_hour}", "{on_minute}", "{off_hour}", "{off_minute}", 0, 0, 0, 0, "{checksum}", 0x71, 0x21]
+            parameters:
+              action: {type: "uint8", min: 0, max: 2, labels: ["Cancel", "On and off every day", "Count down"], description: "What the timer does."}
+              now_year: {type: "uint8", description: "Current local year minus 2000."}
+              now_month: {type: "uint8", min: 1, max: 12, description: "Current month."}
+              now_day: {type: "uint8", min: 1, max: 31, description: "Current day."}
+              now_hour: {type: "uint8", min: 0, max: 23, description: "Current hour."}
+              now_minute: {type: "uint8", min: 0, max: 59, description: "Current minute."}
+              now_second: {type: "uint8", min: 0, max: 59, description: "Current second."}
+              end_year: {type: "uint8", default: 0, description: "When the countdown ends, as a date and time. Year minus 2000."}
+              end_month: {type: "uint8", default: 0, description: "Countdown end."}
+              end_day: {type: "uint8", default: 0, description: "Countdown end."}
+              end_hour: {type: "uint8", default: 0, description: "Countdown end."}
+              end_minute: {type: "uint8", default: 0, description: "Countdown end."}
+              end_second: {type: "uint8", default: 0, description: "Countdown end."}
+              on_hour: {type: "uint8", default: 0, description: "Daily on time."}
+              on_minute: {type: "uint8", default: 0, description: "Daily on time."}
+              off_hour: {type: "uint8", default: 0, description: "Daily off time."}
+              off_minute: {type: "uint8", default: 0, description: "Daily off time."}
+              checksum: {type: "uint8", auto: "xor_checksum", checksum_start: 0, description: "XOR of every byte before it."}
+            verification: "reported"
+            notes: "The app waits up to 5 seconds for the reply. Losing power clears the clock and the timers."
+          check_password:
+            description: "Check the password. Send this first."
+            template: [0x24, 0x6C, 0x79, 0x40, 0x01, 0x13, 0x08, 0, 0, 0, 0, "{password}", 0, 0, 0, 0, "{checksum}", 0x71, 0x21]
+            parameters:
+              password: {type: "string", min_length: 4, max_length: 4, description: "Four ASCII characters. AAAA from the factory."}
+              checksum: {type: "uint8", auto: "xor_checksum", checksum_start: 0, description: "XOR of every byte before it."}
+            verification: "reported"
+          change_password:
+            description: "Change the password."
+            advanced: true
+            advanced_reason: "Every other phone is locked out until it has the new password. If it is lost, hold RESET on the controller for 7 seconds, which also unpairs the RF remote."
+            template: [0x24, 0x6C, 0x79, 0x40, 0x01, 0x13, 0x08, "{new_password}", "{old_password}", 0, 0, 0, 0, "{checksum}", 0x71, 0x21]
+            parameters:
+              new_password: {type: "string", min_length: 4, max_length: 4, description: "Four ASCII characters."}
+              old_password: {type: "string", min_length: 4, max_length: 4, description: "The current password."}
+              checksum: {type: "uint8", auto: "xor_checksum", checksum_start: 0, description: "XOR of every byte before it."}
+            verification: "reported"
+      - uuid: "0000ffe2-0000-1000-8000-00805f9b34fb"
+        name: "Reply"
+        properties: ["notify"]
+        notes: "24 6c 79 40, version, command, result, 71 21. No length and no checksum."
+        format:
+          - {offset: 5, length: 1, name: "command", type: "uint8", role: "framing", values: {1: "RGB", 2: "White", 17: "Timer", 18: "Power", 19: "Password"}}
+          - {offset: 6, length: 2, name: "result", type: "uint16", endianness: "big", notes: "1 is success. The app treats anything else as a failure."}
+
+protocol_details:
+  session_limits: "The community client reconnects after 180 seconds. Its author reports that long sessions can hang the controller until its power is cut."
+  vectors:
+    all_rgb_on: "24 6c 79 40 01 12 05 41 00 00 00 00 00 00 00 00 26 71 21"
+    zone_1_red_full: "24 6c 79 40 01 01 0e 01 01 01 00 ff ff 00 00 00 00 00 00 00 00 00 00 00 00 7e 71 21"
+
+entities:
+  - platform: "light"
+    name: "RGB Lights"
+    features: ["color", "effect"]
+    command_characteristic: "0000fff5-0000-1000-8000-00805f9b34fb"
+    commands:
+      turn_on: "all_rgb_on"
+      turn_off: "all_rgb_off"
+      set_color: "set_rgb"
+      set_effect: "set_rgb"
+  - platform: "light"
+    name: "White Lights"
+    features: ["brightness"]
+    command_characteristic: "0000fff5-0000-1000-8000-00805f9b34fb"
+    commands:
+      turn_on: {command: "set_output_power", values: {action: 113}}
+      turn_off: {command: "set_output_power", values: {action: 112}}
+      set_brightness: "set_white"
+
+remaining_unknowns:
+  - "What the controller advertises besides its name."
+  - "Which end of the white mix is warm."
+  - "What result codes other than 1 mean."
+  - "Whether the controller checks the XOR, and whether it minds the timer's length byte being one short."
+
+helpful_urls:
+  - title: "jfmoots/Boogey_Lights"
+    url: "https://github.com/jfmoots/Boogey_Lights"
+    description: "Home Assistant client for GEN2."
+  - title: "GEN1 or GEN2?"
+    url: "https://www.boogeylights.com/boogey-lights-gen1-vs-gen2-led-controllers/"
+    description: "How to tell the two kinds of controller apart."
+  - title: "GEN2 app"
+    url: "https://www.boogeylights.com/gen2-bluetooth-smartphone-app/"
+    description: "The vendor's page for the app."
+  - title: "GEN2 app manual"
+    url: "https://docs.boogeylights.net/?wpdmdl=1169"
+    kind: "manual"
+    description: "Operating the Boogey Lights GEN2 app."
+  - title: "GEN2 controller manual"
+    url: "https://docs.boogeylights.net/?wpdmdl=1163"
+    kind: "manual"
+    description: "Wiring, reset and remotes for the GEN2 controllers."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Boogey Lights GEN2 for Android, com.boogey.light 1.0.7"
+      sha256: "17397c2cad19424da73d2e0da81cd47358d0ec9807263a8632be04ff379a2a9d"
+      description: "Hash of the APK. Frames, effects, timer, password and reply."
+  open_questions:
+    - "No capture or service list from a real controller is available."

@@ -1,0 +1,311 @@
+# D-Link mydlink Home plug, sensors and hub — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - LinuxChristian/pyW215, postlund/dlink_hnap
+#   - IoT Sentinel dataset recordings of five devices
+#   - D-Link manuals
+
+device:
+  name: D-Link mydlink Home devices
+  manufacturer: D-Link
+  manufacturer_status: unsupported
+  protocol: wifi
+  transport: soap
+  category: hub
+  testing:
+    status: untested
+    notes: From two open clients that work with the plug and the sensors, and public recordings of five
+      devices. This project used none of them.
+  notes: |
+    A family of Wi-Fi devices from about 2014 with one local interface: SOAP over HTTP, called HNAP. The mydlink Home service has ended, according to the research. The local interface does not need it.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: smart-home-family
+  variants:
+    - model: DSP-W215
+      notes: Smart plug. Measures power and its own temperature.
+    - model: DCH-S150
+      notes: Motion sensor.
+    - model: DCH-S160
+      notes: Water sensor.
+    - model: DCH-S220
+      notes: Siren.
+    - model: DCH-G020
+      notes: Hub for Z-Wave devices. DCH-Z110, Z120 and Z510 work behind it and have no Wi-Fi.
+  companion_apps:
+    - {name: mydlink, platform: android, role: primary, package: com.dlink.mydlink}
+  identification:
+    mdns_service_type: _dhnap._tcp.local.
+    default_port: 80
+    dhcp_hostnames: [dsp-w215, dch-s150, dch-s160, dch-s220, dch-g020]
+    mac_prefixes: ["1c:5f:2b", "90:8d:78", "6c:72:20"]
+    notes: Host names are dsp, dch or dchg, and the same with the last four characters of the address,
+      for example dch12AB.local.
+  discovery:
+    methods:
+      - type: mdns
+        mdns:
+          service_type: _dhnap._tcp.local.
+          port: 80
+          identity_mapping:
+            stable_keys:
+              - {source: hostname}
+            display: {source: hostname}
+        notes: Seen from five devices in the recordings. The sensors and the siren also announce a web
+          page called "D-Link <model> Configuration Utility".
+    identity:
+      stable_keys: [mac]
+      display: hostname
+    static_ip_required: true
+  setup:
+    required: true
+    confidence: medium
+    notes: Keep the PIN code. It is printed on the device or its card, and it is the password for local
+      control.
+    methods:
+      - type: wps
+        name: WPS button
+        role: primary
+        description: Joins the Wi-Fi without the app.
+        verified: false
+        basis: The DSP-W215 revision B manual.
+        steps:
+          - {action: Press the WPS button for 1 second., actor: user, expect: The light flashes green.}
+          - {action: Press the WPS button on the router within 120 seconds., actor: user}
+      - type: cloud_account
+        name: mydlink Home app
+        role: historical
+        description: The old app. The service behind it has ended, so this may not work now.
+        verified: false
+        cloud:
+          required: true
+          local_alternative: None known for the first setup.
+        steps:
+          - {action: 'Connect the phone to the device''s own Wi-Fi network, and enter the PIN code from
+              the device.', actor: user}
+    factory_reset:
+      applicable: true
+      confidence: medium
+      effect: Goes back to factory settings.
+      procedures:
+        - name: Reset button
+          verified: false
+          basis: The DSP-W215 revision B manual. Other models may differ.
+          hold_seconds: 10
+          description: Hold the reset button for about 10 seconds, until the light turns red.
+          steps:
+            - {action: 'Hold the reset button for about 10 seconds, until the light turns red.', actor: user}
+    rejoin:
+      in_place_supported: false
+      requires_factory_reset: true
+      notes: Reset and join again.
+    credentials:
+      wifi_passphrase_protection: unknown
+      stored_on_device: [Name and password of the home network, 'The PIN code, or a password the app set']
+  pairing:
+    required: false
+    confidence: medium
+    security_mode: app_layer
+    bonding: "none"
+    notes: No pairing. The client logs in with the user Admin (or admin) and the PIN code. The app can
+      replace the PIN with a password during setup.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: false
+http_endpoints:
+  - {method: POST, path: /HNAP1/, name: HNAP, description: All actions. The SOAPAction header names the
+      action.}
+  - {method: POST, path: /my_cgi.cgi, name: Old plug firmware readings, description: Body request=create_chklst.
+      The answer is text lines; the line "Meter Watt" has the power. Only for old DSP-W215 firmware.}
+commands:
+  login_request:
+    description: First login step. The answer has Challenge, Cookie and PublicKey.
+    transport: soap
+    service: http://purenetworks.com/HNAP1
+    action: Login
+    path: /HNAP1/
+    arguments:
+      Action: request
+      Username: admin
+      LoginPassword: ''
+      Captcha: ''
+    notes: Seen in recordings of the hub.
+    verification: confirmed
+  get_device_settings:
+    description: Model, firmware and the list of actions the device knows.
+    transport: soap
+    service: http://purenetworks.com/HNAP1
+    action: GetDeviceSettings
+    path: /HNAP1/
+    notes: Seen in recordings of the hub.
+    verification: confirmed
+  get_module_actions:
+    description: The actions of one module.
+    transport: soap
+    service: http://purenetworks.com/HNAP1
+    action: GetModuleSOAPActions
+    path: /HNAP1/
+    arguments:
+      ModuleID: "1"
+    verification: reported
+  plug_on:
+    description: 'DSP-W215: switch on.'
+    transport: soap
+    service: http://purenetworks.com/HNAP1
+    action: SetSocketSettings
+    path: /HNAP1/
+    arguments:
+      ModuleID: "1"
+      NickName: Socket 1
+      Description: Socket 1
+      OPStatus: "true"
+    notes: Old firmware also wants Controller 1 at the end.
+    verification: reported
+  plug_off:
+    description: 'DSP-W215: switch off.'
+    transport: soap
+    service: http://purenetworks.com/HNAP1
+    action: SetSocketSettings
+    path: /HNAP1/
+    arguments:
+      ModuleID: "1"
+      NickName: Socket 1
+      Description: Socket 1
+      OPStatus: "false"
+    notes: Old firmware also wants Controller 1 at the end.
+    verification: reported
+  plug_state:
+    description: 'DSP-W215: read OPStatus, true or false.'
+    transport: soap
+    service: http://purenetworks.com/HNAP1
+    action: GetSocketSettings
+    path: /HNAP1/
+    arguments:
+      ModuleID: "1"
+    verification: reported
+  plug_power:
+    description: 'DSP-W215: power now, CurrentConsumption in watts.'
+    transport: soap
+    service: http://purenetworks.com/HNAP1
+    action: GetCurrentPowerConsumption
+    path: /HNAP1/
+    arguments:
+      ModuleID: "2"
+    verification: reported
+  plug_energy:
+    description: 'DSP-W215: total energy, TotalConsumption. Probably kWh.'
+    transport: soap
+    service: http://purenetworks.com/HNAP1
+    action: GetPMWarningThreshold
+    path: /HNAP1/
+    arguments:
+      ModuleID: "2"
+    verification: hypothesis
+  plug_temperature:
+    description: 'DSP-W215: temperature inside the plug, CurrentTemperature in degrees Celsius.'
+    transport: soap
+    service: http://purenetworks.com/HNAP1
+    action: GetCurrentTemperature
+    path: /HNAP1/
+    arguments:
+      ModuleID: "3"
+    verification: reported
+  water_state:
+    description: 'DCH-S160: read IsWater, true or false.'
+    transport: soap
+    service: http://purenetworks.com/HNAP1
+    action: GetWaterDetectorState
+    path: /HNAP1/
+    arguments:
+      ModuleID: "1"
+    verification: reported
+  last_detection:
+    description: 'DCH-S150 and DCH-S160: time of the last event, LatestDetectTime in seconds since 1970.'
+    transport: soap
+    service: http://purenetworks.com/HNAP1
+    action: GetLatestDetection
+    path: /HNAP1/
+    arguments:
+      ModuleID: "1"
+    verification: reported
+  motion_log:
+    description: 'DCH-S150 with older firmware: the newest motion event.'
+    transport: soap
+    service: http://purenetworks.com/HNAP1
+    action: GetMotionDetectorLogs
+    path: /HNAP1/
+    arguments:
+      ModuleID: "1"
+      MaxCount: "1"
+      PageOffset: "1"
+      StartTime: "0"
+      EndTime: All
+    verification: reported
+  reboot:
+    description: Restart the device.
+    transport: soap
+    service: http://purenetworks.com/HNAP1
+    action: Reboot
+    path: /HNAP1/
+    advanced: true
+    advanced_reason: The device goes offline for a while. The action is in the hub's own list, but nobody
+      tried it.
+    verification: hypothesis
+  factory_reset:
+    description: Erase all settings.
+    transport: soap
+    service: http://purenetworks.com/HNAP1
+    action: SetFactoryDefault
+    path: /HNAP1/
+    advanced: true
+    advanced_reason: Erases the Wi-Fi settings. You must set the device up again. Nobody tried it.
+    verification: hypothesis
+protocol_details:
+  login:
+    "1": Send login_request with no password.
+    "2": Private key = HMAC-MD5 with key PublicKey followed by the PIN, over Challenge. Upper-case hex.
+    "3": Login password = HMAC-MD5 with the private key, over Challenge. Upper-case hex.
+    "4": Send Login again with Action login, the user name and that password. Set the cookie uid to Cookie,
+      and HNAP_AUTH. LoginResult is success.
+  hnap_auth_header: HMAC-MD5 with the private key, over the time and then the action URL with its double
+    quotes. Upper-case hex, a space, and the same time. The plug client sends a shortened time and logs
+    in again before every request.
+  soap_action_header: The header is the service, a slash and the action, in double quotes. Not a number
+    sign as in UPnP.
+  soap_body: The action is an element in the namespace http://purenetworks.com/HNAP1/ inside a SOAP 1.1
+    envelope.
+  test_vector:
+    public_key: PUBLICKEYEXAMPLE1234
+    challenge: CHALLENGEEXAMPLE5678
+    pin: "123456"
+    time: "1700000000"
+    private_key: "779EA29DAFF50A4C90C6343FD2B21268"
+    login_password: "C57E8B35FC7C53763CE03A76A5C66DB9"
+    hnap_auth_get_device_settings: "AD602B043C5CCD5080E9024C4EEE7D65 1700000000"
+helpful_urls:
+  - title: LinuxChristian/pyW215
+    url: https://github.com/LinuxChristian/pyW215
+    kind: implementation
+    description: Python client for the DSP-W215 plug.
+  - title: postlund/dlink_hnap
+    url: https://github.com/postlund/dlink_hnap
+    kind: implementation
+    description: Python client for the motion and water sensors.
+evidence:
+  artifacts:
+    - {type: capture, artifact: 'IoT Sentinel dataset, 2017', description: 'Public research recordings.
+        Login and device settings of the hub, and the announcements of five devices.'}
+    - {type: reference_implementation, artifact: LinuxChristian/pyW215, files: [pyW215/pyW215.py]}
+    - {type: reference_implementation, artifact: postlund/dlink_hnap, files: [custom_components/dlink_hnap/dlink.py]}
+  open_questions:
+    - Which actions sound the DCH-S220 siren? No source here shows them.
+    - How does the hub list and switch its Z-Wave devices?
+remaining_unknowns:
+  - The siren commands.
+  - The hub commands for Z-Wave devices.
+  - How the app sends the Wi-Fi password to the device.

@@ -1,0 +1,215 @@
+# Technics earbuds and headphones (EAH series) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: vendor app analysis. Nothing here was run by this project.
+
+device:
+  name: "Technics earbuds and headphones (EAH series)"
+  manufacturer: "Panasonic (Technics)"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "The vendor app, the manuals, and an open client whose author tested it on an AZ100."
+  integration: "identify_only"
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  category: "earbuds"
+  notes: >-
+    Wireless earbuds and headphones with Airoha chips. Settings such as noise cancelling
+    travel in Airoha's RACE frames over Bluetooth Classic, or over a Bluetooth LE service.
+    Most command numbers are known: see protocol_details.
+  identification:
+    local_name_prefixes: ["EAH-", "Technics EAH-"]
+    service_uuids: ["5052494d-2dab-0341-6972-6f6861424c45"]
+    require_name_and_service: false
+    notes: "The Airoha service is shared by earbuds of other makers, so use the name."
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name:
+            match: "contains"
+            value: "EAH-"
+          requires_discoverable_mode: true
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Pair as with any headphones."
+    methods:
+      - type: "bt_classic_pairing"
+        verified: false
+        description: "Pair in the Bluetooth settings."
+        steps:
+          - action: "Put the earbuds into pairing as their manual says."
+            actor: "user"
+          - action: "Choose the name with EAH- in the Bluetooth settings."
+            actor: "user"
+          - action: "Open RFCOMM to 00000000-0000-0000-0099-aabbccddeeff."
+            actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Erases pairings and settings. Some settings, such as the prompt language, are kept."
+      procedures:
+        - name: "EAH-A800"
+          verified: false
+          basis: "Panasonic manual."
+          steps:
+            - action: "With the power off, hold the power button for at least 7 seconds until the light alternates blue and red. Let go."
+              actor: "user"
+            - action: "Hold the power button and the button marked i for at least 5 seconds."
+              actor: "user"
+              expect: "The blue light blinks fast and the headphones turn off."
+        - name: "EAH-AZ40 and EAH-AZ60"
+          verified: false
+          basis: "Panasonic manual."
+          steps:
+            - action: "Charge both earbuds in the case, then take out the right one."
+              actor: "user"
+            - action: "While its light is blue (about 5 seconds), hold its touch sensor for about 7 seconds until the light alternates blue and red. Let go."
+              actor: "user"
+            - action: "Hold the sensor again for about 10 seconds."
+              actor: "user"
+              expect: "The blue light blinks fast and the earbud turns off."
+            - action: "Do the same with the left earbud."
+              actor: "user"
+        - name: "EAH-AZ100"
+          verified: false
+          basis: "Panasonic manual."
+          steps:
+            - action: "Charge both earbuds in the case for 15 minutes. Take out the right one and wear it."
+              actor: "user"
+            - action: "After its startup sound, hold its touch sensor until the pairing melody plays. Let go."
+              actor: "user"
+            - action: "Take out the left one and wear it. After its startup sound and the melody, hold both sensors for about 10 seconds."
+              actor: "user"
+              expect: "A voice says that the reset is complete."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "just_works"
+    bonding: "required"
+    enter_pairing_mode:
+      required: true
+      notes: "The manual of the model says how. The steps are not copied here."
+    notes: "Ordinary headphone pairing. If asked for a passkey, enter 0000. Pairing mode ends after 5 minutes."
+  variants:
+    - model: "EAH-AZ40"
+    - model: "EAH-AZ40M2"
+    - model: "EAH-AZ60"
+    - model: "EAH-AZ60M2"
+    - model: "EAH-AZ70W"
+    - model: "EAH-AZ80"
+    - model: "EAH-AZ100"
+    - model: "EAH-A800"
+  host_compatibility:
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "none_known"
+      verification: "reported"
+      basis: "CoreBluetooth has no RFCOMM. The LE service may be a way in. Not run by\
+        \ this project."
+
+bluetooth_classic:
+  dual_mode: true
+  ble_role: "secondary_control"
+  address_shared_with_ble: "unknown"
+  profiles:
+    - profile: "vendor"
+      uuid: "00000000-0000-0000-0099-aabbccddeeff"
+      role: "control"
+      secure: "unknown"
+      verification: "reported"
+      notes: "RACE frames."
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      role: "undocumented"
+      verification: "hypothesis"
+      notes: "The app lists this UUID but never uses it to connect."
+    - profile: "a2dp"
+      role: "audio"
+      verification: "reported"
+  verification: "reported"
+
+services:
+  - uuid: "5052494d-2dab-0341-6972-6f6861424c45"
+    name: "Airoha LE"
+    notes: "The app uses this only for the AZ80, AZ60M2, AZ40M2 and AZ100, and only while they are connected by LE Audio. Otherwise it uses RFCOMM."
+    verification: "reported"
+    characteristics:
+      - uuid: "43484152-2dab-3241-6972-6f6861424c45"
+        name: "To the earbuds"
+        properties: ["write"]
+        verification: "reported"
+        notes: "RACE frames."
+      - uuid: "43484152-2dab-3141-6972-6f6861424c45"
+        name: "From the earbuds"
+        properties: ["notify"]
+        verification: "reported"
+        notes: "RACE frames."
+
+protocol_details:
+  rfcomm_uuids:
+    airoha: "00000000-0000-0000-0099-aabbccddeeff"
+    serial_port: "00001101-0000-1000-8000-00805f9b34fb"
+  race_frame:
+    byte_0: "05, or 15 during a firmware update"
+    byte_1: "5a command that wants an answer, 5b answer, 5c command without an answer, 5d message from the earbuds"
+    bytes_2_3: "length, low byte first: 2 plus the data"
+    bytes_4_5: "command number, low byte first"
+    then: "data. In an answer the first data byte is the status: 0 is success."
+  commands:
+    source: "Numbers and argument order are in the vendor app. The open client's author ran the main ones on an AZ100 over RFCOMM, channel 21 there."
+    numbers_are: "decimal"
+    settings:
+      - {name: "noise control", get: 10, set: 11, arguments: "mode (0 off, 1 noise cancelling, 2 ambient), noise cancelling level, ambient level. Read first and send the two levels back unchanged, or it fails."}
+      - {name: "ambient mode", get: 33, set: 34, arguments: "0 transparent or 1 attention, then music 0 play or 1 stop"}
+      - {name: "automatic power off", get: 6, set: 7, arguments: "0 or 1, then minutes: 5, 10, 30 or 60"}
+      - {name: "multipoint", get: 50, set: 51, arguments: "0 off, 1 two devices, 2 three devices"}
+      - {name: "call noise reduction", get: 52, set: 53, arguments: "0 normal, 1 high"}
+      - {name: "sound mode", get: 12, set: 13, arguments: "0 off, 1 bass, 2 clear voice, 3 custom. Does nothing on the AZ100, which uses 2305 and 2304."}
+      - {name: "wearing detection", get: 77, set: 78, arguments: "detection, music, touch, replay: each 0 or 1"}
+      - {name: "light", get: 19, set: 20, arguments: "0 or 1"}
+      - {name: "LE Audio", get: 89, set: 90, arguments: "0 or 1"}
+      - {name: "spatial audio", get: 99, set: 100, arguments: "on 0 or 1, head tracking 0 or 1"}
+      - {name: "adaptive noise cancelling", get: 103, set: 104, arguments: "0 or 1"}
+    actions:
+      - {name: "find", number: 32, arguments: "blink 0 or 1, ring 0 or 1, target 0 main earbud, 1 the other, 2 both", warning: "Loud. Do not use it while the earbuds are worn."}
+      - {name: "reset", number: 65, warning: "Erases settings."}
+      - {name: "power off", number: 66}
+    readings:
+      - {name: "case battery", number: 64, answer: "status, percent"}
+      - {name: "earbud battery", number: 3286, arguments: "0", answer: "Comes in a 5d frame: status, earbud, percent"}
+    examples:
+      read_noise_control: "05 5a 02 00 0a 00"
+      read_case_battery: "05 5a 02 00 40 00"
+      read_earbud_battery: "05 5a 03 00 d6 0c 00"
+
+remaining_unknowns: ["Which commands each older model accepts. Only the AZ100 was tested, by another project."]
+
+helpful_urls:
+  - title: "technics-az100-controller"
+    url: "https://github.com/V1ck3s/technics-az100-controller"
+    kind: "implementation"
+    description: "Open client for the EAH-AZ100."

@@ -1,0 +1,124 @@
+# Molekule Air Purifiers — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Molekule Android app (static analysis)
+
+device:
+  name: "Molekule Air Purifiers"
+  manufacturer: "Molekule"
+  manufacturer_status: "active"
+  protocol: "ble"
+  type: "air-purifier"
+  category: "appliance"
+  integration: "identify_only"
+  notes: >-
+    Air purifiers that take the Wi-Fi details over Bluetooth. The app controls them only through the maker's cloud,
+    whose future is doubtful. The buttons on the purifier keep working.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on hardware by this project."
+  identification:
+    service_uuids: ["0000fe4f-0000-1000-8000-00805f9b34fb"]
+    notes: "The app looks for this service, whose number is registered to Molekule. It reads the name from bytes 9 to 29 of the whole advertisement."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuid: "0000fe4f-0000-1000-8000-00805f9b34fb"
+        verification: "reported"
+        notes: "The app treats everything it finds this way as the first Molekule Air. How later models are set up was not checked."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "ble_provisioning"
+        name: "Bluetooth setup"
+        verified: false
+        basis: "The Molekule app."
+        description: "Write the network name and password in one frame, then read the state."
+        steps:
+          - action: "Connect and read e302 and e303 for the networks."
+            actor: "client"
+          - action: "Write the frame to e308 in pieces of 20 bytes."
+            actor: "client"
+          - action: "Turn on notifications on e304 and wait."
+            actor: "client"
+            expect: "0 or 1, connected."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably by running setup again. Not confirmed."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Wi-Fi details"]
+      issued_to_client: []
+      notes: "No key was found."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing button was found in the sources."
+
+services:
+  - uuid: "0dffe300-0171-44ad-a0de-a1dd61ece3d3"
+    name: "Wi-Fi setup"
+    characteristics:
+      - uuid: "0dffe301-0171-44ad-a0de-a1dd61ece3d3"
+        name: "Open network details"
+        properties: ["write"]
+        notes: "Named in the app but not used by it. It always writes to e308."
+      - uuid: "0dffe302-0171-44ad-a0de-a1dd61ece3d3"
+        name: "Number of networks"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 1, name: "network_count", type: "uint8"}
+      - uuid: "0dffe303-0171-44ad-a0de-a1dd61ece3d3"
+        name: "Network list"
+        properties: ["read"]
+        notes: "40 bytes for each network: number (1), security (1), signal (2), name (36, filled with zeros). Read again until you have as many as e302 says."
+      - uuid: "0dffe304-0171-44ad-a0de-a1dd61ece3d3"
+        name: "State"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 1, name: "state", type: "uint8", notes: "0 connected, 1 already connected, 2 disconnected, 3 already disconnected, 4 wrong password, 5 not in range, 6 no answer to a ping, 7 disconnect failed, 8 unknown network, 9 wrong security type."}
+      - uuid: "0dffe308-0171-44ad-a0de-a1dd61ece3d3"
+        name: "Network details"
+        properties: ["write"]
+  - uuid: "0000fe4f-0000-1000-8000-00805f9b34fb"
+    name: "Molekule"
+    notes: "Advertised by the first Molekule Air."
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device information"
+    notes: "Standard service."
+cloud:
+  required: true
+  vendor_service: "Molekule cloud"
+  notes: "Fan speed and sensors go through it."
+
+protocol_details:
+  frame: >-
+    100 bytes: ab, network name (32, filled with zeros), password length (1), password (64, filled with zeros),
+    security (1), cd. Security is the number from the network list, or 0 for an open network and 6 for others.
+
+evidence:
+  documentation_review: "Molekule Android app (static analysis)"
+  open_questions: ["What the security numbers mean.", "How later models are set up."]
+
+remaining_unknowns: ["What the security numbers mean.", "How later models are set up."]

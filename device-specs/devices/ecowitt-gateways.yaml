@@ -1,0 +1,621 @@
+# Ecowitt Wi-Fi weather gateways — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Ecowitt HTTP API v1.0.6 (2026-01-14), the maker's own document.
+#   - Fine Offset LAN API v1.6.4 (2022-03-05), the maker's own document: TCP 45000, UDP 46000.
+#   - Ecowitt/ha-ecowitt-iot at 4ff708e2eb00e3c55f8a3faef49826bf6a7e20fc and its client wittiot 1.0.46 (MIT).
+#   - mplogas/ecowitt-controller at 7f9cabf2f6aacae89e5008446c03e6b52aebf77b.
+#   - bmrzycki/gw1000-http at 50951ebc8165df2fdf9172b37fbc3a9559aba403 (Apache-2.0).
+#   - The GW1100 manual, 2024-12-18.
+# Nothing here was run on a gateway by this project, so no fact is above `reported`.
+
+device:
+  name: "Ecowitt Wi-Fi Weather Gateway (GW1000 to GW3000)"
+  manufacturer: "Ecowitt (Fine Offset)"
+  manufacturer_status: "active"
+  aliases: ["GW1000", "GW1100", "GW1200", "GW2000", "GW3000", "Fine Offset gateway", "WH2650", "WH2680", "WN1900"]
+  companion_apps:
+    - {name: "Ecowitt", package: "com.ost.ecowitt", role: "primary", platform: "android"}
+    - {name: "WSView Plus", package: "com.ost.wsautool", role: "alternative", platform: "android", notes: "Works on the home network without an account."}
+  type: "weather-station-hub"
+  protocol: "wifi"
+  transport: "http"
+  category: "sensor"
+  category_hierarchy: ["measurement", "environmental"]
+  pictogram: "air-quality"
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - url: "https://osswww.ecowitt.net/uploads/20220407/WN1900%20GW1000,1100%20WH2680,2650%20telenet%20v1.6.4.pdf"
+        title: "Fine Offset LAN API v1.6.4"
+        covers: "The TCP 45000 protocol and the UDP 46000 search."
+    notes: "The maker publishes both protocols. Parts of the watering and plug commands are only in its open-source client."
+  testing:
+    status: untested
+    notes: "From the maker's two protocol documents and three open clients. No gateway was used."
+  notes: >
+    A small box that collects readings from Ecowitt and Fine Offset radio sensors: weather
+    arrays, rain, soil, air quality, lightning and leaks. It has two local interfaces, and
+    neither needs an account.
+
+    HTTP with JSON on port 80: GW1100, GW1200, GW2000 and GW3000. GW1200, GW2000 and
+    GW3000 also switch Ecowitt's smart plugs and water valves.
+
+    Bytes over TCP port 45000: the maker's document names GW1000, GW1100, WN1900, WH2650
+    and WH2680. The GW1000 has only this one. Whether the newest gateways still answer
+    on 45000 was not checked.
+
+    The gateway can also push its readings to a server of yours. See
+    protocol_details.push.
+
+    Other brands sell the same hardware. Do not assume that a renamed unit has the HTTP
+    interface until it answers.
+
+  variants:
+    - model: "GW1000"
+      identification: {model_prefix: "GW1000"}
+      notes: "TCP 45000 only. Ecowitt's own HTTP client rejects it."
+    - model: "GW1100"
+      identification: {model_prefix: "GW1100"}
+      notes: "HTTP for weather, and TCP 45000."
+    - model: "GW1200"
+      identification: {model_prefix: "GW1200"}
+      notes: "HTTP for weather, plugs and valves."
+    - model: "GW2000"
+      identification: {model_prefix: "GW2000"}
+      notes: "HTTP for weather, plugs and valves. Ethernet too."
+    - model: "GW3000"
+      identification: {model_prefix: "GW3000"}
+      notes: "HTTP for weather, plugs and valves."
+
+  identification:
+    lan_protocols: ["ecowitt-gw-46000"]
+    default_port: 80
+    notes: >
+      The set-up network is the model, a letter and -WIFI with four characters, for example
+      GW1100A-WIFI1234. The same name comes back from the UDP search.
+
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 46000
+          broadcast_address: "255.255.255.255"
+          probe_hex: "ffff120315"
+          passive_ok: false
+          response_format: "binary"
+          identity_mapping:
+            stable_keys:
+              - source: "binary:mac"
+                key: "mac"
+            display:
+              source: "binary:name"
+          response_match:
+            - source: "binary:name"
+              match: "regex"
+              value: "^(GW1000|GW1100|GW1200|GW2000|GW3000)"
+              description: "The name at the end of the answer starts with the model."
+        verification: "reported"
+        notes: >
+          The answer's layout is in payload_formats.SearchReply. The open client only ever
+          looked for GW1000 and GW1100. Whether the newer models answer is not known: if
+          nothing does, ask for the address.
+    identity:
+      stable_keys: ["mac"]
+      display: "name"
+    static_ip_required: true
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "2.4 GHz Wi-Fi only. GW2000 can use Ethernet instead."
+    methods:
+      - type: "softap_http"
+        name: "The gateway's own web page"
+        role: "primary"
+        verified: false
+        description: "No app and no account."
+        softap:
+          ssid_prefix: "GW"
+          ssid_examples: ["GW1100A-WIFI1234"]
+          open_network: true
+          gateway_ip: "192.168.4.1"
+          port: 80
+          credential_encryption:
+            algorithm: "none"
+        steps:
+          - action: "Join the gateway's own network."
+            actor: "user"
+          - action: "Open http://192.168.4.1 and press Login. There is no password unless someone set one."
+            actor: "user"
+          - action: "Under Local Network, enter the name and password of your network and press Apply."
+            actor: "user"
+            expect: "The gateway joins your network."
+      - type: "softap_http"
+        name: "From a program"
+        role: "alternative"
+        verified: false
+        description: "The same, with the requests the page makes, from Ecowitt's document."
+        softap:
+          ssid_prefix: "GW"
+          open_network: true
+          gateway_ip: "192.168.4.1"
+          port: 80
+          credential_encryption:
+            algorithm: "none"
+        steps:
+          - action: "GET /usr_scan_ssid_list for the networks it sees."
+            actor: "client"
+          - action: 'POST /set_network_info with {"ssid": "<name>", "wifi_pwd": "<password>"}.'
+            actor: "client"
+            expect: 'status "0" is accepted, "1" is an error.'
+            notes: "Over TCP 45000, operation 0x11 does the same."
+      - type: "cloud_account"
+        name: "Ecowitt app"
+        role: "alternative"
+        verified: false
+        description: "The app joins the same set-up network, then adds the gateway to an account."
+        cloud:
+          provider: "ecowitt.net"
+          local_alternative: "The gateway's own web page needs no account."
+        steps:
+          - action: "Follow Add New Weather Station in the app."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Loses the history, the Wi-Fi settings, calibration and sensor names."
+      procedures:
+        - name: "Reset button"
+          verified: false
+          basis: "The GW1100 manual. The older GW1000 manual says about 10 seconds."
+          applies_to: ["GW1100"]
+          hold_seconds: 5
+          steps:
+            - action: "Hold the black button for about 5 seconds."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "While the old network still works, change it on the web page. Otherwise reset."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Name and password of the home network", "Keys of the weather services it uploads to"]
+      issued_to_client: []
+      notes: "The set-up network is open, and the password crosses it as readable text."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: >
+      No login on either interface. The web page can have a password, but the documented
+      requests carry none. Anyone on the network can read the settings, including service
+      keys and the set-up network's password, and can erase them. Keep it off the internet.
+
+http_endpoints:
+  - method: "GET"
+    path: "/get_livedata_info"
+    name: "Live readings"
+    description: "Which lists are there depends on the sensors. Ecowitt's client asks every 10 seconds."
+    verification: "reported"
+    response_body:
+      content_type: "application/json"
+      example: '{"common_list":[{"id":"0x02","val":"20.0","unit":"C"},{"id":"0x07","val":"45%"},{"id":"0x0B","val":"2.5 m/s"},{"id":"0x15","val":"126.7 W/m2"}],"rain":[{"id":"0x0E","val":"0.0 mm/Hr"},{"id":"0x10","val":"1.2 mm"}],"wh25":[{"intemp":"21.0","unit":"C","inhumi":"42%","abs":"1000.0 hPa","rel":"1005.0 hPa"}],"ch_soil":[{"channel":"1","name":"","battery":"1","humidity":"--"}]}'
+      fields:
+        - {name: "common_list", type: "array", description: "Outdoor readings by id. See payload_formats.LiveData."}
+        - {name: "rain", type: "array", description: "Tipping-bucket rain, by id."}
+        - {name: "piezoRain", type: "array", description: "Rain from a WS90 or WS85, by id."}
+        - {name: "wh25", type: "array", description: "Indoor: intemp, unit, inhumi, abs and rel pressure."}
+        - {name: "lightning", type: "array", description: "distance, date, timestamp, count, battery."}
+        - {name: "co2", type: "array", description: "temp, humidity, PM1, PM25, PM4, PM10, CO2, their _24H averages and air quality numbers."}
+        - {name: "ch_aisle", type: "array", description: "Extra temperature and humidity sensors, by channel."}
+        - {name: "ch_pm25", type: "array", description: "PM2.5 sensors: PM25, PM25_RealAQI, PM25_24HAQI."}
+        - {name: "ch_leak", type: "array", description: "Leak sensors: status."}
+        - {name: "ch_soil", type: "array", description: "Soil moisture: humidity."}
+        - {name: "ch_temp", type: "array", description: "Probe temperatures: temp, unit."}
+        - {name: "ch_leaf", type: "array", description: "Leaf wetness: humidity."}
+        - {name: "ch_lds", type: "array", description: "Laser distance: air, depth, voltage."}
+        - {name: "debug", type: "array", description: "Internal numbers. Ignore."}
+  - method: "GET"
+    path: "/get_sensors_info?page={page}"
+    name: "Registered sensors"
+    description: "Every radio sensor with battery and signal. Two pages, 1 and 2."
+    verification: "reported"
+    response_body:
+      content_type: "application/json"
+      example: '[{"img":"wh51","type":"14","name":"Soil moisture CH1","id":"<sensor-id>","batt":"0","signal":"3","rssi":"-71","idst":"1"}]'
+      fields:
+        - {name: "type", type: "string", description: "Sensor number. It decides how to read batt. See payload_formats.Battery."}
+        - {name: "id", type: "string", description: "Radio id. FFFFFFFF is waiting for a sensor, FFFFFFFE is switched off: skip both."}
+        - {name: "batt", type: "string", description: "9 on an empty place is not a reading."}
+        - {name: "signal", type: "string", description: "A small step number, 0 to 4. Not dBm and not percent."}
+        - {name: "rssi", type: "string", description: "dBm, on newer firmware only."}
+  - method: "GET"
+    path: "/get_units_info"
+    name: "Display units"
+    description: "Numbers for the units the owner chose. The document gives no key; these meanings come from the open client."
+    verification: "hypothesis"
+    response_body:
+      content_type: "application/json"
+      example: '{"temperature":"1","pressure":"0","wind":"1","rain":"0","light":"1"}'
+      fields:
+        - {name: "temperature", type: "string", description: "Probably 0 °C, 1 °F."}
+        - {name: "pressure", type: "string", description: "Probably 0 hPa, 1 inHg, 2 mmHg."}
+        - {name: "wind", type: "string", description: "Probably 0 m/s, 1 km/h, 2 mph, 3 knots, 4 ft/s, 5 Beaufort."}
+        - {name: "rain", type: "string", description: "Probably 0 mm, 1 in."}
+        - {name: "light", type: "string", description: "Probably 0 lux, 1 W/m², 2 foot-candles. The least certain of the five: read the unit beside each value instead."}
+  - method: "GET"
+    path: "/get_device_info"
+    name: "About the gateway"
+    description: "Do not log the whole answer: it has the name and password of the gateway's own network."
+    verification: "reported"
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "sensorType", type: "string", description: "Weather array: 0 WH24, 1 WH65, if it follows the TCP document."}
+        - {name: "rf_freq", type: "string", description: "Sensor radio: 0 is 433 MHz, 1 868, 2 915, 3 920, if it follows the TCP document."}
+        - {name: "curr_msg", type: "string", description: "Firmware version as text."}
+  - method: "GET"
+    path: "/get_version"
+    name: "Firmware version"
+    verification: "reported"
+    response_body:
+      content_type: "application/json"
+      example: '{"version":"Version: GW2000B_V2.1.4","newVersion":"1","platform":"ecowitt"}'
+  - method: "GET"
+    path: "/get_rain_totals"
+    name: "Rain totals and settings"
+    description: "rainDay, rainWeek, rainMonth, rainYear, rainGain, the reset times, and which gauge counts in rainFallPriority: 0 none, 1 bucket, 2 piezo."
+    verification: "reported"
+  - method: "GET"
+    path: "/get_piezo_rain"
+    name: "Piezo rain totals"
+    description: "drain_piezo, wrain_piezo, mrain_piezo and yrain_piezo are day, week, month and year."
+    verification: "reported"
+  - method: "GET"
+    path: "/get_ws_settings"
+    name: "Upload settings"
+    description: "Weather services and your own server, with their keys. Do not log it. See protocol_details.push."
+    verification: "reported"
+  - method: "GET"
+    path: "/get_network_info"
+    name: "Network settings"
+    description: "MAC address, network name, and the Wi-Fi and Ethernet addresses. wifi_pwd is empty in the maker's example."
+    verification: "reported"
+  - method: "GET"
+    path: "/usr_scan_ssid_list"
+    name: "Networks in range"
+    description: "list holds ssid, rssi as a step number and auth; auth 0 is an open network."
+    verification: "reported"
+  - method: "GET"
+    path: "/get_iot_device_list"
+    name: "Plugs and valves"
+    description: "GW1200, GW2000 and GW3000. Not in the HTTP document; from two open clients."
+    verification: "reported"
+    response_body:
+      content_type: "application/json"
+      example: '{"command":[{"id":12345,"model":1,"ver":15,"rfnet_state":1,"battery":4,"signal":3}]}'
+      fields:
+        - {name: "command", type: "array", description: "One entry per device. model is 1 for the WFC01 valve, 2 for the AC1100 plug, 3 for the WFC02 valve. rfnet_state 1 is in contact."}
+
+commands:
+  read_live:
+    description: "Read all sensors."
+    transport: "http"
+    method: "GET"
+    path: "/get_livedata_info"
+    verification: "reported"
+  read_sensors:
+    description: "Read the sensor list with batteries."
+    transport: "http"
+    method: "GET"
+    path: "/get_sensors_info?page={page}"
+    parameters:
+      page: {type: "integer", min: 1, max: 2, default: 1}
+    verification: "reported"
+  list_iot:
+    description: "List plugs and valves."
+    transport: "http"
+    method: "GET"
+    path: "/get_iot_device_list"
+    verification: "reported"
+  read_iot:
+    description: "Read one plug or valve. Fields differ by model: water_status, water_running, water_total, flow_velocity, water_temp and others. Their units are not recorded."
+    transport: "http"
+    method: "POST"
+    path: "/parse_quick_cmd_iot"
+    body: '{"command": [{"cmd": "read_device", "id": {id}, "model": {model}}]}'
+    parameters:
+      id: {type: "integer", required: true, source: "instance:id"}
+      model: {type: "integer", required: true, source: "instance:model"}
+    verification: "reported"
+  iot_on:
+    description: "Turn on a WFC01 valve or an AC1100 plug until it is turned off."
+    transport: "http"
+    method: "POST"
+    path: "/parse_quick_cmd_iot"
+    body: '{"command": [{"cmd": "quick_run", "id": {id}, "model": {model}, "on_type": 0, "off_type": 0, "always_on": 1, "on_time": 0, "off_time": 0, "val_type": 1, "val": 0}]}'
+    parameters:
+      id: {type: "integer", required: true, source: "instance:id"}
+      model: {type: "integer", required: true, source: "instance:model"}
+    notes: "On a valve this runs water with no time limit. Prefer iot_run_minutes."
+    verification: "reported"
+  iot_run_minutes:
+    description: "Turn on a WFC01 valve or an AC1100 plug for some minutes."
+    transport: "http"
+    method: "POST"
+    path: "/parse_quick_cmd_iot"
+    body: '{"command": [{"cmd": "quick_run", "id": {id}, "model": {model}, "on_type": 0, "off_type": 0, "always_on": 0, "on_time": 0, "off_time": 0, "val_type": 1, "val": {minutes}}]}'
+    parameters:
+      id: {type: "integer", required: true, source: "instance:id"}
+      model: {type: "integer", required: true, source: "instance:model"}
+      minutes: {type: "integer", required: true, min: 1, max: 1440, unit: "min", description: "The real upper limit is not known."}
+    notes: "val_type 0 counts seconds and 3 counts tenths of a litre. 2 is said to be hours, and nobody has confirmed it."
+    verification: "reported"
+  iot_open_wfc02:
+    description: "Open a WFC02 valve fully until it is closed."
+    transport: "http"
+    method: "POST"
+    path: "/parse_quick_cmd_iot"
+    body: '{"command": [{"cmd": "quick_run", "id": {id}, "model": 3, "position": 100, "always_on": 1, "val_type": 1, "val": 0}]}'
+    parameters:
+      id: {type: "integer", required: true, source: "instance:id"}
+    notes: "Runs water with no time limit."
+    verification: "reported"
+  iot_off:
+    description: "Turn a plug or valve off."
+    transport: "http"
+    method: "POST"
+    path: "/parse_quick_cmd_iot"
+    body: '{"command": [{"cmd": "quick_stop", "id": {id}, "model": {model}}]}'
+    parameters:
+      id: {type: "integer", required: true, source: "instance:id"}
+      model: {type: "integer", required: true, source: "instance:model"}
+    verification: "reported"
+  reboot:
+    description: "Restart the gateway."
+    transport: "http"
+    method: "POST"
+    path: "/set_device_info"
+    body: '{"sysreboot": 1}'
+    verification: "reported"
+  factory_reset:
+    description: "Erase all settings."
+    transport: "http"
+    method: "POST"
+    path: "/set_device_info"
+    body: '{"sysrestore": 1}'
+    advanced: true
+    advanced_reason: "Erases the Wi-Fi settings, calibration, sensor names and history. The gateway leaves the network and has to be set up again."
+    verification: "reported"
+  set_sensor:
+    description: "Tie a sensor place to a radio id, search for a new one, or switch it off."
+    transport: "http"
+    method: "POST"
+    path: "/set_sensors_info"
+    body: '{"type": "{type}", "id": "{id}"}'
+    parameters:
+      type: {type: "integer", required: true, min: 0, max: 71, description: "Sensor number, as in payload_formats.Battery."}
+      id: {type: "string", required: true, description: "0x and the radio id. 0xFFFFFFFF searches again, 0xFFFFFFFE switches the place off."}
+    advanced: true
+    advanced_reason: "The place forgets its present sensor and its readings stop. Note the old id from /get_sensors_info first, and send it back to undo this."
+    verification: "reported"
+  set_rain_totals:
+    description: "Overwrite the bucket rain totals, gain and reset times, in the gateway's rain unit."
+    transport: "http"
+    method: "POST"
+    path: "/set_rain_totals"
+    body: '{"rainDay": "{day}", "rainWeek": "{week}", "rainMonth": "{month}", "rainYear": "{year}", "rainGain": "{gain}", "rainFallPriority": "{priority}", "rstRainDay": "{reset_day}", "rstRainWeek": "{reset_week}", "rstRainYear": "{reset_year}"}'
+    parameters:
+      day: {type: "string", required: true, source: "state:get_rain_totals.rainDay"}
+      week: {type: "string", required: true, source: "state:get_rain_totals.rainWeek"}
+      month: {type: "string", required: true, source: "state:get_rain_totals.rainMonth"}
+      year: {type: "string", required: true, source: "state:get_rain_totals.rainYear"}
+      gain: {type: "string", required: true, source: "state:get_rain_totals.rainGain"}
+      priority: {type: "string", required: true, source: "state:get_rain_totals.rainFallPriority"}
+      reset_day: {type: "string", required: true, source: "state:get_rain_totals.rstRainDay"}
+      reset_week: {type: "string", required: true, source: "state:get_rain_totals.rstRainWeek"}
+      reset_year: {type: "string", required: true, source: "state:get_rain_totals.rstRainYear"}
+    advanced: true
+    advanced_reason: "Replaces recorded rain. Write down /get_rain_totals first; that is the only way back."
+    verification: "reported"
+
+payload_formats:
+  LiveData:
+    description: "How to read the lists of /get_livedata_info."
+    parse_rules:
+      - "A value is a number in text. The unit is in the field unit, or after the number: 2.5 m/s, 45%. It follows the owner's settings, so always read it."
+      - "--, --.-, ---.-, None and an empty text mean no reading. Never show 0."
+      - "Skip an id you don't know and keep the rest."
+      - "common_list: 0x02 outdoor temperature, 0x03 dew point, 0x04 wind chill, 0x05 heat index, 0x07 humidity, 0x0A wind direction, 0x0B wind speed, 0x0C gust, 0x19 strongest gust today, 0x15 sunlight, 0x16 UV, 0x17 UV index, 5 vapour pressure deficit."
+      - "3 and 4 are both called feels-like or apparent temperature, and the sources swap the names. Show them as they are."
+      - "0x15: the document says lux, every example has W/m². Use the unit in the value."
+      - "0x6D: one client says wind run, the other the wind direction over 10 minutes. Leave it raw."
+      - "rain and piezoRain: 0x0D event, 0x0E rate, 0x10 day, 0x11 week, 0x12 month, 0x13 year. The maker's document and Ecowitt's client agree on 0x10 as the day; ecowitt-controller reads it as the hour."
+      - "0x7C: probably the last 24 hours, as in Ecowitt's client. ecowitt-controller reads it as the day."
+      - "battery sits on the last entry of a rain list."
+  Battery:
+    description: "How to read batt in /get_sensors_info, by sensor type number."
+    parse_rules:
+      - "0 good, 1 low: 0 (WH65), 4 (WH25), 5 (WH26), 6 to 13 (WH31 channels 1 to 8), 14 to 21 and 58 to 65 (WH51 channels 1 to 16)."
+      - "Steps 0 to 5, low at 1 or less: 22 to 25 (WH41), 26 (WH57), 27 to 30 (WH55). 39 (WH45) has steps and no stated limit. 6 means mains power."
+      - "Volts = batt x 0.02: 1 (WH68), 2 (WH80), 3 (WH40), 31 to 38 (WH34), 40 to 47 (WH35), 48 (WH90), 49 (WH85), 66 to 69 (WH54). Low at 1.2 V or less for WH68, WH34, WH35 and WH54."
+      - "70 (WN20) and 71 (WN38): not stated."
+      - "The older TCP document differs: 0.1 V steps for WH40 and WH51."
+  SearchReply:
+    description: "Answer to ff ff 12 03 15 on UDP 46000. Numbers are big-endian."
+    fields:
+      - {index: 0, length: 2, name: "header", role: "framing", description: "ff ff"}
+      - {index: 2, length: 1, name: "command", role: "framing", description: "0x12"}
+      - {index: 3, length: 2, name: "size", role: "framing", description: "Big-endian. Bytes from the command to the checksum."}
+      - {index: 5, length: 6, name: "mac", role: "identity"}
+      - {index: 11, length: 4, name: "ip", role: "identity"}
+      - {index: 15, length: 2, name: "tcp_port", role: "framing", description: "45000"}
+      - {index: 17, length: 1, name: "name_length", role: "framing", description: "Missing from the document; the open client starts the name at 18."}
+      - {index: 18, name: "name", role: "identity", description: "Set-up network name, to the last byte but one."}
+    parse_rules:
+      - "The last byte is the checksum."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Two local interfaces from the maker, without an account."
+  covers: ["all sensors", "batteries", "plugs", "water valves", "settings", "pushing to your own server"]
+  not_covered: ["ecowitt.net history"]
+
+protocol_details:
+  http_writes_not_declared: >
+    The document also has POST /set_network_info, /set_ws_settings, /set_piezo_rain,
+    /set_calibration_data, /set_cli_soilad, /set_cli_multiCh, /set_cli_pm25, /set_cli_co2,
+    /set_units_info and /set_cli_lds. Each takes the fields that the get request of the same
+    name returns. Read first, change one field and send it all back. One printed address
+    has the misspelling /set_calibraion_data: if /set_calibration_data fails, try that.
+  firmware_update: >
+    POST /upgrade_process with {"upgrade": "check"} only asks whether there is new firmware.
+    is_new says so. How an update starts over HTTP is not recorded.
+  tcp_45000:
+    verification: "reported"
+    frame: >
+      ff ff, command, size, data, checksum. The size counts from the command to the
+      checksum. The checksum is the low byte of the sum of command, size and data. An
+      empty request has size 3. Numbers are big-endian.
+    long_answers: "Answers to 0x12, 0x27 and 0x57 have a two-byte size. Probably 0x3C too, because its list is longer than 255 bytes with many sensors: the document leaves that size blank."
+    result: "A write is answered with one data byte: 0 done, 1 failed."
+    test_vectors:
+      - {name: "search, UDP 46000", bytes: "ff ff 12 03 15"}
+      - {name: "live data", bytes: "ff ff 27 03 2a"}
+      - {name: "sensor list", bytes: "ff ff 3c 03 3f"}
+      - {name: "firmware version", bytes: "ff ff 50 03 53"}
+      - name: "made-up live answer"
+        bytes: "ff ff 27 00 0f 01 00 d7 06 2d 08 27 42 02 ff f6 a9"
+        decoded: {indoor_temperature_c: 21.5, indoor_humidity: 45, absolute_pressure_hpa: 1005.0, outdoor_temperature_c: -1.0}
+    reads:
+      "0x1E": "ecowitt.net upload interval in minutes, 0 off"
+      "0x20, 0x22, 0x24": "Wunderground, WOW and Weathercloud settings"
+      "0x26": "MAC address"
+      "0x27": "live data"
+      "0x28": "soil calibration"
+      "0x2A": "your own server: id, password, server, port, interval 16 to 600 s, type 0 Ecowitt or 1 Wunderground, on or off. Texts have a length byte in front"
+      "0x2C": "offsets of the extra temperature and humidity sensors"
+      "0x2E": "PM2.5 offsets"
+      "0x30": "radio frequency, array type, UTC time, time zone, summer time"
+      "0x34": "rain: rate, day, week, month, year, four bytes each, 0.1 mm"
+      "0x36": "gains for UV, sun, wind and rain, in hundredths"
+      "0x38": "offsets of the main sensors"
+      "0x3A": "sensor list up to type 39"
+      "0x3C": "sensor list with the newer types. Per sensor: type, id in four bytes, battery, signal 0 to 4"
+      "0x50": "firmware version: a length byte and text"
+      "0x51": "paths of your own server, 64 bytes each for Ecowitt and Wunderground"
+      "0x53": "CO2, PM2.5 and PM10 offsets"
+      "0x55": "rain reset times"
+      "0x57": "rain from bucket and piezo, as items"
+    writes: "The matching writes are 0x1F, 0x21, 0x23, 0x25, 0x29, 0x2B, 0x2D, 0x2F, 0x31, 0x35, 0x37, 0x39, 0x3B, 0x52, 0x54, 0x56 and 0x58. They take the data the read returns, without read-only fields."
+    actions:
+      "0x11": "Wi-Fi: name length, name up to 32, password length, password up to 64"
+      "0x40": "restart"
+      "0x41": "ERASES all settings"
+      "0x43": "FIRMWARE: server address in four bytes and port in two. The gateway then fetches user1.bin or user2.bin from that server. Nothing says that it checks the file, so a wrong one could ruin it. No recovery is known."
+    live_items: >
+      Live data is a row of items: one id byte, then a value of fixed length. An unknown id
+      makes the rest unreadable, so stop there.
+    items:
+      "0x01": "indoor temperature, int16, 0.1 °C"
+      "0x02": "outdoor temperature, int16, 0.1 °C"
+      "0x03 to 0x05": "dew point, wind chill, heat index, int16, 0.1 °C"
+      "0x06, 0x07": "indoor and outdoor humidity, uint8, %"
+      "0x08, 0x09": "absolute and relative pressure, uint16, 0.1 hPa"
+      "0x0A": "wind direction, uint16, degrees"
+      "0x0B, 0x0C, 0x19": "wind, gust, strongest gust today, uint16, 0.1 m/s. The step comes from the maker's Android app for Ambient Weather consoles, which reads the same items"
+      "0x0D to 0x11": "rain event, rate per hour, hour, day, week, uint16, 0.1 mm. The step comes from the same app"
+      "0x12 to 0x14": "rain month, year, total, uint32, 0.1 mm, from the same app"
+      "0x15": "light, uint32, 0.1 lux, from the same app"
+      "0x16": "UV, uint16, µW/m², step not stated"
+      "0x17": "UV index, uint8"
+      "0x18": "date and time, 6 bytes, order not stated"
+      "0x1A to 0x21": "temperature of channels 1 to 8, int16, 0.1 °C"
+      "0x22 to 0x29": "humidity of channels 1 to 8, uint8, %"
+      "0x2A, 0x51 to 0x53": "PM2.5 of channels 1 to 4, uint16, 0.1 µg/m³"
+      "0x2B to 0x49, odd": "soil temperature of channels 1 to 16, int16, 0.1 °C"
+      "0x2C to 0x4A, even": "soil moisture of channels 1 to 16, uint8, %"
+      "0x4C": "old battery block, 16 bytes. Newer firmware uses 0x3C instead"
+      "0x4D to 0x50": "24-hour PM2.5 of channels 1 to 4, uint16, 0.1 µg/m³"
+      "0x58 to 0x5B": "leak 1 to 4, uint8"
+      "0x60": "lightning distance, uint8, km"
+      "0x61": "time of the last lightning, uint32, UTC"
+      "0x62": "lightning strikes today, uint32"
+      "0x63 to 0x6A": "probe temperature 1 to 8, int16, 0.1 °C, then one battery byte, 0.02 V"
+      "0x70": "air sensor, 16 bytes: int16 0.1 °C; uint8 %; PM10, PM10 24 h, PM2.5, PM2.5 24 h, uint16 0.1 µg/m³; CO2, CO2 24 h, uint16 ppm; battery"
+      "0x71": "air quality index block, on Ambient Weather units only: one length byte, then that many bytes of 16-bit numbers"
+      "0x72 to 0x79": "leaf wetness 1 to 8, uint8"
+      "0x80 to 0x82": "piezo rain rate, event, hour, uint16, probably 0.1 mm"
+      "0x83 to 0x86": "piezo rain day, week, month, year, uint32, probably 0.1 mm"
+      "0x87": "ten piezo gains, uint16 each"
+      "0x88": "rain reset times, 3 bytes: hour, week start (0 Sunday, 1 Monday), month from 0"
+    length_disputes: "Older documents give week rain two bytes and day rain two; the 0x57 answer uses four bytes for both."
+  push:
+    summary: "Set a server of your own on the web page, in WSView Plus, or with /set_ws_settings."
+    protocols: "Protocol is ecowitt, wunderground or, on newer firmware, mqtt. Customized is enable or disable."
+    defaults: "/data/report/ on port 80 for Ecowitt, /weatherstation/updateweatherstation.php? for Wunderground, both every 60 seconds. MQTT uses mqtt_host, mqtt_port 1883, mqtt_topic and mqtt_interval."
+    ecowitt_form: "Probably a form POST with PASSKEY, stationtype, dateutc, tempinf and so on, in US units. This comes from notes on other projects, not from a capture."
+    consumer: "Home Assistant's Ecowitt integration works this way."
+  set_up_over_tcp_client: "The LAN document also describes a phone that listens on TCP 49123 while the gateway calls it during set-up, then sends 0x11. Probably only old firmware."
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "HTTP API interface Protocol (Generic) v1.0.6, 2026-01-14"
+      description: "HTTP requests, answers, sensor numbers and battery rules."
+    - type: "vendor_documentation"
+      artifact: "LAN API v1.6.4, 2022-03-05"
+      url: "https://osswww.ecowitt.net/uploads/20220407/WN1900%20GW1000,1100%20WH2680,2650%20telenet%20v1.6.4.pdf"
+      description: "TCP 45000 and UDP 46000."
+    - type: "public_implementation"
+      artifact: "ha-ecowitt-iot at 4ff708e2eb00e3c55f8a3faef49826bf6a7e20fc, with wittiot 1.0.46"
+      url: "https://github.com/Ecowitt/ha-ecowitt-iot/tree/4ff708e2eb00e3c55f8a3faef49826bf6a7e20fc"
+      description: "Which models have HTTP, plug and valve commands, unit numbers."
+    - type: "public_implementation"
+      artifact: "ecowitt-controller at 7f9cabf2f6aacae89e5008446c03e6b52aebf77b"
+      url: "https://github.com/mplogas/ecowitt-controller/tree/7f9cabf2f6aacae89e5008446c03e6b52aebf77b"
+      description: "A second reading of the ids, and the plug and valve requests."
+    - type: "public_implementation"
+      artifact: "gw1000-http at 50951ebc8165df2fdf9172b37fbc3a9559aba403"
+      url: "https://github.com/bmrzycki/gw1000-http/tree/50951ebc8165df2fdf9172b37fbc3a9559aba403"
+      description: "The search, the two-byte size, the checksum, and steps of 0.1 for temperature and pressure."
+  open_questions: "The step of UV over TCP, the meaning of 0x6D and 0x7C, and which gateways answer on which port."
+
+remaining_unknowns:
+  - "Whether GW1200, GW2000 and GW3000 answer the UDP search and TCP 45000."
+  - "Step of UV over TCP 45000."
+  - "Meaning of ids 0x6D, 0x7C, 3 and 4."
+  - "Battery rules for WN20, WN38 and WH45."
+  - "Units of the plug and valve readings."
+  - "How a firmware update starts over HTTP, and whether the file is checked."
+
+helpful_urls:
+  - title: "Ecowitt LAN API v1.6.4 (PDF)"
+    url: "https://osswww.ecowitt.net/uploads/20220407/WN1900%20GW1000,1100%20WH2680,2650%20telenet%20v1.6.4.pdf"
+    kind: "protocol_writeup"
+    description: "The maker's description of TCP 45000."
+  - title: "GW1200 manual (PDF)"
+    url: "https://osswww.ecowitt.net/uploads/20231221/GW1200%20Manual.pdf"
+    kind: "manual"
+    description: "For the GW1200, with set-up, own server and reset."
+  - title: "GW1000 manual (PDF)"
+    url: "https://osswww.ecowitt.net/uploads/20210611/GW1000%20Manual.pdf"
+    kind: "manual"
+    description: "For the GW1000, with the reset button."
+  - title: "ha-ecowitt-iot"
+    url: "https://github.com/Ecowitt/ha-ecowitt-iot"
+    kind: "implementation"
+    description: "Ecowitt's own Home Assistant integration over HTTP."
+  - title: "Ecowitt in Home Assistant"
+    url: "https://www.home-assistant.io/integrations/ecowitt/"
+    kind: "implementation"
+    description: "Receives the readings that the gateway pushes."

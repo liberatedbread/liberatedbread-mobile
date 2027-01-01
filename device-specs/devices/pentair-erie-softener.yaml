@@ -1,0 +1,134 @@
+# Pentair / Erie connected water softener — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - Connect My Softener Android app v2.8, read statically
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "Pentair / Erie connected water softener"
+  aliases: ["Connect My Softener", "Erie Connect", "IQsoft"]
+  manufacturer: "Pentair (Erie Water Treatment)"
+  manufacturer_status: "active"
+  companion_apps:
+  - {name: "Connect My Softener", package: "be.digiti.erie", platform: "android", role: "primary"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "Read from the app. We have not set up a softener."
+  protocol: "wifi"
+  transport: "http"
+  category: "appliance"
+  type: "water-softener"
+  notes: >-
+    A water softener with a Wi-Fi module. The app talks to it directly only during setup, over the softener's
+    own network. Normal use goes through the cloud account. The setup step gives the softener the name
+    of the server it reports to, so a home server may be possible. Nobody we know of has tried.
+  identification:
+    ssid_prefix: "erieconnect"
+    default_scheme: "http"
+    notes: "This network only exists in setup mode. Once the softener is on the home network no local\
+      \ service is known."
+  discovery:
+    none: >-
+      Only the setup network erieconnect can be seen, and only in setup mode. The app also knows the name
+      erieconfig.
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "softap_http"
+      name: "Setup over the softener network"
+      verified: false
+      description: "Join the network of the softener and send it the Wi-Fi settings, then the account\
+        \ values."
+      softap:
+        ssid_pattern: "^erieconnect"
+        gateway_ip: "192.168.1.1"
+        setup_endpoint: "http://192.168.1.1/erie/api"
+      steps:
+      - action: "Put the softener in Wi-Fi setup mode as its manual says."
+        actor: "user"
+      - action: "Join the network erieconnect."
+        actor: "client"
+      - action: "Read the hardware address and the network list."
+        actor: "client"
+      - action: "Send the device id values, then the Wi-Fi settings."
+        actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not found in our sources."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Not recorded."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device:
+      - "Name and password of the home network"
+      - "Device id and key for the server"
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "No login is used in setup mode."
+
+cloud:
+  required: true
+  notes: "Normal use needs the vendor account."
+
+http_endpoints:
+- method: "GET"
+  path: "/erie/api/macaddress"
+  name: "Read hardware address"
+  description: "The app reads the address from a field called a."
+- method: "GET"
+  path: "/erie/api/networks"
+  name: "List Wi-Fi networks"
+  description: "The answer has a list called networks."
+- method: "POST"
+  path: "/erie/api/sta/newsettings"
+  name: "Send Wi-Fi settings"
+  description: >-
+    JSON body: settings is a list of name and value pairs. sid is the network, pas the password, ipa is
+    0.0.0.0 and wfn is 0.
+  advanced: true
+  advanced_reason: "Changes the network of the softener. The password goes over plain HTTP."
+- method: "POST"
+  path: "/erie/api/devid"
+  name: "Send account values"
+  description: "JSON body: devid, apikey, interval 20, flow_interval 6, hostname and hostport. The app\
+    \ uses port 80."
+  advanced: true
+  advanced_reason: "Decides which server the softener reports to. Wrong values cut it off from the app."
+
+evidence:
+  open_questions:
+  - "Does the softener accept any server name?"
+
+remaining_unknowns:
+- "What the softener sends to its server."
+- "The units of interval and flow_interval. They are probably seconds."
+- "Whether any local service runs after setup."
+
+helpful_urls:
+- title: "erie-connect"
+  url: "https://github.com/tgebarowski/erie-connect"
+  kind: "implementation"
+  description: "Python client for the cloud account."
+- title: "ha-erie-watertreatment"
+  url: "https://github.com/sebastienfr/ha-erie-watertreatment"
+  kind: "implementation"
+  description: "Home Assistant client for the cloud account."
+- title: "vanmarcke-softener"
+  url: "https://github.com/lemick007/vanmarcke-softener"
+  kind: "implementation"
+  description: "Cloud client for a softener sold under another brand."

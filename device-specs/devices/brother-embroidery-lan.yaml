@@ -50,7 +50,8 @@ device:
     The Skitch PP1 is a different, BLE-only product covered by
     brother-skitch-pp1.yaml and is deliberately not extended by this file.
     ScanNCut is also outside this spec: a document format without a recovered
-    local transport is not a Brother monitoring protocol.
+    local transport is not a Brother monitoring protocol. See
+    brother-scanncut.yaml for that file.
   identification:
     default_port: 443
     default_scheme: "https"
@@ -590,6 +591,21 @@ protocol_details:
       - "PP1/PP1E use a separate BLE protocol and are not monitoring variants."
       - "Artspira or Design Database Transfer support alone does not prove My Stitch Monitor support; NQ/NS/PE/SE/LB Wi-Fi models are therefore not added."
       - "CX1, Dream Machine, Quattro, Essence, PR1050X and other models absent from the monitor evidence are not claimed."
+  other_library_requests:
+    executable: false
+    verification: "hypothesis"
+    source: "Brother's shared app library and the My Design Snap app, read statically. Nothing was sent to a machine."
+    summary: >
+      Probably the other requests on the same HTTPS address. They are listed so that
+      someone with a machine can check them. They are not endpoints of this spec: a model
+      may not have them, and a picture or design sent to a machine changes what it holds.
+    requests:
+      - {method: "GET", path: "/embimage", use: "Picture of the current embroidery."}
+      - {method: "GET", path: "/embprogimage", use: "Picture of the progress."}
+      - {method: "POST", path: "/hoopimage", use: "Photo of the hoop, used by My Design Snap.", body: "multipart/form-data: part image, file name hoop.jpg, type image/jpeg, and optional settings as JSON in a part named params."}
+      - {method: "POST", path: "/mdcimages", use: "Line drawing for My Design Center, used by My Design Snap.", body: "multipart/form-data, the same parts as /hoopimage, with the same file name hoop.jpg."}
+      - {method: "POST", path: "/embroideries", use: "Send a design. The library has it, but no screen in the apps reviewed uses it.", body: "The design file, type application/x-embroidery-pes."}
+      - {method: "POST", path: "/pushnotify", use: "Register a phone for notifications. Needs Brother's cloud.", body: "JSON."}
   excluded_operations:
     executable: false
     categories:
@@ -608,7 +624,7 @@ remaining_unknowns:
   - "Compatibility-list discrepancy for PR1060W needs a live check; BP regional aliases and exact upgrade/firmware states need per-unit confirmation."
   - "Reset-to-default and network-reset screens are not established for every listed variant; use the exact model manual instead of generalizing the procedures here."
   - "Concurrent-client limits, certificate rotation behavior, error responses and whether every listed firmware exposes identical JSON field presence are unknown."
-  - "Write, design-transfer, image, push, lens and firmware protocols are intentionally not reverse engineered or declared by this spec."
+  - "Write, design-transfer, image, push, lens and firmware requests are not endpoints of this spec. The ones named in Brother's library are listed in protocol_details.other_library_requests, unchecked."
 
 helpful_urls:
   - title: "Brother My Stitch Monitor compatible models"

@@ -1,0 +1,302 @@
+# Micro-Air EasyTouch RV Thermostats — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - jtcjeff/microair-easytouch-ha and k3vmcd/ha-micro-air-easytouch, open-source clients
+#   - EasyTouch apps for Android (static analysis)
+
+device:
+  name: "Micro-Air EasyTouch RV Thermostats"
+  manufacturer: "Micro-Air"
+  manufacturer_status: "active"
+  protocol: "ble"
+  type: "rv-thermostat"
+  category: "climate"
+  notes: >-
+    Thermostats for RV roof air conditioners. The Bluetooth models take JSON messages. An older Wi-Fi model answers
+    plain HTTP.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "From open clients run on real thermostats. Not tried by this project."
+  identification:
+    local_name_prefix: "EasyTouch"
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "EasyTouch"
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: >-
+          jtcjeff/microair-easytouch-ha and k3vmcd/ha-micro-air-easytouch, open-source clients; EasyTouch apps for
+          Android (static analysis)
+        description: "Connect and turn on notifications."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Connect and write the account password to dd01."
+            actor: "client"
+            expect: "Some thermostats take commands without it."
+          - action: "Write get_status to ee01 and read the answer from ff01."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Password"]
+      issued_to_client: []
+      notes: "The password is the one the owner chose for the EasyTouch account."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    notes: "No Bluetooth pairing was found. The password goes to its own characteristic."
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing button was found in the sources."
+
+services:
+  - uuid: "000000ff-0000-1000-8000-00805f9b34fb"
+    name: "Thermostat"
+    characteristics:
+      - uuid: "0000dd01-0000-1000-8000-00805f9b34fb"
+        name: "Password"
+        properties: ["write"]
+        commands:
+          sign_in:
+            description: "Send the password."
+            template: ["{password}"]
+            parameters:
+              password:
+                type: "bytes"
+                min_length: 1
+                max_length: 64
+                source: "credential:easytouch_password"
+                description: "The EasyTouch account password as text. The owner made it in the EasyTouch app."
+            verification: "reported"
+      - uuid: "0000ee01-0000-1000-8000-00805f9b34fb"
+        name: "Requests"
+        properties: ["write"]
+        notes: "JSON text. These commands use zone 0."
+        commands:
+          get_status:
+            description: "Ask for the status."
+            value: [0x7B, 0x22, 0x54, 0x79, 0x70, 0x65, 0x22, 0x3A, 0x22, 0x47, 0x65, 0x74, 0x20, 0x53, 0x74, 0x61,
+              0x74, 0x75, 0x73, 0x22, 0x2C, 0x22, 0x5A, 0x6F, 0x6E, 0x65, 0x22, 0x3A, 0x30, 0x2C, 0x22, 0x54, 0x4D,
+              0x22, 0x3A, 0x30, 0x7D]
+            verification: "reported"
+            notes: "TM is the time in Unix seconds. Newer firmware also wants EM, the account e-mail."
+          power_off:
+            description: "Off."
+            value: [0x7B, 0x22, 0x54, 0x79, 0x70, 0x65, 0x22, 0x3A, 0x22, 0x43, 0x68, 0x61, 0x6E, 0x67, 0x65, 0x22,
+              0x2C, 0x22, 0x5A, 0x6F, 0x6E, 0x65, 0x22, 0x3A, 0x30, 0x2C, 0x22, 0x43, 0x68, 0x61, 0x6E, 0x67, 0x65,
+              0x73, 0x22, 0x3A, 0x7B, 0x22, 0x7A, 0x6F, 0x6E, 0x65, 0x22, 0x3A, 0x30, 0x2C, 0x22, 0x70, 0x6F, 0x77,
+              0x65, 0x72, 0x22, 0x3A, 0x30, 0x7D, 0x7D]
+            verification: "reported"
+          power_on:
+            description: "On."
+            value: [0x7B, 0x22, 0x54, 0x79, 0x70, 0x65, 0x22, 0x3A, 0x22, 0x43, 0x68, 0x61, 0x6E, 0x67, 0x65, 0x22,
+              0x2C, 0x22, 0x5A, 0x6F, 0x6E, 0x65, 0x22, 0x3A, 0x30, 0x2C, 0x22, 0x43, 0x68, 0x61, 0x6E, 0x67, 0x65,
+              0x73, 0x22, 0x3A, 0x7B, 0x22, 0x7A, 0x6F, 0x6E, 0x65, 0x22, 0x3A, 0x30, 0x2C, 0x22, 0x70, 0x6F, 0x77,
+              0x65, 0x72, 0x22, 0x3A, 0x31, 0x7D, 0x7D]
+            verification: "reported"
+          mode_fan:
+            description: "Fan only."
+            value: [0x7B, 0x22, 0x54, 0x79, 0x70, 0x65, 0x22, 0x3A, 0x22, 0x43, 0x68, 0x61, 0x6E, 0x67, 0x65, 0x22,
+              0x2C, 0x22, 0x5A, 0x6F, 0x6E, 0x65, 0x22, 0x3A, 0x30, 0x2C, 0x22, 0x43, 0x68, 0x61, 0x6E, 0x67, 0x65,
+              0x73, 0x22, 0x3A, 0x7B, 0x22, 0x7A, 0x6F, 0x6E, 0x65, 0x22, 0x3A, 0x30, 0x2C, 0x22, 0x70, 0x6F, 0x77,
+              0x65, 0x72, 0x22, 0x3A, 0x31, 0x2C, 0x22, 0x6D, 0x6F, 0x64, 0x65, 0x22, 0x3A, 0x31, 0x7D, 0x7D]
+            verification: "reported"
+          mode_cool:
+            description: "Cooling."
+            value: [0x7B, 0x22, 0x54, 0x79, 0x70, 0x65, 0x22, 0x3A, 0x22, 0x43, 0x68, 0x61, 0x6E, 0x67, 0x65, 0x22,
+              0x2C, 0x22, 0x5A, 0x6F, 0x6E, 0x65, 0x22, 0x3A, 0x30, 0x2C, 0x22, 0x43, 0x68, 0x61, 0x6E, 0x67, 0x65,
+              0x73, 0x22, 0x3A, 0x7B, 0x22, 0x7A, 0x6F, 0x6E, 0x65, 0x22, 0x3A, 0x30, 0x2C, 0x22, 0x70, 0x6F, 0x77,
+              0x65, 0x72, 0x22, 0x3A, 0x31, 0x2C, 0x22, 0x6D, 0x6F, 0x64, 0x65, 0x22, 0x3A, 0x32, 0x7D, 0x7D]
+            verification: "reported"
+          mode_heat:
+            description: "Heating."
+            value: [0x7B, 0x22, 0x54, 0x79, 0x70, 0x65, 0x22, 0x3A, 0x22, 0x43, 0x68, 0x61, 0x6E, 0x67, 0x65, 0x22,
+              0x2C, 0x22, 0x5A, 0x6F, 0x6E, 0x65, 0x22, 0x3A, 0x30, 0x2C, 0x22, 0x43, 0x68, 0x61, 0x6E, 0x67, 0x65,
+              0x73, 0x22, 0x3A, 0x7B, 0x22, 0x7A, 0x6F, 0x6E, 0x65, 0x22, 0x3A, 0x30, 0x2C, 0x22, 0x70, 0x6F, 0x77,
+              0x65, 0x72, 0x22, 0x3A, 0x31, 0x2C, 0x22, 0x6D, 0x6F, 0x64, 0x65, 0x22, 0x3A, 0x34, 0x7D, 0x7D]
+            verification: "reported"
+          mode_dry:
+            description: "Dry."
+            value: [0x7B, 0x22, 0x54, 0x79, 0x70, 0x65, 0x22, 0x3A, 0x22, 0x43, 0x68, 0x61, 0x6E, 0x67, 0x65, 0x22,
+              0x2C, 0x22, 0x5A, 0x6F, 0x6E, 0x65, 0x22, 0x3A, 0x30, 0x2C, 0x22, 0x43, 0x68, 0x61, 0x6E, 0x67, 0x65,
+              0x73, 0x22, 0x3A, 0x7B, 0x22, 0x7A, 0x6F, 0x6E, 0x65, 0x22, 0x3A, 0x30, 0x2C, 0x22, 0x70, 0x6F, 0x77,
+              0x65, 0x72, 0x22, 0x3A, 0x31, 0x2C, 0x22, 0x6D, 0x6F, 0x64, 0x65, 0x22, 0x3A, 0x36, 0x7D, 0x7D]
+            verification: "reported"
+          mode_auto:
+            description: "Auto."
+            value: [0x7B, 0x22, 0x54, 0x79, 0x70, 0x65, 0x22, 0x3A, 0x22, 0x43, 0x68, 0x61, 0x6E, 0x67, 0x65, 0x22,
+              0x2C, 0x22, 0x5A, 0x6F, 0x6E, 0x65, 0x22, 0x3A, 0x30, 0x2C, 0x22, 0x43, 0x68, 0x61, 0x6E, 0x67, 0x65,
+              0x73, 0x22, 0x3A, 0x7B, 0x22, 0x7A, 0x6F, 0x6E, 0x65, 0x22, 0x3A, 0x30, 0x2C, 0x22, 0x70, 0x6F, 0x77,
+              0x65, 0x72, 0x22, 0x3A, 0x31, 0x2C, 0x22, 0x6D, 0x6F, 0x64, 0x65, 0x22, 0x3A, 0x31, 0x31, 0x7D, 0x7D]
+            verification: "reported"
+          set_cool_setpoint:
+            description: "Cooling target. The open client also sends power 1 with it."
+            template: [0x7B, 0x22, 0x54, 0x79, 0x70, 0x65, 0x22, 0x3A, 0x22, 0x43, 0x68, 0x61, 0x6E, 0x67, 0x65,
+              0x22, 0x2C, 0x22, 0x5A, 0x6F, 0x6E, 0x65, 0x22, 0x3A, 0x30, 0x2C, 0x22, 0x43, 0x68, 0x61, 0x6E, 0x67,
+              0x65, 0x73, 0x22, 0x3A, 0x7B, 0x22, 0x7A, 0x6F, 0x6E, 0x65, 0x22, 0x3A, 0x30, 0x2C, 0x22, 0x63, 0x6F,
+              0x6F, 0x6C, 0x5F, 0x73, 0x70, 0x22, 0x3A, "{temperature}", 0x7D, 0x7D]
+            parameters:
+              temperature:
+                type: "bytes"
+                min_length: 2
+                max_length: 2
+                description: "Two ASCII digits, °F."
+            verification: "reported"
+          set_heat_setpoint:
+            description: "Heating target. The open client also sends power 1 with it."
+            template: [0x7B, 0x22, 0x54, 0x79, 0x70, 0x65, 0x22, 0x3A, 0x22, 0x43, 0x68, 0x61, 0x6E, 0x67, 0x65,
+              0x22, 0x2C, 0x22, 0x5A, 0x6F, 0x6E, 0x65, 0x22, 0x3A, 0x30, 0x2C, 0x22, 0x43, 0x68, 0x61, 0x6E, 0x67,
+              0x65, 0x73, 0x22, 0x3A, 0x7B, 0x22, 0x7A, 0x6F, 0x6E, 0x65, 0x22, 0x3A, 0x30, 0x2C, 0x22, 0x68, 0x65,
+              0x61, 0x74, 0x5F, 0x73, 0x70, 0x22, 0x3A, "{temperature}", 0x7D, 0x7D]
+            parameters:
+              temperature:
+                type: "bytes"
+                min_length: 2
+                max_length: 2
+                description: "Two ASCII digits, °F."
+            verification: "reported"
+          reboot:
+            description: "Restart the thermostat."
+            value: [0x7B, 0x22, 0x54, 0x79, 0x70, 0x65, 0x22, 0x3A, 0x22, 0x52, 0x65, 0x62, 0x6F, 0x6F, 0x74, 0x22,
+              0x2C, 0x22, 0x5A, 0x6F, 0x6E, 0x65, 0x22, 0x3A, 0x30, 0x7D]
+            advanced: true
+            advanced_reason: "It interrupts heating and cooling."
+            verification: "reported"
+      - uuid: "0000ff01-0000-1000-8000-00805f9b34fb"
+        name: "Answers"
+        properties: ["read", "notify"]
+        notes: "JSON text, over several packets."
+      - uuid: "0000bb01-0000-1000-8000-00805f9b34fb"
+        name: "Status"
+        properties: ["read"]
+
+entities:
+  - platform: "switch"
+    name: "Power"
+    key: "power"
+    command_characteristic: "0000ee01-0000-1000-8000-00805f9b34fb"
+    commands:
+      turn_on: "power_on"
+      turn_off: "power_off"
+
+payload_formats:
+  Status:
+    description: >-
+      Z_sts holds one list per zone. Positions count from 0. Temperatures are °F. PRM containing 7 means off.
+    fields:
+      - index: 0
+        name: "auto_heat_setpoint"
+        description: "°F"
+      - index: 1
+        name: "auto_cool_setpoint"
+        description: "°F"
+      - index: 2
+        name: "cool_setpoint"
+        description: "°F"
+      - index: 3
+        name: "heat_setpoint"
+        description: "°F"
+      - index: 4
+        name: "dry_setpoint"
+        description: "°F"
+      - index: 6
+        name: "fan_only_speed"
+        description: "See fan values."
+      - index: 7
+        name: "cool_fan"
+        description: "See fan values."
+      - index: 9
+        name: "auto_fan"
+        description: "See fan values."
+      - index: 10
+        name: "mode"
+        description: "0 off, 1 fan, 2 cool, 4 heat, 6 dry, 11 auto."
+      - index: 11
+        name: "heat_fan"
+        description: "See fan values."
+      - index: 12
+        name: "temperature"
+        description: "Room, °F."
+      - index: 15
+        name: "running"
+        description: "0 off, 1 fan, 2 cool, 3 cooling now, 4 heat, 5 heating now, 11 auto."
+
+protocol_details:
+  change_keys:
+    cool_sp: "cool"
+    heat_sp: "heat"
+    dry_sp: "dry"
+    autoCool_sp: "auto cool"
+    autoHeat_sp: "auto heat"
+    fanOnly: "fan"
+    coolFan: "fan while cooling"
+    heatFan: "fan while heating"
+    autoFan: "fan in auto"
+  fan_values:
+    "0": "off"
+    "1": "low"
+    "2": "high"
+    "65": "low, cycling"
+    "66": "high, cycling"
+    "128": "auto"
+  wifi_model:
+    note: "The older EasyTouch Wi-Fi model. Plain HTTP/1.0."
+    read: "POST /ShortStatus returns XML with two hex texts per zone."
+    write: "POST /Transmission with the text 17F0, two digits of network id, then the value."
+    values:
+      "off": "000401000000"
+      dry: "000402000000"
+      auto: "000403000000"
+      heat: "000404000000"
+      cool: "000405000000"
+      target: "0004000000 and two hex digits of °F"
+    read_positions: >-
+      First text: 4-5 network id, 11-12 mode (00 off, 20 dry, 30 auto, 40 heat, 50 cool), 15 fan, 16-17 target,
+      18-19 temperature.
+    how_sure: "From the older app and the first open client below, which has a Wi-Fi mode. The set-target and fan texts are the least sure."
+
+helpful_urls:
+  - title: "jtcjeff/microair-easytouch-ha"
+    url: "https://github.com/jtcjeff/microair-easytouch-ha"
+    description: "Open client."
+  - title: "k3vmcd/ha-micro-air-easytouch"
+    url: "https://github.com/k3vmcd/ha-micro-air-easytouch"
+    description: "Earlier open client."
+
+evidence:
+  documentation_review: >-
+    jtcjeff/microair-easytouch-ha and k3vmcd/ha-micro-air-easytouch, open-source clients; EasyTouch apps for Android
+    (static analysis)
+  open_questions: ["When the e-mail field is required.", "Meaning of the other list positions."]
+
+remaining_unknowns: ["When the e-mail field is required.", "Meaning of the other list positions."]

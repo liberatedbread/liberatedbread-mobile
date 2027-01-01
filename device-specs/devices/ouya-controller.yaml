@@ -1,0 +1,190 @@
+# OUYA game controller — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: SDL's public controller database, PCGamingWiki, the FCC filing
+# M6E-FOGE3B0. No controller was paired and no HID descriptor was read.
+
+device:
+  name: "OUYA Game Controller"
+  manufacturer: "OUYA Inc. (later Razer)"
+  manufacturer_status: "shutdown"
+  aliases: ["OUYA Controller", "M6E-FOGE3B0"]
+  openness:
+    status: "open_by_design"
+    reverse_engineered: false
+    source_code: "https://github.com/libsdl-org/SDL"
+    notes: "A standard Bluetooth HID gamepad. SDL ships button maps for it."
+  testing:
+    status: untested
+    notes: "Button maps are from SDL. Pairing steps are from players, not from OUYA. No hardware was used."
+  protocol: "bluetooth_classic"
+  transport: "hid"
+  category: "other"
+  type: "gamepad"
+  integration: "identify_only"
+  notes: >
+    The gamepad of the 2013 OUYA console. It works without the console and
+    without any OUYA service, which closed on 2019-06-25. Pair it in the
+    system's Bluetooth settings.
+
+    It has two sticks, two analog triggers, two shoulder buttons, a d-pad,
+    O, U, Y and A buttons, a system button and a touchpad. It takes two AA
+    cells under the magnetic side plates.
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name:
+            match: "exact"
+            value: "OUYA Game Controller"
+          requires_discoverable_mode: true
+        verification: "reported"
+        notes: "After pairing, USB-style IDs 2836:0001 confirm it."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "The hold is from a player-written wiki. No official text was found."
+    methods:
+      - type: "bt_classic_pairing"
+        verified: false
+        description: "Hold the system button until the two middle lights flash, then pair in the host's Bluetooth settings."
+        steps:
+          - action: "Hold the OUYA system button until only the two middle lights flash."
+            actor: "user"
+          - action: "Pick OUYA Game Controller in the host's Bluetooth settings."
+            actor: "user"
+        troubleshooting:
+          - symptom: "A recent Android phone pairs but the gamepad does not connect."
+            causes: ["Probably a pairing problem on Android 12 and later. One note reports it, with no fix. Try removing it from the phone and pairing again."]
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known."
+      description: "No reset procedure was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Hold the system button again to pair with another host."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Bluetooth link key"]
+      issued_to_client: []
+      notes: "No account is needed to use it as a gamepad."
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "required"
+    exclusivity:
+      single_connection: true
+      single_bond: "unknown"
+      recovery: "Turn off the old host's Bluetooth, then hold the system button to pair again."
+    enter_pairing_mode:
+      required: true
+      indicator: "Only the two middle lights flash."
+      procedures:
+        - name: "Hold the system button"
+          verified: false
+          basis: "PCGamingWiki, written by players."
+          steps:
+            - action: "Hold the OUYA system button until only the two middle lights flash."
+              actor: "user"
+              expect: "The controller can be found."
+    notes: "No source mentions a PIN."
+  host_compatibility:
+    - stack: "android"
+      status: "compatible"
+      verification: "reported"
+      basis: "The OUYA console ran Android and used this gamepad."
+      notes: "Android 12 and later may have trouble. That is a single report."
+    - stack: "bluez"
+      status: "compatible"
+      verification: "reported"
+      basis: "SDL has Linux entries for its Bluetooth IDs."
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      workaround: "none_known"
+      verification: "hypothesis"
+      basis: "CoreBluetooth cannot open Classic HID. No report of iOS accepting this gamepad was found."
+  variants:
+    - model: "Silver and black controllers"
+      notes: "Two looks were sold. Whether they differ inside is not known."
+
+bluetooth_classic:
+  dual_mode: false
+  ble_role: "none"
+  profiles:
+    - profile: "hid"
+      uuid: "00001124-0000-1000-8000-00805f9b34fb"
+      psm: 17
+      role: "input"
+      secure: true
+      verification: "reported"
+      notes: "Used through the host's HID support."
+  verification: "reported"
+
+protocol_details:
+  hid_ids: {vendor_id: "2836", product_id: "0001", verification: "reported"}
+  button_map:
+    verification: "reported"
+    notes: "These are the button and axis numbers a host joystick API shows. They are not byte positions in the HID report."
+    buttons:
+      0: "O"
+      1: "U"
+      2: "Y"
+      3: "A"
+      4: "left shoulder"
+      5: "right shoulder"
+      6: "left stick press"
+      7: "right stick press"
+      8: "d-pad up"
+      9: "d-pad down"
+      10: "d-pad left"
+      11: "d-pad right"
+      14: "system button"
+    axes:
+      0: "left stick X"
+      1: "left stick Y"
+      2: "left trigger"
+      3: "right stick X"
+      4: "right stick Y"
+    right_trigger: "Differs by system: button 13 on Windows, axis 5 on Linux and OpenBSD."
+  sdl_guids:
+    windows: "03000000362800000100000000000000"
+    linux: ["05000000362800000100000002010000", "05000000362800000100000003010000"]
+  touchpad: {behaviour: "Shows up as a separate mouse-like device.", verification: "hypothesis", notes: "From players. Its report layout is unknown."}
+
+evidence:
+  button_map: "SDL's controller database. Windows and Linux entries disagree only on the right trigger."
+  hardware: "FCC filing M6E-FOGE3B0."
+  open_questions: "What does the HID report descriptor look like?"
+
+remaining_unknowns:
+  - "The HID report descriptor and byte layout."
+  - "How the touchpad reports."
+  - "Whether the silver and black versions differ."
+  - "Whether any host asks for a PIN."
+
+helpful_urls:
+  - title: "PCGamingWiki: OUYA controller"
+    url: "https://www.pcgamingwiki.com/wiki/Controller:OUYA"
+    kind: "other"
+    description: "Pairing hold and PC support."
+  - title: "SDL controller database"
+    url: "https://github.com/libsdl-org/SDL/blob/main/src/joystick/SDL_gamepad_db.h"
+    kind: "implementation"
+    description: "Button maps for each system."
+  - title: "FCC statements for the OUYA controller"
+    url: "https://fccid.io/M6E-FOGE3B0/User-Manual/User-Manual-Statements-pdf-1921461.pdf"
+    kind: "other"
+    description: "Regulatory text for M6E-FOGE3B0. It has no pairing steps."
+  - title: "CNET: Razer closes OUYA"
+    url: "https://www.cnet.com/tech/gaming/razer-will-pull-the-plug-on-ouya-gaming-console-on-june-25/"
+    kind: "other"
+    description: "Shutdown date of the OUYA service."

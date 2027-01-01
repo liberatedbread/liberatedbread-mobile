@@ -1,0 +1,214 @@
+# Loops Lab Loopstage — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: our own static reading of the public firmware 4.0.19 and 4.0.23 and
+# of the Android app 4.1.6 (facts only, nothing is copied), the FCC filing
+# 2BHVVLPS8S, and the vendor's help pages. No Loopstage was used.
+
+device:
+  name: "Loops Lab Loopstage"
+  model: "LPS8S"
+  manufacturer: "Loops Lab"
+  manufacturer_status: "active"
+  aliases: ["Loops Stage", "LoopsStage", "Loops Lab Starter Set", "2BHVVLPS8S"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Firmware files are public. The Bluetooth messages are not described anywhere."
+  testing:
+    status: untested
+    notes: >
+      No Loopstage was used. The services and their properties were read from
+      the firmware's own tables, and were the same in two versions. Nobody has
+      recorded the traffic, so the messages are known by name only.
+  companion_apps:
+    - name: "Loops Lab"
+      package: "com.loopslabapp"
+      role: "primary"
+      platform: "android"
+    - name: "Loops Lab"
+      role: "primary"
+      platform: "ios"
+      url: "https://apps.apple.com/us/app/loops-lab/id6470818791"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "other"
+  type: "music-toy"
+  integration: "identify_only"
+  notes: >
+    A toy stage with eight places for figures. Each figure has an NFC tag. The
+    stage tells the phone which figure stands where, and the phone plays the
+    music. The stage has no speaker. It uses an ESP32-S3.
+  identification:
+    local_name_prefix: "LoopsStage_"
+    notes: "The name ends with four hex digits from the address. The app looks for LoopsStage. The service numbers are common ESP32 sample numbers, so do not match on them alone."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "LoopsStage_"
+        verification: "reported"
+        notes: "From the firmware and the app. Not seen on the air."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "low"
+    notes: "The vendor app needs an account and the internet the first time."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        basis: "Vendor setup page and firmware tables."
+        description: "Turn it on and connect. Only one phone at a time."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Turn the stage on with the side button. Close the app on other phones."
+            actor: "user"
+            expect: "Magenta lights: ready to connect."
+          - action: "Connect and read the battery level."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known. No source says what a reset clears."
+      description: "There is a reset pinhole on the bottom. The vendor suggests it for a stage that will not turn on. It probably only restarts the stage."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "The radio can do Wi-Fi, but nothing shows that it is used."
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: false
+    notes: "The firmware tables ask for no encryption. There may still be a check inside the messages."
+
+services:
+  - uuid: "0000abf0-0000-1000-8000-00805f9b34fb"
+    name: "Messages"
+    characteristics:
+      - uuid: "0000abf1-0000-1000-8000-00805f9b34fb"
+        name: "Messages both ways"
+        properties: ["read", "write", "write_without_response", "notify"]
+        role: "stream"
+        notes: "Current firmware probably sends protobuf messages in a wrapper with a flow number, a kind and the contents. Older firmware used one line of JSON for each message. The bytes are not known. See protocol_details.messages."
+  - uuid: "00008018-0000-1000-8000-00805f9b34fb"
+    name: "Firmware update"
+    characteristics:
+      - uuid: "00008020-0000-1000-8000-00805f9b34fb"
+        name: "Firmware data"
+        properties: ["write", "write_without_response", "indicate"]
+        role: "bulk"
+        notes: "Do not write to it."
+      - uuid: "00008021-0000-1000-8000-00805f9b34fb"
+        name: "Update progress"
+        properties: ["read", "indicate"]
+      - uuid: "00008022-0000-1000-8000-00805f9b34fb"
+        name: "Update command"
+        properties: ["write", "indicate"]
+        notes: "Do not write to it."
+      - uuid: "00008023-0000-1000-8000-00805f9b34fb"
+        name: "Update, vendor use"
+        properties: ["write", "indicate"]
+        notes: "Use not known."
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery level"
+        properties: ["read"]
+        notes: "The standard Bluetooth layout. That the stage follows it was not checked."
+        format:
+          - {offset: 0, length: 1, name: "battery_level", type: "uint8", unit: "%", device_class: "battery"}
+      - uuid: "00002bed-0000-1000-8000-00805f9b34fb"
+        name: "Battery level status"
+        properties: ["read", "notify"]
+        notes: "A standard Bluetooth number. Whether the stage uses the standard layout is not known."
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information"
+    characteristics:
+      - uuid: "00002a29-0000-1000-8000-00805f9b34fb"
+        name: "Manufacturer name"
+        properties: ["read"]
+      - uuid: "00002a24-0000-1000-8000-00805f9b34fb"
+        name: "Model number"
+        properties: ["read"]
+        notes: "May hold the firmware version instead."
+
+entities:
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "battery_level"}
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["espressif_ota"]
+      image: {source: "public_url", notes: "ESP32-S3 images. The app also sends patches."}
+      verification: "reported"
+      notes: "The vendor's own file list warns that going back to older firmware can break a locked stage for good. Do not try it."
+
+protocol_details:
+  messages:
+    verification: "hypothesis"
+    old_json: "Names in the firmware: doll_on, doll_off, led_raw, reboot_stage, and script commands."
+    current: "Message groups by name: stage information, buttons, places, battery, lights, logs, figures, audio, recording, games and firmware."
+  figures:
+    verification: "reported"
+    tag: "NTAG215, read from about 10 mm."
+    link: "The tag holds a link that starts with link.loopslab.com/app/v1?s=. What follows s= is not decoded."
+    check: "The firmware can check the tag maker's signature and ignore a copy."
+  controls:
+    places: 8
+    taps: "Tap a figure once for low, twice for medium, three times for high."
+    lights: "Magenta ready to connect, blue updating. Green, yellow and red show the charge."
+  power: "3.7 V, 2500 mAh battery. USB-C, 5 V."
+
+evidence:
+  open_questions: "How are the messages on abf1 framed?"
+  artifacts:
+    - type: "firmware"
+      artifact: "Loopstage 4.0.19 and 4.0.23"
+      description: "Service tables, name format and message names."
+    - type: "android_app"
+      artifact: "com.loopslabapp 4.1.6"
+      description: "Scan name and message names."
+    - type: "fcc_filing"
+      artifact: "2BHVVLPS8S"
+      url: "https://fccid.io/2BHVVLPS8S"
+      description: "Radio, battery and NFC details."
+
+remaining_unknowns:
+  - "The message format, so the stage cannot be used without the app."
+  - "Whether the stage answers a phone that is not logged in."
+  - "What the reset pinhole clears."
+
+helpful_urls:
+  - title: "Loops Lab setup"
+    url: "https://loopslab.com/pages/setup"
+    kind: "manual"
+    description: "First steps and light colours."
+  - title: "Loops Lab support"
+    url: "https://loopslab.com/pages/support-1"
+    kind: "vendor_support"
+    description: "Connection and power problems."
+  - title: "FCC user manual (2BHVVLPS8S)"
+    url: "https://fccid.io/2BHVVLPS8S/User-Manual/User-Manual-7861348.pdf"
+    kind: "manual"
+    description: "Quick start."

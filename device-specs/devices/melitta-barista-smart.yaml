@@ -1,0 +1,235 @@
+# Melitta Barista T and TS Smart Coffee Machines — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - dzerik/melitta-barista-ha protocol notes and code, an open-source client run on real machines
+#   - Melitta Connect app for Android, and a public Bluetooth log of that app with a real machine
+
+device:
+  name: "Melitta Barista T and TS Smart Coffee Machines"
+  manufacturer: "Melitta"
+  manufacturer_status: "active"
+  aliases: ["Barista T Smart", "Barista TS Smart"]
+  protocol: "ble"
+  type: "coffee-machine"
+  category: "appliance"
+  notes: >-
+    Bean-to-cup coffee machines with Bluetooth. A client can read what the machine is doing and start a drink. Nivona
+    machines use the same message family with other keys.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "From an open client run on real machines. Not tried by this project."
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: "Starting a drink runs a hot brewer with nobody at the machine."
+    detail: >-
+      Put a cup under the spout first and keep children away. The machine can also be told to steam-clean or descale.
+  identification:
+    service_uuids: ["0000ad00-b35c-11e4-9813-0002a5d5c51b"]
+    notes: >-
+      The name is a model number and hex digits. 8301, 8311 and 8401 are Barista T; 8501, 8601 and 8604 are Barista
+      TS. NIVONA names belong to Nivona machines, which use other keys.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "^(8301|8311|8401|8501|8601|8604)[0-9A-Fa-f]"
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["0000ad00-b35c-11e4-9813-0002a5d5c51b"]
+        verification: "reported"
+        notes: "Confirm the brand from the name."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "dzerik/melitta-barista-ha protocol notes and code, an open-source client run on real machines"
+        description: "Connect and turn on notifications."
+        ble:
+          pairing_required: true
+        steps:
+          - action: "Accept the pairing request and compare the number on both screens."
+            actor: "user"
+          - action: "Connect, turn on notifications on ad02 and send the HU handshake."
+            actor: "client"
+          - action: "Send HX every 1 to 5 seconds to follow the machine."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Bluetooth bond"]
+      issued_to_client: []
+      notes: "The message key is the same for every Melitta machine."
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "numeric_comparison"
+    bonding: "required"
+    notes: "The machine bonds over Bluetooth, then wants the HU handshake on every connection."
+    enter_pairing_mode:
+      required: true
+      notes: "Open the Bluetooth or app connection menu on the machine."
+
+services:
+  - uuid: "0000ad00-b35c-11e4-9813-0002a5d5c51b"
+    name: "Machine"
+    characteristics:
+      - uuid: "0000ad03-b35c-11e4-9813-0002a5d5c51b"
+        name: "Requests"
+        properties: ["write"]
+        notes: >-
+          The vendor app writes here, and the log shows a real machine answering. Not ad01.
+          Encrypted frames in 20-byte pieces. See protocol_details; a fixed byte list would not work, because a
+          prefix from the handshake goes into every frame.
+      - uuid: "0000ad02-b35c-11e4-9813-0002a5d5c51b"
+        name: "Replies"
+        properties: ["notify"]
+        notes: "Same frames. A and N answers are not encrypted."
+      - uuid: "0000ad01-b35c-11e4-9813-0002a5d5c51b"
+        name: "Unused write"
+        properties: ["write"]
+        notes: "Present on a real machine. The vendor app never uses it."
+      - uuid: "0000ad06-b35c-11e4-9813-0002a5d5c51b"
+        name: "Unknown"
+        properties: ["read", "notify"]
+        notes: "Present on a real machine. Use unknown."
+
+payload_formats:
+  "HX status":
+    description: "8 bytes after decryption, high byte first."
+    fields:
+      - index: 0
+        length: 2
+        name: "process"
+        description: >-
+          2 ready, 4 making a drink, 9 cleaning, 10 descaling, 11-13 filter, 16 switching off, 17 easy clean, 19
+          intensive clean, 20 evaporating, 99 busy.
+      - index: 2
+        length: 2
+        name: "step"
+        description: "1 grinding, 2 coffee, 3 steam, 4 water, 5 preparing."
+      - index: 4
+        length: 1
+        name: "info_bits"
+        description: >-
+          One bit each, lowest first: 0 fill bean hopper 1, 1 fill bean hopper 2, 2 easy clean wanted, 3 powder is
+          in, 4 drink was cancelled.
+      - index: 5
+        length: 1
+        name: "needs"
+        description: >-
+          0 nothing, 1 brew unit out, 2 trays missing, 3 empty the trays, 4 fill water, 5 close the powder lid,
+          6 add powder.
+      - index: 6
+        length: 2
+        name: "progress"
+        unit: "%"
+        description: "Progress."
+  "HC recipe":
+    description: >-
+      66 bytes: recipe number (2), type (1), part 1 (8), part 2 (8), then zeros. Part bytes: process, shots, blend,
+      strength, aroma, temperature, portion in 5 ml steps, 0. Process 0 none, 1 coffee, 2 steam, 3 water. Shots 0-3.
+      Blend (bean choice) 0 to 2. Strength 0 very mild to 4 very strong. Aroma 0 standard, 1 intense.
+      Temperature 0 cold, 1 normal, 2 high.
+
+protocol_details:
+  frame:
+    layout: >-
+      53, two ASCII letters, RC4 of (2-byte prefix, data, checksum), 45. Each frame starts RC4 afresh.
+    key_ascii: "MEL_090217_V10_?R4.wozJ!(*q2ds3#"
+    checksum: "Inverted low byte of the sum of all plain bytes after the first 53, letters included."
+    answers: "53 41 checksum 45 is accepted, 53 4e checksum 45 is refused. These are plain."
+    timeout_seconds: 3
+    test_vector:
+      request: "HX"
+      prefix: "0102"
+      frame: "534858cc3d0245"
+      note: "Computed here from the rule with a made-up prefix. Not captured."
+  handshake:
+    request: "HU with 4 random bytes and a 2-byte check of them, encrypted but without the prefix."
+    reply: "The same 4 bytes, the 2-byte prefix for this connection, and a 2-byte check of the first six."
+    check: >-
+      Two bytes, each folded over a 256-entry table. Start each with table[data[0]] (first byte) or table[data[0]+1]
+      (second byte). For every later byte b, state = table[state XOR b]. Add 93 to the first result and 167 to the
+      second. Add modulo 256. The table is in the open client, file brands/melitta.py.
+  commands:
+    HU: "handshake"
+    HA: "read text, 66-byte reply"
+    HB: "write text: number (2), 64 bytes UTF-8"
+    HC: "read recipe: number (2)"
+    HJ: "write recipe, 66 bytes"
+    HE: "start, 18 bytes"
+    HZ: "stop or cancel: process number (2), 00 00"
+    HR: "read setting: number (2)"
+    HW: "write setting: number (2), value (4)"
+    HV: "version"
+    HX: "status"
+  make_a_drink:
+    steps:
+      - "HC with the recipe number, 200 for espresso."
+      - >-
+        HJ: number 400, type, key, part 1, part 2, zeros to 66 bytes. HC has no key byte, HJ must have one.
+      - "HB: number 401 and the name."
+      - >-
+        HE, 18 bytes: 00 04 00 02, four zeros, then 00 00 for one cup or 00 01 for two cups, then zeros.
+    pause_ms: 200
+    espresso_parts: ["0101010300020800", "0000000000020000"]
+    key_by_type:
+      "0-4 espresso kinds": 0
+      "5-12 coffee kinds": 1
+      "13-17 cappuccino kinds and espresso macchiato": 2
+      "18-20 latte macchiato kinds": 3
+      "22 milk froth": 4
+      "21 milk": 5
+      "23 water": 6
+      "24 own recipe": 7
+    recipes: "200 to 223 are the built-in drinks."
+    note: "HE alone is accepted but nothing is brewed."
+  settings:
+    "11": "water hardness"
+    "12": "energy saving"
+    "13": "auto off after"
+    "14": "auto off at"
+    "15": "language"
+    "16": "automatic bean choice"
+    "18": "rinse at switch-off"
+    "20": "clock"
+    "21": "set the clock"
+    "22": "temperature"
+    "91": "water filter"
+
+helpful_urls:
+  - title: "dzerik/melitta-barista-ha"
+    url: "https://github.com/dzerik/melitta-barista-ha"
+    description: "Open client, protocol notes and the handshake table."
+
+evidence:
+  documentation_review: "dzerik/melitta-barista-ha protocol notes and code, an open-source client run on real machines"
+  open_questions: ["Whether other Melitta models answer.", "Nivona keys, which differ\
+      \ per model."]
+
+remaining_unknowns: ["Whether other Melitta models answer.", "Nivona keys, which differ\
+    \ per model."]

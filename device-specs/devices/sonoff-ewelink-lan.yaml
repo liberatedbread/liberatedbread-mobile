@@ -271,6 +271,41 @@ protocol_details:
       - "SPM-Main can send empty data; ZBBridge-U can omit data."
       - "RF Bridge can contain a malformed '=' where ':' belongs; repair only that exact reported prefix pattern."
       - "Some plaintext retains trailing 0x02 bytes from a firmware padding bug. CBC decryption is unauthenticated; after normal PKCS#7 validation/removal, strip only those exact trailing 0x02 bytes. Never strip arbitrary JSON bytes or call a successful decode authenticated."
+  app_paths:
+    verification: "reported"
+    basis: "The path list in eWeLink 5.27.0. The paths are sure. Which models take them, and the fields inside data, are not."
+    use: "All are POST /zeroconf/<path> with the stock envelope. data probably has the same fields as the cloud update for that model. SonoffLAN's device classes are the best public source for them."
+    groups:
+      relay: ["switch", "switches", "startup", "startups", "pulse", "pulses", "swmode", "lightSwitch", "setwork"]
+      status: ["getState", "sledonline", "sledbright", "iAmHere", "identify", "uiActive", "location"]
+      metering: ["statistics", "getHoursKwh", "hundredDaysKwh", "h186DaysKwh", "monitor", "overload", "protection", "history", "historyDown"]
+      light: ["light", "dimmable", "brightness", "lightMode", "customLightMode", "lightPreview", "whiteSet", "colorSet", "sceneSet", "rhythmMode", "onEffects", "offEffects", "preEffects"]
+      fan_and_cover: ["fan", "motorTurn", "motorReversal", "electromotor", "percentageControl", "calibration", "workMode"]
+      rf_and_ir: ["capture", "capture/cancel", "transmit", "learn"]
+      security: ["encrypt", "password", "localKeyPass"]
+      timers: ["timerV2/query", "timerV2/update", "time/sync"]
+      other: ["tempUnit", "shock", "doNotDisturb", "doNotDisturbTime", "enableGesture", "autoControl", "autoControlEnabled", "wifi", "pairing", "add_sub_devices"]
+    known_shapes:
+      configure: '{"configure":[{"startup":"on|off|stay","outlet":0}]}'
+      pulses: '{"pulses":[{"pulse":"on|off","switch":"on|off","outlet":0,"width":500}]}'
+      sledonline: "sledOnline is the field name in a device's own state. It is probably on or off."
+      uiActive: "Probably asks a power meter to send live readings for a while."
+    cautions:
+      - "encrypt, password, localKeyPass and wifi can lock you out. The app's names for encrypt and password look swapped, so what each one does is not sure. Do not send them."
+      - "Fan, motor and cover paths move things. transmit can open a garage door or gate."
+      - "overload and protection change safety limits."
+  sub_devices:
+    verification: "reported"
+    description: "On a bridge, TXT id can differ from the device ID in the service name. The app then looks the device up by TXT id and reads params.subDevices. Requests for a sub-device carry subDevId. Where it goes in the request body was not confirmed."
+  app_timing:
+    verification: "reported"
+    description: "The app waits 15 seconds for an HTTP answer. It looks for devices again every 100 seconds, for 20 seconds."
+  other_setup_paths:
+    verification: "reported"
+    description: "Ways the app can give a device Wi-Fi, besides the setup access point. None was worked out past the identifiers."
+    ble_pairing: {service: "0000bbb0-0000-1000-8000-00805f9b34fb", characteristic: "0000bbb1-0000-1000-8000-00805f9b34fb"}
+    esptouch: "Espressif's EspTouch."
+    bluetooth_lights: "eWeLink Bluetooth lights use the Telink mesh service 00010203-0405-0607-0809-0a0b0c0d1910, characteristic 00010203-0405-0607-0809-0a0b0c0d1912. They are not LAN devices."
   diy_mode:
     verification: "reported"
     scope: "Official Basic R3, RFR3 and Mini on DIY firmware 3.3.0+; firmware 3.5.0 enables from AP web page. No other stock model is implied."
@@ -580,6 +615,8 @@ helpful_urls:
     description: "Vendor MINIR3 setup/safety guide; DIY protocol support comes separately from ITEAD's DIY document."
 
 remaining_unknowns:
+  - "The data fields for most paths in protocol_details.app_paths, and which models take each path."
+  - "What /zeroconf/encrypt, /zeroconf/password and /zeroconf/localKeyPass do."
   - "Stock encrypted response envelope details across models, literal TXT encrypt/iv rotation and sequence/selfApikey validation."
   - "Whether stock devicekey changes on reset/re-pairing and which exact setup-AP models expose apikey at /device."
   - "Per-UIID support and pulse-width limits, multi-channel startup/configure arrays and universal getState behavior."

@@ -1,0 +1,211 @@
+# Potensic Atom and Dreamer drone cameras — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - PotensicPro Android app, read statically
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "Potensic Atom and Dreamer drone cameras"
+  aliases: ["Potensic Dreamer 4K", "Potensic Dreamer Pro", "Potensic Dreamer mini 4K", "Potensic Falcon 4K", "Potensic P1", "Potensic P5"]
+  manufacturer: "Potensic"
+  manufacturer_status: "active"
+  companion_apps:
+  - {name: "PotensicPro", package: "com.ipotensic.potensicpro", platform: "android", role: "primary"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "Requests were read from the vendor app. Nothing was sent to a drone."
+  protocol: "wifi"
+  transport: "http"
+  category: "camera"
+  type: "drone-camera"
+  notes: >-
+    Camera and file access on the older Potensic drones with a Wi-Fi link, the Dreamer family. The app reaches the
+    Atom drones only through a USB cable to the remote control, so these requests are not known to work on them. The app asks a small web server on the
+    drone for state, files and settings. Flight control uses another link that is only described as a
+    frame here. This spec does not fly the drone.
+  safety_advisory:
+    severity: "danger"
+    summary: "Do not send anything to the flight link."
+    detail: >-
+      A wrong message in the air can crash the drone and hurt people. Use these camera requests only with
+      the propellers off.
+    acknowledge_required: false
+  identification:
+    default_port: 80
+    notes: "The drone network name is not known. 192.168.29.1 is the fixed address on that network."
+  discovery:
+    none: "Join the drone network, then use the fixed address."
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "none"
+      name: "Join the drone Wi-Fi"
+      verified: false
+      description: "Turn the drone on and join its network."
+      softap:
+        open_network: false
+        passphrase_source: "Not known"
+        gateway_ip: "192.168.29.1"
+        port: 80
+      steps:
+      - action: "Turn the drone on with the propellers off. Join its Wi-Fi."
+        actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not found in our sources."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Not recorded."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "No login was seen in the camera requests."
+
+http_endpoints:
+- method: "GET"
+  path: "/cgi-bin/hisnet/getworkstate.cgi"
+  name: "Camera state"
+- method: "GET"
+  path: "/cgi-bin/hisnet/getdeviceattr.cgi"
+  name: "Device details"
+- method: "GET"
+  path: "/cgi-bin/hisnet/getmenu.cgi?&-act=get"
+  name: "Settings menu"
+- method: "GET"
+  path: "/cgi-bin/hisnet/getsdstatus.cgi"
+  name: "Card state"
+- method: "GET"
+  path: "/cgi-bin/hisnet/getwifiStrength.cgi"
+  name: "Wi-Fi strength"
+- method: "GET"
+  path: "/cgi-bin/hisnet/getfilecount.cgi"
+  name: "Number of files"
+- method: "GET"
+  path: "/cgi-bin/hisnet/getvideofilelist.cgi?&-start={start}&-end={end}"
+  name: "List films"
+- method: "GET"
+  path: "/cgi-bin/hisnet/getphotofilelist.cgi?&-start={start}&-end={end}"
+  name: "List pictures"
+- method: "GET"
+  path: "/cgi-bin/hisnet/getfileinfo.cgi?&-name={name}"
+  name: "File details"
+- method: "GET"
+  path: "/cgi-bin/hisnet/getworkmodeparam.cgi?&-workmode={workmode}&-type={type}"
+  name: "Read a camera setting"
+  description: "workmode NORM_REC for film or SING_PHOTO for pictures. type is MEDIAMODE, PROTUNE_EXP_EV\
+    \ or Rec_Split_Time."
+- method: "GET"
+  path: "/cgi-bin/hisnet/setworkmodeparam.cgi?&-workmode={workmode}&-type={type}&-value={value}"
+  name: "Change a camera setting"
+- method: "GET"
+  path: "/cgi-bin/hisnet/setworkmode.cgi?-workmode={workmode}"
+  name: "Pick film or picture mode"
+- method: "GET"
+  path: "/cgi-bin/hisnet/deletefile.cgi?&-name={name}"
+  name: "Delete a file"
+  advanced: true
+  advanced_reason: "Deletes files."
+- method: "GET"
+  path: "/cgi-bin/hisnet/sdcommand.cgi?&-format"
+  name: "Format the card"
+  advanced: true
+  advanced_reason: "Erases the whole card."
+
+commands:
+  start_recording:
+    description: "Start a film."
+    transport: "http"
+    method: "GET"
+    path: "/cgi-bin/hisnet/workmodecmd.cgi?&-act=set&-cmd=start"
+    verification: "reported"
+  stop_recording:
+    description: "Stop the film."
+    transport: "http"
+    method: "GET"
+    path: "/cgi-bin/hisnet/workmodecmd.cgi?&-act=set&-cmd=stop"
+    verification: "reported"
+  take_picture:
+    description: "Take a picture. Pick picture mode first."
+    transport: "http"
+    method: "GET"
+    path: "/cgi-bin/hisnet/workmodecmd.cgi?&-act=set&-cmd=start"
+    notes: "The same request starts a film in film mode. Set the mode with setworkmode.cgi, SING_PHOTO or NORM_REC."
+    verification: "reported"
+  take_picture_trigger:
+    description: "Take a picture on cameras that call themselves P1-SELF-CAM, P1-A-CAM or P5-2.7K-CAM."
+    transport: "http"
+    method: "GET"
+    path: "/cgi-bin/hisnet/workmodecmd.cgi?&-act=set&-cmd=trigger"
+    verification: "reported"
+camera:
+  streams:
+  - name: "Live view"
+    transport: "rtsp"
+    url_template: "rtsp://{address}:554/livestream/12"
+    default_port: 554
+    auth: "none"
+    notes: "Read from the app. Not tried."
+
+entities:
+- platform: "button"
+  name: "Take picture"
+  commands: {press: "take_picture"}
+- platform: "button"
+  name: "Start recording"
+  commands: {press: "start_recording"}
+- platform: "button"
+  name: "Stop recording"
+  commands: {press: "stop_recording"}
+
+protocol_details:
+  other_ports:
+  - "TCP 1234: the camera sends notices here."
+  - "TCP 8888 or UDP 8889: flight link, by model."
+  flight_frame:
+    note: >-
+      The frame that carries flight control. Advanced and not bound to an entity: a wrong message in the
+      air can crash the drone and hurt people. The message numbers are in the app but are left out here on
+      purpose; the reader linked below decodes recorded flight logs.
+    fields:
+    - "To the drone ff fd. From the drone ff fe."
+    - "Then a 16-bit length, a message number and the data. The length has the low byte first and counts the message number, the data and the last byte."
+    - "The last byte is all bytes from the length up to the data, joined with XOR."
+
+evidence:
+  artifacts:
+  - type: "android_app"
+    artifact: "com.ipotensic.potensicpro"
+    description: "Requests, ports and the frame."
+  open_questions:
+  - "Do the Atom models answer these requests on any link?"
+
+remaining_unknowns:
+- "The network name and its password."
+- "The form of the answers."
+- "The meaning of the flight messages."
+
+helpful_urls:
+- title: "potdroneflightparser"
+  url: "https://github.com/koen-aerts/potdroneflightparser"
+  kind: "implementation"
+  description: "Reader for Potensic flight records."
+- title: "potensic-proxy"
+  url: "https://github.com/sk7n4k3d/potensic-proxy"
+  kind: "implementation"
+  description: "Proxy for the Potensic app."

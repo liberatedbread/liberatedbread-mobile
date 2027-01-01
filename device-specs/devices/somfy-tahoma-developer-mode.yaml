@@ -241,6 +241,50 @@ protocol_details:
     root_validity: "2016-04-27 through 2036-04-27 as inspected 2026-11-11"
     root_sha256_fingerprint: "BB:FA:96:11:1E:AE:15:E3:C6:ED:15:F3:43:27:6C:0C:27:26:03:2E:A1:9D:F5:BB:D0:67:E2:F1:CF:FC:44:DB"
     rule: "Add/pin only the published Overkiz root for this gateway context and verify the gateway-<pin>.local hostname. Do not set CERT_NONE, verify_mode none or --insecure; do not substitute the app-bundled Overkiz Device CA without separate evidence."
+  ble_provisioning:
+    verification: "reported"
+    summary: >
+      Before the gateway is on the LAN, the official app puts it on Wi-Fi over Bluetooth Low
+      Energy. This detail is recovered from the app (not the OpenAPI); it is the BLE onboarding
+      channel that line 183 referred to, now framed. It onboards the BOX; it is not the BLE
+      motor control protocol (see somfy-ble-motor).
+    device_name_patterns:
+      - "gateway-(20|23)NN-... (TaHoma Switch)"
+      - "gateway-(22)NN-... (Rail DIN / DIN-rail gateway)"
+      - "THmini-NNNN-NNNN-NNNN (TaHoma mini)"
+      - "BMobile-... / BWifi-... (BFT-branded units)"
+    mtu: 512
+    characteristic_base: "16fe0d80-c111-11e3-b8c8-0002a5d5cXXX (the last byte XX selects the field below)"
+    characteristics:
+      "52a": "set SSID (Base64-encoded text)"
+      "52b": "set Wi-Fi password (RSA-OAEP, SHA-1 / MGF1-SHA1, encrypted to the public key in the box certificate, then written as Base64 text)"
+      "530-53d": "scanned SSIDs (read)"
+      "540": "box certificate, first half"
+      "541": "box certificate, second half (concatenate 540+541; verify against the bundled CA)"
+      "550": "provisioning status (notify)"
+      "551": "Wi-Fi MAC"
+      "552": "firmware version"
+      "553": "control (1 start, 2 stop)"
+    status_codes:
+      0: "scanning"
+      1: "awaiting credentials"
+      2: "credentials received"
+      3: "connecting"
+      4: "connected"
+      5: "unknown error"
+      6: "SSID not found"
+      7: "wrong password"
+      8: "WAN down"
+      9: "DHCP error"
+      10: "reset credentials"
+      11: "lost connection"
+    notes: >
+      Flow: connect, read and verify the box certificate (540+541) against the bundled CA, write
+      control 553=1 to start, and watch 550. Once it shows 0 or 1, read the scanned SSIDs (530-53d)
+      and write the SSID (52a) and the password (52b: RSA-OAEP, then Base64). Status 2 follows, then 3
+      and 4. Writing 553=2 stops. The Wi-Fi passphrase is protected on the
+      wire by RSA-OAEP to the box certificate key (this resolves the "wire protection was not
+      established" note under setup.credentials for the BLE path).
   listener:
     verification: "reported"
     register: "POST /events/register; response {id:<listenerId>}."

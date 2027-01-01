@@ -1,0 +1,130 @@
+# LevelMatePRO RV levelling sensor — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The maker's Android app LevelMatePRO 2.3.5 (static analysis).
+#   - The LevelMatePRO user manual.
+# Nothing here was run on a device by this project.
+
+device:
+  name: "LevelMatePRO"
+  manufacturer: "LogicBlue Technology"
+  manufacturer_status: "active"
+  openness: {status: "undocumented", reverse_engineered: true}
+  testing:
+    status: untested
+    notes: "UUIDs, types and settings were read from the vendor app. No sensor was used."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "sensor"
+  type: "vehicle-level-sensor"
+  companion_apps:
+    - {name: "LevelMatePRO", package: "com.command.Levelmatepro", role: "primary", platform: "android"}
+  notes: >
+    A battery sensor screwed to an RV. It tells how many inches each side must be raised. It moves
+    nothing itself. The LevelMatePRO+ and LevelMateMAX have their own apps and may differ.
+  identification:
+    local_name_prefixes: ["LMP"]
+    service_uuids: ["0000aa10-0000-1000-8000-00805f9b34fb"]
+    notes: "The app takes any name with LMP or lmp in it. The names it can unlock are LMPR0 and hex digits. The sensor sleeps when nothing moves. Switch it off and on to wake it."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {local_name_prefix: "LMP"}
+        verification: "reported"
+        notes: "A short name. Confirm by service aa10 after connecting."
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Taken from the sources named below. We have not done it."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "The vendor app and manual."
+        description: "Switch the sensor on, connect and read."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Bluetooth only, as far as this spec goes. No network to rejoin."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "Before it writes settings the app writes a 4-byte password to aa21. It makes the password from the Bluetooth name and the time of day, see protocol_details.settings_password. No account is needed. Whether plain reads need it is not known."
+services:
+  - uuid: "0000aa10-0000-1000-8000-00805f9b34fb"
+    name: "Level"
+    characteristics:
+      - {uuid: "0000aa11-0000-1000-8000-00805f9b34fb", name: "Pitch", properties: ["read", "notify"], role: "notify", format: [{offset: 0, length: 4, name: "pitch", type: "float32", notes: "Probably degrees."}]}
+      - {uuid: "0000aa12-0000-1000-8000-00805f9b34fb", name: "Roll", properties: ["read", "notify"], role: "notify", format: [{offset: 0, length: 4, name: "roll", type: "float32", notes: "Probably degrees."}]}
+      - {uuid: "0000aa13-0000-1000-8000-00805f9b34fb", name: "Side lift", properties: ["read", "notify"], role: "notify", format: [{offset: 0, length: 2, name: "side_lift", type: "int16", scale: 0.25, unit: "in", notes: "Above 0: the passenger side is low. Below 0: the driver side is low."}]}
+      - {uuid: "0000aa14-0000-1000-8000-00805f9b34fb", name: "Front lift", properties: ["read", "notify"], role: "notify", format: [{offset: 0, length: 2, name: "front_lift", type: "int16", scale: 0.25, unit: "in", notes: "Below 0: the front is too high. Above 0: the front is too low."}]}
+      - {uuid: "0000aa1f-0000-1000-8000-00805f9b34fb", name: "Hitch difference", properties: ["read", "notify"], role: "notify", format: [{offset: 0, length: 2, name: "hitch_difference", type: "int16", scale: 0.25, unit: "in", notes: "Against the saved hitch height. Same unit as the lifts, by inference."}]}
+      - {uuid: "0000aa20-0000-1000-8000-00805f9b34fb", name: "Temperature", properties: ["read"], format: [{offset: 0, length: 4, name: "temperature", type: "float32", unit: "C"}]}
+      - uuid: "0000aa19-0000-1000-8000-00805f9b34fb"
+        name: "Set level"
+        properties: ["write"]
+        role: "command"
+        commands:
+          set_level:
+            description: "Take the present position as level."
+            value: [0x01]
+            advanced: true
+            advanced_reason: "Replaces the calibration. Every later reading is off if the vehicle is not level now."
+            verification: "reported"
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery Service"
+    characteristics:
+      - {uuid: "00002a19-0000-1000-8000-00805f9b34fb", name: "Battery Level", properties: ["read"], format: [{offset: 0, length: 1, name: "battery", type: "uint8", unit: "%"}]}
+entities:
+  - {platform: "sensor", name: "Side lift", unit: "in", state_characteristic: "0000aa13-0000-1000-8000-00805f9b34fb", state_mapping: {value: "side_lift"}}
+  - {platform: "sensor", name: "Front lift", unit: "in", state_characteristic: "0000aa14-0000-1000-8000-00805f9b34fb", state_mapping: {value: "front_lift"}}
+  - {platform: "sensor", name: "Pitch", state_characteristic: "0000aa11-0000-1000-8000-00805f9b34fb", state_mapping: {value: "pitch"}}
+  - {platform: "sensor", name: "Roll", state_characteristic: "0000aa12-0000-1000-8000-00805f9b34fb", state_mapping: {value: "roll"}}
+  - {platform: "sensor", name: "Temperature", device_class: "temperature", unit: "C", state_characteristic: "0000aa20-0000-1000-8000-00805f9b34fb", state_mapping: {value: "temperature"}}
+  - {platform: "sensor", name: "Battery", device_class: "battery", unit: "%", state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb", state_mapping: {value: "battery"}}
+protocol_details:
+  settings:
+    verification: "reported"
+    notes: "All in service aa10 and little-endian. The app writes them after its password. Two-byte values unless said otherwise."
+    "aa15": "vehicle length"
+    "aa16": "vehicle width"
+    "aa17": "saved hitch position"
+    "aa1a": "idle time until sleep, minutes"
+    "aa1b": "wake on motion, one byte"
+    "aa1c": "units, one byte: 0 inch, 1 centimetre"
+    "aa1d": "setup finished, one byte"
+    "aa1e": "date of the saved hitch position"
+    "aa21": "password, 4 bytes. See settings_password"
+    "aa24": "how the sensor is mounted, one byte"
+    "aa2b": "vehicle type, one byte"
+    "aa2c": "display step, one byte"
+    "aa2d": "driving side, one byte: 1 left, 0 right"
+  settings_password:
+    verification: "reported"
+    characteristic: "0000aa21-0000-1000-8000-00805f9b34fb"
+    name_form: "LMPR0 and at least four hex digits. P is digits 1 and 2 after LMPR0, Q is digits 3 and 4, each read as a hex number."
+    bytes: ["P + minute + 82", "minute", "Q + hour + 55", "hour"]
+    notes: "Each byte is taken modulo 256. 82 and 55 are decimal. Minute and hour are the phone's clock, and hour is 0 to 11. Write it just before a setting."
+    example: "Name LMPR01A2B at 3:20 gives 80 14 65 03."
+    errors: "Bluetooth error 18 or 19 (decimal) means that the password or the write was refused."
+  display: "The app shows raw x 0.25 inch, and multiplies by 2.54 for centimetres."
+local_access: {status: "native", internet_block_safe: true, summary: "Bluetooth only. The vendor app wants a registration; the readings do not come from a server."}
+evidence:
+  app_static_analysis: "UUID table, number types, settings and the inch conversion from LevelMatePRO 2.3.5."
+  open_questions: ["Are the values readable before the password is written?"]
+remaining_unknowns: ["Whether plain reads need the password.", "Whether the first generation has all of these."]
+helpful_urls:
+  - {title: "LevelMatePRO user manual", url: "https://cdn.shopify.com/s/files/1/0641/8402/5309/files/LVM_PRO_User_Manual_04092025.pdf?v=1744827671", kind: "manual", description: "Manual for the current LevelMatePRO."}

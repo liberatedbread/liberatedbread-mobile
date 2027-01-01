@@ -1,0 +1,324 @@
+# Richmat (HJ) BLE adjustable bed / recliner control box — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static analysis of the vendor Richmat remote app (package com.richmat.baseremote):
+#     its GATT service/characteristic table, the 5-byte command frame and its checksum, and
+#     the key-code table held in the app's string resources.
+#   - Community projects that drive these bases: kristofferR/ha-adjustable-bed and
+#     richardhopton/smartbed-mqtt (Richmat / "HJ" profiles).
+# Nothing here was run on a base by this project. Byte-level detail from the app is "reported".
+
+device:
+  name: "Richmat HJ adjustable bed / recliner control box"
+  manufacturer: "Qingdao Richmat Intelligence Technology"
+  manufacturer_status: "active"
+  aliases:
+    - "Richmat"
+    - "HJ"
+    - "adjustable bed Bluetooth"
+  distributors:
+    - name: "Legends Furniture / Remedy Sleep (Bridgevine Home ZREM-ADJTA)"
+      role: "retailer"
+    - name: "Casper, MLILY, Sven & Son, Avocado, Luuna (listed by ha-adjustable-bed)"
+      role: "oem"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "other"
+  type: "adjustable-bed"
+  companion_apps:
+    - name: "Richmat (Base Remote)"
+      package: "com.richmat.baseremote"
+      role: "primary"
+      platform: "android"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/richardhopton/smartbed-mqtt"
+    notes: >
+      No vendor protocol document. Two community projects drive Richmat bases locally over BLE
+      and agree with the app on the frame format. Richmat also OEMs for many mattress brands, so
+      one base may advertise under a brand-specific name.
+  testing:
+    status: untested
+    notes: >
+      Frame format, checksum and key codes were transcribed from the decompiled Richmat app and
+      cross-checked against two open clients written for real bases. No base was driven here.
+  safety_advisory:
+    severity: "warning"
+    summary: "These commands move a motorised bed frame."
+    detail: >
+      The movement and memory-recall commands drive the frame's actuators. Keep limbs, pets and
+      cables clear of the mechanism, and do not send memory-position or continuous-drive commands
+      with someone positioned against a pinch point.
+  notes: >
+    A BLE control box for motorised adjustable beds and recliners. The phone connects without
+    pairing and sends key codes: one raw byte on Nordic UART boxes, a 5-byte frame on the rest. Which GATT service a given box exposes depends on
+    its radio module (a Nordic-UART variant, a "WLT" variant on service 0xfee9 or the
+    d44bc439 base, and an 0xffe0/0xfff0 variant); the app tries them in turn. The mesh-join path
+    (AT commands on the 0xffe0 service) is not covered here.
+  identification:
+    local_name_prefixes:
+      - "200I"
+      - "400I"
+      - "800I"
+      - "208A14"
+      - "209A05"
+      - "FC200"
+      - "200U&I"
+      - "MPE_HJ"
+      - "L&P-ADJBED"
+      - "L&P ADJBED"
+      - "Cool Touch"
+      - "QRRM"
+    notes: >
+      Most names begin with a four-character layout code, two letters or digits and then RM, such
+      as QRRM, A8RM or ZRRM. The app knows over 500 of them; discovery below has the pattern. It matches a base by the first characters of its advertised name. The other prefixes
+      above are older names, which the app maps to a layout code (for example 200I->A8RM, 400I->A0RM, 800I->A1RM, MPE_HJ002->TWRM). A base may also advertise under a mattress brand's own name, so
+      treat the list as representative, not exhaustive, and confirm by the GATT services below.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "^([0-9A-Za-z]{2}[Rr][Mm]|[Zz][Rr][0-9AaIiSs][0-9]|200I|400I|800I|208A14|209A05|FC200|200U&I|MPE_HJ|L&P[- ]ADJBED|(?i:Cool Touch))"
+        notes: "The app scans by name only. Confirm with the services after connecting; the two-characters-and-RM form is short and could fit another maker's name."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to provision. The box is controllable over BLE as delivered."
+    methods:
+      - type: "ble_direct"
+        name: "Connect and send commands"
+        role: "primary"
+        verified: false
+        basis: "From the app and two community clients; not run here."
+        description: >
+          Connect, discover services, and pick the first match in this order: the Leggett & Platt
+          service 8ebd4f76-… (write d44bc439-…-600 / notify …-601), 0xfee9 (the same two), 0xfee9
+          on base 34bb (write …-622 / notify …-611), Nordic UART (write 6e400002 / notify
+          6e400003), 0xfff0 (write 0xfff2 / notify 0xfff1). 0xffe0 is the mesh service and may sit
+          beside any of them. Nordic UART boxes take one raw key byte, and many use an older set
+          of codes; see payload_formats.OlderKeyCodes. The others take the 5-byte frame. Keys are
+          repeated about every 150 ms while held, and end with key 6e.
+        ble:
+          pairing_required: false
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset procedure is known. Key code 62 is called reset in the app; what it resets is not known."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership; a client just reconnects."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    notes: >
+      The app connects without asking the system to pair. Nobody here has tried it on a base.
+    enter_pairing_mode:
+      required: false
+
+services:
+  - uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "Nordic UART variant"
+    characteristics:
+      - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Command (write)"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        notes: "This variant takes the bare key code, one byte. The 5-byte frame is for the other variants. Check which set of codes the box uses first: the same byte can move a different motor."
+        commands:
+          press_key_raw:
+            description: "Press a remote key: one byte, the key code, with no frame and no checksum."
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Most key codes move the bed. Keep people, pets and cables clear."
+            template: ["{key}"]
+            parameters:
+              key:
+                type: "uint8"
+                min: 0
+                max: 255
+                description: "Key code. See payload_formats.OlderKeyCodes and KeyCodes."
+      - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Status (notify)"
+        properties: ["notify"]
+        role: "notify"
+        notes: "Notifications carry table-height and status frames beginning 6e90 / 6e08 / 6e94 etc. Decode not fully mapped here."
+  - uuid: "8ebd4f76-da9d-4b5a-a96e-8ebfbeb622e7"
+    name: "Leggett & Platt variant"
+    characteristics:
+      - uuid: "d44bc439-abfd-45a2-b575-925416129600"
+        name: "Command (write)"
+        properties: ["write"]
+        role: "command"
+        notes: "Same 5-byte frame as the WLT variant."
+      - uuid: "d44bc439-abfd-45a2-b575-925416129601"
+        name: "Status (notify)"
+        properties: ["notify"]
+        role: "notify"
+  - uuid: "0000fee9-0000-1000-8000-00805f9b34fb"
+    name: "WLT variant"
+    characteristics:
+      - uuid: "d44bc439-abfd-45a2-b575-925416129600"
+        name: "Command (write)"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        notes: "Takes the 5-byte frame in payload_formats.CommandFrame. See also the variant on the 34bb base below."
+        commands:
+          press_key:
+            description: >
+              Press a remote key. Frame 6e 01 <mode> <key> <sum>, where mode is normally 0, key is a key code (see payload_formats.KeyCodes),
+              and sum is the checksum. Movement keys drive the bed.
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Most key codes move the bed. Keep people, pets and cables clear."
+            template: [110, 1, "{mode}", "{key}", "{checksum}"]
+            parameters:
+              mode:
+                type: "uint8"
+                min: 0
+                max: 9
+                description: "Normally 0. The app has other values whose effect was not traced."
+              key:
+                type: "uint8"
+                min: 0
+                max: 255
+                description: "Key code. See payload_formats.KeyCodes for the known values."
+              checksum:
+                type: "uint8"
+                min: 0
+                max: 255
+                description: "Low 8 bits of 110 + 1 + mode + key."
+      - uuid: "d44bc439-abfd-45a2-b575-925416129601"
+        name: "Status (notify)"
+        properties: ["notify"]
+        role: "notify"
+  - uuid: "0000fee9-0000-1000-8000-00805f9b34bb"
+    name: "WLT variant, 34bb base"
+    characteristics:
+      - uuid: "d44bc439-abfd-45a2-b575-925416129622"
+        name: "Command (write)"
+        properties: ["write"]
+        role: "command"
+        notes: "Same 5-byte frame."
+      - uuid: "d44bc439-abfd-45a2-b575-925416129611"
+        name: "Status (notify)"
+        properties: ["notify"]
+        role: "notify"
+  - uuid: "0000ffe0-0000-1000-8000-00805f9b34fb"
+    name: "0xffe0 variant"
+    characteristics:
+      - uuid: "0000ffe2-0000-1000-8000-00805f9b34fb"
+        name: "Command (write)"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        notes: >
+          Same 5-byte frame. This service also carries the mesh-join AT commands
+          ("AT+GROUP<name>", "AT+REBIND") used to group boxes; that path is not covered here.
+      - uuid: "0000ffe1-0000-1000-8000-00805f9b34fb"
+        name: "Status (notify)"
+        properties: ["notify"]
+        role: "notify"
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: "0xfff0 variant"
+    characteristics:
+      - uuid: "0000fff2-0000-1000-8000-00805f9b34fb"
+        name: "Command (write)"
+        properties: ["write", "write_without_response"]
+        role: "command"
+      - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
+        name: "Status (notify)"
+        properties: ["notify"]
+        role: "notify"
+
+payload_formats:
+  CommandFrame:
+    description: >
+      Five bytes: 0x6E, command, arg1, arg2, checksum. The checksum is the low 8 bits of the sum
+      of the first four bytes. For a key press the command is 0x01, arg1 is the press mode
+      (normally 0) and arg2 is the key code. Some functions use other command bytes directly
+      (e.g. 0x08 alarm, 0x0a LED, 0x1a aroma) with their own arg1/arg2.
+    fields:
+      - {name: "header", offset: 0, type: "uint8", notes: "Always 0x6E (110)."}
+      - {name: "command", offset: 1, type: "uint8", notes: "0x01 = press key; other values are direct functions."}
+      - {name: "arg1", offset: 2, type: "uint8"}
+      - {name: "arg2", offset: 3, type: "uint8"}
+      - {name: "checksum", offset: 4, type: "uint8", notes: "(header + command + arg1 + arg2) mod 256."}
+    examples:
+      - "End of movement: 6e 01 00 6e dd (110+1+0+110 = 221 = 0xdd)."
+      - "Alarm: 6e 08 01 01 78 (110+8+1+1 = 120 = 0x78)."
+  KeyCodes:
+    description: >
+      Representative key codes (hex) from the app's string table, sent as arg2 of a 0x01 press.
+      The exact set a base honours depends on its interface/model; read the app's per-model layout
+      or confirm on the base. These move the frame.
+    parse_rules:
+      - "end, sent when a key is released: 0x6e"
+      - "flat: 0x31 (some layouts 0x6c)"
+      - "motor1 up / down (head): 0x24 / 0x25"
+      - "motor2 up / down (foot): 0x26 / 0x27"
+      - "motors 1+2 up / down: 0x29 / 0x2a"
+      - "memory 1 set / recall: 0x2b / 0x2e"
+      - "memory 2 set / recall: 0x2c / 0x2f"
+      - "zero-gravity set / recall: 0x66 / 0x45"
+      - "TV set / recall: 0x64 / 0x58"
+      - "lounge set / recall: 0x65 / 0x59"
+      - "massage head intensity +/-: 0x4c / 0x4d; foot +/-: 0x4e / 0x4f; all off: 0x47"
+      - "under-bed light toggle: 0x3c"
+  OlderKeyCodes:
+    description: >
+      On Nordic UART boxes the app uses older codes for about 20 of its layouts, and the codes in
+      KeyCodes for the rest. There are two older sets and they clash with each other and with
+      KeyCodes, so the layout code in the box's name decides.
+    parse_rules:
+      - "Set 1. Layouts 6BRM, 6CRM, 6DRM, 6ERM, 6FRM, A6RM, GMRM, ONRM, T4RM, THRM, TWRM, TZRM, V3RM: motor1 up / down 0x34 / 0x37, motor2 up / down 0x36 / 0x41, motors 1+2 up / down 0x38 / 0x39."
+      - "Set 2. Layouts A3RM, BERM, MMRM, R2RM: motor1 up / down 0x35 / 0x38, motor2 up / down 0x37 / 0x41, motors 1+2 up / down 0x36 / 0x39, zero gravity 0x34, TV 0x33, lounge 0x32, memory 1 set / recall 0x43 / 0x42, memory 2 set / recall 0x45 / 0x44."
+      - "Flat is 0x38 on A6RM and ONRM. On TWRM and TZRM the flat key sends 0x32."
+      - "VYRM, W0RM, W2RM and YJRM use KeyCodes, except motors 1+2 down, which is 0x39."
+      - "End is 0x6e in every set."
+
+protocol_details:
+  status_frames:
+    verification: "hypothesis"
+    notes: >
+      Probably: notifications begin with a two-byte tag. 6e90 carries the current table/frame
+      height (with a cm/inch flag), 6e08 an older height format, 6e94/6e92 an initialisation block
+      of stored positions, and 6e97 an error code. The height decode is model-dependent and was
+      not confirmed.
+
+evidence:
+  open_questions:
+    - "The full key-code set per interface/model code."
+    - "The exact notification/status frame layout and units."
+  artifacts:
+    - type: "app_decompile"
+      artifact: "com.richmat.baseremote"
+      description: "Service table, 5-byte frame + checksum, key-code strings, name-prefix scan filter."
+    - type: "public_implementation"
+      artifact: "richardhopton/smartbed-mqtt (Richmat profile)"
+      url: "https://github.com/richardhopton/smartbed-mqtt"
+
+remaining_unknowns:
+  - "Notification status-frame decoding and units."
+  - "Per-model key-code layouts beyond the representative set."
+
+helpful_urls:
+  - title: "smartbed-mqtt (Richmat profile)"
+    url: "https://github.com/richardhopton/smartbed-mqtt"
+    kind: "implementation"
+  - title: "ha-adjustable-bed (Richmat BLE)"
+    url: "https://github.com/kristofferR/ha-adjustable-bed"
+    kind: "implementation"

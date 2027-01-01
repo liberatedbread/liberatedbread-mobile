@@ -1,0 +1,702 @@
+# Sub-Zero, Wolf and Cove connected appliances — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: esphome-subzero-ble (README and source). Nothing here was run by
+# this project.
+
+device:
+  name: "Sub-Zero, Wolf and Cove connected appliances"
+  manufacturer: "Sub-Zero Group"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: >-
+      One open client (esphome-subzero-ble) that runs on several owners' appliances. Its
+      author lists the tested models.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "appliance"
+  notes: >-
+    Built-in fridges, freezers, wine coolers, ovens and dishwashers with the maker's connection
+    module. The module speaks JSON over Bluetooth after the appliance has shown a six-digit
+    PIN. Which fields exist depends on the appliance.
+  safety_advisory:
+    severity: "warning"
+    summary: "The same channel can change the temperature of a running oven. Do not set oven fields from a distance."
+  identification:
+    service_uuids: ["e20a39f4-73f5-4bc4-a12f-17d1ad07a961"]
+    mac_prefixes:
+      - {prefix: "00:06:80", confidence: "medium", notes: "The client's guide says that addresses typically begin with this."}
+    notes: >-
+      The client connects by address. Names such as SubZeroCAT appear inside the data;
+      whether they are advertised is not recorded. Whether the service is advertised is
+      not recorded either, so check it after connecting.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["e20a39f4-73f5-4bc4-a12f-17d1ad07a961"]
+        verification: "hypothesis"
+        notes: "Probably advertised. The client connects by address and does not say."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "The appliance shows a PIN. It is used twice: for Bluetooth pairing and to\
+      \ open the channel."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Pair with the PIN on the appliance, then open the channel."
+        ble:
+          pairing_required: true
+          pin_source: "Shown on the appliance display."
+        steps:
+          - action: "Start pairing on the appliance, so that it shows a six-digit PIN."
+            actor: "user"
+          - action: "Connect and pair with that PIN."
+            actor: "client"
+            notes: >-
+              Legacy pairing with a passkey and bonding. The client found that LE Secure
+              Connections does not work.
+          - action: "Discover the services again."
+            actor: "client"
+            expect: "The characteristics ending d5 and d6, which are hidden before bonding."
+          - action: "Subscribe to d6, then write unlock_channel with the PIN to d5 and\
+              \ to d6."
+            actor: "client"
+          - action: "Write get_async to d6."
+            actor: "client"
+            expect: "A JSON object with the whole state, in many small pieces."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not established."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect with the stored bond and send unlock_channel again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Bluetooth bond"]
+      issued_to_client: ["PIN from the display"]
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "passkey_entry"
+    bonding: "required"
+    enter_pairing_mode:
+      required: true
+      notes: >-
+        Start pairing on the appliance so that it shows the PIN. Where that is in the
+        menu depends on the model and is not recorded.
+    notes: >-
+      The appliance displays the PIN. Status 302 in an answer means that the pairing window
+      has closed.
+
+services:
+  - uuid: "e20a39f4-73f5-4bc4-a12f-17d1ad07a961"
+    name: "Appliance channel"
+    verification: "reported"
+    characteristics:
+      - uuid: "08590f7e-db05-467e-8757-72f6faeb13d4"
+        name: "Unused 1"
+        properties: ["indicate"]
+        verification: "reported"
+        notes: "The vendor app subscribes to it. Some firmware sends about 35 bytes here now and then that are not JSON. The client ignores it."
+      - uuid: "08590f7e-db05-467e-8757-72f6faeb13d5"
+        name: "Control"
+        properties: ["read", "write", "indicate"]
+        verification: "reported"
+        notes: >-
+          Ask for indications (write 02 00 to the descriptor). Firmware 8.5 has no notifications. Firmware
+          2.27 has both.
+          Only there after bonding. Commands are JSON text ending in a line feed. Leave
+          about 750 ms between writes.
+        commands:
+          unlock:
+            description: "Open the channel with the PIN. Send it to this characteristic\
+              \ and to the one ending d6."
+            template:
+              - 0x7B
+              - 0x22
+              - 0x63
+              - 0x6D
+              - 0x64
+              - 0x22
+              - 0x3A
+              - 0x22
+              - 0x75
+              - 0x6E
+              - 0x6C
+              - 0x6F
+              - 0x63
+              - 0x6B
+              - 0x5F
+              - 0x63
+              - 0x68
+              - 0x61
+              - 0x6E
+              - 0x6E
+              - 0x65
+              - 0x6C
+              - 0x22
+              - 0x2C
+              - 0x22
+              - 0x70
+              - 0x61
+              - 0x72
+              - 0x61
+              - 0x6D
+              - 0x73
+              - 0x22
+              - 0x3A
+              - 0x7B
+              - 0x22
+              - 0x70
+              - 0x69
+              - 0x6E
+              - 0x22
+              - 0x3A
+              - 0x22
+              - "{pin}"
+              - 0x22
+              - 0x7D
+              - 0x7D
+              - 0x0A
+            parameters:
+              pin:
+                type: "string"
+                min_length: 6
+                max_length: 6
+                description: "The six digits shown on the appliance."
+            verification: "reported"
+          show_pin:
+            description: "Show the PIN on the display for 30 seconds."
+            value:
+              - 0x7B
+              - 0x22
+              - 0x63
+              - 0x6D
+              - 0x64
+              - 0x22
+              - 0x3A
+              - 0x22
+              - 0x64
+              - 0x69
+              - 0x73
+              - 0x70
+              - 0x6C
+              - 0x61
+              - 0x79
+              - 0x5F
+              - 0x70
+              - 0x69
+              - 0x6E
+              - 0x22
+              - 0x2C
+              - 0x22
+              - 0x70
+              - 0x61
+              - 0x72
+              - 0x61
+              - 0x6D
+              - 0x73
+              - 0x22
+              - 0x3A
+              - 0x7B
+              - 0x22
+              - 0x64
+              - 0x75
+              - 0x72
+              - 0x61
+              - 0x74
+              - 0x69
+              - 0x6F
+              - 0x6E
+              - 0x22
+              - 0x3A
+              - 0x33
+              - 0x30
+              - 0x7D
+              - 0x7D
+              - 0x0A
+            verification: "reported"
+          set_fridge_temperature:
+            description: "Set the fridge temperature."
+            template:
+              - 0x7B
+              - 0x22
+              - 0x63
+              - 0x6D
+              - 0x64
+              - 0x22
+              - 0x3A
+              - 0x22
+              - 0x73
+              - 0x65
+              - 0x74
+              - 0x22
+              - 0x2C
+              - 0x22
+              - 0x70
+              - 0x61
+              - 0x72
+              - 0x61
+              - 0x6D
+              - 0x73
+              - 0x22
+              - 0x3A
+              - 0x7B
+              - 0x22
+              - 0x72
+              - 0x65
+              - 0x66
+              - 0x5F
+              - 0x73
+              - 0x65
+              - 0x74
+              - 0x5F
+              - 0x74
+              - 0x65
+              - 0x6D
+              - 0x70
+              - 0x22
+              - 0x3A
+              - "{temp}"
+              - 0x7D
+              - 0x7D
+              - 0x0A
+            advanced: true
+            advanced_reason: "A wrong temperature spoils food."
+            parameters:
+              temp:
+                type: "string"
+                min_length: 1
+                max_length: 3
+                description: "Degrees Fahrenheit as digits, for example 38."
+            verification: "reported"
+          set_freezer_temperature:
+            description: "Set the freezer temperature."
+            template:
+              - 0x7B
+              - 0x22
+              - 0x63
+              - 0x6D
+              - 0x64
+              - 0x22
+              - 0x3A
+              - 0x22
+              - 0x73
+              - 0x65
+              - 0x74
+              - 0x22
+              - 0x2C
+              - 0x22
+              - 0x70
+              - 0x61
+              - 0x72
+              - 0x61
+              - 0x6D
+              - 0x73
+              - 0x22
+              - 0x3A
+              - 0x7B
+              - 0x22
+              - 0x66
+              - 0x72
+              - 0x7A
+              - 0x5F
+              - 0x73
+              - 0x65
+              - 0x74
+              - 0x5F
+              - 0x74
+              - 0x65
+              - 0x6D
+              - 0x70
+              - 0x22
+              - 0x3A
+              - "{temp}"
+              - 0x7D
+              - 0x7D
+              - 0x0A
+            advanced: true
+            advanced_reason: "A wrong temperature spoils food."
+            parameters:
+              temp:
+                type: "string"
+                min_length: 1
+                max_length: 3
+                description: "Degrees Fahrenheit as digits. Below zero with a minus sign."
+            verification: "reported"
+          ice_maker_on:
+            description: "Switch the ice maker on."
+            value:
+              - 0x7B
+              - 0x22
+              - 0x63
+              - 0x6D
+              - 0x64
+              - 0x22
+              - 0x3A
+              - 0x22
+              - 0x73
+              - 0x65
+              - 0x74
+              - 0x22
+              - 0x2C
+              - 0x22
+              - 0x70
+              - 0x61
+              - 0x72
+              - 0x61
+              - 0x6D
+              - 0x73
+              - 0x22
+              - 0x3A
+              - 0x7B
+              - 0x22
+              - 0x69
+              - 0x63
+              - 0x65
+              - 0x5F
+              - 0x6D
+              - 0x61
+              - 0x6B
+              - 0x65
+              - 0x72
+              - 0x5F
+              - 0x6F
+              - 0x6E
+              - 0x22
+              - 0x3A
+              - 0x74
+              - 0x72
+              - 0x75
+              - 0x65
+              - 0x7D
+              - 0x7D
+              - 0x0A
+            verification: "reported"
+          ice_maker_off:
+            description: "Switch the ice maker off."
+            value:
+              - 0x7B
+              - 0x22
+              - 0x63
+              - 0x6D
+              - 0x64
+              - 0x22
+              - 0x3A
+              - 0x22
+              - 0x73
+              - 0x65
+              - 0x74
+              - 0x22
+              - 0x2C
+              - 0x22
+              - 0x70
+              - 0x61
+              - 0x72
+              - 0x61
+              - 0x6D
+              - 0x73
+              - 0x22
+              - 0x3A
+              - 0x7B
+              - 0x22
+              - 0x69
+              - 0x63
+              - 0x65
+              - 0x5F
+              - 0x6D
+              - 0x61
+              - 0x6B
+              - 0x65
+              - 0x72
+              - 0x5F
+              - 0x6F
+              - 0x6E
+              - 0x22
+              - 0x3A
+              - 0x66
+              - 0x61
+              - 0x6C
+              - 0x73
+              - 0x65
+              - 0x7D
+              - 0x7D
+              - 0x0A
+            verification: "reported"
+          reset_air_filter:
+            description: "Probably resets the air filter counter. The client's author\
+              \ has not tried it."
+            value:
+              - 0x7B
+              - 0x22
+              - 0x63
+              - 0x6D
+              - 0x64
+              - 0x22
+              - 0x3A
+              - 0x22
+              - 0x72
+              - 0x65
+              - 0x73
+              - 0x65
+              - 0x74
+              - 0x5F
+              - 0x61
+              - 0x69
+              - 0x72
+              - 0x5F
+              - 0x66
+              - 0x69
+              - 0x6C
+              - 0x74
+              - 0x65
+              - 0x72
+              - 0x22
+              - 0x7D
+              - 0x0A
+            advanced: true
+            advanced_reason: "It clears a maintenance counter and is untested."
+            verification: "hypothesis"
+      - uuid: "08590f7e-db05-467e-8757-72f6faeb13d6"
+        name: "Data"
+        properties: ["read", "write", "indicate"]
+        verification: "reported"
+        notes: >-
+          Ask for indications, as on the control characteristic.
+          Only there after bonding. Answers and pushes are JSON in pieces of about 40
+          or 244 bytes. Join them until the braces balance. MTU 517.
+        commands:
+          unlock:
+            description: "Open this characteristic with the PIN."
+            template:
+              - 0x7B
+              - 0x22
+              - 0x63
+              - 0x6D
+              - 0x64
+              - 0x22
+              - 0x3A
+              - 0x22
+              - 0x75
+              - 0x6E
+              - 0x6C
+              - 0x6F
+              - 0x63
+              - 0x6B
+              - 0x5F
+              - 0x63
+              - 0x68
+              - 0x61
+              - 0x6E
+              - 0x6E
+              - 0x65
+              - 0x6C
+              - 0x22
+              - 0x2C
+              - 0x22
+              - 0x70
+              - 0x61
+              - 0x72
+              - 0x61
+              - 0x6D
+              - 0x73
+              - 0x22
+              - 0x3A
+              - 0x7B
+              - 0x22
+              - 0x70
+              - 0x69
+              - 0x6E
+              - 0x22
+              - 0x3A
+              - 0x22
+              - "{pin}"
+              - 0x22
+              - 0x7D
+              - 0x7D
+              - 0x0A
+            parameters:
+              pin:
+                type: "string"
+                min_length: 6
+                max_length: 6
+                description: "The six digits shown on the appliance."
+            verification: "reported"
+          read_state:
+            description: "Read the whole state and start the pushes."
+            value:
+              - 0x7B
+              - 0x22
+              - 0x63
+              - 0x6D
+              - 0x64
+              - 0x22
+              - 0x3A
+              - 0x22
+              - 0x67
+              - 0x65
+              - 0x74
+              - 0x5F
+              - 0x61
+              - 0x73
+              - 0x79
+              - 0x6E
+              - 0x63
+              - 0x22
+              - 0x7D
+              - 0x0A
+            verification: "reported"
+          read_state_old:
+            description: "Read the whole state on old firmware that does not know get_async.\
+              \ Seen on firmware 2.27."
+            value:
+              - 0x7B
+              - 0x22
+              - 0x63
+              - 0x6D
+              - 0x64
+              - 0x22
+              - 0x3A
+              - 0x22
+              - 0x67
+              - 0x65
+              - 0x74
+              - 0x22
+              - 0x7D
+              - 0x0A
+            verification: "reported"
+      - uuid: "08590f7e-db05-467e-8757-72f6faeb13d7"
+        name: "Open data"
+        properties: ["read", "write", "indicate"]
+        verification: "reported"
+        notes: "Answers get_async without a PIN, with a small part of the state."
+      - uuid: "08590f7e-db05-467e-8757-72f6faeb13d8"
+        name: "Unused 2"
+        properties: ["indicate"]
+        verification: "reported"
+        notes: "The vendor app subscribes to it, but nothing useful was seen here. The client ignores it."
+
+entities:
+  - platform: "button"
+    name: "Show PIN"
+    command_characteristic: "08590f7e-db05-467e-8757-72f6faeb13d5"
+    commands:
+      press: "show_pin"
+  - platform: "button"
+    name: "Ice Maker On"
+    command_characteristic: "08590f7e-db05-467e-8757-72f6faeb13d5"
+    commands:
+      press: "ice_maker_on"
+  - platform: "button"
+    name: "Ice Maker Off"
+    command_characteristic: "08590f7e-db05-467e-8757-72f6faeb13d5"
+    commands:
+      press: "ice_maker_off"
+  - platform: "button"
+    name: "Read State"
+    command_characteristic: "08590f7e-db05-467e-8757-72f6faeb13d6"
+    commands:
+      press: "read_state"
+
+local_access:
+  status: "native"
+  summary: "Bluetooth control needs no account."
+
+protocol_details:
+  set_command: >-
+    Any field that can be written is sent to the characteristic ending d5 as {"cmd":"set","params":{"<field>":<value>}}
+    and a line feed.
+  fields:
+    fridge_and_freezer:
+      - "ref_set_temp (F)"
+      - "frz_set_temp (F)"
+      - "ref_door_ajar"
+      - "frz_door_ajar"
+      - "ice_maker_on"
+      - "max_ice_on"
+      - "night_ice_on"
+      - "sabbath_on"
+      - "service_required"
+      - "water_filter_pct_remaining (%)"
+      - "water_filter_gal_remaining (gallons)"
+      - "air_filter_on"
+      - "air_filter_pct_remaining (%)"
+      - "crisp_set_temp (F)"
+      - "humidity_control (1 normal, 2 enhanced)"
+      - "night_mode"
+      - "high_use_on"
+      - "short_vacation_on"
+      - "long_vacation_on"
+      - "unit_on"
+      - "smart_grid_on (read only)"
+    dishwasher:
+      - "door_ajar"
+      - "wash_cycle_on"
+      - "wash_status"
+      - "wash_cycle"
+      - "heated_dry_on"
+      - "extended_dry_on"
+      - "high_temp_wash_on"
+      - "sani_rinse_on"
+      - "rinse_aid_low"
+      - "light_on (writes are ignored)"
+      - "remote_ready"
+      - "delay_start_timer_active"
+    oven:
+      - "cav_temp (F)"
+      - "cav_set_temp (F, 200 to 550, only while running)"
+      - "cav_probe_temp (F)"
+      - "cav_probe_set_temp (F, 100 to 200)"
+      - "cav_door_ajar"
+      - "cav_unit_on (read only, as far as is known)"
+      - "cav_cook_mode"
+      - "cav_light_on"
+      - "kitchen_timer_*"
+      - "cav2_* for a second oven"
+  oven_heat:
+    verification: "reported"
+    advanced: true
+    advanced_reason: >-
+      Changes the heat of an oven. Never do it from far away: a cloth, a pan or food left inside can
+      scorch or catch. Look at the oven first. Stop the oven at its own panel.
+    entity_bound: false
+    description: >-
+      cav_set_temp (cav2_set_temp for a second oven) changes the target of an oven that is already running.
+      The appliance ignores it while the oven is off, so start a cook mode at the front panel first.
+      cav_probe_set_temp works the same way, with the probe plugged in. No client turns an oven on over
+      Bluetooth. The client only reads cav_unit_on and cav2_unit_on.
+  pushes:
+    msg_types_2: "changed fields"
+    msg_types_1: "diagnostic status"
+    none: "some firmware sends the fields without a wrapper"
+  session: "On firmware 8.5 a session goes quiet after 60 to 80 seconds. Connect again."
+
+remaining_unknowns:
+  - "What the appliance advertises."
+  - "Which models have which fields."
+  - "What the characteristics ending d4 and d8 are for."
+  - "Whether any message can start an oven."
+  - "Whether reset_air_filter works."
+
+helpful_urls:
+  - title: "esphome-subzero-ble"
+    url: "https://github.com/JonGilmore/esphome-subzero-ble"
+    kind: "implementation"
+    description: "ESPHome component, with the tested models and field lists."
+  - title: "subzero-ble-homeassistant"
+    url: "https://github.com/eyal0/subzero-ble-homeassistant"
+    kind: "implementation"
+    description: "Home Assistant integration."

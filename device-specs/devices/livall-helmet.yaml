@@ -1,0 +1,155 @@
+# LIVALL smart helmets and handlebar remote — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The maker's Android apps LIVALL Riding, LIVALL Skiing and SmartForU (static analysis).
+#   - LIVALL manuals and FCC filings.
+# Nothing here was run on a device by this project.
+
+device:
+  name: "LIVALL Smart Helmet"
+  aliases: ["BH51M", "BH51M Neo", "BH51T Neo", "BH60", "BH60 Neo", "MC1", "MC1 Pro", "EVO21", "L23", "MH15L", "SH50L", "SH50SE", "S1H", "RS1", "BR80", "LTS21"]
+  manufacturer: "LIVALL"
+  manufacturer_status: "active"
+  openness: {status: "undocumented", reverse_engineered: true}
+  testing: {status: untested, notes: "Read from the vendor apps. No helmet was used."}
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "wearable"
+  type: "smart-helmet"
+  companion_apps:
+    - {name: "LIVALL Riding", package: "com.livallsportsinternational", role: "primary", platform: "android"}
+    - {name: "LIVALL Skiing", package: "com.livallskiing", role: "alternative", platform: "android"}
+    - {name: "SmartForU", package: "com.smartforu", role: "alternative", platform: "android"}
+  notes: "Helmets with lights, turn signals, a fall sensor and, on some models, speakers and a microphone. Music and calls use ordinary Bluetooth audio. Older helmets take the same frames over the Classic serial port."
+  safety_advisory: {severity: "warning", summary: "The fall alarm may call for help. Do not turn it off or answer it for someone else, and do not use this for anything that has to be reliable."}
+  identification:
+    local_name_prefixes: ["BH51", "BH60", "MC1", "EVO21", "MH15L", "SH50", "S1H", "L23", "LTS21", "BR80"]
+    service_uuids: ["0000a1a0-0000-1000-8000-00805f9b34fb", "0000a2a0-0000-1000-8000-00805f9b34fb", "0000a3a0-0000-1000-8000-00805f9b34fb", "0000a7a0-0000-1000-8000-00805f9b34fb"]
+    notes: "Names are model names from the app and were not seen on air. The services use unregistered 16-bit numbers, so check the name or the 55 aa answer too."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["0000a1a0-0000-1000-8000-00805f9b34fb"]}
+        verification: "reported"
+        notes: "Bike helmets. a2a0 is the BR80 remote, a3a0 a ski helmet, a7a0 the LTS21 earphones, a5a0 a cadence sensor, a9a0 another product."
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Taken from the sources named below. We have not done it."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "The vendor apps and manuals."
+        description: "Switch the helmet on and connect. Sound needs a normal Bluetooth pairing in the phone as well."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Only the BH60 leaflet has one: hold the button that it shows until the outline light turns white. About 20 seconds later the light goes out and the helmet is reset. Other manuals say that a helmet can be reset while it charges."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Bluetooth only, as far as this spec goes. No network to rejoin."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The manuals pair the sound part in the phone's settings. Nothing in the apps asks for a bond before the 55 aa commands, but this was not tried."
+services:
+  - uuid: "0000a1a0-0000-1000-8000-00805f9b34fb"
+    name: "Helmet"
+    characteristics:
+      - uuid: "0000a1a3-0000-1000-8000-00805f9b34fb"
+        name: "Commands"
+        properties: ["write", "notify"]
+        role: "command"
+        framing: {description: "55 aa, command, data length, 01, data, 02. A question has length 00 and no data."}
+        commands:
+          read_auto_light: {description: "Is the light set to switch itself?", value: [0x55, 0xAA, 0x15, 0x00, 0x01, 0x02], verification: "reported"}
+          auto_light_on: {description: "Let the light switch itself. SH50SE, S1H, L23, MH15L and EVO21 V2.", value: [0x55, 0xAA, 0x15, 0x01, 0x01, 0x01, 0x02], verification: "reported"}
+          auto_light_off: {description: "Auto light off. Same models.", value: [0x55, 0xAA, 0x15, 0x01, 0x01, 0x00, 0x02], verification: "reported"}
+          auto_light_on_older: {description: "Auto light on, older models.", value: [0x55, 0xAA, 0x15, 0x04, 0x01, 0x00, 0xFF, 0x01, 0x25, 0x02], verification: "reported"}
+          auto_light_off_older: {description: "Auto light off, older models.", value: [0x55, 0xAA, 0x15, 0x04, 0x01, 0x00, 0x00, 0x00, 0x00, 0x02], verification: "reported"}
+          read_auto_power: {description: "Does the helmet switch itself on?", value: [0x55, 0xAA, 0x35, 0x00, 0x01, 0x02], notes: "S1H uses 32 in place of 35.", verification: "reported"}
+          auto_power_on: {description: "Switch on by itself when worn or moved.", value: [0x55, 0xAA, 0x35, 0x01, 0x01, 0x01, 0x02], verification: "reported"}
+          auto_power_off: {description: "Do not switch on by itself.", value: [0x55, 0xAA, 0x35, 0x01, 0x01, 0x00, 0x02], verification: "reported"}
+          read_sos_light: {description: "Does the light flash SOS after a fall?", value: [0x55, 0xAA, 0x91, 0x00, 0x01, 0x02], verification: "reported"}
+          sos_light_on: {description: "SOS light after a fall on.", value: [0x55, 0xAA, 0x91, 0x01, 0x01, 0x01, 0x02], verification: "reported"}
+          sos_light_off: {description: "SOS light after a fall off.", value: [0x55, 0xAA, 0x91, 0x01, 0x01, 0x00, 0x02], advanced: true, advanced_reason: "Takes away a signal that others could see after a crash.", verification: "reported"}
+          signal_left: {description: "Blink the left turn light.", value: [0x55, 0xAA, 0x13, 0x0B, 0x01, 0x00, 0x03, 0x3F, 0x00, 0xC8, 0x01, 0xF0, 0x05, 0xFF, 0x3F, 0x00, 0x02], notes: "Some models take 55 aa 10 02 01 04 0a 02 in its place.", verification: "reported"}
+          signal_right: {description: "Blink the right turn light.", value: [0x55, 0xAA, 0x13, 0x0B, 0x01, 0x01, 0x03, 0x3F, 0x00, 0xC8, 0x01, 0xF0, 0x05, 0xFF, 0x3F, 0x00, 0x02], notes: "Some models take 55 aa 10 02 01 05 0a 02 in its place.", verification: "reported"}
+          read_serial: {description: "Read the serial number.", value: [0x55, 0xAA, 0xA5, 0x00, 0x01, 0x02], verification: "reported"}
+      - {uuid: "0000a1a4-0000-1000-8000-00805f9b34fb", name: "Answers and events", properties: ["notify"], role: "notify", framing: {description: "55 aa, command, length, data. No 01 and no 02."}}
+  - uuid: "0000a2a0-0000-1000-8000-00805f9b34fb"
+    name: "Handlebar remote BR80"
+    characteristics:
+      - {uuid: "0000a2a3-0000-1000-8000-00805f9b34fb", name: "Commands", properties: ["write"]}
+      - {uuid: "0000a2a4-0000-1000-8000-00805f9b34fb", name: "Keys", properties: ["notify"], role: "notify", framing: {description: "The last byte is the key. See protocol_details.remote_keys."}}
+  - uuid: "0000a3a0-0000-1000-8000-00805f9b34fb"
+    name: "Ski helmet"
+    notes: "The same frames. Some helmets have 0000a1a4 here in place of a3a4."
+    characteristics:
+      - {uuid: "0000a3a3-0000-1000-8000-00805f9b34fb", name: "Commands", properties: ["write"]}
+      - {uuid: "0000a3a4-0000-1000-8000-00805f9b34fb", name: "Answers and events", properties: ["notify"], role: "notify"}
+  - uuid: "0000a7a0-0000-1000-8000-00805f9b34fb"
+    name: "LTS21 earphones"
+    characteristics:
+      - {uuid: "0000a7a3-0000-1000-8000-00805f9b34fb", name: "Commands", properties: ["write"]}
+      - {uuid: "0000a7a4-0000-1000-8000-00805f9b34fb", name: "Answers", properties: ["notify"]}
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery Service"
+    characteristics:
+      - {uuid: "00002a19-0000-1000-8000-00805f9b34fb", name: "Battery Level", properties: ["read", "notify"], format: [{offset: 0, length: 1, name: "battery", type: "uint8", unit: "%"}]}
+entities:
+  - {platform: "sensor", name: "Battery", unit: "%", device_class: "battery", state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb", state_mapping: {value: "battery"}}
+protocol_details:
+  answers:
+    verification: "reported"
+    examples: {"55aa350101": "switches itself on", "55aa350100": "does not", "55aa910101": "SOS light on"}
+  events:
+    verification: "reported"
+    b0_and_b2: "the helmet noticed a fall"
+    b3: "the fall was cancelled"
+    answer: "55 aa 10 02 01 01 ff 02 tells the helmet that the app has seen the fall."
+  other_commands:
+    verification: "hypothesis"
+    notes: "Probably as listed. The app sends these, but what each does was inferred or not found."
+    table:
+      "31": "SH50L: minutes until it switches off, 55 aa 31 01 01 NN 02. Other models: an on or off setting"
+      "04": "a question with a one-byte answer, purpose not found"
+      "0e": "asks for the Bluetooth address of the earphones"
+      "10": "turn signal on some models: 55 aa 10 02 01 04 0a 02 left, 55 aa 10 02 01 05 0a 02 right"
+      "12, 13, 82": "light patterns"
+      "18, 2a, 2b": "on or off settings, purpose not found"
+  earphones:
+    verification: "hypothesis"
+    notes: "Probably: 8e battery left and right, 8a versions, 8d language, 8c sound scene. 95 and 96 were not traced."
+  remote_keys:
+    verification: "hypothesis"
+    notes: "The app knows 02, 05, 06, 07, 08, 09 and 1d. A second remote sends the same numbers plus 20 (hex), except 2d for its 1d key. Which key is which was not traced. A packet that ends in 88 is a sign of life."
+  serial_port: "Older helmets: the same frames over the standard serial port profile, 00001101-0000-1000-8000-00805f9b34fb."
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["nordic_legacy_dfu", "nordic_secure_dfu"]
+      transport: "ble"
+      image: {signing: "unknown", source: "unknown"}
+      enter: {how: "unknown"}
+      recovery: {interrupted: "unknown"}
+      verification: "reported"
+local_access: {status: "native", internet_block_safe: true, summary: "Bluetooth only for lights and settings. The fall alarm's messages to others go through the phone and the maker's service."}
+evidence:
+  app_static_analysis: "Services, frames and commands from the three apps."
+  open_questions: ["Which names do the helmets advertise?"]
+remaining_unknowns: ["The light pattern bytes.", "The ski helmet's own commands."]
+helpful_urls:
+  - {title: "EVO21 manual", url: "https://cdn.shopify.com/s/files/1/0280/7408/2352/files/EVO21.pdf?v=1735551617", kind: "manual", description: "Manual for the EVO21."}
+  - {title: "MC1 and MC1 Pro manual", url: "https://cdn.shopify.com/s/files/1/0280/7408/2352/files/MC1_-345-0MC126-A000-230705.pdf?v=1735551937", kind: "manual", description: "Manual for the MC1 and MC1 Pro."}

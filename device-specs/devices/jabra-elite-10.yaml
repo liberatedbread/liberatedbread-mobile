@@ -1,0 +1,213 @@
+# Jabra Elite 10 earbuds — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - pLum0/JabraLibre, an open-source client worked out from a capture of one pair (firmware 4.6.0).
+#   - mormegil6/jabra-elite10-re, notes on the Gen 2.
+#   - Jabra's Elite 10 manual.
+# Nothing here was run on a device by this project.
+
+device:
+  name: "Jabra Elite 10"
+  aliases: ["OTE180R", "OTE180L", "CPB180"]
+  manufacturer: "Jabra (GN Audio)"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - {url: "https://github.com/pLum0/JabraLibre", title: "pLum0/JabraLibre", covers: "Mode, battery and identity over RFCOMM, as an Android app and notes."}
+  testing:
+    status: untested
+    notes: "From an open-source client tested by its author on one pair with firmware 4.6.0. Not tried by this project."
+  protocol: "bluetooth_classic"
+  category: "earbuds"
+  type: "earbuds"
+  host_compatibility:
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause: {missing_api: "rfcomm"}
+      workaround: "none_known"
+      verification: "hypothesis"
+      basis: "The commands run over a Bluetooth Classic serial channel, which iOS does not offer to apps."
+  companion_apps:
+    - {name: "Jabra Sound+", package: "com.jabra.moments", role: "primary", platform: "android"}
+  notes: >
+    Earbuds with noise cancelling. The Elite 10 Gen 2 is another product. It has BLE services for
+    Google Fast Pair and head tracking; nobody has found a host that gets head tracking data from it.
+  identification:
+    local_name_prefixes: ["Jabra Elite 10"]
+    notes: "The owner can change the name. Gen 2 pairs also start with it: their default name is Jabra Elite 10 Gen 2."
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name: {match: "prefix", value: "Jabra Elite 10"}
+          requires_discoverable_mode: true
+        verification: "reported"
+        notes: "Once connected, read the mode. A frame that starts 09 04 confirms the protocol."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Taken from the sources named below. We have not done it."
+    methods:
+      - type: "bt_classic_pairing"
+        verified: false
+        basis: "JabraLibre and the manual."
+        description: "Pair in the phone or computer settings, then open the serial channel."
+        steps:
+          - action: "Take both buds out and hold both buttons for 3 seconds, until the voice says it is ready."
+            actor: "user"
+          - action: "Pair in the Bluetooth settings of the phone or computer."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "Clears the list of paired devices and all settings. Remove the old pairing on the phone too."
+      procedures:
+        - name: "Hold both buttons"
+          verified: false
+          basis: "Jabra's Elite 10 manual."
+          steps:
+            - action: "Put both buds in the case."
+              actor: "user"
+            - action: "Hold the left and right bud buttons together for 10 seconds, until the LED in the case flashes pink."
+              actor: "user"
+            - action: "Close the lid for 5 seconds."
+              actor: "user"
+    rejoin:
+      requires_factory_reset: false
+      notes: "Bluetooth only, as far as this spec goes. No network to rejoin."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "just_works"
+    bonding: "required"
+    enter_pairing_mode:
+      required: true
+      hold_seconds: 3
+      notes: "Take both buds out and hold both buttons for 3 seconds, until the voice says it is ready."
+    notes: "The app uses the bond the phone already has."
+bluetooth_classic:
+  dual_mode: true
+  profiles:
+    - {profile: "vendor", role: "control", channel: 29, secure: "unknown", verification: "reported", notes: "RFCOMM channel 29. Whether the link must be bonded is not recorded. The client also tries 28 and 30. No UUID is known, so a host that can only open channels by UUID cannot reach it."}
+  serial:
+    profile_channel: 29
+    encoding: "binary"
+    correlation: "prefix"
+    framing:
+      tx_start_bytes: "04 09"
+      rx_start_bytes: ["09 04"]
+      length_prefix: false
+      checksum: "none"
+      notes: "04 09, number, kind, topic (2), data. Answers start 09 04 and repeat the number and the topic. There is no length, so the kind tells how long an answer is. The number runs from 01 to ff."
+    verification: "reported"
+commands:
+  start_session:
+    description: "Ask for pushed changes. Send it first."
+    transport: "rfcomm"
+    value: [0x04, 0x09, 0x01, 0x8A, 0x0D, 0x4C, 0x00, 0x00, 0x02, 0x96]
+    response: {expected: "unknown", notes: "We looked in the sources above. They record no answer."}
+    verification: "reported"
+  get_mode:
+    description: "Read the sound mode."
+    transport: "rfcomm"
+    value: [0x04, 0x09, 0x02, 0x47, 0x13, 0xBE, 0x01]
+    response: &mode
+      prefix: "09 04 ?? c7 13 be"
+      length: 7
+      format:
+        - {offset: 2, length: 1, name: "number", type: "uint8", role: "framing"}
+        - {offset: 3, length: 1, name: "kind", type: "uint8", role: "framing", notes: "c7. cb is an error, with fe fa after the topic."}
+        - {offset: 4, length: 2, name: "topic", type: "bytes", role: "framing", notes: "13 be."}
+        - {offset: 6, length: 1, name: "mode", type: "uint8", values: {1: "off", 2: "hear_through", 4: "noise_cancelling"}}
+    verification: "reported"
+  set_mode:
+    description: "Set the sound mode."
+    transport: "rfcomm"
+    template: [0x04, 0x09, 0x03, 0x88, 0x13, 0xBE, 0x01, "{mode}"]
+    parameters:
+      mode: {type: "uint8", allowed: [1, 2, 4], labels: ["Off", "HearThrough", "Noise cancelling"], description: "Sound mode."}
+    notes: "The first push after it still holds the old mode. Read the mode again after about 600 ms."
+    response: {expected: "unknown", notes: "We looked in the sources above. They record no answer."}
+    verification: "reported"
+  get_battery:
+    description: "Read the charge of both buds and the case."
+    transport: "rfcomm"
+    value: [0x04, 0x09, 0x04, 0x47, 0x12, 0x02, 0x01]
+    response:
+      prefix: "09 04 ?? d1 12 02"
+      length: 17
+      format:
+        - {offset: 3, length: 1, name: "kind", type: "uint8", role: "framing", notes: "d1, or 11 when pushed."}
+        - {offset: 4, length: 2, name: "topic", type: "bytes", role: "framing", notes: "12 02."}
+        - {offset: 6, length: 1, name: "flags", type: "uint8", notes: "80 seen."}
+        - {offset: 7, length: 1, name: "left", type: "uint8", unit: "%", no_reading: {values: {255: "not known"}}, notes: "Values over 100 mean not known."}
+        - {offset: 10, length: 1, name: "entries", type: "uint8", role: "framing", notes: "How many groups of 3 follow: part, flags, percent."}
+        - {offset: 11, length: 1, name: "part_1", type: "uint8", role: "framing", notes: "15 is the case, 05 the right bud. Read the part; do not trust the order."}
+        - {offset: 13, length: 1, name: "case", type: "uint8", unit: "%"}
+        - {offset: 14, length: 1, name: "part_2", type: "uint8", role: "framing"}
+        - {offset: 16, length: 1, name: "right", type: "uint8", unit: "%"}
+      notes: "The offsets for case and right hold for the one answer on record, which had two groups, case first."
+    verification: "reported"
+entities:
+  - platform: "select"
+    name: "Sound mode"
+    state_command: "get_mode"
+    state_mapping: {state: "mode"}
+    commands: {select_option: "set_mode"}
+  - platform: "sensor"
+    name: "Left battery"
+    device_class: "battery"
+    unit: "%"
+    state_command: "get_battery"
+    state_mapping: {state: "left"}
+  - platform: "sensor"
+    name: "Right battery"
+    device_class: "battery"
+    unit: "%"
+    state_command: "get_battery"
+    state_mapping: {state: "right"}
+  - platform: "sensor"
+    name: "Case battery"
+    device_class: "battery"
+    unit: "%"
+    state_command: "get_battery"
+    state_mapping: {state: "case"}
+protocol_details:
+  kinds:
+    verification: "reported"
+    sent: {"47": "read", "88": "write", "8a": "ask for pushes"}
+    received: {"c7": "one byte", "c8": "two bytes", "c9": "list of valid indexes", "d1, d3, d4, d5": "record or text with a length", "cb": "error", "09, 11": "pushed"}
+  topics:
+    verification: "reported"
+    "13be": "sound mode, index 01"
+    "1202": "battery"
+    "0200": "name"
+    "0201": "serial number. Do not publish it"
+    "0203": "firmware version"
+    "0228": "parts: 04 left, 05 right, 15 case. Index ff lists them"
+    "0d4c": "pushes. A mode change comes as 09 04 00 09 0d 4c 09 01 mode"
+  explore: "Reading a topic with index ff returns its valid indexes. Unknown topics answer with an error, so reading around is safe."
+  gen_2:
+    verification: "reported"
+    notes: "Elite 10 Gen 2, firmware 2.6.0: Fast Pair model 35d676, Fast Pair service fe2c, and a head tracking service 20231219-1730-0000-0000-000000000000 that stays locked. Whether the serial channel works there is not known."
+local_access: {status: "native", internet_block_safe: true, summary: "Bluetooth only."}
+evidence:
+  source_code: "JabraLibre's serial and battery code, and its notes."
+  open_questions: ["Does the Gen 2 or any other Jabra use the same topics?"]
+remaining_unknowns: ["Equaliser topic.", "Start-up UUID of the serial channel."]
+helpful_urls:
+  - {title: "pLum0/JabraLibre", url: "https://github.com/pLum0/JabraLibre", kind: "implementation", description: "Android app for the Elite 10."}
+  - {title: "Elite 10 user manual", url: "https://www.jabra.com/_/media/Jabra_VXi_Product-Documentation/Jabra-Elite-10/User-Manuals/RevB/Jabra-Elite10-User-Manual_EN_English_RevB.pdf", kind: "manual", description: "Manual for the Elite 10."}

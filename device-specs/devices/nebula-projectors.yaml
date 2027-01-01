@@ -1,0 +1,89 @@
+# Anker Nebula Projectors — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Nebula Connect Android app (static analysis)
+
+device:
+  name: "Anker Nebula Projectors"
+  manufacturer: "Anker"
+  manufacturer_status: "active"
+  protocol: "ble"
+  type: "projector"
+  category: "tv"
+  integration: "identify_only"
+  notes: >-
+    Small projectors with a phone remote app. The app lists the models and their Bluetooth packet sizes. The messages
+    are hidden by app protection.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on hardware by this project."
+  identification:
+    local_names: ["Nebula D2090", "CapsuleII", "Sirius4k"]
+    notes: "Other listed names, such as Nebula, Solar or M1, are too common to trust."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            values: ["Nebula D2090", "CapsuleII", "Sirius4k"]
+        verification: "hypothesis"
+        notes: "Probably. The app lists these as names, and we did not see an advert."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Nebula Connect Android app (static analysis)"
+        description: "Connect and turn on notifications."
+        ble:
+          pairing_required: false
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No key was found."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing button was found in the sources."
+
+protocol_details:
+  packet_size:
+    "255": ["D2341 Cosmos Laser", "D2350 Cosmos Laser 4K"]
+    "20": ["D2090 SpaceFlow", "D2200 P1i", "D2431 P1", "D2151 X1 Pro", "D2351 X1", "D4112 Capsule Air", "D2342 Cosmos\
+        \ 4K SE", "D2325 Mars 3 Air", "D2425 Capsule 3", "D2333 Mars 3", "D2426 Capsule 3 Laser", "D2160 Nova",
+      "D4111 Capsule", "D2322 Mars II", "D2421 Capsule II", "D2423 Capsule Max", "D2410 Apollo", "D2400 Astro",
+      "D2140 Cosmos", "D2150 Cosmos Max", "D2130 Solar", "D2120 Vega"]
+  different_link: "D2241 Prizm II Pro uses another connection type."
+  volume: "The top volume is 15, 31 or 100, depending on the model."
+
+evidence:
+  documentation_review: "Nebula Connect Android app (static analysis)"
+  open_questions: ["Service UUIDs and messages.", "Whether power-on works from standby."]
+
+remaining_unknowns: ["Service UUIDs and messages.", "Whether power-on works from standby."]

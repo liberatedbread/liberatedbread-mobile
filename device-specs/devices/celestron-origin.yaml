@@ -1,0 +1,209 @@
+# Celestron Origin observatory — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - Celestron Origin Android app (static analysis)
+#   - jrrk2/OriginSimulator
+
+device:
+  name: "Celestron Origin observatory"
+  manufacturer: "Celestron"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: "Not tried by this project. The command names come from the vendor app. The address, port and\
+      \ message shape come from an open simulator that the vendor app can connect to."
+  companion_apps:
+    - name: "Celestron Origin"
+      package: "com.celestron.origin"
+      role: "primary"
+      platform: "android"
+  protocol: "wifi"
+  transport: "websocket"
+  category: "other"
+  type: "telescope"
+  notes: "A telescope with a built-in camera and computer. It makes its own Wi-Fi network or joins yours,\
+    \ and is controlled with JSON messages over a WebSocket."
+  safety_advisory:
+    severity: "caution"
+    summary: "The telescope moves by itself."
+    detail: "Keep hands and cables clear. Never let it point near the Sun without a solar filter."
+    acknowledge_required: true
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No vendor protocol document was found."
+  identification:
+    lan_protocols: ["celestron-origin-udp"]
+    default_port: 80
+    dhcp_hostnames: ["origin"]
+    notes: "The app also looks up origin.local. On the telescope's own network the address is 10.0.0.1."
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 55555
+          passive_ok: true
+          identity_mapping:
+            stable_keys:
+              - source: "payload"
+                key: "identity"
+            display:
+              source: "payload"
+              key: "identity"
+        notes: "The telescope announces itself with text such as \"Identity:Origin-42Z Origin IP Address\
+          \ = 192.0.2.10\". The app accepts any packet that contains Origin and takes the text after the last space as the address."
+        verification: "reported"
+    identity:
+      stable_keys: ["identity"]
+      display: "identity"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Join the telescope's own network, or the one it has joined."
+    methods:
+      - type: "none"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        basis: "Celestron Origin Android app (static analysis)"
+        description: "Turn the telescope on and join its Wi-Fi network."
+        steps:
+          - action: "Turn the telescope on and join its Wi-Fi network."
+            actor: "user"
+          - action: "Open ws://10.0.0.1/SmartScope-1.0/mountControlEndpoint."
+            actor: "client"
+            expect: "Status messages"
+          - action: "Send GetStatus."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably. Nothing in the sources says a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "The simulator asks for no sign-in. Anyone on the network can probably control the telescope."
+
+helpful_urls:
+  - title: "Celestron Origin"
+    url: "https://www.celestron.com/products/celestron-origin-intelligent-home-observatory"
+
+websocket:
+  connect:
+    port: 80
+    scheme: "ws"
+    path: "/SmartScope-1.0/mountControlEndpoint"
+  channels:
+    - name: "command"
+      default: true
+      encoding: "json"
+      frame:
+        Command: "{command}"
+        Destination: "{destination}"
+        SequenceID: "{sequence}"
+        Source: "{client}"
+        Type: "Command"
+      description: "One message for each command."
+
+protocol_details:
+  websocket:
+    url: "ws://{host}/SmartScope-1.0/mountControlEndpoint"
+    port: 80
+    verification: "reported"
+  message:
+    keys:
+      Command: "name"
+      Destination: "the part that should act, such as Mount, TaskController, System, Focuser, Camera,\
+        \ DewHeater, Network, LedRing or All"
+      Source: "the sender"
+      SequenceID: "counts up"
+      Type: "Command, Response or Notification (probably)"
+    reply_keys: ["ErrorCode", "ErrorMessage"]
+    verification: "reported"
+  coordinates: "radians, J2000"
+  example: "{\"Command\":\"GetStatus\",\"Destination\":\"Mount\",\"SequenceID\":1,\"Source\":\"client\"\
+    ,\"Type\":\"Command\"}"
+  destinations:
+    verification: "reported"
+    basis: "The app's own table of commands for each part."
+    Mount: ["GetStatus", "GetMountConfig", "GetPosition", "IsTracking", "IsAligned", "IsGotoOver", "GotoRaDec", "GotoAltAzm", "Slew", "EnableTracking", "TrackMovingTarget"]
+    TaskController: ["GetStatus", "GetObservingListInfo", "RunInitialize", "RunImaging", "CancelImaging", "HaltTasks"]
+    System: ["GetVersion", "GetModel", "HasUpdateAvailable", "PowerDownOrigin", "Reboot"]
+    Camera: ["GetCameraInfo", "GetCaptureParameters", "SetCaptureParameters", "GetFilter"]
+    Focuser: ["GetStatus", "GetPosition", "GetPositionLimits", "Move", "MoveTo", "RunCalibration"]
+    LedRing: ["GetBrightnessLevel", "SetBrightnessLevel"]
+    LampController: ["GetBrightnessLevel", "SetBrightnessLevel"]
+    DewHeater: ["GetStatus", "EnableAuto", "EnableManual"]
+    Environment: ["GetStatus", "GetSensors", "GetFans"]
+    Disk: ["GetStatus"]
+    Network: ["GetWiFiNetworks", "GetVisibleWiFi"]
+    FactoryCalibrationController: ["GetSerialNumber"]
+  parameters:
+    verification: "reported"
+    GotoRaDec: {Ra: "radians, J2000", Dec: "radians, J2000"}
+    GotoAltAzm: {Alt: "probably radians", Azm: "probably radians"}
+    Slew: {AltRate: "unit not known", AzmRate: "unit not known"}
+    EnableTracking: {Value: "true or false", RateAlt: "optional", RateAzm: "optional"}
+    SetBrightnessLevel: {BrightnessLevel: "range not known"}
+    note: "These keys go in the same object as Command. The telescope refuses to move before it has been initialised, with error -5."
+  errors: {0: "ok", -1: "unknown destination", -2: "unknown command", -3: "invalid data", -4: "missing data", -5: "not ready (from the simulator)"}
+  read_commands:
+    - "GetStatus"
+    - "GetVersion"
+    - "GetModel"
+    - "GetSerialNumber"
+    - "GetBrightnessLevel"
+    - "GetWiFiNetworks"
+    - "GetVisibleWiFi"
+    - "GetMountConfig"
+    - "GetObservingListInfo"
+    - "HasUpdateAvailable"
+    - "IsTracking"
+    - "IsAligned"
+  action_commands:
+    - "GotoRaDec"
+    - "GotoAltAzm"
+    - "Slew"
+    - "EnableTracking"
+    - "HaltTasks"
+    - "CancelImaging"
+    - "SetBrightnessLevel"
+    - "PowerDownOrigin"
+    - "Reboot"
+  never_send:
+    - "RunFactoryReset"
+    - "DeleteAllAlignRefs"
+    - "RemoveAllKnownNetworks"
+    - "SwapBootPartition"
+    - "Update"
+    - "BeginFactoryCalibration"
+  fixed_addresses:
+    - ap_ip: "10.0.0.1"
+      note: "Fixed by the product."
+
+remaining_unknowns: ["The units of the slew rates.", "Whether two clients can connect."]
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "com.celestron.origin"
+      description: "Read from the Android app. No device was contacted."
+    - type: "public_implementation"
+      artifact: "jrrk2/OriginSimulator"
+      url: "https://github.com/jrrk2/OriginSimulator"
+      description: "Simulator of the WebSocket, pictures and announcement."

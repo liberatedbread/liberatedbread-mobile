@@ -1,0 +1,118 @@
+# Abode Cam 3 — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Abode app for Android, static analysis: Bluetooth Wi-Fi setup.
+
+device:
+  name: "Abode Cam 3"
+  manufacturer: "Abode Systems"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: "Written from the vendor's app. Not tried on a camera by this project."
+  protocol: "ble"
+  type: "security-camera"
+  category: "camera"
+  notes: "A Wi-Fi camera for the Abode alarm system. Bluetooth is only used to put it on Wi-Fi. Video goes through\
+    \ the Abode cloud and no local stream is known."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The maker publishes no protocol."
+  identification:
+    local_names: ["AbodeCam3"]
+    notes: "The camera only advertises while it waits for setup."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {"match": "exact", "value": "AbodeCam3"}
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Needs a key from an Abode account, so the camera cannot be set up without the cloud."
+    methods:
+      - type: "ble_provisioning"
+        name: "Send Wi-Fi details over Bluetooth"
+        verified: false
+        basis: "Static analysis of the vendor's app."
+        description: "Needs a key from an Abode account, so the camera cannot be set up without the cloud."
+        steps:
+          - action: "Connect and ask for an MTU of 517."
+            actor: "client"
+          - action: "Write WifiSetup to the setup characteristic, without waiting for an answer."
+            actor: "client"
+          - action: "Join the network and report to the cloud with the key."
+            actor: "device"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Send the details again."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Wi-Fi name and password", "Account key"]
+      issued_to_client: []
+      notes: "The Wi-Fi password goes over Bluetooth as plain text."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "None was found in the app."
+
+services:
+  - uuid: "0000ab00-0000-1000-8000-00805f9b34fb"
+    name: "Setup"
+    notes: "Probably the service. The app has this number but does not clearly use it as one."
+    characteristics:
+      - uuid: "0000ab01-0000-1000-8000-00805f9b34fb"
+        name: "Wi-Fi setup"
+        properties: ["write_without_response"]
+        notes: "Takes one WifiSetup message. Writing it replaces the saved Wi-Fi network."
+
+payload_formats:
+  WifiSetup:
+    description: "The setup message. The example uses made-up values."
+    fields:
+      - {"index": 0, "length": 2, "name": "start", "type": "string", "role": "framing", "description": "The letters\
+          \ HL."}
+      - {"index": 2, "length": 4, "name": "header", "type": "bytes", "role": "framing", "description": "01 00 00\
+          \ 10."}
+      - {"index": 6, "length": 2, "name": "body_length", "type": "uint16", "endianness": "little", "role": "framing",
+        description: "Everything after this field."}
+    parse_rules:
+      - "The body is three texts in a row: network name, password, account key. Each has one length byte in front."
+    example: "48 4c 01 00 00 10 1d 00 0b 65 78 61 6d 70 6c 65 2d 6e 65 74 0c 65 78 61 6d 70 6c 65 2d 70 61 73\
+      \ 73 03 4b 45 59"
+
+protocol_details:
+  verification: "reported"
+  local_video: "None known. Open clients use the Abode cloud."
+
+remaining_unknowns: ["Whether the camera answers over Bluetooth.", "Which service holds the setup characteristic."]
+
+helpful_urls:
+  - title: "Home Assistant Abode integration"
+    url: "https://www.home-assistant.io/integrations/abode/"
+    kind: "implementation"
+    description: "Uses the cloud."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Abode for Android, com.abode.abode 7.1.5"
+      sha256: "1d99b9c0f90ce3d5158dfa1dc8a6f1c60f377deaa6f32756e64d77379de873ec"
+      description: "Name, characteristic and setup message."

@@ -1,0 +1,173 @@
+# Vaultek Bluetooth safes — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Vaultek Bluetooth 2.0 and the older Vaultek app for Android, static analysis.
+#   - DS5i quick setup guide.
+
+device:
+  name: "Vaultek Bluetooth safes"
+  manufacturer: "Vaultek Safe"
+  manufacturer_status: "active"
+  aliases:
+    - "Vaultek VT20i"
+    - "Vaultek VT10i"
+    - "Vaultek Slider SR20i"
+    - "Vaultek DS5i Smart Station"
+    - "Vaultek MXi"
+    - "Vaultek RS200i"
+    - "Vaultek RS500i"
+    - "Vaultek RS800i"
+    - "Vaultek LifePod"
+  integration: "identify_only"
+  testing: {status: "untested", notes: "Services and names were read from two vendor apps. The messages\
+      \ are encrypted. No safe was used."}
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "lock"
+  type: "smart-safe"
+  companion_apps:
+    - {name: "Vaultek Bluetooth 2.0", package: "com.vaultek.vaultekbt", role: "primary", platform: "android"}
+    - {name: "Vaultek", package: "com.youhone.vaultek", role: "historical", platform: "android", notes: "For\
+        \ older safes."}
+    - name: "Vaultek Wi-Fi"
+      package: "com.vaultek.vaultek_wifi"
+      role: "alternative"
+      platform: "android"
+      notes: "For the Wi-Fi models. Not read."
+  notes: >-
+    Small safes with a keypad and often a fingerprint reader. Models whose name ends in i also have
+    Bluetooth LE. There are two generations with different services. Both encrypt
+    their messages. The newer app shows what its commands are, but this spec leaves them out on purpose,
+    see protocol_details.newer. It only helps to recognise a safe.
+  openness: {status: "hostile", reverse_engineered: true, notes: "Both generations encrypt their messages.\
+      \ No open client was found."}
+  safety_advisory:
+    severity: "warning"
+    summary: "This is a safe, and people keep guns and valuables in it."
+    detail: "Only test a safe you own, emptied first. Keep the key. Never leave it open where a child can reach it."
+  identification:
+    local_name_prefixes: ["VS_", "VT_", "VAULTEK"]
+    service_uuids: ["00000000-f08f-5765-9ebc-c429ce264e7b", "0e2d8b6d-8b5e-91d5-b370-6f0a1bc57ab3"]
+    notes: >-
+      The newer app lists only names that start with VS_, such as VS_210, VS_SLR and VS_DS5i. The older
+      app lists names that start with VT_ or VAULTEK, but not VT_VLH. Either service is a strong sign.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["00000000-f08f-5765-9ebc-c429ce264e7b", "0e2d8b6d-8b5e-91d5-b370-6f0a1bc57ab3"]}
+        verification: "hypothesis"
+        notes: "Probably advertised. The app goes by name and finds the service after connecting."
+      - type: "ble_scan"
+        ble: {local_name: {match: "prefix", value: "VS_"}}
+        verification: "reported"
+        notes: "Newer generation."
+      - type: "ble_scan"
+        ble: {local_name: {match: "prefix", value: "VT_"}}
+        verification: "reported"
+        notes: "Older generation. Some of these are called VAULTEK instead."
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Done in the vendor's app, close to the safe."
+    methods:
+      - type: "ble_direct"
+        description: "Set up in the vendor's app, next to the open safe."
+        verified: false
+        basis: "DS5i quick setup guide."
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Open the safe with the key or the keypad.", actor: "user"}
+          - {action: "Stay within 25 feet, open the vendor's app and follow it.", actor: "user"}
+    credentials:
+      stored_on_device: ["Code, fingerprints, access log"]
+      issued_to_client: ["Session secret kept by the app"]
+      wifi_passphrase_protection: "not_applicable"
+    factory_reset: {applicable: "unknown", confidence: "low", effect: "Not recorded."}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Nothing to rejoin: there\
+        \ is no network setup."}
+  pairing:
+    enter_pairing_mode:
+      required: true
+      button: "PROGRAM button inside the safe, with a key on the keypad"
+      indicator: "The keypad flashes green when the phone is paired."
+      notes: "Newer generation, from the app's own text. Hold 3 and PROGRAM together. On a DS model hold 1 and the left PROGRAM button."
+    required: true
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    notes: "Newer generation: the app makes up a 32-byte secret for its own signing key at the first\
+      \ meeting and keeps it. The safe then says whether that key still has to be paired. The owner\
+      \ confirms it with a button inside the safe, so the safe has to be open. Older generation: the\
+      \ user's password is used instead, see protocol_details.older."
+
+services:
+  - uuid: "00000000-f08f-5765-9ebc-c429ce264e7b"
+    name: "Safe, newer generation"
+    notes: "Ask for an MTU of 247 first."
+    characteristics:
+      - uuid: "00000001-f08f-5765-9ebc-c429ce264e7b"
+        name: "Encrypted messages"
+        properties: ["write_without_response", "notify"]
+        role: "stream"
+        notes: >-
+          See protocol_details.newer.
+  - uuid: "0e2d8b6d-8b5e-91d5-b370-6f0a1bc57ab3"
+    name: "Safe, older generation"
+    characteristics:
+      - uuid: "0000ffe1-0000-1000-8000-00805f9b34fb"
+        name: "Messages"
+        properties: ["read", "write", "notify"]
+        role: "stream"
+        notes: "See protocol_details.older."
+
+local_access: {status: "none_known", summary: "The safe talks to the phone directly, but this\
+    \ spec does not list the commands."}
+
+protocol_details:
+  newer:
+    verification: "reported"
+    notes: >-
+      How a message is wrapped. The commands can be read in the app: open the safe, ask for the status,
+      change settings, read and clear the log, list, manage and remove fingerprints, and keep the link
+      alive. They are left out on purpose. It is not known whether the safe itself refuses a phone that
+      was never paired. The project's maintainer will decide whether to list them.
+    start: >-
+      The app sends a fresh 32-byte key-exchange key and its 32-byte signing key. The safe does the same.
+      Then each side sends a 24-byte stream header and a 64-byte signature. This is libsodium's key
+      exchange (X25519) with Ed25519 signatures.
+    frame: "56 54, one length byte, then a libsodium secret stream message, which is 17 bytes longer than its text"
+  older:
+    verification: "reported"
+    notes: "How a message is wrapped, not what it says."
+    packing: >-
+      Each byte is sent as two letters: a plus the high half, then a plus the low half. Messages are
+      cut into pieces of 20 bytes.
+    order: >-
+      The client logs in first, the safe answers with a token, and the client puts that token in each
+      command. A CRC follows. Then the whole is encrypted by a native library, which gets the user's password for it. The password
+      is also part of registering and pairing. The cipher was not read, and neither was what the safe
+      does with a wrong password.
+
+evidence:
+  artifacts:
+    - {type: "android_app", artifact: "com.vaultek.vaultekbt", description: "Newer service, names,\
+        \ encrypted stream."}
+    - {type: "android_app", artifact: "com.youhone.vaultek", description: "Older service and packing."}
+  open_questions: ["Whether the safe itself refuses a phone that was never paired.", "What the Wi-Fi models offer\
+      \ on the local network."]
+
+helpful_urls:
+  - title: "Vaultek manuals"
+    url: "https://vaulteksafe.com/pages/support-vaultek-manuals"
+    kind: "vendor_support"
+    description: "List of manuals for all models."
+  - title: "Slider SR20i manual"
+    url: >-
+      https://cdn.shopify.com/s/files/1/0759/1903/2377/files/Vaultek_Manual_Slider_Series_Bluetooth_2.0_SR20i_SR20_REV_122923_OPT.pdf
+    kind: "manual"
+    description: "User manual of the Slider SR20i and SR20."
+
+remaining_unknowns: ["Whether the safe itself refuses a phone that was never paired.", "The cipher and commands of the older generation.", "The Wi-Fi models."]

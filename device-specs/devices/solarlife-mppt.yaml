@@ -1,0 +1,356 @@
+# SolarLife Bluetooth solar chargers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - mavenius/litime_mppt_esphome
+
+device:
+  name: SolarLife Bluetooth solar chargers
+  manufacturer: SolarLife
+  manufacturer_status: active
+  aliases:
+  - SolarLife X45 10A
+  testing:
+    status: untested
+    notes: Taken from an ESPHome project whose author runs it on a controller. Not tried by this project.
+  protocol: ble
+  transport: ble-gatt
+  type: solar-charge-controller
+  category: energy
+  notes: Small solar charge controllers with Bluetooth from SolarLife, such as the X45 10A. Readings and the load
+    switch use Modbus RTU carried over Bluetooth.
+  safety_advisory:
+    severity: caution
+    acknowledge_required: false
+    summary: This can switch the load output of a battery system.
+    detail: Know what hangs on the output before you turn it on or off.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+    notes: No vendor protocol document was found. The requests are ordinary Modbus RTU.
+  identification:
+    notes: Service ff00 is generic. No advertised name is known. Connect to what the owner picks and check that
+      the first poll gets a valid answer.
+  discovery:
+    none: What the controller advertises was never recorded, and its service number is generic. Let the owner pick
+      it from a list.
+    identity:
+      stable_keys:
+      - address
+      display: local_name
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: medium
+    notes: Nothing to set up. Connect and poll.
+    methods:
+    - type: ble_direct
+      name: Connect and poll
+      verified: false
+      basis: An open ESPHome project.
+      description: No account and no network.
+      steps:
+      - action: Choose the controller from a list.
+        actor: user
+      - action: Connect and turn on notifications.
+        actor: client
+      - action: Write the poll request every 10 seconds.
+        actor: client
+        expect: One Modbus answer with a valid CRC.
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: No reset steps were found.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Probably. Nothing in the sources says a reset is needed.
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: medium
+    security_mode: none
+    bonding: none
+    enter_pairing_mode:
+      required: false
+    notes: The open project connects without pairing.
+services:
+- uuid: 0000ff00-0000-1000-8000-00805f9b34fb
+  name: Modbus link
+  characteristics:
+  - uuid: 0000ff01-0000-1000-8000-00805f9b34fb
+    name: Answers
+    properties:
+    - notify
+    verification: reported
+    notes: One Modbus RTU answer. Join notifications until the length in byte 2 is reached and check the CRC.
+    format:
+    - offset: 0
+      length: 1
+      name: unit_address
+      type: uint8
+      role: framing
+      notes: '254.'
+    - offset: 1
+      length: 1
+      name: function_code
+      type: uint8
+      role: framing
+      notes: '4.'
+    - offset: 2
+      length: 1
+      name: byte_count
+      type: uint8
+      role: framing
+      notes: '82.'
+    - offset: 5
+      length: 2
+      name: running_days
+      type: uint16
+      endianness: big
+      unit: d
+    - offset: 15
+      length: 2
+      name: ambient_temperature
+      type: int16
+      endianness: big
+      notes: Scale not settled. Probably 0.01 C, as for the controller.
+    - offset: 17
+      length: 2
+      name: controller_temperature
+      type: int16
+      endianness: big
+      unit: C
+      scale: 0.01
+    - offset: 45
+      length: 2
+      name: battery_level
+      type: uint16
+      endianness: big
+      unit: '%'
+    - offset: 47
+      length: 2
+      name: battery_voltage
+      type: uint16
+      endianness: big
+      unit: V
+      scale: 0.01
+    - offset: 49
+      length: 2
+      name: battery_current
+      type: int16
+      endianness: big
+      unit: A
+      scale: 0.01
+    - offset: 51
+      length: 2
+      name: battery_power
+      type: uint16
+      endianness: big
+      unit: W
+      scale: 0.01
+      notes: Low half of a 32-bit number. The next register is the high half and adds 655.36 per count.
+    - offset: 55
+      length: 2
+      name: load_voltage
+      type: uint16
+      endianness: big
+      unit: V
+      scale: 0.01
+    - offset: 57
+      length: 2
+      name: load_current
+      type: uint16
+      endianness: big
+      unit: A
+      scale: 0.01
+    - offset: 59
+      length: 2
+      name: load_power
+      type: uint16
+      endianness: big
+      unit: W
+      scale: 0.01
+      notes: Low half of a 32-bit number. The next register is the high half and adds 655.36 per count.
+    - offset: 63
+      length: 2
+      name: pv_voltage
+      type: uint16
+      endianness: big
+      unit: V
+      scale: 0.01
+    - offset: 65
+      length: 2
+      name: pv_current
+      type: uint16
+      endianness: big
+      unit: A
+      scale: 0.01
+    - offset: 67
+      length: 2
+      name: pv_power
+      type: uint16
+      endianness: big
+      unit: W
+      scale: 0.01
+      notes: Low half of a 32-bit number. The next register is the high half and adds 655.36 per count.
+    - offset: 71
+      length: 2
+      name: pv_energy_today
+      type: uint16
+      endianness: big
+      unit: kWh
+      scale: 0.01
+    - offset: 73
+      length: 2
+      name: pv_energy_total
+      type: uint16
+      endianness: big
+      unit: kWh
+      scale: 0.01
+      notes: Low half of a 32-bit number. The next register is the high half and adds 655.36 per count.
+    - offset: 77
+      length: 2
+      name: load_energy_today
+      type: uint16
+      endianness: big
+      unit: kWh
+      scale: 0.01
+    - offset: 79
+      length: 2
+      name: load_energy_total
+      type: uint16
+      endianness: big
+      unit: kWh
+      scale: 0.01
+      notes: Low half of a 32-bit number. The next register is the high half and adds 655.36 per count.
+  - uuid: 0000ff02-0000-1000-8000-00805f9b34fb
+    name: Requests
+    properties:
+    - write
+    verification: reported
+    commands:
+      poll:
+        description: 'Ask for all readings: 41 registers from 0x3030.'
+        value:
+        - 254
+        - 4
+        - 48
+        - 48
+        - 0
+        - 41
+        - 42
+        - 212
+        verification: reported
+      load_on:
+        description: Turn the load output on.
+        value:
+        - 254
+        - 5
+        - 1
+        - 14
+        - 0
+        - 255
+        - 249
+        - 186
+        verification: reported
+        advanced: true
+        advanced_reason: Powers whatever hangs on the load output. Send load_off to undo.
+      load_off:
+        description: Turn the load output off.
+        value:
+        - 254
+        - 5
+        - 1
+        - 14
+        - 0
+        - 0
+        - 185
+        - 250
+        verification: reported
+        advanced: true
+        advanced_reason: Cuts power to whatever hangs on the load output, such as a fridge or a pump. Send load_on
+          to undo.
+entities:
+- platform: sensor
+  name: Battery Level
+  unit: '%'
+  state_characteristic: 0000ff01-0000-1000-8000-00805f9b34fb
+  state_mapping:
+    value: battery_level
+- platform: sensor
+  name: Battery Voltage
+  unit: V
+  state_characteristic: 0000ff01-0000-1000-8000-00805f9b34fb
+  state_mapping:
+    value: battery_voltage
+- platform: sensor
+  name: Battery Current
+  unit: A
+  state_characteristic: 0000ff01-0000-1000-8000-00805f9b34fb
+  state_mapping:
+    value: battery_current
+- platform: sensor
+  name: Controller Temperature
+  unit: C
+  state_characteristic: 0000ff01-0000-1000-8000-00805f9b34fb
+  state_mapping:
+    value: controller_temperature
+- platform: sensor
+  name: Load Power
+  unit: W
+  state_characteristic: 0000ff01-0000-1000-8000-00805f9b34fb
+  state_mapping:
+    value: load_power
+- platform: sensor
+  name: Solar Voltage
+  unit: V
+  state_characteristic: 0000ff01-0000-1000-8000-00805f9b34fb
+  state_mapping:
+    value: pv_voltage
+- platform: sensor
+  name: Solar Power
+  unit: W
+  state_characteristic: 0000ff01-0000-1000-8000-00805f9b34fb
+  state_mapping:
+    value: pv_power
+- platform: sensor
+  name: Solar Energy Today
+  unit: kWh
+  state_characteristic: 0000ff01-0000-1000-8000-00805f9b34fb
+  state_mapping:
+    value: pv_energy_today
+- platform: switch
+  name: Load Output
+  device_class: outlet
+  command_characteristic: 0000ff02-0000-1000-8000-00805f9b34fb
+  commands:
+    turn_on: load_on
+    turn_off: load_off
+  notes: The answer has no field that is known to say whether the output is on.
+protocol_details:
+  verification: reported
+  poll_interval_s: 10
+  load_value: The value for on is 00 FF. Standard Modbus uses FF 00, but the project that works on a controller
+    sends 00 FF.
+  maker_prefix: The address of the author's controller starts with 60:6E:41. One unit is not enough to match by
+    it.
+remaining_unknowns:
+- The advertised name.
+- The other registers between 0x3030 and 0x3058.
+- Settings.
+helpful_urls:
+- title: litime_mppt_esphome
+  url: https://github.com/mavenius/litime_mppt_esphome
+  kind: implementation
+  description: ESPHome configuration for both controller families.
+evidence:
+  artifacts:
+  - type: public_implementation
+    artifact: mavenius/litime_mppt_esphome
+    description: Requests, registers and scales.
+    url: https://github.com/mavenius/litime_mppt_esphome

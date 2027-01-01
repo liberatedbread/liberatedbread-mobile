@@ -1,0 +1,392 @@
+# Fluval lights (FluvalSmart app) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - FluvalSmart Android app
+#   - open client fluvalble at 6a33467a
+
+device:
+  name: Fluval aquarium light (FluvalSmart generation)
+  manufacturer: Fluval (Hagen)
+  manufacturer_status: active
+  protocol: ble
+  transport: ble-gatt
+  category: light
+  testing:
+    status: untested
+    notes: From the vendor's FluvalSmart app and the open client fluvalble, which its author uses with
+      a real light. This project used no light.
+  notes: |
+    Aquarium lights that the FluvalSmart app controls. Newer lights that use the FluvalConnect app speak another protocol; see fluval-connect-lights.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: aquarium-light
+  variants:
+    - model: Aquasky 2.0
+    - model: Plant 3.0 / Fresh & Plant 2.0
+    - model: Marine & Reef 2.0 / 3.0
+    - model: Roma, Vicenza, Venezia, Oak
+  companion_apps:
+    - {name: FluvalSmart, platform: android, role: primary}
+  identification:
+    manufacturer_data:
+      company_id: 12592
+      company_id_hex: "0x3130"
+      description: Not a real company number. The light puts its product number there as four text digits,
+        so 30 31 34 31 is 0141, which is 0x0141 or 321. Every known product starts with 01.
+    notes: The app scans for the service 1000, then reads the product number from the manufacturer data.
+      Many other products use 1000, so it is left out of the match list. The scan name is not known. After connecting, check that the characteristics
+      1001 and 1002 exist.
+  discovery:
+    methods:
+      - type: ble_scan
+        ble:
+          manufacturer_data: {company_id: 12592, match: masked, pattern: "3030", mask: "f0f0"}
+        verification: reported
+        notes: From the app's scan code. The two bytes after the company number are the last two digits of
+          the product number. A light without this data must be connected to, and register 41 read.
+    identity:
+      stable_keys: [address]
+      display: local_name
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: medium
+    notes: No account or login was seen on the Bluetooth side.
+    methods:
+      - type: ble_direct
+        name: Connect over Bluetooth
+        role: primary
+        description: Connect directly over Bluetooth.
+        verified: false
+        steps:
+          - {action: Close the vendor app on every phone nearby., actor: user}
+          - {action: Scan for the device and connect., actor: client}
+          - {action: Turn on notifications., actor: client}
+          - {action: Read characteristic 1004 once. The open client does this to wake the light before
+              each write., actor: client}
+          - {action: Send read_all., actor: client, expect: A reply that starts with 68 05 after decoding.}
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: Not known.
+      description: No reset steps were found.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Nothing ties the device to one phone as far as we know.
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+  pairing:
+    required: false
+    confidence: low
+    security_mode: "none"
+    bonding: unknown
+    notes: No pairing step was seen in the code we read. It may still happen on a real device.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: unknown
+services:
+  - uuid: "00001000-0000-1000-8000-00805f9b34fb"
+    name: Light control
+    characteristics:
+      - uuid: "00001001-0000-1000-8000-00805f9b34fb"
+        name: Command
+        properties: [write_without_response]
+        role: command
+        notes: Send the obfuscated bytes, at most 17 plain bytes in each write. The values here are already
+          obfuscated.
+        verification: reported
+        commands:
+          "on":
+            description: Turn the light on.
+            value: [0x54, 0x51, 0x5a, 0x66, 0x0d, 0x0f, 0x64]
+            notes: 'Plain frame before obfuscation: 68 03 01 and its XOR byte.'
+            verification: reported
+          "off":
+            description: Turn the light off.
+            value: [0x54, 0x51, 0x5a, 0x66, 0x0d, 0x0e, 0x65]
+            notes: 'Plain frame before obfuscation: 68 03 00 and its XOR byte.'
+            verification: reported
+          mode_manual:
+            description: Manual mode.
+            value: [0x54, 0x51, 0x5a, 0x66, 0x0c, 0x0e, 0x64]
+            notes: 'Plain frame before obfuscation: 68 02 00 and its XOR byte.'
+            verification: reported
+          mode_auto:
+            description: Automatic day and night mode.
+            value: [0x54, 0x51, 0x5a, 0x66, 0x0c, 0x0f, 0x65]
+            notes: 'Plain frame before obfuscation: 68 02 01 and its XOR byte.'
+            verification: reported
+          mode_pro:
+            description: Pro mode, with its own list of points.
+            value: [0x54, 0x51, 0x5a, 0x66, 0x0c, 0x0c, 0x66]
+            notes: 'Plain frame before obfuscation: 68 02 02 and its XOR byte.'
+            verification: reported
+          read_all:
+            description: Ask for mode, state and levels. The answer comes as notifications.
+            value: [0x54, 0x50, 0x5a, 0x66, 0x0b, 0x63]
+            notes: 'Plain frame before obfuscation: 68 05 and its XOR byte.'
+            verification: reported
+          read_clock:
+            description: Ask for the clock.
+            value: [0x54, 0x50, 0x5a, 0x66, 0x03, 0x6b]
+            notes: 'Plain frame before obfuscation: 68 0d and its XOR byte.'
+            verification: reported
+          find:
+            description: Make the light blink, so you can see which one it is.
+            value: [0x54, 0x50, 0x5a, 0x66, 0x01, 0x69]
+            notes: 'Plain frame before obfuscation: 68 0f and its XOR byte.'
+            verification: reported
+            locate: flash
+          stop_preview:
+            description: End the preview of a schedule.
+            value: [0x54, 0x50, 0x5a, 0x66, 0x02, 0x6a]
+            notes: 'Plain frame before obfuscation: 68 0c and its XOR byte.'
+            verification: reported
+          save_preset_1:
+            description: Store the present levels as preset 1. This replaces what was stored there.
+            value: [0x54, 0x51, 0x5a, 0x66, 0x08, 0x0e, 0x60]
+            notes: 'Plain frame before obfuscation: 68 06 00 and its XOR byte. To use a preset, read
+              its levels from the state and send them with set_levels.'
+            verification: reported
+            advanced: true
+            advanced_reason: Overwrites a preset in the light.
+          save_preset_2:
+            description: Store the present levels as preset 2. This replaces what was stored there.
+            value: [0x54, 0x51, 0x5a, 0x66, 0x08, 0x0f, 0x61]
+            notes: 'Plain frame before obfuscation: 68 06 01 and its XOR byte. To use a preset, read
+              its levels from the state and send them with set_levels.'
+            verification: reported
+            advanced: true
+            advanced_reason: Overwrites a preset in the light.
+          save_preset_3:
+            description: Store the present levels as preset 3. This replaces what was stored there.
+            value: [0x54, 0x51, 0x5a, 0x66, 0x08, 0x0c, 0x62]
+            notes: 'Plain frame before obfuscation: 68 06 02 and its XOR byte. To use a preset, read
+              its levels from the state and send them with set_levels.'
+            verification: reported
+            advanced: true
+            advanced_reason: Overwrites a preset in the light.
+          save_preset_4:
+            description: Store the present levels as preset 4. This replaces what was stored there.
+            value: [0x54, 0x51, 0x5a, 0x66, 0x08, 0x0d, 0x63]
+            notes: 'Plain frame before obfuscation: 68 06 03 and its XOR byte. To use a preset, read
+              its levels from the state and send them with set_levels.'
+            verification: reported
+            advanced: true
+            advanced_reason: Overwrites a preset in the light.
+          effect_thunder_1:
+            description: Start the effect thunder 1.
+            value: [0x54, 0x51, 0x5a, 0x66, 0x04, 0x0f, 0x6d]
+            notes: 'Plain frame before obfuscation: 68 0a 01 and its XOR byte. Lights with red, green,
+              blue and white only.'
+            verification: reported
+          effect_thunder_2:
+            description: Start the effect thunder 2.
+            value: [0x54, 0x51, 0x5a, 0x66, 0x04, 0x0c, 0x6e]
+            notes: 'Plain frame before obfuscation: 68 0a 02 and its XOR byte. Lights with red, green,
+              blue and white only.'
+            verification: reported
+          effect_thunder_3:
+            description: Start the effect thunder 3.
+            value: [0x54, 0x51, 0x5a, 0x66, 0x04, 0x0d, 0x6f]
+            notes: 'Plain frame before obfuscation: 68 0a 03 and its XOR byte. Lights with red, green,
+              blue and white only.'
+            verification: reported
+          effect_all_colors:
+            description: Start the effect all colors.
+            value: [0x54, 0x51, 0x5a, 0x66, 0x04, 0x0a, 0x68]
+            notes: 'Plain frame before obfuscation: 68 0a 04 and its XOR byte. Lights with red, green,
+              blue and white only.'
+            verification: reported
+          effect_cloud_1:
+            description: Start the effect cloud 1.
+            value: [0x54, 0x51, 0x5a, 0x66, 0x04, 0x0b, 0x69]
+            notes: 'Plain frame before obfuscation: 68 0a 05 and its XOR byte. Lights with red, green,
+              blue and white only.'
+            verification: reported
+          effect_cloud_2:
+            description: Start the effect cloud 2.
+            value: [0x54, 0x51, 0x5a, 0x66, 0x04, 0x08, 0x6a]
+            notes: 'Plain frame before obfuscation: 68 0a 06 and its XOR byte. Lights with red, green,
+              blue and white only.'
+            verification: reported
+          effect_cloud_3:
+            description: Start the effect cloud 3.
+            value: [0x54, 0x51, 0x5a, 0x66, 0x04, 0x09, 0x6b]
+            notes: 'Plain frame before obfuscation: 68 0a 07 and its XOR byte. Lights with red, green,
+              blue and white only.'
+            verification: reported
+          effect_cloud_4:
+            description: Start the effect cloud 4.
+            value: [0x54, 0x51, 0x5a, 0x66, 0x04, 0x06, 0x64]
+            notes: 'Plain frame before obfuscation: 68 0a 08 and its XOR byte. Lights with red, green,
+              blue and white only.'
+            verification: reported
+          effect_moon_1:
+            description: Start the effect moon 1.
+            value: [0x54, 0x51, 0x5a, 0x66, 0x04, 0x07, 0x65]
+            notes: 'Plain frame before obfuscation: 68 0a 09 and its XOR byte. Lights with red, green,
+              blue and white only.'
+            verification: reported
+          effect_moon_2:
+            description: Start the effect moon 2.
+            value: [0x54, 0x51, 0x5a, 0x66, 0x04, 0x04, 0x66]
+            notes: 'Plain frame before obfuscation: 68 0a 0a and its XOR byte. Lights with red, green,
+              blue and white only.'
+            verification: reported
+          effect_moon_3:
+            description: Start the effect moon 3.
+            value: [0x54, 0x51, 0x5a, 0x66, 0x04, 0x05, 0x67]
+            notes: 'Plain frame before obfuscation: 68 0a 0b and its XOR byte. Lights with red, green,
+              blue and white only.'
+            verification: reported
+          effect_sunrise_sunset:
+            description: Start the effect sunrise sunset.
+            value: [0x54, 0x51, 0x5a, 0x66, 0x04, 0x02, 0x60]
+            notes: 'Plain frame before obfuscation: 68 0a 0c and its XOR byte. Lights with red, green,
+              blue and white only.'
+            verification: reported
+          effect_pause:
+            description: Pause the running effect.
+            value: [0x54, 0x51, 0x5a, 0x66, 0x04, 0x03, 0x61]
+            notes: 'Plain frame before obfuscation: 68 0a 0d and its XOR byte. Lights with red, green,
+              blue and white only.'
+            verification: reported
+      - uuid: "00001002-0000-1000-8000-00805f9b34fb"
+        name: Reply
+        properties: [notify]
+        notes: Obfuscated. Decode each notification, then join pieces that arrive less than about 64 ms
+          apart. Field positions are in protocol_details.status_reply.
+        verification: reported
+      - uuid: "00001003-0000-1000-8000-00805f9b34fb"
+        name: Unknown
+        properties: [read]
+        notes: Listed in the app. Use not known.
+        verification: hypothesis
+      - uuid: "00001004-0000-1000-8000-00805f9b34fb"
+        name: Wake-up read
+        properties: [read]
+        notes: The open client reads it before writing and as a keep-alive.
+        verification: reported
+      - uuid: "00001005-0000-1000-8000-00805f9b34fb"
+        name: Product register
+        properties: [read, write]
+        notes: Probably selects and reads registers. Register 41 gives two bytes with the product number.
+        verification: hypothesis
+entities:
+  - platform: light
+    name: Light
+    commands:
+      turn_on: "on"
+      turn_off: "off"
+    notes: The state is in an obfuscated reply, so a generic client cannot show it.
+  - platform: button
+    name: Find
+    commands:
+      press: find
+protocol_details:
+  plain_frame: 68, command, data, then one byte that is the XOR of every byte before it.
+  obfuscation:
+    encode: Split the plain frame into pieces of at most 17 bytes. For each piece send 54, (piece length
+      + 1) XOR 54, 5a, then every byte XOR 0e.
+    decode: key = byte 0 XOR byte 2. XOR every byte from position 3 on with the key.
+  set_levels: 68 04, then one unsigned 16-bit number per channel, high byte first, 0 to 1000, then XOR.
+  change_one_channel: 68 08 mask step raises and 68 09 mask step lowers. Mask 1 red, 2 green, 4 blue,
+    8 white, 0f all.
+  effect: 68 0a number. 1 to 3 thunder, 4 all colors, 5 to 8 cloud, 9 to 11 moon, 12 sunrise and sunset, 13 pause.
+  preview_levels: 68 0b, then the same levels as set_levels. Ends with stop_preview.
+  dynamic_period: 68 11, week days, start hour and minute, end hour and minute, effect. Not on every light.
+  set_clock: 68 0e year-2000, month 0 to 11, day, weekday (0 is Sunday), hour, minute, second, XOR.
+  auto_schedule: '68 07, sunrise start hour and minute, sunrise end hour and minute, day levels, sunset
+    start and end, night levels, then an optional switch-off time or dynamic period. Levels: one byte
+    each, probably in percent.'
+  pro_schedule: 68 10, number of points (4 to 10), then hour, minute and levels for each point.
+  status_reply:
+    - offset: 0
+      length: 1
+      name: head
+      type: uint8
+      notes: '0x68'
+    - offset: 1
+      length: 1
+      name: command
+      type: uint8
+      notes: '0x05'
+    - offset: 2
+      length: 1
+      name: mode
+      type: uint8
+      notes: 0 manual, 1 auto, 2 pro
+    - offset: 3
+      length: 1
+      name: power
+      type: uint8
+      mask: 1
+      notes: Manual mode only. Bit 0 set means on.
+    - offset: 4
+      length: 1
+      name: effect
+      type: uint8
+      notes: Manual mode only.
+    - offset: 5
+      length: 2
+      name: channel_1
+      type: uint16
+      endianness: little
+      notes: Manual mode only. 0 to 1000. Byte order differs from the write command.
+    - offset: 7
+      length: 2
+      name: channel_2
+      type: uint16
+      endianness: little
+      notes: Manual mode only. 0 to 1000. Byte order differs from the write command.
+    - offset: 9
+      length: 2
+      name: channel_3
+      type: uint16
+      endianness: little
+      notes: Manual mode only. 0 to 1000. Byte order differs from the write command.
+    - offset: 11
+      length: 2
+      name: channel_4
+      type: uint16
+      endianness: little
+      notes: Manual mode only. 0 to 1000. Byte order differs from the write command.
+  status_presets: In manual mode four preset tables follow the channel levels. One byte per channel. Multiply by 10 for set_levels.
+  product_number_in_advertisement: Four text digits that spell the number in hexadecimal. 0141 is 321 in the table below.
+  product_numbers:
+    289 to 294: Marine
+    305 to 311: Fresh & Plant
+    321 to 329, 336: Aquasky, 4 channels
+    337, 338: Nano
+    369 to 372: Roma, 4 channels
+    373, 374: Vicenza
+    375 to 377: Venezia
+    384, 385: Oak, 4 channels
+    386 to 388: AQ
+  other_products: Probably 5 channels.
+  test_vectors:
+    - {plain: "68 03 01 6a", wire: "54 51 5a 66 0d 0f 64"}
+    - {plain: "68 05 6d", wire: "54 50 5a 66 0b 63"}
+    - {plain: "68 04 03 e8 00 00 00 00 00 00 87", wire: "54 58 5a 66 0a 0d e6 0e 0e 0e 0e 0e 0e 89", meaning: 'channel
+        1 full, the other three off'}
+helpful_urls:
+  - title: fluvalble
+    url: https://github.com/mrzottel/fluvalble
+    kind: implementation
+    description: Home Assistant client for FluvalSmart lights.
+evidence:
+  artifacts:
+    - {type: app_static_analysis, artifact: FluvalSmart 1.1.11, description: 'The vendor''s Android app,
+        read for interoperability.'}
+    - {type: reference_implementation, artifact: fluvalble, revision: "6a33467a", files: [encryption.py]}
+  open_questions:
+    - Do lights with five channels use the mask 10 for the fifth?
+remaining_unknowns: [The use of characteristic 1003., How to reset a light.]

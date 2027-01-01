@@ -1,0 +1,395 @@
+# Husqvarna Automower (Bluetooth) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - Automower Connect Android app, static reading
+
+device:
+  name: "Husqvarna Automower (Bluetooth)"
+  manufacturer: "Husqvarna"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: >-
+      Read in the vendor app. An open Python library and a Home Assistant integration use the same link.
+      We have not tried a mower.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "robot"
+  type: "robot-mower"
+  notes: >-
+    Husqvarna robot mowers, and Gardena and Flymo mowers on the same platform, can be read and controlled
+    over Bluetooth after pairing. Every message travels in a frame with two checksums. The owner PIN is
+    needed. Gardena water valves use the same UUID family with other commands and have their own spec,
+    gardena-bluetooth.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/alistair23/AutoMower-BLE"
+  identification:
+    service_uuids: ["98bd0001-0b0e-421a-84e5-ddbf75dc6de4"]
+    manufacturer_data:
+      company_id: 1062
+      company_id_hex: "0x0426"
+      description: "Husqvarna. Records of length, type and value. See payload_formats."
+    notes: >-
+      Gardena valves use the same company number. Only a product type of 10 is a mower.
+  companion_apps:
+    - name: "Automower Connect"
+      package: "com.husqvarna.automowerconnect"
+      platform: "android"
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["98bd0001-0b0e-421a-84e5-ddbf75dc6de4"]
+          manufacturer_data: {company_id: 1062, description: "Husqvarna."}
+        notes: >-
+          The vendor app scans for the service, so the mower advertises it. It also advertises the company
+          number 1062.
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "ble_direct"
+        name: "Pair with the mower"
+        verified: false
+        description: "Bond, open a link and give the PIN."
+        ble: {pairing_required: true, bonding: "required"}
+        steps:
+          - {action: "Put the mower in pairing mode as the manual says.", actor: "user"}
+          - action: >-
+              Bond, subscribe to 98bd0003-0b0e-421a-84e5-ddbf75dc6de4 and write the open_link frame.
+            actor: "client"
+          - action: >-
+              Take the link number from the reply, write choose_protocol, then enter_pin.
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded in our research. Follow the manual."
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["PIN", "Paired phones", "Schedule"]
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "required"
+    enter_pairing_mode: {required: true, notes: "Follow the steps in setup."}
+    notes: >-
+      The app bonds before it connects. After that the mower also wants its PIN. Wrong PINs block the
+      login for a while.
+
+services:
+  - uuid: "98bd0001-0b0e-421a-84e5-ddbf75dc6de4"
+    name: "Mower"
+    characteristics:
+      - uuid: "98bd0002-0b0e-421a-84e5-ddbf75dc6de4"
+        name: "Send"
+        properties: ["write_without_response"]
+        role: "command"
+        notes: "Build frames as protocol_details says. Split them to fit the link."
+        commands:
+          open_link:
+            description: "Open a link. First message after connecting."
+            encoding: "bytes"
+            value: [0x02, 0xfd, 0x16, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2e, 0x14, 0x33, 0x22, 0x11,
+              0x00, 0x00, 0x00, 0x00, 0x00, 0x4d, 0x61, 0x69, 0x6e, 0x00, 0xd7, 0x03]
+            verification: "reported"
+            notes: >-
+              The link number here is an example. Choose a random one and work out both checksums again.
+      - uuid: "98bd0003-0b0e-421a-84e5-ddbf75dc6de4"
+        name: "Receive"
+        properties: ["read", "notify"]
+        role: "notify"
+        notes: >-
+          A reply can come in several parts. It ends with 03 once the length is reached.
+      - uuid: "98bd0004-0b0e-421a-84e5-ddbf75dc6de4"
+        name: "Text"
+        properties: ["read"]
+        notes: "Text. Probably the model or name."
+        verification: "hypothesis"
+
+payload_formats:
+  Advertisement:
+    description: "Manufacturer data, company 1062. Each record is length, type, value."
+    fields:
+      - {name: "services", description: "Type 2. Service list."}
+      - {name: "device_status", description: "Type 3, 2 bytes."}
+      - {name: "serial_number", description: "Type 4, u32. Do not log it."}
+      - name: "mower_status"
+        description: >-
+          Type 5, 1 to 3 bytes: can be paired (0 or 1), state, activity. Same numbers as get_state and
+          get_activity.
+      - name: "product_type"
+        description: >-
+          Type 6. First byte: 10 mower, 12 charging station, 17 pump, 18 water control, 19 reference station.
+
+protocol_details:
+  byte_order: "little-endian"
+  frame: >-
+    02, fd, length u16, link number u32, type (1 command, 0 link), check 1, payload, check 2, 03.
+  length: "Whole frame minus 4."
+  check: >-
+    CRC-8, polynomial 0x31 with bits reversed (0x8c), start 0. Check 1 covers the bytes from fd to the
+    type. Check 2 covers fd to the end of the payload.
+  link:
+    open: >-
+      Link 0, type 0. Payload: 14, new link number u32, node type u32 (0), name Main, 00. Reply: 15, result,
+      link number u32.
+    protocol: "New link, type 0. Payload 08 01. Reply 09 and the protocol."
+    timing: "The app waits 1.5 s for a reply and tries again up to 10 times."
+  command: "Payload: 00, af, family u16, command u16, data length u16, data."
+  reply: >-
+    Payload: 01, af, family u16, command u16, result u8, data length u16, data.
+  results:
+    "0": "good"
+    "1": "unknown error"
+    "2": "wrong value"
+    "3": "out of range"
+    "4": "not available"
+    "5": "not allowed"
+    "6": "wrong family"
+    "7": "wrong command"
+    "8": "busy"
+    "9": "wrong PIN"
+    "10": "blocked"
+  commands:
+    login_level: {family: 4664, command: 0, returns: "u8: 0 none, 1 owner, 2 to 4 service", verification: "reported"}
+    enter_pin: {family: 4664, command: 4, send: "PIN, u16", verification: "reported"}
+    remaining_pin_attempts: {family: 4664, command: 22, returns: "u32 for the owner, then u32 for each service level", verification: "reported"}
+    log_out: {family: 4664, command: 15, verification: "reported"}
+    change_pin:
+      family: 4664
+      command: 5
+      send: "old PIN u16, new PIN u16"
+      advanced: true
+      advanced_reason: "Changes the owner PIN. A lost PIN locks the mower."
+      verification: "reported"
+    set_mode:
+      family: 4586
+      command: 0
+      send: "u8: 0 auto, 1 manual, 2 home, 3 demo, 4 spot"
+      advanced: true
+      advanced_reason: "Starts a machine with spinning blades. Make sure that the lawn is clear."
+      verification: "reported"
+    get_mode:
+      family: 4586
+      command: 1
+      returns: "u8, as in set_mode"
+      verification: "reported"
+    get_state:
+      family: 4586
+      command: 2
+      returns: >-
+        u8: 0 off, 1 waiting for PIN, 2 stopped, 3 fatal error, 4 about to start, 5 paused, 6 working,
+        7 restricted, 8 error
+      verification: "reported"
+    get_activity:
+      family: 4586
+      command: 3
+      returns: >-
+        u8: 0 none, 1 charging, 2 going out, 3 mowing, 4 going home, 5 parked, 6 stopped in garden
+      verification: "reported"
+    start:
+      family: 4586
+      command: 4
+      advanced: true
+      advanced_reason: "Starts a machine with spinning blades. Make sure that the lawn is clear."
+      notes: "Starts what the mode and planner say."
+      verification: "reported"
+    pause: {family: 4586, command: 5, verification: "reported"}
+    error_code: {family: 4586, command: 6, returns: "u32, see error_codes", verification: "reported"}
+    confirm_error:
+      family: 4586
+      command: 9
+      advanced: true
+      advanced_reason: "Clears a fault. Look at the mower first."
+      verification: "reported"
+    battery_level: {family: 4106, command: 20, returns: "u8, percent", verification: "reported"}
+    battery_voltage: {family: 4106, command: 1, returns: "u16, mV", verification: "reported"}
+    is_charging: {family: 4106, command: 21, returns: "u8, 1 is yes", verification: "reported"}
+    charge_time_left: {family: 4106, command: 22, returns: "u32, s", verification: "reported"}
+    battery_current: {family: 4106, command: 8, returns: "i16, mA", verification: "reported"}
+    battery_temperature: {family: 4106, command: 9, returns: "i16, degrees C", verification: "reported"}
+    planner_restriction:
+      family: 4658
+      command: 0
+      returns: >-
+        u8: 0 none, 1 schedule, 2 parked by the user, 3 sensor, 4 daily limit, 5 update, 6 frost,
+        7 all work done, 8 external
+      verification: "reported"
+    next_start: {family: 4658, command: 1, returns: "u32, Unix time", verification: "reported"}
+    force_mowing:
+      family: 4658
+      command: 3
+      send: "u32, s"
+      advanced: true
+      advanced_reason: "Starts a machine with spinning blades. Make sure that the lawn is clear."
+      verification: "reported"
+    park_for:
+      family: 4658
+      command: 4
+      send: "u32, s"
+      advanced: true
+      advanced_reason: "Drives the mower home."
+      verification: "reported"
+    park_until_next_start:
+      family: 4658
+      command: 5
+      advanced: true
+      advanced_reason: "Drives the mower home."
+      verification: "reported"
+    clear_override:
+      family: 4658
+      command: 6
+      advanced: true
+      advanced_reason: "The schedule takes over and may start the mower."
+      verification: "reported"
+    keep_alive: {family: 4674, command: 2, verification: "reported"}
+    name:
+      family: 4698
+      command: 3
+      returns: "text, 2 bytes a letter"
+      verification: "reported"
+    set_name:
+      family: 4698
+      command: 4
+      send: "text, 2 bytes a letter"
+      advanced: true
+      advanced_reason: "Changes the name of the mower."
+      verification: "reported"
+    model:
+      family: 4698
+      command: 9
+      returns: "type and variant"
+      verification: "reported"
+    serial_number:
+      family: 4698
+      command: 10
+      returns: "u32"
+      notes: "Do not log it."
+      verification: "reported"
+    software_version: {family: 4698, command: 22, returns: "version", verification: "reported"}
+    reset_user_settings:
+      family: 4698
+      command: 8
+      advanced: true
+      advanced_reason: "Erases the settings."
+      verification: "reported"
+    statistics:
+      family: 4726
+      command: 0
+      returns: >-
+        seven u32: run, cutting, charging and searching time in s, collisions, charges, blade time in s
+      verification: "reported"
+    reset_blade_time:
+      family: 4726
+      command: 8
+      advanced: true
+      advanced_reason: "Clears the blade counter."
+      verification: "reported"
+    get_cutting_height: {family: 4422, command: 2, returns: "u8, 1 to 9", verification: "reported"}
+    set_cutting_height:
+      family: 4422
+      command: 3
+      send: "u8, 1 to 9"
+      advanced: true
+      advanced_reason: "Moves the cutting disc."
+      verification: "reported"
+    set_headlights:
+      family: 4722
+      command: 1
+      send: "u8: 0 on, 1 off, 2 evening, 3 evening and night"
+      verification: "reported"
+    get_headlights: {family: 4722, command: 2, returns: "u8, as above", verification: "reported"}
+    message_count: {family: 4730, command: 0, returns: "u32", verification: "reported"}
+    get_message:
+      family: 4730
+      command: 1
+      send: "number of the message, u32"
+      returns: "Unix time u32, error code u32, severity u8. Newer mowers add a position."
+      verification: "reported"
+    get_time: {family: 4690, command: 2, returns: "u32, Unix time", verification: "reported"}
+    schedule_count: {family: 4690, command: 4, returns: "u32", verification: "reported"}
+    get_schedule_entry:
+      family: 4690
+      command: 5
+      send: "number of the entry, u32"
+      returns: "start u32 and length u32 in s, then seven u8 flags, Monday first"
+      verification: "reported"
+    subscribe_state: {family: 4586, command: 7, notes: "The mower then sends events.", verification: "reported"}
+  events:
+    verification: "reported"
+    frame: "Payload: 02, family u16, event u16, data length u16, data. There is no af byte and no result byte."
+    mower: "Family 4586: 0 mode, 1 state, 2 activity, 3 error code u32 and can be confirmed u8. These numbers are not the command numbers."
+    battery: "Family 4106, event 12: level u8, charging u8, time left u32. Subscribe with command 23."
+  error_codes:
+    "0": "no error"
+    "1": "outside the working area"
+    "2": "no loop signal"
+    "3": "wrong loop signal"
+    "8": "wrong PIN"
+    "9": "trapped"
+    "10": "upside down"
+    "11": "battery low"
+    "12": "battery empty"
+    "13": "no drive"
+    "15": "lifted"
+    "16": "stuck in the charging station"
+    "17": "docking problem"
+    "18": "rear collision sensor"
+    "19": "front collision sensor"
+    "20": "right wheel blocked"
+    "21": "left wheel blocked"
+    "24": "blade motor problem"
+    "25": "blades blocked"
+    "29": "slope too steep"
+    "30": "battery problem"
+    "31": "STOP button problem"
+    "69": "alarm: switched off"
+    "70": "alarm: STOP button"
+    "71": "alarm: lifted"
+    "72": "alarm: upside down"
+    "73": "alarm: moved"
+    "74": "alarm: outside the geofence"
+    "78": "slipped"
+  examples:
+    link_id: "0x112233"
+    open_link: "02fd160000000000002e1433221100000000004d61696e00d703"
+    choose_protocol: "02fd0a0033221100008c08012803"
+    enter_pin_1234: "02fd12003322110001d800af381204000200d204ee03"
+    get_state: "02fd10003322110001a200afea11020000006a03"
+    note: >-
+      Worked out from the layout for a made-up link number and PIN. Not captured.
+
+evidence:
+  artifacts:
+    - type: "apk"
+      artifact: "com.husqvarna.automowerconnect"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. Not redistributed."
+  open_questions: ["How do clients tell a mower from a valve when the product type record is missing?"]
+
+remaining_unknowns: ["How to write the schedule safely. The app puts the changes between a start and a commit command."]
+
+helpful_urls:
+  - title: "alistair23/AutoMower-BLE"
+    url: "https://github.com/alistair23/AutoMower-BLE"
+    kind: "implementation"
+    description: "Python client for the mowers."
+  - title: "Home Assistant: Husqvarna Automower BLE"
+    url: "https://www.home-assistant.io/integrations/husqvarna_automower_ble/"
+    kind: "implementation"
+    description: "Built-in integration."
+  - title: "Husqvarna developer portal"
+    url: "https://developer.husqvarnagroup.cloud/"
+    kind: "vendor_support"
+    description: "The cloud API, which needs an account."

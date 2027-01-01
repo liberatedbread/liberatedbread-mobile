@@ -143,3 +143,9 @@ unproven) and the bind ack, but is not proof for ID107-class bands.
 ## Contributors
 
 - Liberated Bread research (promoted from m6-fitness-band appendix, cross-checked 2026-08)
+
+## Maybe also Timex iConnect Next
+
+The app for the Timex iConnect Next watches holds the same Bluetooth service, `0af0`,
+and the same characteristics. It probably uses a newer form of this protocol. Nobody has
+compared the commands, so do not assume that they work on a Timex.

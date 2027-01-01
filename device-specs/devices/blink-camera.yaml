@@ -1,0 +1,183 @@
+# Blink cameras and Sync Modules — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Blink app for Android, static analysis: setup over the unit's own network.
+
+device:
+  name: "Blink cameras and Sync Modules"
+  manufacturer: "Blink (Amazon)"
+  manufacturer_status: "active"
+  aliases: ["Blink Mini", "Blink Outdoor", "Blink Sync Module", "Blink Video Doorbell"]
+  testing:
+    status: "untested"
+    notes: "Written from the vendor's app. Not tried on a unit by this project."
+  protocol: "wifi"
+  type: "security-camera"
+  category: "camera"
+  integration: "identify_only"
+  notes: "Battery and plug-in cameras, doorbells and the Sync Module that links them. The local part is only the\
+    \ setup: the unit opens its own Wi-Fi network and takes the home Wi-Fi details over HTTP. The messages are scrambled\
+    \ with a key that the Blink cloud hands out, so an account is needed. Video and control go through the cloud."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The maker publishes no protocol."
+  transport: "http"
+  identification:
+    ssid_prefix: "BLINK-"
+    notes: "The network name is BLINK- and four characters, digits and capital letters without I, O, Y and Z.\
+      \ It only exists while the unit waits for setup."
+  discovery:
+    none: "Nothing is announced on the home network. In setup mode, look for a Wi-Fi network whose name starts\
+      \ with BLINK-."
+    identity:
+      stable_keys: ["serial"]
+      display: "serial"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Needs a Blink account. The session key comes from the cloud, so the unit cannot be set up without\
+      \ it."
+    methods:
+      - type: "softap_http"
+        name: "Send Wi-Fi details over the unit's own network"
+        verified: false
+        basis: "Static analysis of the vendor's app."
+        description: "Needs a Blink account. The session key comes from the cloud, so the unit cannot be set up\
+          \ without it."
+        softap:
+          ssid_prefix: "BLINK-"
+          gateway_ip: "172.16.97.199"
+          port: 80
+          credential_encryption:
+            algorithm: "AES-128-CBC with HMAC-SHA256"
+            padding: "pkcs7"
+            key_derivation: "HKDF-SHA256 from the session key."
+            algorithm_steps:
+              - "Extract: HMAC-SHA256 with a key of 32 zero bytes over the session key text."
+              - "AES key: first 16 bytes of HMAC-SHA256(extract result, \"aesblinkob\" and byte 01)."
+              - "HMAC key: HMAC-SHA256(extract result, \"hmacblinkob\" and byte 01), 32 bytes."
+              - "Encrypt the JSON with AES-128-CBC, PKCS7 and a random 16-byte IV."
+              - "Send IV, encrypted bytes, then HMAC-SHA256 over both."
+        steps:
+          - action: "Put the unit in setup mode and scan its QR code in the app."
+            actor: "user"
+          - action: "Get the session key from the Blink cloud."
+            actor: "client"
+          - action: "Join the BLINK- network."
+            actor: "client"
+          - action: "Read /api/get_fw_version to see if the unit uses scrambled messages."
+            actor: "client"
+          - action: "Post the cloud's key block to /api/set/key."
+            actor: "client"
+          - action: "Read /api/ssids, then post the chosen network to /api/set/ssid."
+            actor: "client"
+          - action: "Join the home network and report to the cloud."
+            actor: "device"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Put the unit in setup mode and run the setup again."
+    credentials:
+      wifi_passphrase_protection: "device_encrypted"
+      stored_on_device: ["Wi-Fi name and password", "Cloud address"]
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "The cloud session key takes the place of pairing."
+
+http_endpoints:
+  - method: "GET"
+    path: "/api/get_fw_version"
+    name: "SetupFirmware"
+    description: "JSON with version and encryption. Encryption tells if the other messages are scrambled. Never\
+      \ scrambled itself."
+  - method: "GET"
+    path: "/api/version"
+    name: "SetupVersion"
+    description: "Version only. Never scrambled."
+  - method: "POST"
+    path: "/api/set/key"
+    name: "SendSessionKey"
+    description: "Takes a block of bytes from the Blink cloud that only the unit can open. It holds the session\
+      \ key."
+  - method: "GET"
+    path: "/api/ssids"
+    name: "NetworkList"
+    description: "JSON with accessPoints: ssid, encryption, quality, signal, channel and macAddress. The message\
+      \ is scrambled. See protocol_details.encryption."
+  - method: "POST"
+    path: "/api/set/ssid"
+    name: "SendWifiDetails"
+    description: "JSON with auth, dns, domain and ssids. Each network has ssid, password, encryption, device_id\
+      \ and network_id. The last three text values come from the cloud. The message is scrambled. See protocol_details.encryption."
+  - method: "GET"
+    path: "/api/logs"
+    name: "SetupLogs"
+    description: "Log of the setup. The message is scrambled. See protocol_details.encryption."
+
+protocol_details:
+  verification: "reported"
+  encryption:
+    description: "Every body and reply is scrambled except get_fw_version, version and set/key."
+    message: "16-byte IV, encrypted bytes, 32-byte HMAC."
+    session_key: "Used as text, in UTF-8."
+  firmware_upload: >-
+    The setup interface also takes signed firmware at /api/set/app_fw_update. Advanced: a bad or
+    interrupted upload could break the unit, so have a known-good signed image and a recovery path
+    ready first. The upload body format was not recorded here, and no firmware image is published.
+  ring_made_models:
+    verification: "hypothesis"
+    description: "Probably for doorbells and cameras that share Ring hardware. The app also has a second setup\
+      \ path."
+    gateway_ip: "192.168.240.1"
+    wifi: "Paths under /blink/, /ring/ and /gainspan on the gateway of the setup network."
+    bluetooth_service: "9760face-a234-4686-9e00-fcbbee3373f7"
+    bluetooth_service_other: "9760face-a234-4686-9e00-fcbbee000002"
+    bluetooth_characteristics:
+      handshake_write: "9760face-a234-4686-9e20-d087333c2c01"
+      handshake_read: "9760face-a234-4686-9e20-d087333c2c02"
+      network_list: "9760face-a234-4686-9e20-d087333c2c03"
+      send_network: "9760face-a234-4686-9e20-d087333c2c04"
+      start_scan: "9760face-a234-4686-9e20-d087333c2c05"
+      country: "9760face-a234-4686-9e20-d087333c2c06"
+      pairing_state: "9760face-a234-4686-9e20-d087333c2c07"
+      mac_address: "9760face-a234-4686-9e20-d087333c2c0d"
+      cloud_domain: "9760face-a234-4686-9e20-d087333c2c0f"
+    security: "TLS runs inside the Bluetooth link."
+  local_video: "None known after setup. A Sync Module 2 can store clips on a USB stick, but the app still asks\
+    \ the cloud for them."
+
+remaining_unknowns:
+  - "Which models use the Ring style setup."
+  - "Whether the unit answers anything on the home network after setup."
+  - "The layout of the key block for /api/set/key."
+
+helpful_urls:
+  - title: "blinkpy"
+    url: "https://github.com/fronzbot/blinkpy"
+    kind: "implementation"
+    description: "Python client for the Blink cloud."
+  - title: "Home Assistant Blink integration"
+    url: "https://www.home-assistant.io/integrations/blink/"
+    kind: "implementation"
+    description: "Uses the cloud."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Blink Home Monitor for Android, com.immediasemi.android.blink 59.2"
+      sha256: "6a264278396491c157d305bccb786776c428d79d9eb9b5425a31ac801c0d11d7"
+      description: "Setup network, requests, scrambling and the second setup path."

@@ -1,0 +1,154 @@
+# Gigaset Elements base and cameras — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - Gigaset elements emulator, open source, tested by its author on a real base
+#   - Gigaset elements Android app 9.6.10, static reading
+
+device:
+  name: "Gigaset Elements base and cameras"
+  manufacturer: "Gigaset"
+  manufacturer_status: "unsupported"
+  testing:
+    status: "untested"
+    notes: >-
+      From an open project that was tested on a real base, and from the Gigaset app. We have not tried
+      either.
+  protocol: "lan"
+  transport: "https"
+  category: "hub"
+  type: "alarm-hub"
+  integration: "identify_only"
+  notes: >-
+    An alarm system with a base station, DECT sensors and cameras. The base talks only to its maker's
+    server over HTTPS. It does not check the server's certificate. An open project answers in place of
+    that server, and the base then works locally with Home Assistant. The Evo camera gets its Wi-Fi settings
+    over Bluetooth.
+  openness: {status: "undocumented", reverse_engineered: true}
+  identification:
+    local_name_prefixes: ["Gigaset-C-"]
+    notes: >-
+      This is the Evo camera in setup mode. The base has no local search. It looks up api-bs.gigaset-elements.de.
+  companion_apps:
+    - {name: "Gigaset elements", package: "com.gigaset.elements", platform: "android"}
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "prefix", value: "Gigaset-C-"}
+        notes: "The rest of the name is the address of the camera."
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "wired"
+        name: "Base with a local server"
+        role: "primary"
+        verified: false
+        description: "For the base station, with the open project."
+        steps:
+          - action: >-
+              Save the rule files of your own base first, as the project says. A wrong file list erases
+              the rules on the base.
+            actor: "user"
+          - {action: "Run the project's server with a certificate of its own.", actor: "user"}
+          - {action: "Point api-bs.gigaset-elements.de to it in your router.", actor: "user"}
+      - type: "ble_provisioning"
+        name: "Evo camera Wi-Fi"
+        role: "variant"
+        verified: false
+        description: "For the camera. Use the Gigaset app if it still works."
+        steps:
+          - {action: "Put the camera in setup mode.", actor: "user"}
+          - {action: "Connect to Gigaset-C- and write the text 70 to 9616.", actor: "client"}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded in our research. Follow the manual."
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi password", "Alarm rules"]
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode: {required: false}
+    notes: "The camera takes its Wi-Fi settings without a pairing step in the app."
+
+local_access:
+  status: "none_known"
+  internet_block_safe: false
+  summary: >-
+    The base works with a replacement server on your network. The original needs the maker's server.
+
+protocol_details:
+  base:
+    server: >-
+      api-bs.gigaset-elements.de, always port 443. A self-signed certificate is accepted.
+    clock: >-
+      The base needs NTP. It has the servers built in and ignores the one from DHCP.
+    requests:
+      - "GET /api/v1/bs/events: waits for one line of JSON"
+      - "GET and POST /api/v1/bs01/configuration"
+      - "POST /api/v1/bs01/sign: certificate request"
+      - "POST /api/v1/bs01/sink/...: events of the base"
+      - >-
+        POST /api/v1/endnode/<type>/<id>/sink/<kind>: events of a sensor. Kinds are state, ev, ba, dev
+        and ver
+    reply: >-
+      {"type":"heartbeat","tick":60} and a line end. Without the line end the base ignores it.
+    sensor_types:
+      ws02: "window"
+      ds02: "door"
+      ps02: "motion"
+      bn01: "button"
+      is01: "siren"
+      um01: "universal sensor"
+      ts01: "thermostat"
+    siren: "sirenon and sirenoff. Newer sirens take pattern=<length>,<sequence>."
+    danger: "The base deletes every rule file that the server does not list."
+  evo_camera:
+    service: >-
+      The parent service was not found. All numbers are in the Bluetooth base range.
+    scan: "Write the text 70 to 9616, then read the list from 1d78. It is text: a name and on or off for its password, over and over."
+    choose: "Write 71, a comma and the place in the list to 9616. The first place is 0. Do this before the password."
+    password: "Write it to f0a5. The app sends 0 when there is none."
+    result: "Read 0220. The text 1 means connected."
+  first_camera: "RTSP on port 554 at /stream0, reached by the app through a Nabto tunnel."
+  fusion: >-
+    Gigaset Fusion phones show an _http._tcp service named fusion. GET /api/elements/activationCode and
+    POST /api/elements/startClaiming link it to an account.
+
+evidence:
+  artifacts:
+    - type: "apk"
+      artifact: "com.gigaset.elements 9.6.10"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. Not redistributed."
+    - type: "other"
+      artifact: "Gigaset elements emulator, open source"
+      description: "Local server, tested by its author with firmware bas-002.012.002."
+  open_questions: ["Does the maker's server still run?"]
+
+remaining_unknowns: ["DECT messages.", "Service of the Evo camera."]
+
+helpful_urls:
+  - title: "Gigaset Elements page"
+    url: "https://www.gigaset-elements.com/at.html"
+    kind: "vendor_support"
+    description: "Maker's page."
+  - title: "Gigaset base source code"
+    url: "https://gitea.osmocom.org/dect/gigaset_elements_bl26_opensource"
+    kind: "other"
+    description: "Open source parts of the base station."
+  - title: "Gigaset elements camera"
+    url: "https://github.com/AidenShaw2020/gigaset_elements_camera"
+    kind: "implementation"
+    description: "Local control of the first camera."

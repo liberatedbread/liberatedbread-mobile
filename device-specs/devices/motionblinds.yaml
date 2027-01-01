@@ -1,0 +1,826 @@
+# Motionblinds Bluetooth motors — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only, no vendor app code):
+#   - LennP/motionblindsble (Python, behind Home Assistant's Motionblinds
+#     Bluetooth integration) at 3b5ef41
+#   - Static analysis of the Motionblinds Bluetooth app 1.2.0 for Android
+#   - Motionblinds user manuals for CMD-03 / CM-03 / CM-05 / CM-45, CM-06
+#     and CM-08, and the CMD-03 support page
+#
+# The AES key below is one constant in every copy of the app and the library.
+# It is not an owner's secret.
+
+device:
+  name: "Motionblinds Bluetooth Blind Motors"
+  manufacturer: "Coulisse B.V. (Motionblinds)"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. Open, close, stop,
+      favorite, position, tilt, speed and status come from a library that
+      runs in Home Assistant. Everything else is from the vendor app's code
+      alone.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "motor"
+  type: "blind-motor"
+  notes: >
+    Battery motors for roller, honeycomb, roman, venetian, double roller,
+    curtain and vertical blinds. A phone drives them directly over Bluetooth.
+    No account, hub or cloud is needed, and timers run inside the motor.
+
+    This spec does not cover Eve MotionBlinds, the Matter motors or the
+    Wi-Fi bridges. The same motors also take a 433 MHz remote.
+  safety_advisory:
+    severity: "warning"
+    summary: "These commands move a blind. Keep people, pets and cords clear."
+    detail: >
+      A motor without end limits can run past its travel and break the blind.
+      Read the limit flags first. A curtain with no limits searches for them
+      when told to move, and runs its whole track. Anyone within Bluetooth
+      range can send these commands: the key is the same in every motor.
+  variants:
+    - model: "CMD-03"
+      notes: "Roller motor."
+    - model: "CM-03"
+    - model: "CM-05"
+    - model: "CM-45"
+    - model: "CM-06"
+      notes: "Same app and reset steps, from its manual."
+    - model: "CM-08"
+      notes: "Honeycomb motor. Same app and reset steps, from its manual."
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/LennP/motionblindsble"
+    notes: "No vendor documentation of the protocol was found."
+
+  identification:
+    notes: >
+      The advertised name is MOTION_ and four characters, the last four hex
+      digits of the address. The setup code on the motor shows the same four.
+      Another product, the Furygan heated glove, uses the same service UUID
+      with different messages, so never match on the service alone.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "^MOTION_[0-9A-Z]{4}$"
+        notes: >
+          After connecting, check for service
+          d973f2e0-b19e-11e2-9e96-0800200c9a66 as well. The vendor app also
+          accepts a name that starts with "Motion" and an underscore.
+    identity:
+      stable_keys: ["address"]
+      display: "name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing is provisioned. Connect and send set_key. Registering as a user is what the vendor app does, and the open library skips it."
+    methods:
+      - type: "ble_direct"
+        name: "Connect and control"
+        verified: false
+        description: "Find the motor by name, connect, turn on notifications, send set_key and then get_status."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Charge the motor over USB-C. That also wakes it from transport mode."
+            actor: "user"
+          - action: "Read the four characters after MAC: on the setup code, and pick the motor whose name ends with them."
+            actor: "user"
+          - action: "Connect and turn on notifications on d973f2e1-b19e-11e2-9e96-0800200c9a66."
+            actor: "client"
+          - action: "Wait 0.2 seconds, then send set_key and get_status."
+            actor: "client"
+            expect: "A status message that starts 12040f02."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Deletes the end limits and every connection to apps and remotes. The limits must be set again."
+      description: "From the manuals. A shorter hold clears only the app connection."
+      procedures:
+        - name: "Clear the app connection only"
+          verified: false
+          basis: "Motionblinds CMD-03, CM-06 and CM-08 user manuals."
+          power_state: "on"
+          hold_seconds: 10
+          glyph: "generic/hold-button.svg"
+          indicator: "The LED lights five times and the blind steps up and down once."
+          steps:
+            - action: "Hold the reset/program button for 10 seconds."
+              actor: "user"
+              expect: "The LED lights five times and the blind steps up and down once. End limits stay."
+        - name: "Full reset"
+          verified: false
+          basis: "Motionblinds CMD-03, CM-06 and CM-08 user manuals."
+          power_state: "on"
+          hold_seconds: 20
+          glyph: "generic/hold-button.svg"
+          indicator: "The blind stops stepping twice, then gives one extra step."
+          steps:
+            - action: "Press the reset/program button briefly."
+              actor: "user"
+              expect: "The blind starts stepping up and down."
+            - action: "Hold the same button for at least 20 seconds."
+              actor: "user"
+              expect: "The blind stops twice, then gives one extra step."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network to rejoin. If the motor does not answer, turn it off and on: hold the reset button and pull the cord briefly twice. The LED shows red for off and green for on."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device:
+        - "Up to five user slots, each an 8-byte phone id"
+        - "Three timers, end limits and the favorite position"
+      issued_to_client: []
+      notes: "A user slot is a record, not a secret. The phone picks its own id."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    exclusivity:
+      single_connection: true
+      recovery: "Close the vendor app and any other client, then scan again. The open library disconnects after 15 idle seconds."
+    enter_pairing_mode:
+      required: false
+    notes: >
+      No bond. Messages are encrypted with one key that every motor shares,
+      so the encryption does not identify the owner. One connection at a time
+      is our assumption.
+
+# Commands and formats below are plaintext. This handler adds the timestamp,
+# pads, encrypts and decrypts them: see protocol_details.envelope.
+protocol_handler: "motionblinds_ble"
+
+initialization:
+  - characteristic: "d973f2e1-b19e-11e2-9e96-0800200c9a66"
+    subscribe: true
+    description: "Turn on notifications."
+  - characteristic: "d973f2e2-b19e-11e2-9e96-0800200c9a66"
+    write: [0x02, 0xC0, 0x01]
+    description: "set_key. The handler adds the timestamp and encrypts."
+
+services:
+  - uuid: "d973f2e0-b19e-11e2-9e96-0800200c9a66"
+    name: "Motor control"
+    notes: "Shared with an unrelated glove. Check the name too."
+    characteristics:
+      - uuid: "d973f2e1-b19e-11e2-9e96-0800200c9a66"
+        name: "Motor messages"
+        role: "notify"
+        properties: ["notify"]
+        notes: >
+          AES encrypted. The layout below is the status message, sent in
+          answer to get_status and after a connect. Shorter messages have
+          other starts: see protocol_details.replies. The motor does not
+          report on its own while idle.
+        format_match: {offset: 0, value: 0x12, notes: "A full status starts 12 04 0f 02."}
+        format:
+          - {offset: 4, length: 1, name: "top_limit_set", type: "bool", mask: 0x08, notes: "Which bit is the top comes from the vendor app. Both set means the blind is ready."}
+          - {offset: 4, length: 1, name: "bottom_limit_set", type: "bool", mask: 0x04}
+          - {offset: 6, length: 1, name: "position", type: "uint8", unit: "%", notes: "Percent closed. 255 means unknown."}
+          - {offset: 7, length: 1, name: "tilt", type: "uint8", notes: "0 to 180 degrees."}
+          - {offset: 12, length: 1, name: "speed", type: "uint8", values: {1: "low", 2: "medium", 3: "high"}}
+          - {offset: 14, length: 2, name: "favorite_set", type: "uint16", endianness: "little", notes: "Not 0 means a favorite is saved."}
+          - {offset: 17, length: 1, name: "battery_level", type: "uint8", mask: 0x7F, unit: "%", notes: "Limit to 100. Ignore it when the whole byte is ff: the motor is wired."}
+          - {offset: 17, length: 1, name: "charging", type: "bool", mask: 0x80, notes: "Also set when the whole byte is ff, which means wired."}
+      - uuid: "d973f2e2-b19e-11e2-9e96-0800200c9a66"
+        name: "Motor commands"
+        role: "command"
+        properties: ["write_without_response"]
+        notes: >
+          AES encrypted. The bytes below leave out the 8-byte timestamp, the
+          padding and the encryption, which the handler adds. Byte 0 counts
+          the bytes that follow it, not counting the timestamp.
+        commands:
+          open:
+            description: "Open the blind fully."
+            value: [0x03, 0x02, 0x03, 0x01]
+            verification: "reported"
+          close:
+            description: "Close the blind fully."
+            value: [0x03, 0x02, 0x03, 0x02]
+            verification: "reported"
+          stop:
+            description: "Stop moving."
+            value: [0x03, 0x02, 0x03, 0x03]
+            verification: "reported"
+          favorite:
+            description: "Go to the saved favorite position."
+            value: [0x03, 0x02, 0x03, 0x06]
+            verification: "reported"
+            notes: "Needs both end limits and a saved favorite. Read get_limits first."
+          set_position:
+            description: "Move to a position. 0 is open, 100 is closed."
+            template: [0x05, 0x02, 0x04, 0x40, "{position}", 0x00]
+            parameters:
+              position: {type: "uint8", min: 0, max: 100, unit: "%", description: "Percent closed."}
+            verification: "reported"
+          set_tilt:
+            description: "Tilt the slats. 0 is open, 180 is closed."
+            template: [0x05, 0x02, 0x04, 0x20, 0x00, "{angle}"]
+            parameters:
+              angle: {type: "uint8", min: 0, max: 180, description: "Slat angle in degrees."}
+            verification: "reported"
+            notes: "Venetian, double roller and vertical blinds."
+          set_position_and_tilt:
+            description: "Move and tilt in one command."
+            template: [0x05, 0x02, 0x04, 0x60, "{position}", "{angle}"]
+            parameters:
+              position: {type: "uint8", min: 0, max: 100, unit: "%", description: "Percent closed."}
+              angle: {type: "uint8", min: 0, max: 180, description: "Slat angle in degrees."}
+            verification: "reported"
+            notes: "From the vendor app only."
+          set_speed:
+            description: "Set the motor speed."
+            template: [0x04, 0x03, 0x01, 0x0A, "{speed}"]
+            parameters:
+              speed: {type: "uint8", min: 1, max: 3, labels: ["low", "medium", "high"], description: "1 low, 2 medium, 3 high."}
+            verification: "reported"
+          step_up:
+            description: "Move up one small step."
+            value: [0x03, 0x02, 0x03, 0x04]
+            verification: "reported"
+            notes: "From the vendor app only. It uses this while limits are being set."
+          step_down:
+            description: "Move down one small step."
+            value: [0x03, 0x02, 0x03, 0x05]
+            verification: "reported"
+            notes: "From the vendor app only. It uses this while limits are being set."
+          tilt_open_step:
+            description: "Tilt toward open."
+            value: [0x03, 0x02, 0x03, 0x09]
+            verification: "hypothesis"
+            notes: "Probably one step, as with step_up. The open library names it and does not send it."
+          tilt_close_step:
+            description: "Tilt toward closed."
+            value: [0x03, 0x02, 0x03, 0x0A]
+            verification: "hypothesis"
+            notes: "Probably one step, as with step_down. The open library names it and does not send it."
+          set_key:
+            description: "Start a session. Send it after every connect."
+            value: [0x02, 0xC0, 0x01]
+            verification: "reported"
+          get_status:
+            description: "Ask for position, tilt, limits, speed and battery."
+            value: [0x03, 0x05, 0x0F, 0x02]
+            verification: "reported"
+          get_limits:
+            description: "Ask which end limits and favorite are set. The reply starts 04040120."
+            value: [0x03, 0x05, 0x01, 0x20]
+            verification: "reported"
+          get_users:
+            description: "Ask for the user slots. One reply per slot, starting 0cc00605."
+            value: [0x02, 0xC0, 0x05]
+            verification: "reported"
+          disconnect:
+            description: "Tell the motor that the client is leaving."
+            value: [0x02, 0xC0, 0x07]
+            verification: "reported"
+            notes: "From the vendor app only."
+          add_user:
+            description: "Write this client's id into a free user slot. The reply is 0202c0."
+            template: [0x0B, 0xC0, 0x02, "{slot}", "{phone_id}"]
+            parameters:
+              slot: {type: "uint8", min: 1, max: 5, description: "A slot whose id reads all ff. The lower bound of 1 is a guess."}
+              phone_id: {type: "bytes", min_length: 8, max_length: 8, description: "Any 8 bytes the client keeps. The vendor app uses part of a hash of the phone's id."}
+            verification: "reported"
+            notes: "From the vendor app only. The open library works without it."
+          remove_user:
+            description: "Clear a user slot. The reply is 0204c0."
+            template: [0x03, 0xC0, 0x04, "{slot}"]
+            parameters:
+              slot: {type: "uint8", min: 1, max: 5, description: "Slot to clear."}
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Removes another phone's registration. Its owner must add the blind again."
+            notes: "From the vendor app only."
+          set_clock:
+            description: "Set the motor's clock, which its timers use."
+            template: [0x09, 0xA0, 0x01, "{weekday}", "{hour}", "{minute}", "{second}", "{year}", "{month}", "{day}"]
+            parameters:
+              weekday: {type: "uint8", min: 0, max: 6, description: "0 Sunday to 6 Saturday."}
+              hour: {type: "uint8", min: 0, max: 23, description: "Local hour."}
+              minute: {type: "uint8", min: 0, max: 59, description: "Local minute."}
+              second: {type: "uint8", min: 0, max: 59, description: "Local second."}
+              year: {type: "uint8", min: 0, max: 99, description: "Year minus 2000."}
+              month: {type: "uint8", min: 1, max: 12, description: "Month."}
+              day: {type: "uint8", min: 1, max: 31, description: "Day of the month."}
+            verification: "reported"
+            notes: "From the vendor app only."
+          get_clock:
+            description: "Ask for the clock. The reply starts 09a008."
+            value: [0x02, 0xA0, 0x07]
+            verification: "reported"
+            notes: "From the vendor app only."
+          get_timers:
+            description: "Ask for the three timers. One reply each."
+            value: [0x02, 0xA0, 0x05]
+            verification: "reported"
+            notes: "From the vendor app only. See protocol_details.timers."
+          add_timer:
+            description: "Add a timer that opens, closes or goes to the favorite."
+            template: [0x09, 0xA0, 0x02, "{slot}", "{enabled}", "{days}", "{hour}", "{minute}", 0x03, "{action}"]
+            parameters:
+              slot: {type: "uint8", min: 1, max: 3, description: "Timer number."}
+              enabled: {type: "uint8", min: 0, max: 1, description: "1 on, 0 off."}
+              days: {type: "uint8", min: 0, max: 127, description: "Bit 0 Sunday to bit 6 Saturday."}
+              hour: {type: "uint8", min: 0, max: 23, description: "Local hour."}
+              minute: {type: "uint8", min: 0, max: 59, description: "Local minute."}
+              action: {type: "uint8", allowed: [1, 2, 6], labels: ["open", "close", "favorite"], description: "What to do."}
+            verification: "reported"
+            notes: "From the vendor app only. Use a slot that reads as empty. Action codes are the last byte of the matching command; 6 is our inference."
+          update_timer:
+            description: "Change a timer that opens, closes or goes to the favorite."
+            template: [0x09, 0xA0, 0x03, "{slot}", "{enabled}", "{days}", "{hour}", "{minute}", 0x03, "{action}"]
+            parameters:
+              slot: {type: "uint8", min: 1, max: 3, description: "Timer number."}
+              enabled: {type: "uint8", min: 0, max: 1, description: "1 on, 0 off."}
+              days: {type: "uint8", min: 0, max: 127, description: "Bit 0 Sunday to bit 6 Saturday."}
+              hour: {type: "uint8", min: 0, max: 23, description: "Local hour."}
+              minute: {type: "uint8", min: 0, max: 59, description: "Local minute."}
+              action: {type: "uint8", allowed: [1, 2, 6], labels: ["open", "close", "favorite"], description: "What to do."}
+            verification: "reported"
+            notes: "From the vendor app only."
+          add_position_timer:
+            description: "Add a timer that moves to a position."
+            template: [0x0B, 0xA0, 0x02, "{slot}", "{enabled}", "{days}", "{hour}", "{minute}", 0x04, 0x40, "{position}", 0x00]
+            parameters:
+              slot: {type: "uint8", min: 1, max: 3, description: "Timer number."}
+              enabled: {type: "uint8", min: 0, max: 1, description: "1 on, 0 off."}
+              days: {type: "uint8", min: 0, max: 127, description: "Bit 0 Sunday to bit 6 Saturday."}
+              hour: {type: "uint8", min: 0, max: 23, description: "Local hour."}
+              minute: {type: "uint8", min: 0, max: 59, description: "Local minute."}
+              position: {type: "uint8", min: 0, max: 100, unit: "%", description: "Percent closed."}
+            verification: "reported"
+            notes: "From the vendor app only. For slats the app sends 60, position, angle in place of 40, position, 00."
+          update_position_timer:
+            description: "Change a timer that moves to a position."
+            template: [0x0B, 0xA0, 0x03, "{slot}", "{enabled}", "{days}", "{hour}", "{minute}", 0x04, 0x40, "{position}", 0x00]
+            parameters:
+              slot: {type: "uint8", min: 1, max: 3, description: "Timer number."}
+              enabled: {type: "uint8", min: 0, max: 1, description: "1 on, 0 off."}
+              days: {type: "uint8", min: 0, max: 127, description: "Bit 0 Sunday to bit 6 Saturday."}
+              hour: {type: "uint8", min: 0, max: 23, description: "Local hour."}
+              minute: {type: "uint8", min: 0, max: 59, description: "Local minute."}
+              position: {type: "uint8", min: 0, max: 100, unit: "%", description: "Percent closed."}
+            verification: "reported"
+            notes: "From the vendor app only."
+          delete_timer:
+            description: "Delete a timer. The reply is 0204a0."
+            template: [0x03, 0xA0, 0x04, "{slot}"]
+            parameters:
+              slot: {type: "uint8", min: 1, max: 3, description: "Timer number."}
+            verification: "reported"
+            notes: "From the vendor app only."
+          get_speed:
+            description: "Ask for the speed setting. The reply starts 0404010a."
+            value: [0x03, 0x05, 0x01, 0x0A]
+            verification: "reported"
+            notes: "From the vendor app only."
+          get_settings:
+            description: "Ask for direction, lock, obstacle detection and pull-back flags. The reply starts 13041080."
+            value: [0x03, 0x05, 0x10, 0x80]
+            verification: "reported"
+            notes: "From the vendor app only."
+          get_motor_type:
+            description: "Ask for the motor type. The reply starts 04040110."
+            value: [0x03, 0x05, 0x01, 0x10]
+            verification: "reported"
+            notes: "From the vendor app only."
+          get_direction_wired:
+            description: "Ask a plugged-in motor for its direction. The reply starts 04040148."
+            value: [0x03, 0x05, 0x01, 0x48]
+            verification: "reported"
+            notes: "From the vendor app only."
+          get_limit_mode:
+            description: "Ask for the limit type, E or E/D. The reply starts 0404018b."
+            value: [0x03, 0x05, 0x01, 0x8B]
+            verification: "reported"
+            notes: "From the vendor app only."
+          get_vertical_opening:
+            description: "Ask a vertical blind whether it opens to one side or both. The reply starts 04040106."
+            value: [0x03, 0x05, 0x01, 0x06]
+            verification: "reported"
+            notes: "From the vendor app only."
+          get_temperature_and_light:
+            description: "Ask for temperature and light level. The reply starts 130410fa."
+            value: [0x03, 0x05, 0x10, 0xFA]
+            verification: "reported"
+            notes: "From the vendor app only. The app shows these for one motor board only."
+          get_sensor_settings:
+            description: "Ask which wind, light, rain and heartbeat reactions are on. The reply starts 04040187."
+            value: [0x03, 0x05, 0x01, 0x87]
+            verification: "reported"
+            notes: "From the vendor app only. Awnings."
+          get_soft_stop:
+            description: "Ask whether soft stop is on. The reply starts 07040480."
+            value: [0x03, 0x05, 0x04, 0x80]
+            verification: "reported"
+            notes: "From the vendor app only."
+          get_radio_version:
+            description: "Ask for the Bluetooth chip's firmware version."
+            value: [0x02, 0xA1, 0x05]
+            verification: "reported"
+            notes: "From the vendor app only. See protocol_details.replies."
+          get_motor_version:
+            description: "Ask for the motor board's firmware version and model name."
+            value: [0x02, 0xA2, 0x05]
+            verification: "reported"
+            notes: "From the vendor app only. See protocol_details.replies."
+          get_awning_light:
+            description: "Ask for the brightness of an awning light. The reply starts 070404fb."
+            value: [0x03, 0x05, 0x01, 0xFB]
+            verification: "reported"
+            notes: "From the vendor app only."
+          set_light:
+            description: "Set the brightness of an awning light or a light motor."
+            template: [0x05, 0x02, 0x07, 0x11, "{brightness}", 0x00]
+            parameters:
+              brightness: {type: "uint8", min: 0, max: 100, unit: "%", description: "0 is off, 100 is full."}
+            verification: "reported"
+            notes: "From the vendor app only."
+          get_light:
+            description: "Ask a light-only motor for its brightness and battery. The reply starts 09040602."
+            value: [0x03, 0x05, 0x06, 0x02]
+            verification: "reported"
+            notes: "From the vendor app only."
+          lock:
+            description: "Lock the motor."
+            value: [0x03, 0x02, 0x03, 0x91]
+            verification: "hypothesis"
+            notes: "From the vendor app only. What the lock blocks is not recorded. Probably movement from the app, since the app asks to unlock before it moves the blind."
+          unlock:
+            description: "Unlock the motor."
+            value: [0x03, 0x02, 0x03, 0x92]
+            verification: "reported"
+            notes: "From the vendor app only."
+          soft_stop_on:
+            description: "Turn on soft stop."
+            value: [0x03, 0x02, 0x03, 0x42]
+            verification: "reported"
+            notes: "From the vendor app only."
+          soft_stop_off:
+            description: "Turn off soft stop."
+            value: [0x03, 0x02, 0x03, 0x41]
+            verification: "reported"
+            notes: "From the vendor app only."
+          pull_back_up_on:
+            description: "Turn on pull-back at the top."
+            value: [0x03, 0x02, 0x03, 0x82]
+            verification: "hypothesis"
+            advanced: true
+            advanced_reason: "Installer setting. A wrong choice can make the blind move the wrong way or too far."
+            notes: "From the vendor app only. Probably a short move back after the blind reaches the top."
+          pull_back_up_off:
+            description: "Turn off pull-back at the top."
+            value: [0x03, 0x02, 0x03, 0x83]
+            verification: "hypothesis"
+            advanced: true
+            advanced_reason: "Installer setting. A wrong choice can make the blind move the wrong way or too far."
+            notes: "From the vendor app only."
+          pull_back_down_on:
+            description: "Turn on pull-back at the bottom."
+            value: [0x03, 0x02, 0x03, 0x84]
+            verification: "hypothesis"
+            advanced: true
+            advanced_reason: "Installer setting. A wrong choice can make the blind move the wrong way or too far."
+            notes: "From the vendor app only. Probably a short move back after the blind reaches the bottom."
+          pull_back_down_off:
+            description: "Turn off pull-back at the bottom."
+            value: [0x03, 0x02, 0x03, 0x85]
+            verification: "hypothesis"
+            advanced: true
+            advanced_reason: "Installer setting. A wrong choice can make the blind move the wrong way or too far."
+            notes: "From the vendor app only."
+          obstacle_detection_on:
+            description: "Turn on obstacle detection."
+            value: [0x03, 0x02, 0x03, 0x86]
+            verification: "reported"
+            notes: "From the vendor app only."
+          obstacle_detection_off:
+            description: "Turn off obstacle detection."
+            value: [0x03, 0x02, 0x03, 0x87]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Obstacle detection stops the blind when something blocks it. With it off, the blind pushes on."
+            notes: "From the vendor app only."
+          weather_on:
+            description: "Turn on all wind, light and rain reactions."
+            value: [0x03, 0x02, 0x03, 0x57]
+            verification: "reported"
+            notes: "From the vendor app only. Awnings."
+          weather_off:
+            description: "Turn off all wind, light and rain reactions."
+            value: [0x03, 0x02, 0x03, 0x58]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "An awning that ignores the weather can be damaged or fall."
+            notes: "From the vendor app only. Awnings."
+          light_sensor_on:
+            description: "Turn on the light sensor reaction."
+            value: [0x03, 0x02, 0x03, 0x71]
+            verification: "reported"
+            notes: "From the vendor app only. Awnings."
+          light_sensor_off:
+            description: "Turn off the light sensor reaction."
+            value: [0x03, 0x02, 0x03, 0x72]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "An awning that ignores the weather can be damaged or fall."
+            notes: "From the vendor app only. Awnings."
+          rain_on:
+            description: "Turn on the rain reaction."
+            value: [0x03, 0x02, 0x03, 0x73]
+            verification: "reported"
+            notes: "From the vendor app only. Awnings."
+          rain_off:
+            description: "Turn off the rain reaction."
+            value: [0x03, 0x02, 0x03, 0x74]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "An awning that ignores the weather can be damaged or fall."
+            notes: "From the vendor app only. Awnings."
+          sensor_heartbeat_on:
+            description: "Turn on the check that the sensor is still there."
+            value: [0x03, 0x02, 0x03, 0x75]
+            verification: "reported"
+            notes: "From the vendor app only. Awnings."
+          sensor_heartbeat_off:
+            description: "Turn off the check that the sensor is still there."
+            value: [0x03, 0x02, 0x03, 0x76]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "An awning that ignores the weather can be damaged or fall."
+            notes: "From the vendor app only. Awnings."
+          wind_on:
+            description: "Turn on the wind reaction."
+            value: [0x03, 0x02, 0x03, 0x77]
+            verification: "reported"
+            notes: "From the vendor app only. Awnings."
+          wind_off:
+            description: "Turn off the wind reaction."
+            value: [0x03, 0x02, 0x03, 0x78]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "An awning that ignores the weather can be damaged or fall."
+            notes: "From the vendor app only. Awnings."
+          limits_begin:
+            description: "Start setting the end limits. The motor leaves its normal limits behind."
+            value: [0x03, 0x02, 0x03, 0x5C]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Sets how far the motor may travel. A wrong limit lets it run past the end and break the blind."
+            notes: "From the vendor app only."
+          limits_end:
+            description: "Finish setting the end limits."
+            value: [0x03, 0x02, 0x03, 0x5D]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Sets how far the motor may travel. A wrong limit lets it run past the end and break the blind."
+            notes: "From the vendor app only."
+          save_top_limit:
+            description: "Save the current position as the top limit."
+            value: [0x03, 0x02, 0x03, 0x23]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Sets how far the motor may travel. A wrong limit lets it run past the end and break the blind."
+            notes: "From the vendor app only."
+          save_bottom_limit:
+            description: "Save the current position as the bottom limit."
+            value: [0x03, 0x02, 0x03, 0x24]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Sets how far the motor may travel. A wrong limit lets it run past the end and break the blind."
+            notes: "From the vendor app only."
+          save_favorite:
+            description: "Save the current position as the favorite."
+            value: [0x03, 0x02, 0x03, 0x25]
+            verification: "reported"
+            notes: "From the vendor app only."
+          find_limits:
+            description: "Let the motor find its own limits by running until something stops it."
+            value: [0x03, 0x02, 0x03, 0x2F]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "The blind runs its full travel and stops against an obstacle. Do not send it to a blind that has no hard stop."
+            notes: "From the vendor app only. Curtains and verticals."
+          reverse_direction:
+            description: "Swap the direction of rotation."
+            value: [0x03, 0x02, 0x03, 0x17]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Up becomes down. Existing limits may no longer fit."
+            notes: "From the vendor app only."
+          tilt_limits_begin:
+            description: "Start setting the slat angles."
+            value: [0x03, 0x02, 0x03, 0x21]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Sets how far the motor may travel. A wrong limit lets it run past the end and break the blind."
+            notes: "From the vendor app only."
+          save_tilt_0:
+            description: "Save the current slat angle as 0 degrees."
+            value: [0x03, 0x02, 0x03, 0x22]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Sets how far the motor may travel. A wrong limit lets it run past the end and break the blind."
+            notes: "From the vendor app only."
+          save_tilt_90:
+            description: "Save the current slat angle as 90 degrees."
+            value: [0x03, 0x02, 0x03, 0x2B]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Sets how far the motor may travel. A wrong limit lets it run past the end and break the blind."
+            notes: "From the vendor app only."
+          save_tilt_180:
+            description: "Save the current slat angle as 180 degrees."
+            value: [0x03, 0x02, 0x03, 0x2E]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Sets how far the motor may travel. A wrong limit lets it run past the end and break the blind."
+            notes: "From the vendor app only."
+          reverse_tilt:
+            description: "Swap the tilt direction."
+            value: [0x03, 0x02, 0x03, 0x34]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Installer setting. A wrong choice can make the blind move the wrong way or too far."
+            notes: "From the vendor app only."
+          limit_mode_e:
+            description: "Switch to limit type E."
+            value: [0x03, 0x02, 0x03, 0x80]
+            verification: "hypothesis"
+            advanced: true
+            advanced_reason: "Installer setting. A wrong choice can make the blind move the wrong way or too far."
+            notes: "From the vendor app only. Probably electronic limits at both ends."
+          limit_mode_ed:
+            description: "Switch to limit type E/D."
+            value: [0x03, 0x02, 0x03, 0x81]
+            verification: "hypothesis"
+            advanced: true
+            advanced_reason: "Installer setting. A wrong choice can make the blind move the wrong way or too far."
+            notes: "From the vendor app only. Probably one electronic limit and one found by resistance."
+          auto_tilt_check:
+            description: "Ask a vertical blind to report the result of its automatic setup. The reply starts 09040604; 64 in hex means it worked."
+            value: [0x03, 0x05, 0x06, 0x04]
+            verification: "hypothesis"
+            notes: "Probably. From the vendor app only."
+
+entities:
+  - platform: "cover"
+    name: "Blind"
+    device_class: "shade"
+    state_characteristic: "d973f2e1-b19e-11e2-9e96-0800200c9a66"
+    command_characteristic: "d973f2e2-b19e-11e2-9e96-0800200c9a66"
+    state_mapping:
+      value: "position"
+    commands:
+      open_cover: "open"
+      close_cover: "close"
+      stop_cover: "stop"
+      set_cover_position: "set_position"
+    notes: >
+      The wire counts percent closed. A cover that counts percent open shows
+      100 minus it, and sends 100 minus its target. Send get_status after a
+      move to read the result.
+  - platform: "number"
+    name: "Tilt"
+    min: 0
+    max: 180
+    step: 1
+    state_characteristic: "d973f2e1-b19e-11e2-9e96-0800200c9a66"
+    command_characteristic: "d973f2e2-b19e-11e2-9e96-0800200c9a66"
+    state_mapping: {value: "tilt"}
+    commands:
+      set_value: "set_tilt"
+    notes: "Blinds with slats, and double rollers, only."
+  - platform: "button"
+    name: "Favorite position"
+    command_characteristic: "d973f2e2-b19e-11e2-9e96-0800200c9a66"
+    commands: {press: "favorite"}
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "d973f2e1-b19e-11e2-9e96-0800200c9a66"
+    state_mapping: {value: "battery_level"}
+  - platform: "binary_sensor"
+    name: "Charging"
+    device_class: "battery_charging"
+    state_characteristic: "d973f2e1-b19e-11e2-9e96-0800200c9a66"
+    state_mapping: {is_on: "charging"}
+
+protocol_details:
+  envelope:
+    cipher: "AES-128-ECB"
+    key_ascii: "a3q8r8c135sqbn66"
+    key_hex: "613371387238633133357371626e3636"
+    padding: "PKCS#7"
+    steps: "Take the command, add the 8-byte timestamp, pad, encrypt, write. Replies are encrypted the same way and carry no timestamp."
+    timestamp: "year minus 2000, month, day, hour, minute, second, then milliseconds as uint16 BE. Plain binary, local time."
+    test_vectors:
+      - {name: "Open at 2015-03-04 05:06:07.999", plaintext: "030203010f030405060703e7", ciphertext: "a8b96012ea74bd9c5184495bd394e37a"}
+      - {name: "Position reply from the library's tests", plaintext: "070404020e0059b4", ciphertext: "244e1d963ebdc5453f43e896465b5bcf"}
+    source: "The open library and the vendor app use the same key. The first ciphertext is our own calculation."
+    security_note: "Everyone has this key. It hides nothing from another client and does not prove who sent a command."
+  reply_rule: "A reply is a length byte, a group byte and then data. Compare the whole start of the message, not the first byte alone. Offsets count from 0."
+  replies:
+    "07040402": "Movement report. Byte 4 limits, 6 position, 7 tilt, as in the full status. Sent when a move ends."
+    "09040604": "Byte 4 is 64 in hex when automatic setup of a vertical blind worked."
+    "04040120": "Byte 4: bit 7 top limit set, bit 6 bottom limit set, bit 5 favorite set."
+    "0404010a": "Byte 4: speed 1, 2 or 3."
+    "04040110": "Byte 4: motor type. The app treats 07 to 0d, 12, 1a, 1e, 61 and 62 (hex) as battery motors and the rest as plugged in."
+    "04040148": "Byte 4: 01 means the direction is reversed. Plugged-in motors, in answer to 03050148."
+    "04040106": "Byte 4, low digit 1: the vertical blind opens to both sides."
+    "04040187": "Byte 4, a bit set means that reaction is off: bit 2 all, bit 3 wind, bit 4 light, bit 5 rain, bit 6 sensor heartbeat."
+    "0404018b": "Byte 4, bit 2: 0 is limit type E, 1 is E/D. In answer to 0305018b."
+    "07040480": "Byte 7, bit 3: soft stop is on."
+    "070404fb": "Byte 4: awning light brightness, percent."
+    "09040602": "Byte 4: brightness, percent. Byte 8: 01 is a battery motor. Byte 9: battery."
+    "13041080": "20 bytes. Byte 7 bit 1: direction reversed (battery motors). Byte 9 bit 6: locked. Byte 14 bit 2: obstacle detection. Byte 15 bit 3: pull-back at the top, bit 4: at the bottom."
+    "130410fa": "20 bytes. Byte 17: temperature in C. Bytes 18-19: light level, uint16 BE, times 10 lux. How a temperature below zero is sent is not recorded."
+    "0ca1": "Bluetooth chip version: major, minor, then an 8-character name, then a chip kind."
+    "0ca2": "Motor board version: major, minor, then an 8-character model name, then a chip kind. Older firmware starts 0ba1 or 0ba2 and leaves out the last byte."
+    "0201c0": "set_key accepted."
+    "0202c0": "User added."
+    "0204c0": "User removed."
+    "0201a0, 0202a0, 0203a0, 0204a0": "Timer added (two forms), changed, deleted."
+    "09a008": "Clock: weekday, hour, minute, second, year minus 2000, month, day."
+  users:
+    reply: "0c c0 06 05, slot, then 8 bytes of phone id. An id that starts with ff is a free slot. Slot 5 is the last one sent."
+    flow: >
+      The vendor app reads the slots. If its own id is there, it sends
+      set_key. If not, it writes its id into a free slot with add_user. When
+      all five are taken it asks for a reset. The open library sends set_key
+      alone and controls motors, so registering seems optional.
+  timers:
+    reply: "4 header bytes, slot, enabled, days, hour, minute, action kind, action"
+    header: "The app sorts timer replies by their length, 11 or 13 bytes, and ignores the header. Its value is not recorded."
+    days: "Bit 0 Sunday to bit 6 Saturday. ff means the slot is empty."
+    action_kind_3: "One byte: 1 open, 2 close. Probably 6 favorite, as in the plain commands."
+    action_kind_4: "40, position, 00. Or 60, position, angle for slats."
+    note: "Set the clock before relying on timers."
+  double_roller: "The app shows double roller tilt as (angle - 90) / 0.9 percent, so its slats use 90 to 180."
+  timing:
+    after_connect: "Wait 0.2 s before the first command."
+    idle_disconnect: "15 s in the open library, 45 s while a curtain looks for its limits."
+    status_retry: "The library asks up to 3 times, 3 s apart. Some motors miss the first question."
+    polling: "Poll slowly. Each connection uses battery."
+  firmware_update:
+    bluetooth_chip: "The app sends the chip's image to service 8a97f7c0-8506-11e3-baa7-0800200c9a66, with characteristics 122e8cc0, 210f99f0, 2691aa80 and 2bdc5760, all ending -8508-11e3-baa7-0800200c9a66. An older service id is 669a0c20-0008-a7ba-e311-0685c0f7978a."
+    motor_board: "Sent in encrypted messages that start 14cd01 and 24cd08 on the normal command characteristic. Replies start 02cd."
+    status: "Seen in the app's code only. Not laid out here: a broken update can leave the motor dead."
+
+evidence:
+  documentation_review: "The open library and the user manuals were read. The library passes its own tests and runs in Home Assistant."
+  static_analysis: >
+    Motionblinds Bluetooth 1.2.0 for Android. Source for users, timers,
+    clock, limits, lock, sensors, lights and every reply other than status
+    and movement.
+  disagreement: >
+    The library sends tilt as 05020420, 00, angle. The app fills the same two
+    bytes with position and angle. Both work if the motor ignores the first.
+  open_questions: >
+    Whether a motor ever refuses an unregistered client; the timer reply
+    header; what lock, E and E/D do.
+  artifacts:
+    - type: "public_implementation"
+      name: "LennP/motionblindsble at 3b5ef41"
+    - type: "static_analysis"
+      name: "Motionblinds Bluetooth 1.2.0 for Android"
+
+remaining_unknowns:
+  - "Whether registering as a user is ever needed. The open library never does."
+  - "How many clients can connect at once."
+  - "The header of a timer reply."
+  - "What the lock blocks, and what limit types E and E/D mean."
+  - "Bytes 5, 8 to 11, 13, 16 and 18 of the status message."
+  - "Whether the motor checks the timestamp."
+
+helpful_urls:
+  - title: "LennP/motionblindsble"
+    url: "https://github.com/LennP/motionblindsble"
+    description: "Python library for these motors."
+  - title: "Home Assistant Motionblinds Bluetooth integration"
+    url: "https://www.home-assistant.io/integrations/motionblinds_ble/"
+    description: "Blind types and limit behavior."
+  - title: "CMD-03 Bluetooth support"
+    url: "https://support.motionblinds.com/motionblinds-bluetooth-motor-cmd-03"
+    description: "Setup, charging and troubleshooting."
+  - title: "CMD-03, CM-03, CM-05 and CM-45 manual"
+    url: "https://publications.motionblinds.com/manual_user_motion_cm-03-cm-05-cm-45-cmd-03"
+    description: "Buttons, LED signals and resets."

@@ -224,6 +224,15 @@ services:
 protocol_handler: "renpho_rq002n_ftms"
 
 protocol_details:
+  other_app_uuids:
+    verification: "reported"
+    notes: "From the vendor's bike app. Which of them this bike has was not read."
+    uuids:
+      "0000f618-0000-1000-8000-00805f9b34fb": "service the app scans for when it adds some devices"
+      "00000001-21a4-11e8-8812-000c2920efff": "service the app scans for, also used for one kind of firmware update"
+      "00000001-8210-4578-82f1-0b2fc1e5c7fb": "service the app scans for, another model"
+      "005f0002-2ff2-4ed5-b045-4c7463617865": "characteristic for a second kind of firmware update"
+      "001120a1-2233-4455-6677-889912345678": "used by the same update screen"
   indoor_bike_data:
     description: >
       Flags are uint16 little-endian. Consume fields in the order below when

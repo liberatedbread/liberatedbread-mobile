@@ -1,0 +1,408 @@
+# Edifier headphones and speakers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - Edifier Connect Android app 8.3.43
+#   - open client edifier-proto at 23fce8af
+
+device:
+  name: Edifier headphones and speakers
+  manufacturer: Edifier
+  manufacturer_status: active
+  protocol: ble
+  transport: ble-gatt
+  category: earbuds
+  testing:
+    status: untested
+    notes: From the Edifier Connect app 8.3.43 and the open client edifier-proto, whose author used a
+      W820NB. This project used no device.
+  notes: |
+    Headphones, earbuds and speakers that the Edifier Connect app controls. Not every model knows every command. Ask for the feature list, command d8, before you rely on one.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: bluetooth-audio
+  variants:
+    - model: W820NB
+      notes: The open client edifier-proto was made with this model.
+    - model: Others in the Edifier Connect app
+      notes: The app holds a table of 158 models. Each model advertises its own 16-bit service number XX00 and, in nearly all of them, has the control service 4809XX01-1a48-11e9-ab14-d663bd873d93.
+  companion_apps:
+    - {name: Edifier Connect, platform: android, role: primary, notes: Version 8.3.43 was read.}
+  identification:
+    local_name_prefixes: ["EDIFIER BLE"]
+    service_uuids: ["00003800-0000-1000-8000-00805f9b34fb"]
+    notes: The control radio is called EDIFIER BLE. 3800 is the number the W820NB advertises; other models
+      have their own, see protocol_details.advertised_numbers. Match the name as well, because some of the
+      numbers belong to standard services. The long control service is found after connecting, not in the
+      advertisement.
+  discovery:
+    methods:
+      - type: ble_scan
+        ble:
+          local_name_patterns: ["^EDIFIER BLE$"]
+          service_uuids: ["00003800-0000-1000-8000-00805f9b34fb"]
+        notes: The manufacturer data, company number first and low byte first, is the Classic Bluetooth
+          address. On newer models it is e0 07, then the address, one more byte, and the scrambling type.
+          Use the address of a paired headset to match the two.
+    identity:
+      stable_keys: [ble_address]
+      display: local_name
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: low
+    notes: The sound connection uses Classic Bluetooth. The control connection is separate.
+    methods:
+      - type: ble_direct
+        name: Connect over Bluetooth
+        role: primary
+        description: Connect directly over Bluetooth.
+        verified: false
+        steps:
+          - {action: 'Pair the headphones with your phone or computer for sound, as usual.', actor: user}
+          - {action: Connect to the same device over Bluetooth LE and turn on notifications., actor: client}
+          - {action: Send the battery query., actor: client, expect: A reply that starts with bb.}
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: Not known.
+      description: No reset steps were found.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Nothing ties the device to one phone as far as we know.
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+  pairing:
+    required: false
+    confidence: low
+    security_mode: "none"
+    bonding: unknown
+    notes: Pairing is needed for sound. The code shows no separate pairing for control.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: unknown
+services:
+  - uuid: "48093801-1a48-11e9-ab14-d663bd873d93"
+    name: Control
+    notes: This is the W820NB. On other models the two digits 38 change, see protocol_details.service_rule.
+    characteristics:
+      - uuid: "48090002-1a48-11e9-ab14-d663bd873d93"
+        name: Command
+        properties: [write, write_without_response]
+        role: command
+        notes: Every value here has its checksum already.
+        verification: reported
+        commands:
+          battery:
+            description: Ask for the battery level.
+            value: [0xaa, 0x01, 0xd0, 0x21, 0x94]
+            verification: reported
+          firmware_version:
+            description: Ask for the firmware version.
+            value: [0xaa, 0x01, 0xc6, 0x21, 0x8a]
+            verification: reported
+          read_name:
+            description: Ask for the Bluetooth name.
+            value: [0xaa, 0x01, 0xc9, 0x21, 0x8d]
+            verification: reported
+          read_noise_mode:
+            description: Ask for the noise mode.
+            value: [0xaa, 0x01, 0xcc, 0x21, 0x90]
+            verification: reported
+          read_game_mode:
+            description: Ask if game mode is on.
+            value: [0xaa, 0x01, 0x08, 0x20, 0xcc]
+            verification: reported
+          read_eq:
+            description: Ask for the sound preset.
+            value: [0xaa, 0x01, 0xd5, 0x21, 0x99]
+            notes: 'Two sources disagree: the app uses d5 for the sound preset, and the open client edifier-proto
+              says it reports game mode.'
+            verification: hypothesis
+          noise_off:
+            description: Noise cancelling off.
+            value: [0xaa, 0x02, 0xc1, 0x01, 0x21, 0x87]
+            verification: reported
+          noise_cancelling:
+            description: Noise cancelling on.
+            value: [0xaa, 0x02, 0xc1, 0x02, 0x21, 0x88]
+            verification: reported
+          ambient:
+            description: Let outside sound in, at the middle level.
+            value: [0xaa, 0x03, 0xc1, 0x03, 0x06, 0x21, 0x90]
+            notes: The level byte runs from 03 to 09. 06 is the middle.
+            verification: reported
+          game_mode_off:
+            description: Game mode off.
+            value: [0xaa, 0x02, 0x09, 0x00, 0x20, 0xce]
+            verification: reported
+          game_mode_on:
+            description: Game mode on.
+            value: [0xaa, 0x02, 0x09, 0x01, 0x20, 0xcf]
+            verification: reported
+          play:
+            description: Play.
+            value: [0xaa, 0x02, 0xc2, 0x00, 0x21, 0x87]
+            verification: reported
+          pause:
+            description: Pause.
+            value: [0xaa, 0x02, 0xc2, 0x01, 0x21, 0x88]
+            verification: reported
+          volume_up:
+            description: Volume up.
+            value: [0xaa, 0x02, 0xc2, 0x02, 0x21, 0x89]
+            verification: reported
+          volume_down:
+            description: Volume down.
+            value: [0xaa, 0x02, 0xc2, 0x03, 0x21, 0x8a]
+            verification: reported
+          next:
+            description: Next track.
+            value: [0xaa, 0x02, 0xc2, 0x04, 0x21, 0x8b]
+            verification: reported
+          previous:
+            description: Previous track.
+            value: [0xaa, 0x02, 0xc2, 0x05, 0x21, 0x8c]
+            verification: reported
+          disconnect:
+            description: Drop the Bluetooth connection.
+            value: [0xaa, 0x01, 0xcd, 0x21, 0x91]
+            advanced: true
+            advanced_reason: The headphones leave this phone.
+            verification: reported
+          power_off:
+            description: Turn off.
+            value: [0xaa, 0x01, 0xce, 0x21, 0x92]
+            advanced: true
+            advanced_reason: You must press the power button to turn it on again.
+            verification: reported
+          re_pair:
+            description: Go to pairing mode.
+            value: [0xaa, 0x01, 0xcf, 0x21, 0x93]
+            advanced: true
+            advanced_reason: The headphones leave this phone.
+            verification: reported
+          clear_pairings:
+            description: Forget every paired phone.
+            value: [0xaa, 0x01, 0xc7, 0x21, 0x8b]
+            advanced: true
+            advanced_reason: It erases settings or pairings.
+            verification: reported
+          factory_reset:
+            description: Go back to factory settings.
+            value: [0xaa, 0x01, 0x07, 0x20, 0xcb]
+            advanced: true
+            advanced_reason: It erases settings or pairings.
+            verification: reported
+      - uuid: "48090001-1a48-11e9-ab14-d663bd873d93"
+        name: Reply
+        properties: [notify]
+        notes: bb, length, command, data, two checksum bytes. Some confirmations start with cc.
+        verification: reported
+entities:
+  - platform: button
+    name: Play
+    commands:
+      press: play
+  - platform: button
+    name: Pause
+    commands:
+      press: pause
+  - platform: button
+    name: Next
+    commands:
+      press: next
+  - platform: button
+    name: Previous
+    commands:
+      press: previous
+  - platform: button
+    name: Noise cancelling
+    commands:
+      press: noise_cancelling
+  - platform: button
+    name: Ambient sound
+    commands:
+      press: ambient
+  - platform: button
+    name: Noise control off
+    commands:
+      press: noise_off
+protocol_details:
+  frame: aa, number of bytes in command plus data, command, data, then a 16-bit checksum with the high
+    byte first. Checksum = sum of every byte before it, plus 0x2019.
+  newer_frame: 'aa ec, command, data length (16 bits, high byte first), data, then one byte: the low byte
+    of the sum of everything before it. A model uses this form when
+    its manufacturer data starts with e0 07. The eighth byte after that is the scrambling type. When it is
+    16, every data byte is XORed with a5.'
+  service_rule: A model that advertises XX00 has the control service 4809XX01-1a48-11e9-ab14-d663bd873d93.
+    Most models use the same two characteristics, 48090001 to read and 48090002 to write. The older models
+    0200 to 0600 and 0900 to 1000 use 4809XX02 to read and 4809XX03 to write. The W800BT (1200) has the
+    service 48091200.
+  advertised_numbers:
+    "ATOMBUDS A1": ["1b00"]
+    "ATOMBUDS at03": ["b300"]
+    "Air+": ["8f00"]
+    "AtomBuds": ["b500"]
+    "BH 8": ["bb00"]
+    "BH10": ["5200"]
+    "BS 8": ["2f00"]
+    "Comfo Fit": ["2c00"]
+    "Comfo Run": ["c800"]
+    "D-Pods": ["5900"]
+    "DreamPods": ["1800"]
+    "DreamPods 2": ["4100"]
+    "DreamPods Pro": ["4500"]
+    "EdiCall TWS600": ["4000"]
+    "Ejoy5": ["1400"]
+    "Evo Pro": ["1e00"]
+    "Evo Soul": ["3b00"]
+    "FitPods": ["3500"]
+    "FitPods DSP": ["4900"]
+    "Free Pro": ["7700"]
+    "FunBuds": ["2500"]
+    "GX07": ["3900"]
+    "K750W": ["ab00"]
+    "Lambo Pro": ["6b00"]
+    "Lolli 3": ["7000"]
+    "Lolli Pods Pro": ["2400"]
+    "Lolli Pro 2": ["9700"]
+    "Lolli3 ANC": ["9b00"]
+    "LolliPods 2022": ["7600"]
+    "M0": ["a000"]
+    "M25": ["8e00"]
+    "M330": ["9c00"]
+    "MT6": ["c500"]
+    "Magic Air": ["7400"]
+    "MiniBuds2": ["6f00"]
+    "NB2 Genie": ["5600"]
+    "NEW-X PRO": ["ae00"]
+    "NeoBuds Pro": ["3300"]
+    "NeoBuds Pro 2": ["a700"]
+    "NeoBuds S": ["6a00"]
+    "Neobuds Pro 2": ["4c00"]
+    "QD35": ["a400"]
+    "R1200BT": ["9800"]
+    "R1700BT+": ["c400"]
+    "Retro Pro 2": ["af00"]
+    "Retro pro": ["5800"]
+    "S3000MKII": ["6c00"]
+    "STAX SPIRIT S3": ["5400"]
+    "TO-U3 Plus": ["9400"]
+    "TO-U7 Pro": ["8c00"]
+    "TWS B8": ["ba00"]
+    "TWS NB": ["0900"]
+    "TWS NB2": ["2100"]
+    "TWS NB2 Pro": ["2600"]
+    "TWS NB3": ["3400"]
+    "TWS NBQ": ["3700"]
+    "TWS1 ANC": ["c100"]
+    "TWS1 Air": ["9d00"]
+    "TWS1 Pro 2": ["cb00"]
+    "TWS300 NB": ["4300"]
+    "TWS330 NB": ["4800"]
+    "TWS5 Pro": ["a600"]
+    "Uni-Buds": ["3600"]
+    "V3": ["9e00"]
+    "W110T": ["be00"]
+    "W160T": ["3c00"]
+    "W200BT": ["1000"]
+    "W200BT Free": ["7800"]
+    "W200BT Plus": ["2800"]
+    "W200BT SE": ["0f00"]
+    "W210BT": ["b100"]
+    "W220T": ["5500"]
+    "W240TN": ["7100"]
+    "W280NB": ["3200"]
+    "W281BT": ["0c00"]
+    "W300BT": ["0a00"]
+    "W300BT Plus": ["2900"]
+    "W320TN": ["c900"]
+    "W380NB": ["0200"]
+    "W800BT": ["1200"]
+    "W800BT Plus": ["1600"]
+    "W800X": ["0e00"]
+    "W820NB": ["3800"]
+    "W820NB Plus": ["a500"]
+    "W860NB Pro": ["9300"]
+    "WH500": ["4200"]
+    "WH700NB": ["1f00"]
+    "WH950NB": ["9200"]
+    "X1": ["aa00"]
+    "X2 Plus": ["1d00"]
+    "X200BT": ["8a00"]
+    "X2s": ["b400"]
+    "X3 Air": ["c700"]
+    "X5 Lite": ["bc00"]
+    "X5 Pro": ["bd00"]
+    "XS1": ["ce00"]
+    "Z1 Air": ["1c00"]
+    "Z1 Plus": ["9f00"]
+    "Z3": ["3100"]
+    "ZX3": ["bf00"]
+    "Zero ACE": ["a800"]
+    "Zero Air": ["ad00"]
+    "Zero Buds": ["7300"]
+    "Zero Pro": ["c200"]
+    "Zero X": ["cf00"]
+  commands:
+    "05 06": Prompt volume, read and set, 0 to 15
+    "07": Factory reset
+    "08 09": Game mode, read and set
+    "c1 cc": Noise mode, set and read
+    "c2": Media buttons. 07 opens the voice assistant
+    "c3": Playback state. 03 paused, 0d playing
+    "c4 d5": Sound preset, set and read (d5 is disputed)
+    "c5": Music volume
+    "c6": Firmware version
+    "c7": Forget pairings
+    "c8": Bluetooth address
+    "c9 ca": Name, read and set
+    "cd ce cf": Disconnect, power off, pair again
+    "d0": Battery in percent
+    "d1 d2 d3": 'Switch-off timer: set (minutes, 16 bits, 0 is now), cancel, read'
+    "d6 d7": Switch off after silence, set and read
+    "d8": List of supported features
+    "f0 f1": Tap actions, read and set
+    "f2": State of the two earbuds
+    "f7 f8": Light, read and set
+    "f9 fa": Voice prompts, read and set
+    "fb fc": Wear detection, read and set
+    "37 38": LHDC, read and set
+    "48 49": LDAC, read and set
+    43 to 47: Own sound settings
+    "61 62": Input source (speakers)
+    "66 67": Speaker volume
+    "68": Audio codec
+    "6a 6b": Ambient light colour, read and set
+    "6c 6d": Spatial sound
+    "7c 7d": Two phones at once, read and set
+    "73 74": Hearing protection
+    "84 85": Smart light
+    "26 27": Fit test
+    "8d 8e": Head tracking
+    a0 to a4: FM radio
+    "10 dc de": Firmware update
+  serial_port: The app prefers a Classic serial connection with the same frames on models that
+    have one. Its service is edf00000-edfe-dfed-fedf-edfedfedfedf.
+  test_vector: {meaning: battery query, hex: "aa 01 d0 21 94"}
+helpful_urls:
+  - title: edifier-proto
+    url: https://github.com/GlitchPunkWTF/edifier-proto
+    kind: implementation
+    description: Notes on the W820NB protocol.
+evidence:
+  artifacts:
+    - {type: app_static_analysis, artifact: Edifier Connect 8.3.43, description: 'The vendor''s Android
+        app, read for interoperability.'}
+    - {type: reference_implementation, artifact: edifier-proto, revision: "23fce8af"}
+  open_questions:
+    - 'What does d5 report: the sound preset or game mode?'
+remaining_unknowns:
+  - The layout of most replies.

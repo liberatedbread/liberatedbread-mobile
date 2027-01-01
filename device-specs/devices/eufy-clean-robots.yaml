@@ -1,0 +1,159 @@
+# Eufy Clean robot vacuums — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - eufy Clean Android app 3.19.0
+
+device:
+  name: Eufy Clean robot vacuums (setup)
+  manufacturer: Anker (eufy)
+  manufacturer_status: active
+  protocol: ble
+  transport: ble-gatt
+  category: robot
+  testing:
+    status: untested
+    notes: From the eufy Clean app 3.19.0. This project used no device.
+  notes: |
+    Eufy robots are set up over Bluetooth. Later the app uses the cloud. Open programs control many older models on the home network through the Tuya protocol; see tuya-generic-device.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: robot-vacuum
+  companion_apps:
+    - {name: eufy Clean, platform: android, role: primary, package: com.eufylife.smarthome, notes: Version
+        3.19.0 was read.}
+  identification:
+    local_name_prefix: 'eufy '
+    service_uuids: ["09fc95c0-c111-11e3-9904-0002a5d5c51b", "253bffe9-8987-48a3-b1b5-d3c506fea2dd", "8c850001-0302-41c5-b46e-cf057c562025"]
+    notes: The name often starts with eufy and a space, but not always.
+  discovery:
+    methods:
+      - type: ble_scan
+        ble:
+          service_uuids: ["09fc95c0-c111-11e3-9904-0002a5d5c51b", "253bffe9-8987-48a3-b1b5-d3c506fea2dd",
+            "8c850001-0302-41c5-b46e-cf057c562025"]
+        notes: Any one of the three. Each belongs to a group of models.
+    identity:
+      stable_keys: [ble_address]
+      display: local_name
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: low
+    notes: The messages of the X8 and the frame of the G50 are in protocol_details. All need a cloud token.
+    methods:
+      - type: ble_provisioning
+        name: Over Bluetooth
+        role: primary
+        description: The vendor app sets up the robot.
+        verified: false
+        steps:
+          - {action: Put the robot in Wi-Fi setup mode. Its manual says how., actor: user}
+          - {action: Use the vendor app., actor: user}
+    factory_reset:
+      applicable: true
+      confidence: low
+      effect: Clears the Wi-Fi details and restores the default settings.
+      description: Known for the X8 Hybrid only. Other models probably have their own buttons.
+      procedures:
+        - name: Two-button hold (X8 Hybrid)
+          verified: false
+          basis: The X8 Hybrid owner's manual.
+          description: Hold the two buttons that the manual shows for Wi-Fi reset. A voice prompt sounds and the Wi-Fi light flashes blue slowly.
+          hold_seconds: 5
+          applies_to: [X8 Hybrid]
+          steps:
+            - action: "On the X8 Hybrid, hold the two buttons the owner's manual shows for Wi-Fi reset for about 5 seconds."
+              actor: "user"
+            - action: "Wait for the voice prompt and the Wi-Fi light flashing blue slowly, which confirm the reset."
+              actor: "user"
+    rejoin:
+      requires_factory_reset: false
+      notes: Not checked. We expect that new Wi-Fi details can be given without a reset.
+    credentials:
+      wifi_passphrase_protection: unknown
+      stored_on_device: [Name and password of the home network]
+  pairing:
+    required: unknown
+    confidence: low
+    security_mode: unknown
+    bonding: unknown
+    notes: The robot belongs to an account.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: unknown
+services:
+  - uuid: "09fc95c0-c111-11e3-9904-0002a5d5c51b"
+    name: Setup, most models
+    characteristics:
+      - uuid: "16fe0d80-c111-11e3-b8c8-0002a5d5c51b"
+        name: To the robot
+        properties: [write]
+        verification: reported
+      - uuid: "11fac9e0-c111-11e3-9246-0002a5d5c51b"
+        name: Read
+        properties: [read]
+        verification: reported
+      - uuid: "1c927b50-c116-11e3-8a33-0800200c9a66"
+        name: From the robot
+        properties: [notify]
+        verification: reported
+  - uuid: "253bffe9-8987-48a3-b1b5-d3c506fea2dd"
+    name: Setup, X8
+    characteristics:
+      - uuid: "491bb557-e129-4cf3-b8ae-bbc3c8752235"
+        name: Setup
+        properties: [read, write, notify]
+        verification: reported
+  - uuid: "8c850001-0302-41c5-b46e-cf057c562025"
+    name: Setup, G50
+    characteristics:
+      - uuid: "8c850002-0302-41c5-b46e-cf057c562025"
+        name: To the robot
+        properties: [write]
+        verification: reported
+      - uuid: "8c850003-0302-41c5-b46e-cf057c562025"
+        name: From the robot
+        properties: [read, notify]
+        verification: reported
+protocol_details:
+  verification: reported
+  note: Read from the app and not tried. Every way of setup also needs a token from the vendor's cloud.
+  x8_setup:
+    frame: "ae ea 00, command (1), whole length (uint16, low byte first), data. There is no checksum."
+    commands:
+      "01": "List the networks. The answer comes in parts, and an empty one ends it."
+      "02": "Send the network: name, newline, password, newline, cloud token, newline, in UTF-8."
+      "03": "From the robot: it joined the network."
+      "04": "From the robot: it failed. An error number follows."
+      "05": "Turn off Bluetooth and the setup network."
+      "06": "Read the product code, as text."
+    example_list_networks: "ae ea 00 01 06 00"
+  g50_setup:
+    frame: "ff 09, whole length (uint16, low byte first), 03, sequence (1), group (1), flags (1), command (1), data, check byte"
+    check_byte: "XOR of every earlier byte."
+    groups: "01 common, 13 appliance. Flag 40 means that the data is encrypted."
+    encryption: "AES-128-CBC with PKCS5 padding. The key and the IV are the two halves of an ECDH P-256 shared secret."
+    common_commands: {"01": "connect", "02": "disconnect", "03": "ask for abilities", "05": "set abilities", "21": "exchange keys", "22": "log in", "23": "bind", "29": "device details"}
+    appliance_commands: {"20": "last failure", "22": "scan for networks", "23": "list the networks", "24": "join a network", "25": "activate"}
+    advertisement: "Manufacturer data under company ffff. Bytes 8 and 9 after the company number are d0 01 on the G50 (T2210)."
+  other_models: "The app gets the message format of other models from the cloud as a script."
+helpful_urls:
+  - title: CodeFoodPixels/robovac
+    url: https://github.com/CodeFoodPixels/robovac
+    kind: implementation
+    description: Home Assistant client that controls many models on the home network.
+  - title: apexad/eufy-robovac
+    url: https://github.com/apexad/eufy-robovac
+    kind: implementation
+    description: Older library for the same local control.
+evidence:
+  artifacts:
+    - {type: app_static_analysis, artifact: eufy Clean 3.19.0, description: 'The vendor''s Android app,
+        read for interoperability.'}
+  open_questions: ['What are the setup messages of the models with service 09fc95c0?']
+remaining_unknowns: [The setup messages of most models., The data inside the G50 messages., Which models use the newer cloud-only way.]

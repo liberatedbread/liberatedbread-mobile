@@ -1,0 +1,207 @@
+# ISEO Argo smart locks — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - FezVrasta/iseo-argo-ble, an open-source client tried by its author on an x1R Smart.
+#   - ISEO's Argo and x1R Smart manuals.
+# Nothing here was run on a device by this project.
+
+device:
+  name: "ISEO Argo Smart Locks"
+  aliases: ["ISEO x1R Smart", "ISEO Libra Smart", "ISEO Aries Smart", "ISEO Stylos Smart"]
+  manufacturer: "ISEO Serrature"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - url: "https://github.com/FezVrasta/iseo-argo-ble"
+        title: "FezVrasta/iseo-argo-ble"
+        covers: "The whole protocol, as a document and as Python."
+  testing:
+    status: untested
+    notes: "Taken from an open-source client whose author runs an x1R Smart. Not tried by this project."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "lock"
+  type: "smart-lock"
+  companion_apps:
+    - {name: "ISEO Argo", package: "com.iseo.android.argo", role: "primary", platform: "android"}
+    - {name: "Argo Guest", package: "com.iseo.argoguest", role: "variant", platform: "android", notes: "Opens with a key sent by a host."}
+  notes: >
+    Battery locks and cylinders for European doors, used in homes and small hotels. They take
+    cards, codes and phones. All control is Bluetooth and needs no cloud. A phone must first be
+    added to the lock with its Master Card or master password.
+  safety_advisory:
+    severity: "warning"
+    summary: "Do not run list reads or other master jobs on a timer. The client's author saw an x1R Smart hang after a few weeks, and only taking the batteries out brought it back."
+    detail: "Reading the door state from the advertisement is safe and costs the lock nothing. Keep a mechanical key."
+  identification:
+    mac_prefixes:
+      - prefix: "00:15:42"
+        confidence: "medium"
+        notes: "ISEO's own block."
+    notes: >
+      A lock advertises several 16-bit service UUIDs. One of them is between f000 and f03f and
+      gives the model: f000 Libra, f001 x1R, f002 Aries. Another starts with e and holds the state,
+      see protocol_details.advertisement. The vendor service is not advertised.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          mac_prefix: "00:15:42"
+        verification: "reported"
+        notes: "Then look for a 16-bit service UUID from f000 to f03f."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "A new client makes its own key pair and has it stored in the lock. That is a pairing step. Nothing else has to be set up."
+    methods:
+      - type: "ble_direct"
+        name: "Add this client with the Master Card"
+        role: "primary"
+        verified: false
+        basis: "FezVrasta/iseo-argo-ble."
+        description: "The lock stores the client's 16-byte ID and its public key."
+        steps:
+          - {action: "Make a SECP224R1 key pair and a random 16-byte ID. Keep both.", actor: "client"}
+          - {action: "Connect and run the handshake in protocol_details.session.", actor: "client"}
+          - {action: "Send command 38 (store user) with the ID, a name and the public key.", actor: "client"}
+          - {action: "Hold the Master Card to the lock within about 30 seconds.", actor: "user", expect: "The lock blinks green."}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "The log has a line for a return to factory state, so a reset exists. The steps are not recorded here."
+    rejoin:
+      requires_factory_reset: false
+      notes: "There is no network."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["User list with public keys", "Door codes", "Event log"]
+      issued_to_client: []
+      notes: "The client makes its own key. Losing it means adding the client again."
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: true
+      notes: "Needs the Master Card or the master password once."
+    notes: "No Bluetooth bond. The lock knows a client by the key used in the handshake, and refuses one that is not in its list."
+services:
+  - uuid: "00001000-d102-11e1-9b23-00025b00a6a6"
+    name: "Lock link"
+    characteristics:
+      - uuid: "00000001-0000-1000-8000-00805f9b34fb"
+        name: "Lock to phone"
+        properties: ["notify"]
+        role: "notify"
+      - uuid: "00000002-0000-1000-8000-00805f9b34fb"
+        name: "Phone to lock"
+        properties: ["write_without_response"]
+        role: "command"
+        framing:
+          description: "SLIP (RFC 1055) around an encrypted session frame around a command frame. See protocol_details. Cut writes to the MTU minus 3."
+protocol_details:
+  some_models: "Some locks show the two characteristics more than once or under other UUIDs. The app also knows a second pair, 0003 and 0004. Use the pair inside the service above; if it is not there, the one that notifies and the one that takes writes."
+  advertisement:
+    verification: "reported"
+    marker: "16-bit service UUID with (value AND ffc0) = f000"
+    state: "16-bit service UUID with (value AND f000) = e000. Find it by this mask. Some systems change the order of the list."
+    state_bits:
+      "11": "1 door closed, 0 open. Only on locks with a door sensor"
+      "10": "1 extra battery low"
+      "9": "1 invitation waiting"
+      "8": "1 passage mode, light"
+      "7 to 5": "battery, see battery_states"
+      "4": "1 privacy on"
+      "3": "1 passage mode, normal"
+      "2": "1 VIP mode"
+      "1 to 0": "0 standard, 1 office, 2 timed"
+    battery_states:
+      verification: "hypothesis"
+      notes: "Two sources disagree: the client's document says 0 critical to 7 full. Its code, which is newer, uses this list."
+      values: {0: "mains powered", 1: "measuring", 2: "ok", 3: "low", 4: "very low", 5: "critical"}
+    example: {state_uuid: "0000e840-0000-1000-8000-00805f9b34fb", reads_as: "door closed, battery 2, standard mode"}
+  slip: {end: "c0", escape: "db", escaped_end: "db dc", escaped_escape: "db dd", notes: "A frame has c0 at both ends."}
+  session:
+    verification: "reported"
+    frame: "header (8 bytes), encrypted data, padding, 16-byte MAC"
+    header: "flags, session number (2), length of the encrypted data (2), message number (2), CRC-8. High byte first. Flags = frame type x 32 + 2."
+    frame_types: {1: "session request", 2: "handshake", 3: "end", 4: "data", 5: "error"}
+    numbers: "The session number is 0 in the first frame; then use the one the lock gives. The message number starts at 1 and goes up by one."
+    crc8: "Polynomial 31 reflected (8c), start 0, over the first 7 bytes."
+    data: "AES-128-CBC with a zero IV over: CRC-16 (2), length (2), 12 random bytes, the data, padding. The CRC-16 covers the length and the random bytes. Each padding byte is the number of padding bytes. No padding when it already fits."
+    crc16: "Polynomial 1021 reflected (8408), start ffff, no final XOR. 123456789 gives 6f91."
+    mac: "Pad header + encrypted data to 16 bytes the same way, encrypt with AES-128-CBC, zero IV, MAC key. The last 16 bytes are the MAC. Send the padding too."
+    first_keys: {data: "a0112233445566778899aabbccddeeff", mac: "b0112233445566778899aabbccddeeff", notes: "The same in every lock. Only for the handshake."}
+    handshake:
+      - "Phone sends type 1: 00 11, its public key (56 bytes, X then Y, no 04 in front), 8 random bytes."
+      - "Lock answers type 2: 16 encrypted bytes, its public key (56), 8 random bytes."
+      - "shared = ECDH on SECP224R1. K = CMAC(key = phone random + lock random, shared)."
+      - "P = CMAC(K, IACHubSession + 00 + context + 20 00). S = the same with 20 01. context is 001542acdcff001542acdcff."
+      - "Decrypt the lock's 16 bytes with AES key S, then with key P (CBC, zero IV). The first 8 bytes are A."
+      - "Phone picks 8 random bytes B and sends type 2: B + A, encrypted with P, then with S."
+      - "Lock answers A + B, encrypted the same way. Check it."
+      - "New data key = AES(key A + B, P). New MAC key = AES(key A + B, S)."
+    after: "Some locks then send one frame on their own. Wait briefly and drop it. Next, announce the client with command 32 and data 01 02 00 09; without it newer commands are refused."
+    errors: {1: "wrong session", 8: "login failed", 10: "message number did not start at 1"}
+  command_frame:
+    verification: "reported"
+    request: "a6 6a, length of the data (2), 00, 02, 01, 00, time (4 bytes, Unix), command, data, checksum. High byte first."
+    answer: "a6 6a, length (2), 00, 01, 02, 00, command, result, 3 more bytes, data from byte 13, checksum."
+    checksum: "Start at 0. For each byte: XOR it in, then rotate the byte left by one bit."
+    example: {description: "Announce the client, with the time bytes 65 00 00 00", hex: "a6 6a 00 04 00 02 01 00 65 00 00 00 20 01 02 00 09 d2"}
+    results: {0: "ok", 3: "not supported", 5: "Master Card needed", 7: "no more entries", 9: "no permission", 64: "user not found", 80: "no more entries", 87: "denied", 89: "key or kind of user does not match"}
+    tlv: "Data is a list of tag (1), length (1), value."
+  commands:
+    verification: "reported"
+    open:
+      number: 43
+      data: "30 01 mode, 31 01 00, then tag 11 with the user: 00 01 kind, 01 10 ID, 20 38 public key"
+      modes: {0: "open", 1: "switch VIP mode", 2: "switch passage mode", 3: "VIP on", 4: "VIP off", 5: "passage on", 6: "passage off"}
+      kinds: {16: "phone", 17: "gateway"}
+      notes: "Opens the door. Passage mode leaves the door unlocked until it is turned off."
+    open_as_gateway: {number: 43, data: "30 01 mode, 31 01 03, tag 01 with 00 01 11 and 01 10 ID, then tag 40 with the name for the log", notes: "Only for a client stored as a gateway."}
+    state: {number: 32, data: "empty", answer: "Tag 2 firmware (8 letters), tag 4 abilities (bit 7: has a door sensor), tag 5 state, same bits as the advertisement."}
+    login: {number: 41, data: "tag 11 with kind and ID", notes: "Before list reads when no Master Card is used."}
+    read_log: {number: 23, data: "first entry (2), how many (2), high byte first", answer: "count (2), 1 if there are more (1), then entries of 71 bytes"}
+    read_users: {number: 36, data: "first entry (2), how many (2), high byte first", answer: "count (1), left over (2), then one tag for each user", notes: "Master job. Do not repeat on a timer."}
+    store_user: {number: 38, data: "tag 11 with: 00 01 kind, 01 10 ID, 02 name, 03 01 options, 04 04 time, 20 38 public key", notes: "Master job. Options: bit 0 VIP, bit 4 privacy, bit 5 may do master jobs, bit 6 passage mode."}
+    erase_user: {number: 40, notes: "Master job. Removes a person's access."}
+    unread_log: {number: 66, notes: "Gateways only. Register once with command 64."}
+  log_entry:
+    length: 71
+    fields: "event (1), text (32), user (32), list (1), battery (1), time (4, Unix, high byte first)"
+    events: {5: "wrong code", 6: "battery empty", 7: "delayed open", 8: "open by an allowed user", 9: "passage on", 10: "passage off", 19: "door closed", 32: "opened with a key", 33: "opened from inside", 45: "remote button", 86: "permission denied"}
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["nordic_secure_dfu", "vendor_ble"]
+      transport: "ble"
+      image: {signing: "signed", source: "bundled_in_app"}
+      enter: {how: "unknown"}
+      recovery: {interrupted: "unknown"}
+      verification: "reported"
+      notes: "The Bluetooth module takes Nordic packages. The main board takes ISEO's own encrypted files. Both come inside the app."
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Bluetooth only, once the client is stored in the lock."
+  software:
+    - {name: "iseo-argo-ble", role: "controller", url: "https://github.com/FezVrasta/iseo-argo-ble", language: "Python", license: "MIT", verification: "reported"}
+evidence:
+  source_code: "The client's code was followed where its document differs."
+  open_questions: ["Do Libra, Aries and Stylos behave the same?"]
+remaining_unknowns:
+  - "Factory reset steps."
+  - "How a guest key from the Argo Guest app works."
+  - "The two meanings given for the battery number."
+helpful_urls:
+  - {title: "FezVrasta/iseo-argo-ble", url: "https://github.com/FezVrasta/iseo-argo-ble", kind: "implementation", description: "Home Assistant integration, command line tool and protocol document."}
+  - {title: "x1R Smart user manual", url: "https://app.iseo.com/file/ARGO/en/manual/x1R%20Smart_User%20Manual_EN_04_20210714.pdf", kind: "manual", description: "Manual for the x1R Smart."}

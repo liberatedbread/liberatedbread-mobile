@@ -1,0 +1,370 @@
+# Suunto watches (Ambit, Traverse, Spartan and newer) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - openambit (GPL-3.0), libambit: the USB protocol. Facts only.
+#   - Two public USB captures of an Ambit, used to check the checksums.
+#   - Our own static reading of the Suunto Android app: Bluetooth names and
+#     service numbers.
+#   - Vendor manuals.
+# No watch was contacted.
+
+device:
+  name: "Suunto Watches (Ambit, Traverse, Spartan and newer)"
+  manufacturer: "Suunto"
+  manufacturer_status: "active"
+  type: "sports-watch"
+  category: "wearable"
+  protocol: "ble"
+  transport: "ble-gatt"
+  integration: "identify_only"
+  aliases: ["Suunto Ambit", "Suunto Ambit2", "Suunto Ambit3", "Suunto Traverse", "Suunto Spartan", "Suunto 9", "Suunto Race", "Suunto Vertical"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/openambitproject/openambit"
+  testing:
+    status: "untested"
+    notes: >
+      The USB part comes from openambit, and its checksums match 3,669 reports in
+      two public captures. The Bluetooth part comes from a static reading of the
+      app. This project has run neither.
+  companion_apps:
+    - name: "Suunto"
+      package: "com.stt.android.suunto"
+      role: "primary"
+      platform: "android"
+  notes: >
+    Two very different interfaces are described here.
+
+    Over USB, the Ambit, Ambit2, Ambit3 and Traverse speak a known protocol: a
+    client can set the clock and read the battery, settings and training logs. The
+    original Ambit and Ambit2 have only USB. See protocol_details.usb.
+
+    Over Bluetooth, only the names and service numbers are known. What is sent
+    through them is not. A Bluetooth client can recognise a watch and no more.
+
+  identification:
+    local_name_prefixes:
+      - "Ambit3 "
+      - "Ambit3S "
+      - "Ambit3R "
+      - "Ambit3V "
+      - "Traverse "
+      - "TraverseA "
+      - "Spartan Ultra "
+      - "Spartan Sport "
+      - "Spartan SportWHR "
+      - "SpartanSportWHRB "
+      - "Spartan Trainer "
+      - "EON Core "
+      - "EON Steel "
+      - "Suunto 3"
+      - "Suunto 5 "
+      - "Suunto 7"
+      - "Suunto 9 "
+      - "Suunto 9. "
+      - "Suunto Core 2 "
+      - "Suunto D5 "
+      - "Suunto Flex "
+      - "Suunto GT "
+      - "Suunto Nautic "
+      - "Suunto Ocean"
+      - "Suunto Race"
+      - "Suunto Run "
+      - "Suunto Vertical"
+    notes: >
+      From the app's own table. The app also lists "3 Fitness " (Suunto 3 Fitness)
+      and "Dolphin" (an early Suunto 9 name), left out here because they are too
+      general to match alone. The last part of a name is usually the serial number,
+      so do not log it.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            values: ["Ambit3", "Traverse", "Spartan", "EON Core ", "EON Steel ", "Suunto "]
+          verification: "reported"
+        notes: "Some other Suunto products also start with 'Suunto '. Use identification for the exact list."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+
+  variants:
+    - model: "Ambit3 and Traverse"
+      notes: "Bluetooth: the phone serves the data service and the watch connects to it. See client_hosted_services. USB works too."
+    - model: "Spartan and newer"
+      notes: "Bluetooth: the watch has service 61353090. USB is not covered here."
+    - model: "Ambit and Ambit2"
+      notes: "USB only."
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "USB needs no pairing. Bluetooth pairing only matters to the official app, since nobody else can use the link yet."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "Vendor manuals for the Ambit3 Peak and the Race."
+        description: "Pair with the official app."
+        steps:
+          - action: "On an Ambit3, open the options menu, then PAIR, then MOBILEAPP. On newer watches turn on Settings, Connectivity, Discovery."
+            actor: "user"
+          - action: "In the app, tap the watch icon and then PAIR."
+            actor: "user"
+            expect: "The watch shows a code."
+          - action: "Type the code into the phone."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "Erases training, personal data, settings and the Bluetooth pairing."
+      description: "Newer watches have it in their settings. Ambit steps were not recorded."
+      procedures:
+        - name: "Reset from the settings (Race)"
+          verified: false
+          basis: "Suunto Race user guide."
+          steps:
+            - action: "Sync first. Then open Settings, General, Reset settings, and choose Reset."
+              actor: "user"
+            - action: "Remove the watch from the app and from the phone's Bluetooth settings before pairing again."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Newer watches can forget a phone from the Connectivity menu."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["The Bluetooth bond"]
+      issued_to_client: ["The Bluetooth bond"]
+      notes: "Some newer watches join Wi-Fi for maps. How they get the password was not looked at."
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "passkey_entry"
+    bonding: "required"
+    pin:
+      source: "device_screen"
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: "unknown"
+    enter_pairing_mode:
+      required: true
+      indicator: "The watch shows a code when the phone asks to pair."
+      procedures:
+        - name: "Ambit3: MOBILEAPP"
+          verified: false
+          basis: "Ambit3 Peak user guide."
+          steps:
+            - action: "Open the options menu, then PAIR, then MOBILEAPP."
+              actor: "user"
+        - name: "Newer watches: Discovery"
+          verified: false
+          basis: "Suunto Race and Vertical user guides."
+          steps:
+            - action: "Open Settings, Connectivity, and turn on Discovery."
+              actor: "user"
+    unpair:
+      supported: true
+      requires_factory_reset: false
+      procedures:
+        - name: "Forget on the watch"
+          verified: false
+          basis: "Suunto Race and Vertical user guides."
+          steps:
+            - action: "Open the list of paired devices in Connectivity, choose the phone and tap Forget."
+              actor: "user"
+    notes: "The steps to forget a phone are for newer watches."
+
+client_hosted_services:
+  - uuid: "98ae7120-e62e-11e3-badd-0002a5d5c51b"
+    name: "Suunto data (older watches)"
+    requirement: "required"
+    link: "device_connects"
+    characteristics:
+      - uuid: "d0fd6b80-e62e-11e3-a2e9-0002a5d5c51b"
+        name: "Phone to watch"
+        properties: ["notify"]
+      - uuid: "c6339440-e62e-11e3-a5b3-0002a5d5c51b"
+        name: "Watch to phone"
+        properties: ["write"]
+    verification: "reported"
+    notes: "For Ambit3 and Traverse. The phone serves this and the watch connects. What the messages mean is not known."
+  - uuid: "7905f431-b5ce-4e99-a40f-4b1e122d00d0"
+    name: "Apple-style notifications"
+    requirement: "optional"
+    link: "unknown"
+    characteristics:
+      - uuid: "9fbf120d-6301-42d9-8c58-25e699a21dbd"
+        name: "Notification source"
+        properties: ["notify"]
+      - uuid: "69d1d8f3-45e1-49a8-9821-9bbdfdaad9d9"
+        name: "Control point"
+        properties: ["write"]
+      - uuid: "22eac6e9-24d6-4bb5-be44-b36ace7c7bfb"
+        name: "Data source"
+        properties: ["notify"]
+    verification: "reported"
+    notes: "The Android app serves Apple's notification service to the watch, so the watch can use the same code for both phones."
+
+services:
+  - uuid: "61353090-8231-49cc-b57a-886370740041"
+    name: "Suunto data (newer watches)"
+    characteristics:
+      - uuid: "17816557-5652-417f-909f-3aee61e5fa85"
+        name: "Phone to watch"
+        properties: ["write"]
+        role: "stream"
+        verification: "reported"
+        notes: "The messages are not known."
+      - uuid: "34802252-7185-4d5d-b431-630e7050e8f0"
+        name: "Watch to phone"
+        properties: ["notify"]
+        role: "stream"
+        verification: "reported"
+        notes: "The messages are not known."
+  - uuid: "0000fdf3-0000-1000-8000-00805f9b34fb"
+    name: "Movesense data"
+    characteristics:
+      - uuid: "6b200001-ff4e-4979-8186-fb7ba486fcd7"
+        name: "Phone to device"
+        properties: ["write"]
+        role: "stream"
+        verification: "hypothesis"
+        notes: "Probably for Movesense sensors and not for watches. The app handles it with the same code. The messages are not known."
+      - uuid: "6b200002-ff4e-4979-8186-fb7ba486fcd7"
+        name: "Device to phone"
+        properties: ["notify"]
+        role: "stream"
+        verification: "hypothesis"
+        notes: "See the characteristic above."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "USB works with no account. The Bluetooth messages are not known, so that side needs the official app."
+  covers: ["clock, battery, settings and training logs over USB (Ambit to Ambit3 and Traverse)"]
+  not_covered: ["anything over Bluetooth", "Spartan and newer"]
+
+protocol_details:
+  usb:
+    kind: "USB HID, 64-byte reports both ways"
+    vendor_id: 0x1493
+    products:
+      0x0010: "Ambit (Bluebird)"
+      0x0019: "Ambit2 (Duck)"
+      0x001A: "Ambit2 S (Colibri)"
+      0x001D: "Ambit2 R (Greentit)"
+      0x001B: "Ambit3 Peak (Emu)"
+      0x001C: "Ambit3 Sport (Finch)"
+      0x001E: "Ambit3 Run (Ibisbill)"
+      0x002B: "Traverse (Jabiru)"
+      0x002C: "Ambit3 Vertical (Kaka)"
+      0x002D: "Traverse Alpha (Loon)"
+    first_report:
+      - "0: 3F"
+      - "1: 8 plus byte 3. This is also the position of the data checksum."
+      - "2: 5D"
+      - "3: 12 plus the data length in this report"
+      - "4-5, uint16 LE: number of reports"
+      - "6-7, uint16 LE: checksum of bytes 2 to 5"
+      - "8-9, uint16 BIG-endian: command"
+      - "10-11, uint16 LE: 5 for a request, 10 for an answer"
+      - "12-13, uint16 LE: format, 9"
+      - "14-15, uint16 LE: sequence number. The answer repeats it."
+      - "16-19, uint32 LE: length of all the data"
+      - "20 on: up to 42 bytes of data, then the data checksum"
+    next_reports:
+      - "2: 5E"
+      - "3: data length in this report"
+      - "4-5, uint16 LE: report index, from 1"
+      - "8 on: up to 54 bytes of data, then the data checksum"
+    checksum: "CRC-16/CCITT-FALSE (start FFFF, polynomial 1021). The data checksum starts from the header checksum's value and covers byte 8 up to the checksum."
+    test_vector:
+      report: "3f145d0c01002d8e0306050009000100000000007f11"
+      meaning: "Made up for this spec: ask for the battery (0306), sequence 1. Fill the rest of the 64 bytes with zeros."
+    hello:
+      request: "command 0000, request code 1, format 0, 4 data bytes"
+      answer: "command 0002, 48 bytes: model (16, text), serial (16, text), firmware (4), hardware (4), boot loader (4), 4 unknown"
+      request_data: {"Ambit and Ambit2": "02 00 2d 00", "Ambit3 and Traverse": "02 04 59 00"}
+      verification: "reported"
+    variants: "Some Ambit3 commands use request code 0x15 in place of 5."
+    commands:
+      0x0300: "set time: year uint16 LE, month, day, hour, minute, milliseconds of the minute uint16 LE"
+      0x0302: "set date: year uint16 LE, month, day, then 28 00 00 00. Send before 0300. The last four bytes are not understood."
+      0x0306: "battery: byte 1 of the answer is percent"
+      0x0B00: "read settings"
+      0x0B01: "write settings"
+      0x0B02: "number of waypoints"
+      0x0B03: "read a waypoint"
+      0x0B04: "erases all routes and waypoints"
+      0x0B05: "write a waypoint"
+      0x0B06: "number of logs: uint16 LE at byte 2"
+      0x0B07: "go to the first log"
+      0x0B08: "look at the next log header"
+      0x0B0A: "go to the next log"
+      0x0B0B: "read a log header. Part of the answer says if more follow (0x400) or not (0xC00)."
+      0x0B15: "read the satellite data's header"
+      0x0B16: "writes memory"
+      0x0B17: "read memory: address uint32 LE, length uint32 LE"
+      0x0B18: "finishes a memory write"
+      0x0B19: "check the lock"
+      0x0B1A: "set the lock"
+      0x0B1B: "probably starts a memory write; openambit calls this a guess"
+      0x0B1E: "Ambit3: short serial number"
+      0x0B21: "Ambit3: memory map"
+      0x1100: "Ambit3: read settings"
+      0x1101: "Ambit3: write settings"
+      0x1200: "Ambit3: log headers"
+      0x1201: "Ambit3: mark logs as synced"
+    do_not_send: "0B04, 0B16, 0B18, 0B1B, and the write commands 0B01, 0B05 and 1101 change or erase the watch. 0B25 to 0B27, 1104 and 1202 are not understood."
+    log_memory: {start: 0x000F4240, size: 0x0029F630, read_size: "0x200 on Ambit, 0x400 on later models"}
+    log_header:
+      byte_order: "little-endian. Offsets in bytes."
+      fields:
+        - "1 year uint16, 3 month, 4 day, 5 hour, 6 minute, 7 second"
+        - "13 duration uint32, tenths of a second"
+        - "17 climb uint16 m, 19 descent uint16 m"
+        - "21 climbing time uint32 s, 25 descending time uint32 s"
+        - "29 recovery time uint16 min"
+        - "31 average speed uint16, 33 top speed uint16, both in 10 m/h"
+        - "35 highest altitude, 37 lowest altitude, int16 m"
+        - "39 average heart rate, 40 highest heart rate"
+        - "41 training effect, raw, 42 activity type"
+        - "43 activity name, 16 bytes, ISO-8859-15"
+        - "59 lowest heart rate"
+      notes: "More follow: temperature, distance, sample count, energy and the times of each extreme. On the Ambit3 and Traverse, 48 more bytes follow byte 60, and the lowest heart rate is at 107 instead of 59. See libambit's pmem20.c."
+  warning: "The manuals say a software update deletes the logs. Copy them off first."
+
+evidence:
+  documentation_review: "libambit's protocol, device table, clock and log header code were read and compared with the captures."
+  static_analysis: "Names, service numbers and which side serves them were read from the app."
+  artifacts:
+    - type: "static_analysis"
+      artifact: "com.stt.android.suunto 6.13.8"
+      sha256: "31482d928761749f6214fa0a65864fdf59661fcb81c3716ada4724a99a5ee8f6"
+      description: "Read for facts only. Not in this repository."
+  open_questions:
+    - "Do the older watches send the USB messages over Bluetooth too?"
+    - "Which of the two Bluetooth services do the EON and D5 dive computers use?"
+
+remaining_unknowns:
+  - "Every Bluetooth message."
+  - "The USB side of the Spartan and newer watches."
+  - "The button steps for a factory reset on the Ambit line."
+  - "The settings layout is in libambit but is not copied here."
+
+helpful_urls:
+  - title: "openambit"
+    url: "https://github.com/openambitproject/openambit"
+    kind: "implementation"
+    description: "Open-source desktop tool for the Ambit family over USB."
+  - title: "openambit2"
+    url: "https://github.com/YannChemin/openambit2"
+    kind: "implementation"
+  - title: "Suunto Ambit3 Peak user guide"
+    url: "https://ns.suunto.com/Manuals/Ambit3_Peak/Userguides/Suunto_Ambit3_Peak_UserGuide_EN.pdf"
+    kind: "manual"
+    description: "Pairing with the phone app, and syncing."

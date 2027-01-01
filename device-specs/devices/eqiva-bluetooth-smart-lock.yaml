@@ -1,0 +1,183 @@
+# eQ-3 eqiva Bluetooth Smart Lock — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - oyooyo/keyble at 933c452c (keyble.js, message_types.js)
+#   - eqiva Smart Lock 1.3.8 for Android
+
+device:
+  name: eQ-3 eqiva Bluetooth Smart Lock
+  manufacturer: eQ-3
+  manufacturer_status: active
+  protocol: ble
+  transport: ble-gatt
+  category: lock
+  testing:
+    status: untested
+    notes: From the open client keyble, which its author and others use with real locks, and the vendor
+      app. This project used no lock.
+  notes: |
+    A motor that turns the key in a European door cylinder. It works over Bluetooth only. The key card that ships with it holds the secret needed to add a user.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: door-lock
+  companion_apps:
+    - {name: eqiva Smart Lock, platform: android, role: primary, package: de.eq3.ble.key.android, notes: Version
+        1.3.8 was read.}
+  safety_advisory:
+    severity: danger
+    summary: This can unlock a door
+    detail: Unlock and open commands let people in. Test with the door open and a normal key in your pocket.
+    acknowledge_required: true
+  identification:
+    local_names: ["KEY-BLE"]
+    notes: The vendor app looks for exactly this name. The service UUID was seen after connecting; whether
+      the lock advertises it is not known.
+  discovery:
+    methods:
+      - type: ble_scan
+        ble:
+          local_name: {match: "exact", value: "KEY-BLE"}
+        verification: reported
+        notes: The key card holds the address, so you can tell two locks apart.
+    identity:
+      stable_keys: [ble_address]
+      display: local_name
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: medium
+    notes: Without the key card, or a user key you already made, there is no way in.
+    methods:
+      - type: ble_direct
+        name: Connect over Bluetooth
+        role: primary
+        description: Connect directly over Bluetooth.
+        verified: false
+        steps:
+          - {action: 'Find the key card and read its QR code. It holds the address, the 16-byte card key
+              and the serial number. The format is in protocol_details.key_card.', actor: user}
+          - {action: Press and hold the Unlock button until the yellow light flashes., actor: user, expect: The
+              lock accepts a new user.}
+          - {action: 'Send the pairing request with a random 16-byte user key, encrypted with the card
+              key.', actor: client, expect: An answer with security. Keep the user number and the user
+              key.}
+    factory_reset:
+      applicable: true
+      confidence: medium
+      effect: All settings are deleted, the users included. The lock then turns to the open position and
+        starts again, so keep the door open.
+      procedures:
+        - name: Lock button
+          verified: false
+          basis: Vendor manual.
+          hold_seconds: 4
+          indicator: The light is green at the end.
+          steps:
+            - {action: 'Take off the battery cover and take out one battery.', actor: user}
+            - {action: 'Hold the Lock button for 4 seconds while you put the battery back.', actor: user,
+              expect: The light flashes orange quickly.}
+            - {action: 'Let go, then hold the Lock button again for 4 seconds.', actor: user, expect: The
+                light turns green. Let go.}
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Each phone or computer adds its own user with the key card.
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: [User names and user keys]
+  pairing:
+    required: true
+    confidence: medium
+    security_mode: app_layer
+    bonding: "none"
+    notes: No Bluetooth bonding. The lock and the client share a 16-byte user key, and every secure message
+      carries a counter and a 4-byte check value.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: true
+      method: button_hold
+      notes: Press and hold the Unlock button until the yellow light flashes.
+services:
+  - uuid: "58e06900-15d8-11e6-b737-0002a5d5c51b"
+    name: Lock
+    characteristics:
+      - uuid: "3141dd40-15db-11e6-a24b-0002a5d5c51b"
+        name: To the lock
+        properties: [write]
+        role: stream
+        notes: 16-byte fragments. See protocol_details.
+        verification: reported
+      - uuid: "359d4820-15db-11e6-82bd-0002a5d5c51b"
+        name: From the lock
+        properties: [notify]
+        role: notify
+        notes: 16-byte fragments. See protocol_details.
+        verification: reported
+protocol_details:
+  fragments:
+    size: 16 bytes, always. One header byte, then 15 bytes filled up with zeros.
+    header: Bit 7 is set on the first fragment. Bits 0 to 6 count the fragments still to come.
+    message: The first fragment starts with the message number. The other fragments hold data only.
+    acknowledge: After every fragment except the last, the receiver sends message 0x00 with that fragment's
+      header byte.
+  messages:
+    '0x00': 'Fragment received. Data: header byte.'
+    '0x01': Answer, not encrypted.
+    '0x02': 'Connection request. Data: user number, 8 random bytes. Use 255 as the user number when you
+      have none.'
+    '0x03': 'Connection info. Data: user number, 8 random bytes from the lock, one unknown byte, boot
+      loader version, firmware version.'
+    '0x04': 'Pairing request. Data: user number, 22 bytes with the encrypted new key, 2-byte counter,
+      4-byte check.'
+    '0x05': Status changed. Ask for the status.
+    '0x06': Close the connection.
+    '0x81': Answer, encrypted.
+    '0x82': 'Status request. Data: year minus 2000, month, day, hour, minute, second. It also sets the
+      clock.'
+    '0x83': Status. See status.
+    '0x86': Mounting options. Byte 0 bit 0 left turn, bit 1 horizontal; byte 1 number of turns; six zeros.
+    '0x87': 'Command. Data: 0 lock, 1 unlock, 2 open.'
+    '0x8f': User info.
+    '0x90': 'Set user name. Data: user number, 20 bytes UTF-8 filled up with zeros.'
+  encryption:
+    test_vector: {meaning: 'unlock, worked out from these rules with made-up values, not captured', key: "00\
+        \ 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f", message: "87", data: "01", receiver_random: "01\
+        \ 02 03 04 05 06 07 08", counter: 1, sent: "87 6b 7f da 3c 70 c2 6d c1 00 01 24 d7 52 3b"}
+    which: Messages with bit 7 set in the number.
+    pad: Fill the data with zeros to 8 bytes, or 8 plus a multiple of 15.
+    nonce: Message number, the 8 random bytes of the receiver, 00 00, 2-byte counter high byte first.
+    keystream: AES-128-ECB of 01, nonce, 2-byte block number from 1. XOR it with the data.
+    check: Start with AES of 09, nonce, 2-byte length of the padded data. For each 16-byte block of zero-filled
+      data, XOR and encrypt again. XOR the first 4 bytes with the first 4 of AES(01, nonce, 00 00).
+    order: Encrypted data, counter, check value.
+    counter: Starts at 1 for the client in every session, and goes up by 1. Refuse a counter that did
+      not rise.
+    key: The user key. Only the pairing request uses the card key.
+    pairing_check: The check value covers the user number and the new key, filled up to 23 bytes.
+  status:
+    byte_0: 'Bits 4 and 5: type of user.'
+    byte_1: Bit 7 battery low. Bit 0 pairing allowed.
+    byte_2: 'Bits 0 to 2: 0 unknown, 1 moving, 2 unlocked, 3 locked, 4 opened.'
+  key_card:
+    format: M, 12 hex digits address, K, 32 hex digits card key, 10 letters or digits serial number.
+    example: M0123456789ABK0123456789ABCDEF0123456789ABCDEFNEQ1234567
+helpful_urls:
+  - title: oyooyo/keyble
+    url: https://github.com/oyooyo/keyble
+    kind: implementation
+    description: Node.js client and command line tools for this lock.
+evidence:
+  artifacts:
+    - {type: reference_implementation, artifact: oyooyo/keyble, revision: "933c452cd483f9301065c3c4007aa204faa745dc",
+      files: [keyble.js, message_types.js]}
+    - {type: app_static_analysis, artifact: eqiva Smart Lock 1.3.8, description: 'The vendor''s Android
+        app, read for interoperability.'}
+  open_questions:
+    - The vendor app also lists a service 3aee5da0-15db-11e6-a29b-0002a5d5c51b with three characteristics.
+      Is it the boot loader?
+remaining_unknowns: ['Status bytes 4 and 5, and several flags.', How to remove one user.]

@@ -1,0 +1,319 @@
+# REDARC RedVision TVMS (DISP4300 display) — BLE Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The open project duarte-hub/redarc-rbus-esphome (MIT licence), which talks to a
+#     RedVision DISP4300 display over BLE. Frame format, field scaling and the command
+#     vectors below are derived from its source (components/redarc_rbus/).
+#   - Cross-checked against the vendor RedVision app (package au.com.redarc.redvision.tvms.user),
+#     whose strings carry the same GATT service and characteristic UUIDs.
+# Nothing here was run on a unit by this project. The open project's author verified it against
+# their own unit; RGBW/dimmable outputs there are marked unverified, and so are they here.
+
+device:
+  name: "REDARC RedVision TVMS (DISP4300 display)"
+  manufacturer: "REDARC Electronics"
+  manufacturer_status: "active"
+  aliases: ["RedVision", "DISP4300", "RedVision TVMS", "Total Vehicle Management System"]
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "energy"
+  type: "rv-power-management-display"
+  companion_apps:
+    - name: "REDARC RedVision"
+      package: "au.com.redarc.redvision.tvms.user"
+      role: "primary"
+      platform: "android"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/duarte-hub/redarc-rbus-esphome"
+    notes: >
+      No vendor protocol document. The DISP4300 display bridges a vehicle bus (REDARC's "RBUS",
+      a J1939/NMEA-2000-style CAN carried over BLE frames) to the app. The open ESPHome project
+      re-implements that link and is the basis for this spec.
+  testing:
+    status: untested
+    notes: >
+      Derived from the open project's source and confirmed against the vendor app's embedded
+      UUIDs. No REDARC unit was used here. The open project's author validated the decode against
+      their own RedVision system; dimmable/RGBW output control there is unverified.
+  notes: >
+    The DISP4300 display advertises over BLE only while its Settings -> Bluetooth screen is open,
+    and serves one central at a time. Once connected, a client must keep the link awake and feed
+    the display a set of message filters, after which the display streams RBUS frames carrying
+    battery, charger, solar, inverter and digital/analog I/O state. Control (switching outputs,
+    setting charge mode, syncing state of charge) is done by writing parameter-set frames.
+  identification:
+    local_name_prefixes: ["REDARC DISP4300"]
+    service_uuids: ["09022015-5160-4000-8000-524544415243"]
+    notes: >
+      Match on the name prefix "REDARC DISP4300". The open project finds the display by that name.
+      The vendor service 09022015-5160-4000-8000-524544415243 (its last bytes spell "REDARC") is
+      there after connecting; whether it is also advertised is not recorded, so do not require it.
+      For a first pairing the display is visible only while its Bluetooth settings screen is open.
+  discovery:
+    none: "Standard BLE scanning; for a first pairing, with the display's Bluetooth settings screen open. Match on the name."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "medium"
+    notes: >
+      Nothing is provisioned; the link only needs a bond. The display must be put into its Bluetooth settings screen to advertise and accept a
+      connection. It bonds with a 6-digit passkey shown on the display.
+    methods:
+      - type: "ble_direct"
+        name: "Bond and start the stream"
+        role: "primary"
+        verified: false
+        basis: "From the open ESPHome project and the vendor app's UUIDs; not run here."
+        description: >
+          Connect while the display's Bluetooth screen is open; writing the data
+          characteristic's CCCD unauthenticated triggers pairing. Complete legacy passkey
+          pairing with the 6-digit code shown on the display (new per attempt; the client is a
+          keyboard-only device). Then subscribe to notifications on the data characteristic,
+          write the Keep-Awake command, and write the message filters.
+        ble:
+          service_uuid: "09022015-5160-4000-8000-524544415243"
+          pairing_required: true
+        steps:
+          - action: "Open Settings -> Bluetooth on the DISP4300 display."
+            actor: "user"
+          - action: "Connect and write the data CCCD to subscribe; this prompts pairing."
+            actor: "client"
+          - action: "Enter the 6-digit passkey shown on the display."
+            actor: "user"
+          - action: "Write Keep-Awake (resend every 60 s), then the message filters."
+            actor: "client"
+            expect: "The display begins streaming RBUS frames as notifications."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: >
+        Reset/unbond is done from the display's own menus; the exact steps were not recovered.
+        Note: an early client bug (a bare label request) could stop the stream and make the
+        display forget its bond, requiring re-pairing.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "A bonded client reconnects by itself. Stay connected when the system sleeps (Storage mode); reconnecting then made the display ask for a new code."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["BLE bond keys"]
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "passkey_entry"
+    bonding: "required"
+    mitm_protection: true
+    io_capability: "keyboard_only"
+    notes: >
+      Legacy passkey pairing with MITM protection; the client acts as keyboard-only and enters
+      the 6-digit code shown on the display. A new code is shown per attempt. Untested here, so
+      confidence is not "high".
+    enter_pairing_mode:
+      required: true
+      notes: "Open the display's Bluetooth settings screen; subscribing to the data CCCD prompts pairing."
+
+services:
+  - uuid: "09022015-5160-4000-8000-524544415243"
+    name: "RedVision RBUS bridge"
+    characteristics:
+      - uuid: "09022015-5160-4000-8001-524544415243"
+        name: "Data (notify + write)"
+        properties: ["notify", "write_without_response"]
+        role: "command"
+        notes: >
+          Carries the init/keep-awake and parameter-set writes, and streams inbound RBUS frames
+          as notifications. See payload_formats.RbusFrame and the commands below.
+        commands:
+          keep_awake:
+            description: >
+              Keeps the BLE link and stream alive. Must be resent about every 60 seconds or the
+              system may fall asleep and stop streaming.
+            verification: "reported"
+            value: [47, 230, 255, 250, 8, 255, 255, 255, 255, 255, 255, 255, 255]
+          set_output:
+            description: >
+              Switch a digital output channel on or off. Writes RBUS SPN 203 with the channel as
+              the index and 1 (on) or 0 (off) as the value. Send it to the node that sends PGN
+              130304; 0x24 if none has been seen.
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Switches a physical load/output on the vehicle."
+            template: [47, 0, "{dest}", 250, 8, 203, 0, 3, "{channel}", "{value}", 0, 0, 0]
+            parameters:
+              dest:
+                type: "uint8"
+                description: "Destination RBUS node, usually 0x24."
+              channel:
+                type: "uint8"
+                min: 1
+                max: 250
+                description: "Channel number, counted from 1. Which channels exist depends on the system."
+              value:
+                type: "uint8"
+                min: 0
+                max: 1
+                description: "1 = on, 0 = off."
+            notes: "Example: channel 7 ON to node 0x24 is 2f0024fa08cb00030701000000."
+          set_charge_mode:
+            description: "Set the charger operating mode (RBUS SPN 67). 0 = Touring, 1 = Storage."
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Changes how the charger drives the battery."
+            template: [47, 0, 255, 250, 8, 67, 0, 3, "{index}", "{value}", 0, 0, 0]
+            parameters:
+              index: {type: "uint8", description: "Usually 0."}
+              value: {type: "uint8", min: 0, max: 1, description: "0 Touring, 1 Storage."}
+          sync_soc_full:
+            description: "Tell the battery monitor the pack is full (RBUS SPN 21 = 100). Destination 0x08 fallback."
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Rewrites the battery monitor's state-of-charge reference."
+            template: [47, 0, "{dest}", 250, 8, 21, 0, 3, 0, 100, 0, 0, 0]
+            parameters:
+              dest: {type: "uint8", description: "The node that sends PGN 127236; 8 if none has been seen."}
+          set_dc_input_trigger:
+            description: "Choose what starts charging from the DC input (RBUS SPN 104)."
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Changes when the charger draws from the vehicle battery."
+            template: [47, 0, "{dest}", 250, 8, 104, 0, 3, 0, "{value}", 0, 0, 0]
+            parameters:
+              dest: {type: "uint8", description: "The node that sends PGN 127494; 1 if none has been seen."}
+              value: {type: "uint8", min: 0, max: 7, description: "See protocol_details.measurement_pgns.enums.dc_input_trigger."}
+          request_history:
+            description: "Ask the display for one stored log. Five bytes, no payload. Send the requests about 100 ms apart."
+            verification: "reported"
+            template: [47, 252, "{log}", 250, 72]
+            parameters:
+              log: {type: "uint8", min: 208, max: 214, description: "208 charge by hour, 210 lowest charge by day, 212 highest charge by day, 213 solar by hour, 214 solar by day."}
+
+      - uuid: "09022015-5160-4000-8002-524544415243"
+        name: "Message filters (write)"
+        properties: ["write_without_response"]
+        role: "command"
+        notes: "Takes the 32 twelve-byte filters in protocol_details.message_filters, in order, 40 ms apart. Without them the display does not forward the readings."
+
+payload_formats:
+  RbusFrame:
+    description: >
+      Inbound and outbound frames are 13 bytes: a 4-byte CAN identifier, then 0x08, then an
+      8-byte payload. The CAN id bytes are, in order, [priority/data-page], PF, PS, source. The
+      data page bit dp = (byte0 & 1). The parameter group number PGN = (dp << 16) | (PF << 8) | PS
+      when PF >= 240; when PF < 240 the PS byte is a destination address and is omitted from the
+      PGN. Fields within the payload are little-endian: raw = (payload_as_LE_u64 >> (byte*8 + bit))
+      & mask, and the engineering value = (raw + offset) * scale.
+    fields:
+      - {name: "can_id", offset: 0, length: 4, type: "bytes", notes: "[pri/dp][PF][PS][source], big-endian order as written."}
+      - {name: "dlc", offset: 4, length: 1, type: "uint8", notes: "Always 0x08."}
+      - {name: "payload", offset: 5, length: 8, type: "bytes", notes: "Little-endian field container."}
+    parse_rules:
+      - "PGN = (dp<<16)|(PF<<8)|PS for PF>=240; PS is a destination and omitted for PF<240."
+      - "For fields 8 bits or wider, a raw value greater than (mask - 5) means 'not available'."
+      - "For sub-byte fields, an all-ones raw value means 'not available'."
+      - "A value whose unit or scale is not listed below is left raw."
+  ParameterSet:
+    description: >
+      Outbound control frame. Layout: 2f 00 <dest> fa 08 <SPN_lo> <SPN_hi> 03 <index> <value LE32>.
+      SPN is the RBUS signal number, index selects the instance/channel, value is a 32-bit
+      little-endian payload.
+
+protocol_details:
+  message_filters:
+    verification: "reported"
+    characteristic: "09022015-5160-4000-8002-524544415243"
+    interval_ms: 40
+    frames:
+      - "002aa0ffff0000f002000000"
+      - "012aa0ffff0000f100000000"
+      - "022aa0ffff0000f104000000"
+      - "032aa0ffff0000f108000000"
+      - "042aa0ffff0000f10a0003e8"
+      - "052aa0ffff0000f2000003e8"
+      - "062aa0ffff0000f2040003e8"
+      - "072aa0ffff0000f2060003e8"
+      - "082aa0ffff0000f2080003e8"
+      - "092aa0ffff0000f207000000"
+      - "0a2aa0ffff0000f20a0003e8"
+      - "0b2aa0fff90000f280000000"
+      - "0c2aa0ffff0000f304000000"
+      - "0d2aa3fffc0003f400000000"
+      - "0e2aa3fffe0003f404000000"
+      - "0f2aa0ffff0000f408000000"
+      - "102aa0ffff0000f40a000000"
+      - "112aa0fff90000fcd0000000"
+      - "122aa0fe000000fd00000000"
+      - "132aa0ffff0000f20f000000"
+      - "142aa0ff0000000400000000"
+      - "152aa3000000020000000000"
+      - "162aa0ffff0000f2010003e8"
+      - "172aa0ffff0000f308000000"
+      - "182aa0ffff0000f1020007d0"
+      - "192aa0ffff0000f406000000"
+      - "1a2aa0ffff0000f205000000"
+      - "1b2aa0ffff0000f10e000000"
+      - "1c2aa0ffff0000f110000000"
+      - "1d2aa0ffff0000f112000000"
+      - "1e2aa0ffff0000f40e000000"
+      - "1f2aa0ffff0000f209000000"
+  third_characteristic: "The vendor app also lists 09022015-5160-4000-8003-524544415243. Its role is not known."
+  measurement_pgns:
+    verification: "reported"
+    note: >
+      Representative decoded fields (PGN: byte offset within payload, type, unit). The full set,
+      including enum tables and 71 fault codes, is in the open project's source
+      (components/redarc_rbus/). A value is shown with its unit only where the source gives a
+      scale; otherwise it is raw.
+    fields:
+      - "127236 state of charge: byte0 u8 %; state of health byte1 u8 %; time remaining byte2 u16, value = (raw-32127)*5 minutes (positive = to full, negative = to empty)."
+      - "127234 battery: current byte0 u32, value = (raw-1000000)*0.001 A (negative = discharging); voltage byte4 u16 *0.001 V; temperature byte6, value = raw-60 degC."
+      - "127616 load: current byte4 u16, value = (raw-10000)*0.1 A."
+      - "127492 AC input: current byte0 u32, value = (raw-1000000)*0.001 A; voltage byte4 u16 V; active byte6 bits0-1."
+      - "127494 DC input: current byte0 u32, value = (raw-1000000)*0.001 A; voltage byte4 u16 mV; active byte6 bits0-1; trigger byte7 enum."
+      - "127496 solar input: current byte0 u32, value = (raw-1000000)*0.001 A; voltage byte4 u16 mV; active byte6 bits0-1."
+      - "127498 charger output: current byte0 u32, value = (raw-1000000)*0.001 A; voltage byte4 u16 mV; derating byte6 bits0-1."
+      - "130288 inverter: on byte0 bits0-1; voltage byte2 u16 V; power byte4 u16 W."
+      - "127488 charger: mode byte0 bits0-3 (0 Touring, 1 Storage); stage byte0 bits4-7 (0 not charging, 1 desulphation, 2 soft start, 3 boost, 4 absorption, 5 battery test, 6 equalise, 7 float, 8 maintenance, 9 recovery, 10 charge back, 13 limp)."
+      - "127232 battery config: chemistry byte0 (0 Gel, 1 AGM, 2 flooded, 3 calcium, 4 LiFePO4, 5 heated LiFePO4); capacity byte1 u16 Ah; max charge byte4 A."
+      - "130304 digital I/O: byte0 = first channel number, then 7 one-byte slots (state bits0-1: 0 off, 1 on, 2 error, 3 not available; origin bits2-7)."
+      - "130306 analog I/O: byte0 = first channel, then 3x u16 raw. The project's author has tank levels on channels 21 and 22."
+      - "127240 load disconnect: active byte0 bits0-1; trigger byte0 bits2-4; voltage off byte1 u16 mV; voltage on byte3 u16 mV; charge off byte5 %; charge on byte6 %. Two nodes send it with different settings, 0x01 (charger) and 0x24 (distribution box)."
+      - "127242 low battery: charge alarm byte0 bits0-1; voltage alarm byte0 bits2-3; charge limit byte1 %; voltage limit byte2 u16 mV."
+      - "130311 I/O alarms: laid out as 130304."
+      - "Logs: byte0 = frame number, newest first. 130256 charge by hour, 130258 lowest by day, 130260 highest by day: 7x u8 %. 130261 solar by hour, 130262 solar by day: 3x u16 Wh."
+      - "126978 fault: code byte0 u16; flags byte2 u16; status byte4 bits0-1 (1 active, 0 cleared)."
+    enums:
+      dc_input_trigger: "0 auto, 1 12V, 2 24V, 3 ignition, 4 solar, 5 always on, 6 smart alternator, 7 auto low-voltage."
+      digital_origin: "0 normal, 1 fuse failed or missing, 2 overcurrent or too hot, 3 not connected, 4 overridden by user, 5 by logic, 6 by load disconnect, 7 by master switch, 8 by local control, 9 by charging mode, 10 communication error, 11 internal error, 12 voltage error, 13 current error, 14 temperature error, 15 momentary input failure, 16 by system fault, 62 channel disabled."
+      load_disconnect_trigger: "0 always disabled, 1 voltage, 2 state of charge, 3 always enabled, 4 local supply."
+
+evidence:
+  open_questions:
+    - "Whether dimmable/RGBW output control works (unverified in the source)."
+  artifacts:
+    - type: "public_implementation"
+      artifact: "duarte-hub/redarc-rbus-esphome"
+      url: "https://github.com/duarte-hub/redarc-rbus-esphome"
+      description: "MIT project; source of the frame format, field scaling and command vectors."
+    - type: "app_decompile"
+      artifact: "au.com.redarc.redvision.tvms.user"
+      description: "Vendor app; confirms the GATT service/characteristic UUIDs."
+
+remaining_unknowns:
+  - "Fault-code table (see the open project's source)."
+  - "Reliable factory-reset / unbond procedure."
+
+helpful_urls:
+  - title: "redarc-rbus-esphome (open implementation)"
+    url: "https://github.com/duarte-hub/redarc-rbus-esphome"
+    kind: "implementation"
+  - title: "How to pair RedVision via Bluetooth"
+    url: "https://www.redarcelectronics.com/au/resources/redvision-faqs/how-to-pair-redvision-via-bluetooth/"
+    kind: "vendor_support"
+    description: "The maker's pairing steps for the RedVision display."

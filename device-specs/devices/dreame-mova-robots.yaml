@@ -1,0 +1,97 @@
+# Dreame and MOVA robots — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - Dreamehome Android app 2.6.6.3 (text in the program)
+
+device:
+  name: Dreame and MOVA robots and floor cleaners
+  manufacturer: Dreame
+  manufacturer_status: active
+  protocol: wifi
+  category: robot
+  testing:
+    status: untested
+    notes: From the text inside the Dreamehome app 2.6.6.3. This project used no device.
+  notes: |
+    Identification only. These devices open a Wi-Fi network for setup and then use the Dreame cloud. Some older models were sold for the Xiaomi app; see xiaomi-miio. Some vacuums can run Valetudo, which gives full local control; see valetudo.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: robot-vacuum
+  companion_apps:
+    - {name: Dreamehome, platform: android, role: primary, package: com.dreame.smartlife, notes: Version
+        2.6.6.3 was read.}
+  integration: identify_only
+  identification:
+    ssid_prefix: dreame-vacuum-
+    notes: 'Other starts in the app: dreame-hold- and dreame_hold_ for hand-held cleaners, mova-vacuum-
+      and mova-hold- for MOVA, and trouver-vacuum-, trouver-hold- and trouver_hold_ for Trouver. The app also has the Bluetooth service fe98, probably for setup.'
+  discovery:
+    "none": Before setup the device is a Wi-Fi network with a known name. No search on the home network
+      is known.
+  setup:
+    required: true
+    confidence: low
+    notes: The app names a setup address, 192.168.5.1, probably the device during setup. The kind of message
+      is not known.
+    methods:
+      - type: cloud_account
+        name: In the vendor app
+        role: primary
+        description: The app joins the network of the device and sends the Wi-Fi details.
+        verified: false
+        softap:
+          ssid_prefix: dreame-vacuum-
+          gateway_ip: "192.168.5.1"
+        cloud:
+          required: true
+          local_alternative: None known for the first setup.
+        steps:
+          - {action: Put the device in Wi-Fi setup mode. Its manual says how., actor: user}
+          - {action: Use the vendor app., actor: user}
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: Not known.
+      description: No reset steps were found.
+    rejoin:
+      requires_factory_reset: false
+      notes: Not checked. We expect that new Wi-Fi details can be given without a reset.
+    credentials:
+      wifi_passphrase_protection: unknown
+      stored_on_device: [Name and password of the home network]
+  pairing:
+    required: unknown
+    confidence: low
+    security_mode: unknown
+    bonding: unknown
+    notes: The device belongs to an account.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: unknown
+cloud:
+  required: true
+helpful_urls:
+  - title: Hypfer/Valetudo
+    url: https://github.com/Hypfer/Valetudo
+    kind: implementation
+    description: Local control for vacuums that it can be installed on.
+  - title: Tasshack/dreame-vacuum
+    url: https://github.com/Tasshack/dreame-vacuum
+    kind: implementation
+    description: Home Assistant client.
+protocol_details:
+  setup_network_names: [dreame-vacuum-, dreame-hold-, mova-vacuum-, mova-hold-, dreame_hold_, trouver-vacuum-, trouver-hold-, trouver_hold_]
+  setup_address: 192.168.5.1, probably
+  setup_transport: The app logs UDP reads during setup, so the setup message probably travels over UDP. The port is not known.
+  bluetooth_service: 0000fe98-0000-1000-8000-00805f9b34fb, probably for setup
+evidence:
+  artifacts:
+    - {type: app_static_analysis, artifact: Dreamehome 2.6.6.3, description: 'The vendor''s Android app,
+        read for interoperability.'}
+  open_questions: ['What is the setup message?']
+remaining_unknowns: [The setup messages., The use of fe98.]

@@ -1,0 +1,284 @@
+# GloryFit watches (GRV FC1, Parsonver FF2) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - Gadgetbridge issues 5505, 6531 and 3343, public captures posted by the owners
+
+device:
+  name: "GloryFit watches (GRV FC1, Parsonver FF2)"
+  manufacturer: "Various (GloryFit app)"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: >-
+      Worked out from two public captures between the GloryFit app and a watch. We have not tried a watch.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "wearable"
+  type: "smartwatch"
+  notes: >-
+    Low-cost watches for the GloryFit app, sold under many names. They send steps, heart rate and blood
+    oxygen over Bluetooth. This spec covers the two models whose traffic was captured. The HT36 watch
+    uses the same Bluetooth numbers with other messages. See ht36-smartwatch.
+  openness: {status: "undocumented", reverse_engineered: true}
+  identification:
+    local_name_prefixes: ["Parsonver FF2-"]
+    notes: >-
+      The FF2 also shows the services 5533 and 2222. The name of the FC1 is not in the capture. Other
+      watches have the service 55ff too, so the name must match.
+  companion_apps:
+    - {name: "GloryFit", package: "com.yc.gloryfit", platform: "android"}
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "prefix", value: "Parsonver FF2-"}
+        notes: "From the capture."
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        description: "Connect and set the clock."
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Subscribe to 33f2 and 34f2.", actor: "client"}
+          - {action: "Send set_time, then get_firmware.", actor: "client"}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded in our research. Follow the manual."
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Steps, heart rate and oxygen history"]
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode: {required: false}
+    notes: "No pairing step was seen in the captures."
+
+services:
+  - uuid: "000055ff-0000-1000-8000-00805f9b34fb"
+    name: "Short messages"
+    characteristics:
+      - uuid: "000033f1-0000-1000-8000-00805f9b34fb"
+        name: "Send"
+        properties: ["write"]
+        role: "command"
+        commands:
+          set_time:
+            description: "Set the clock. Send it first."
+            encoding: "bytes"
+            template: [0xa3, "{year}", "{month}", "{day}", "{hour}", "{minute}", "{second}"]
+            parameters:
+              year: {type: "uint16", endianness: "big", description: "Full year."}
+              month: {type: "uint8", min: 1, max: 12, description: "Month."}
+              day: {type: "uint8", min: 1, max: 31, description: "Day."}
+              hour: {type: "uint8", min: 0, max: 23, description: "Hour."}
+              minute: {type: "uint8", min: 0, max: 59, description: "Minute."}
+              second: {type: "uint8", min: 0, max: 59, description: "Second."}
+            verification: "reported"
+            notes: >-
+              Both captures match the date they were made. The watch repeats the message.
+          get_firmware:
+            description: "Read the firmware name."
+            encoding: "bytes"
+            value: [0xa1]
+            verification: "reported"
+            notes: "The reply is a1 and text, for example RH281LMIV009256."
+          get_battery:
+            description: "Read the battery."
+            encoding: "bytes"
+            value: [0xa2]
+            verification: "reported"
+            notes: "Replies in the captures: a2 25 and a2 39. Probably percent."
+          get_steps_short:
+            description: "Read step history. Used by the FC1."
+            encoding: "bytes"
+            value: [0xb2, 0xfa]
+            verification: "reported"
+            notes: "One message for each hour, then b2 fd and a check byte."
+          get_heart_rate:
+            description: "Read heart rate history since a time."
+            encoding: "bytes"
+            template: [0xf7, 0xfa, "{year}", "{month}", "{day}", "{hour}", "{minute}"]
+            parameters:
+              year: {type: "uint16", endianness: "big", description: "Full year."}
+              month: {type: "uint8", description: "Month."}
+              day: {type: "uint8", description: "Day."}
+              hour: {type: "uint8", description: "Hour."}
+              minute: {type: "uint8", description: "Minute."}
+            verification: "reported"
+            notes: "Replies cover two hours each. The end is f7 fd and a check byte."
+          get_oxygen:
+            description: "Read blood oxygen history."
+            encoding: "bytes"
+            value: [0x34, 0xfa]
+            verification: "hypothesis"
+            notes: "Probably right: the values are 96 to 99. Not for medical use."
+      - uuid: "000033f2-0000-1000-8000-00805f9b34fb"
+        name: "Receive"
+        properties: ["notify"]
+        role: "notify"
+        notes: "A reply starts with the number of its command."
+  - uuid: "000056ff-0000-1000-8000-00805f9b34fb"
+    name: "Long messages"
+    characteristics:
+      - uuid: "000034f1-0000-1000-8000-00805f9b34fb"
+        name: "Send long"
+        properties: ["write_without_response"]
+        role: "command"
+        commands:
+          get_steps_long:
+            description: "Read step history. Used by the FF2."
+            encoding: "bytes"
+            value: [0xeb, 0x02, 0xfa]
+            verification: "reported"
+            notes: "The replies come on 33f2, not on 34f2. One message for each hour with steps, distance and
+              probably calories, then eb 02 fd and a check byte."
+          get_name:
+            description: "Read the model name."
+            encoding: "bytes"
+            value: [0x38, 0x01, 0x02, 0x00, 0xba, 0x74, 0x79, 0xbf]
+            verification: "hypothesis"
+            notes: >-
+              Sent once by the app to an FC1. The reply has the text FC1(HD-830). The last bytes were
+              not explained.
+      - uuid: "000034f2-0000-1000-8000-00805f9b34fb"
+        name: "Receive long"
+        properties: ["notify"]
+        role: "notify"
+
+payload_formats:
+  StepsShort:
+    description: "Reply to get_steps_short, 18 bytes."
+    fields:
+      - {name: "year", offset: 1, type: "uint16", endianness: "big"}
+      - {name: "month", offset: 3, type: "uint8", endianness: "big"}
+      - {name: "day", offset: 4, type: "uint8", endianness: "big"}
+      - {name: "hour", offset: 5, type: "uint8", endianness: "big"}
+      - name: "steps"
+        offset: 6
+        type: "uint16"
+        endianness: "big"
+        description: "All steps in this hour."
+      - {name: "run_start", offset: 8, type: "uint8", endianness: "big"}
+      - {name: "run_end", offset: 9, type: "uint8", endianness: "big"}
+      - {name: "run_minutes", offset: 10, type: "uint8", endianness: "big"}
+      - {name: "run_steps", offset: 11, type: "uint16", endianness: "big"}
+      - {name: "walk_start", offset: 13, type: "uint8", endianness: "big"}
+      - {name: "walk_end", offset: 14, type: "uint8", endianness: "big"}
+      - {name: "walk_minutes", offset: 15, type: "uint8", endianness: "big"}
+      - {name: "walk_steps", offset: 16, type: "uint16", endianness: "big"}
+  StepsLong:
+    description: >-
+      Reply to get_steps_long, 14 bytes.
+    fields:
+      - {name: "year", offset: 2, type: "uint16", endianness: "big"}
+      - {name: "month", offset: 4, type: "uint8", endianness: "big"}
+      - {name: "day", offset: 5, type: "uint8", endianness: "big"}
+      - {name: "hour", offset: 6, type: "uint8", endianness: "big"}
+      - {name: "steps", offset: 7, type: "uint16", endianness: "big"}
+      - name: "distance"
+        offset: 9
+        type: "uint16"
+        endianness: "big"
+        unit: "m"
+        description: "Probably metres."
+      - name: "calories"
+        offset: 11
+        type: "uint24"
+        endianness: "big"
+        scale: 0.001
+        unit: "kcal"
+        description: "Probably. All three captures give about 0.03 kcal for each step."
+  HeartRate:
+    description: "Reply to get_heart_rate, 18 bytes."
+    fields:
+      - {name: "year", offset: 1, type: "uint16", endianness: "big"}
+      - {name: "month", offset: 3, type: "uint8", endianness: "big"}
+      - {name: "day", offset: 4, type: "uint8", endianness: "big"}
+      - name: "hour"
+        offset: 5
+        type: "uint8"
+        endianness: "big"
+        description: "The end of the two hours."
+      - name: "values"
+        offset: 6
+        type: "bytes"
+        length: 12
+        description: "Twelve values, probably every ten minutes. ff means none."
+  Oxygen:
+    description: "Reply to get_oxygen, 20 bytes."
+    fields:
+      - {name: "year", offset: 2, type: "uint16", endianness: "big"}
+      - {name: "month", offset: 4, type: "uint8", endianness: "big"}
+      - {name: "day", offset: 5, type: "uint8", endianness: "big"}
+      - {name: "hour", offset: 6, type: "uint8", endianness: "big"}
+      - name: "values"
+        offset: 8
+        type: "bytes"
+        length: 12
+        description: "Percent. ff means none."
+
+protocol_details:
+  captured:
+    steps_short: "b207ea08070001602c2c00001f0336020141"
+    steps_long: "eb0207e90a0c0800a1007a0011de"
+    heart_rate: "f707e80c160c3c4257474152495458505459"
+    oxygen: "34fa07e901051200606361606360626160636263"
+    battery: "a239"
+  other_messages:
+    a9: "owner profile: height, weight, step goal and limits"
+    "46 fa 05": "quick reply texts"
+    "3101": "a list by day, maybe sleep"
+    "ec01 and ec02": "sent together on 34f2 by a Kospet Tank M2, maybe parts of a night's sleep"
+    "be01, be02, bb and dbaa": "seen on a Kospet Tank M2, not explained"
+    "fdfa and 4afa": "not explained"
+    fd48aa: "feature list"
+    "c8 fa and a time": "probably blood pressure history, seen on a Kospet Tank M2. Reply: c8, year, month, day, hour, minute, upper and lower value"
+    eb01: "steps of the current hour, sent by the watch itself, same layout as StepsLong"
+  check_byte: "The message that ends a history has fd and then a check byte: the XOR of all bytes of the rows, without the command number. Steps and heart rate of all three captures match."
+  kospet_tank_m2:
+    verification: "reported"
+    notes: >-
+      A public capture of a Kospet Tank M2 has the same services and the same messages for battery,
+      clock, steps (eb 02 fa), heart rate and oxygen. Its name reply contains TANK M2. It also has the services 60ff
+      (6001, 6002), 61ff (6101, 6102) and 12a24d2e-fe14-488e-93d2-173c87620000. Their use is not
+      known. The advertised name is not in the capture.
+  note: "Times come from the clock that the app sets."
+
+evidence:
+  artifacts:
+    - type: "other"
+      artifact: "Gadgetbridge issue 5505 capture"
+      description: "Parsonver FF2. Posted by its owner."
+    - type: "other"
+      artifact: "Gadgetbridge issue 6531 capture"
+      description: "GRV FC1. Posted by its owner."
+    - type: "other"
+      artifact: "Gadgetbridge issue 3343 capture"
+      description: "Kospet Tank M2. Posted by its owner."
+  open_questions: ["Which watches use b2 and which use eb for steps?"]
+
+remaining_unknowns: ["Live heart rate.", "Notifications and alarms."]
+
+helpful_urls:
+  - title: "Gadgetbridge issue 5505"
+    url: "https://codeberg.org/Freeyourgadget/Gadgetbridge/issues/5505"
+    kind: "forum"
+    description: "Capture of the FF2."
+  - title: "Gadgetbridge issue 6531"
+    url: "https://codeberg.org/Freeyourgadget/Gadgetbridge/issues/6531"
+    kind: "forum"
+    description: "Capture of the FC1."

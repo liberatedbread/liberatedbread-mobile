@@ -1,0 +1,367 @@
+# PPPP "P2P" cameras (LookCam, CamHi, X5 and A9 mini cameras) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static reading of two Android apps, LookCam 1.3.7 and CamHi 7.0.27, and their native libraries.
+#   - DavidVentura/cam-reverse at b81b120, an open client for X5 and A9 cameras.
+#   - Wladimir Palant's article on the PPPP protocol (2025-11-05), as a cross-check.
+# No camera was used by this project, and no traffic was captured.
+
+device:
+  name: "PPPP P2P Camera (LookCam, CamHi, X5, A9)"
+  manufacturer: "Various, no brand name"
+  manufacturer_status: "active"
+  aliases: ["LookCam camera", "CamHi camera", "HiChip camera", "X5 mini camera", "A9 mini camera", "YsxLite camera", "PPCS camera", "iLnkP2P camera"]
+  companion_apps:
+    - {name: "LookCam", package: "com.view.ppcs", role: "primary", platform: "android"}
+    - {name: "CamHi", package: "com.hichip", role: "variant", platform: "android"}
+    - {name: "YsxLite", package: "com.ysxlite.cam", role: "variant", platform: "android", notes: "For X5 and A9. Not read by us."}
+  type: "ip-camera"
+  protocol: "wifi"
+  transport: "udp"
+  category: "camera"
+  pictogram: "ip-camera"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The carrier, PPPP, is a product of CS2 Network with a copy called iLnkP2P. Neither publishes the format."
+  testing:
+    status: untested
+    notes: "The carrier is the same in two vendor libraries and one open client. The camera commands come from one source each. This project used no camera and has no capture of its own."
+  notes: >
+    Cheap Wi-Fi cameras that you reach through an id printed on the camera, not through an
+    address. On your own network the phone talks to the camera directly, over UDP.
+
+    The carrier is the same for all. What travels inside is not: LookCam, CamHi and the X5 and
+    A9 each have their own commands. Find out which one you have before you send any.
+
+    This spec is for cameras you own. It leaves out the vendors' server settings, and it does
+    not say how to guess ids.
+  security_advisory:
+    severity: "vulnerable"
+    summary: "Weak by design. Passwords travel in the clear or nearly so, factory passwords are common, and ids of some makers can be guessed from the internet."
+    detail: "Palant reports that some cameras don't check the password at all in later commands."
+    mitigation:
+      summary: "Block the camera from the internet at your router and use it at home only. Change the password."
+
+  identification:
+    lan_protocols: ["pppp-udp"]
+    default_port: 32108
+    notes: >
+      UDP 32108. The reply holds the camera's id: letters, a number, more letters. The first
+      letters hint at the maker, see protocol_details.ids. YI cameras use the same carrier and
+      have their own spec.
+
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 32108
+          broadcast_address: "255.255.255.255"
+          probe_hex: "f1300000"
+          passive_ok: false
+          response_format: "binary"
+          identity_mapping:
+            stable_keys:
+              - source: "binary:did"
+                key: "did"
+            display:
+              source: "binary:did"
+        verification: "reported"
+        notes: "The answer starts with f1 41 00 14 and holds the id in 20 bytes, see payload_formats.PunchPacket. Across networks, send the same 4 bytes to the camera's own address."
+    identity:
+      stable_keys: ["did"]
+      display: "did"
+      notes: "The id is a key to the camera from anywhere. Do not publish it."
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: "2.4 GHz Wi-Fi. The steps differ between makers."
+    methods:
+      - type: "softap_udp"
+        name: "X5 and A9, with cam-reverse"
+        role: "primary"
+        verified: false
+        basis: "cam-reverse's readme and code."
+        description: "No vendor app needed."
+        softap:
+          ssid_examples: ["FTYC000000ABCDE"]
+          open_network: true
+          port: 32108
+        steps:
+          - action: "Hold the MODE button for 5 seconds if the blue light is not already flashing slowly."
+            actor: "user"
+            expect: "The blue light flashes slowly."
+          - action: "Join the camera's own network. Its name is the camera's id."
+            actor: "user"
+          - action: "Open a session, log in, and send the Wi-Fi settings, command 0x0160."
+            actor: "client"
+            expect: "The camera joins your network."
+      - type: "softap_udp"
+        name: "LookCam"
+        role: "variant"
+        verified: false
+        basis: "The LookCam app."
+        description: "The app knows the camera's own network by the phone's address: 192.168.100.x or 192.168.10.x."
+        softap:
+          open_network: true
+          port: 32108
+        steps:
+          - action: "Join the camera's own network."
+            actor: "user"
+          - action: "Open a session, send LoginDev, then searchWiFiList, then OpenWifi with sid and wifiPwd."
+            actor: "client"
+            expect: "The camera joins your network."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known. Probably the Wi-Fi settings and the camera password go back to the defaults."
+      description: "No procedure is recorded. CamHi cameras have a reset command, 0x9102. Many cameras have a small reset hole."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Likely: send new Wi-Fi settings while the old network still works, or go back to the camera's own network."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Name and password of the home network", "Camera password"]
+      issued_to_client: ["A 4-byte ticket for each session, X5 and A9 only"]
+      notes: "For X5 and A9 the data is only scrambled, not encrypted."
+
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "none"
+    pin:
+      source: "fixed_default"
+      notes: "LookCam cameras start with one well-known 6-digit password. We do not repeat it."
+    enter_pairing_mode:
+      required: false
+    notes: "Id and camera password are all a client needs."
+
+protocol_handler: "pppp_p2p"
+
+commands:
+  lan_search:
+    description: "Look for cameras. Send to UDP 32108 as a broadcast, or to one address."
+    transport: "udp"
+    body: "f1 30 00 00"
+    body_encoding: "hex"
+    verification: "reported"
+  alive:
+    description: "Keep the session. Both sides send it about every 400 to 500 ms."
+    transport: "udp"
+    body: "f1 e0 00 00"
+    body_encoding: "hex"
+    verification: "reported"
+  alive_answer:
+    description: "Answer to f1 e0."
+    transport: "udp"
+    body: "f1 e1 00 00"
+    body_encoding: "hex"
+    verification: "reported"
+  close:
+    description: "End the session."
+    transport: "udp"
+    body: "f1 f0 00 00"
+    body_encoding: "hex"
+    verification: "reported"
+
+payload_formats:
+  PunchPacket:
+    description: "Answer to the search, and with type 42 the sign that the session is ready."
+    fields:
+      - {index: 0, length: 1, name: "magic", description: "f1"}
+      - {index: 1, length: 1, name: "type", description: "41, or 42 for ready"}
+      - {index: 2, length: 2, name: "length", description: "00 14. High byte first."}
+      - {index: 4, length: 20, name: "did", role: "identity", description: "Id. By cam-reverse: letters in 4 bytes, number in 8 bytes high byte first, letters in 8 bytes. CS2 may give the first letters 8 bytes and the number 4, which reads the same for short ids. Not confirmed."}
+
+cloud:
+  required: false
+  vendor_service: "CS2, iLnk, LookCam and HiChip servers"
+  failure_mode: >
+    Probably nothing at home: the search and the session need no server, and cam-reverse's users
+    block theirs. Access from outside, push messages and cloud recordings stop. Some CS2
+    networks need a server for the login, but LookCam does not ask for that.
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "UDP straight to the camera on the home network."
+  covers: ["finding cameras", "live view", "settings"]
+  not_covered: ["CamHi's encrypted commands"]
+  notes: "That the camera keeps working without the internet is reported for X5 and A9 only."
+  software:
+    - {name: "cam-reverse", role: "controller", url: "https://github.com/DavidVentura/cam-reverse", language: "TypeScript", covers: "X5 and A9", verification: "reported"}
+
+protocol_details:
+  ports:
+    - {port: 32108, protocol: "udp", use: "Search on the home network"}
+    - {port: 32100, protocol: "udp", use: "Vendor servers on the internet"}
+    - {port: "any", protocol: "udp", use: "The session, from the port the camera answers with"}
+  carrier:
+    verification: "reported"
+    header: "f1, type, length. The length is 2 bytes, high byte first, without the 4 bytes of the header."
+    session:
+      - "Send f1 30 to port 32108."
+      - "The camera answers f1 41 with its id."
+      - "Send f1 42 with the same 20 bytes. The camera answers f1 42. The session is open."
+      - "Send f1 e0 every 400 to 500 ms, and answer f1 e0 with f1 e1."
+      - "Data goes in f1 d0 and is confirmed with f1 d1."
+      - "f1 f0 ends it."
+    types:
+      0x00: "hello to a server"
+      0x01: "answer to hello"
+      0x10: "camera logs in at a server"
+      0x20: "ask a server for a camera"
+      0x21: "answer to 0x20"
+      0x30: "search"
+      0x32: "search, second form, iLnk only"
+      0x40: "server tells where the other side is"
+      0x41: "camera's answer, with its id"
+      0x42: "ready, with the id"
+      0x80: "relay messages, up to 0x84"
+      0xd0: "data"
+      0xd1: "data arrived"
+      0xe0: "alive"
+      0xe1: "answer to alive"
+      0xf0: "close"
+    data: "After the header: d1, channel (1 byte), number (2 bytes, high byte first), then the data. Each channel counts for itself."
+    data_arrived: "d1, channel, count (2 bytes, high byte first), then that many numbers of 2 bytes."
+    dispute: "Two sources disagree on the first byte of data_arrived: both vendor libraries write d1, cam-reverse writes d2. Perhaps cameras take both."
+    scrambling: "CS2 can scramble the whole packet with a key. LookCam seems to use no key, so packets should be readable. Not confirmed."
+  ids:
+    verification: "reported"
+    lookcam: "Letters such as AHCC, BHCC, CHCC, FHBB, GHBB, HHBB, IHBB, JHBB, KHBB, THBB, XHBB, PPCS and RTOS."
+    camhi: "FFFF, GGGG, HHHH, IIII, JJJJ, KKKK, XXXX, YYYY and ZZZZ use the iLnk copy. Others use CS2."
+    x5_a9: "cam-reverse shows FTYC and BATC."
+  lookcam:
+    verification: "reported"
+    channels: "Commands on channel 1, both ways. Picture and sound on channel 0. Your voice on channel 1."
+    envelope:
+      endianness: "little"
+      fields:
+        - {offset: 0, length: 4, name: "start", description: "a0 af af af"}
+        - {offset: 4, length: 1, name: "zero"}
+        - {offset: 5, length: 1, name: "timezone", description: "Hours"}
+        - {offset: 6, length: 8, name: "time", description: "Unix seconds plus the time zone"}
+        - {offset: 14, length: 8, name: "zero"}
+        - {offset: 22, length: 4, name: "json_length"}
+        - {offset: 26, name: "json", description: "UTF-8"}
+        - {offset: "26+json_length", length: 4, name: "end", description: "f4 f3 f2 f1"}
+      answers: "Two sources disagree: 26 bytes before the JSON in our reading, 25 by Palant for answers. Look for the start and end marks in place of counting."
+    start: "LoginDev, then OpenVideo with state, stream (1 main, 2 small, 3 third) and userid."
+    json: "Always has \"cmd\" with the name. The answer has the same name."
+    commands:
+      LoginDev: "pwd. The answer has result, devtype, audioType, SampleRate and time."
+      OpenVideo: "state, pwd, stream, userid"
+      OpenAudio: "state, pwd"
+      OpenDevVoice: "state"
+      PauseLiveview: "value"
+      DoCapture: "value"
+      VerticalFlip: "none"
+      LevelFlip: "none"
+      SetLed: "ledstatus"
+      SetLight: "lightstatus"
+      SetNight: "night vision, fields not recorded"
+      SetDevVideoInfo: "brightness, contrast, hue, saturation, rate, stream"
+      GetDevInfo: "none. The answer has id, ver, ip, wifissid, wifisig and more."
+      GetDevVideoInfo: "none"
+      PTZControl: "direct, speed, xyvalue. Moves the camera."
+      GetAlarmInfo: "none"
+      SetAlarmInfo: "audio, flag, sensitivity, osd, putalarm and times"
+      GetTfVideoList: "page, count"
+      PlaybackFile: "pwd, patch, pos, state, userid. patch is the path, spelled so."
+      DownloadFile: "pwd, patch, pos, state, userid"
+      searchWiFiList: "none. The answer has a list of ssid and sig."
+      OpenWifi: "sid, wifiPwd, state. sid, not ssid. Changes the network."
+    dangerous:
+      FormatCard: "erases the card"
+      DeleteTfFile: "count, value. Deletes recordings."
+      ModifyPwd: "pwd, newpwd. Changes the password."
+      OpenLock: "lockpwd, value. Opens a door lock wired to the camera."
+      updaetLockPwd: "oldpwd, newpwd. Spelled so. Changes the lock's password."
+      selfDestruct: "pwd. What it does is not known. Do not send it."
+    media:
+      video: "Starts with 01 af af af, then 45 bytes of header in all. Length at byte 41, 4 bytes, low byte first. Ends with f4 f3 f2 f1."
+      audio: "The same with 02 af af af."
+      codec: "0 to 2 H.264, 3 H.265. Sound: 0 G.711 A-law, 1 PCM, 2 AAC, 3 G.711 mu-law."
+      unknown: "Most fields of the inner header."
+  camhi:
+    verification: "reported"
+    channel: 0
+    header: "24 bytes, low byte first: 99 99 99 99, payload length (4), command (4), 12 zero bytes. Then the payload, up to 10240 bytes."
+    encryption: "The payload is AES. How the key is made is not known to us; Palant says from an MD5 of user name and password. So these commands can't be used yet."
+    commands:
+      0x1000: "log in"
+      0x1001: "start live view"
+      0x1002: "stop live view"
+      0x1011: "start talking"
+      0x1012: "stop talking"
+      0x2000: "recordings, up to 0x2003"
+      0x3111: "get sound settings"
+      0x4104: "set Wi-Fi. Changes the network."
+      0x7111: "get camera information"
+      0x8101: "move the camera"
+    dangerous:
+      0x4801: "the camera fetches firmware from a web address"
+      0x9101: "restart"
+      0x9102: "factory reset"
+    media: "Picture frames start with HXVF, sound with HXAF."
+    web: "Probably also a web page on port 80 with HiChip's hi3510 commands and a login. Seen only in a factory tool."
+    search:
+      verification: "hypothesis"
+      text: "Probably a second search: the text SEARCH * HDS/1.0 to 239.255.255.250 port 12109 and to 255.255.255.255 port 12222. The ports are read from machine code. The answer has uid, mac, ip, port, name and version."
+  lookcam_second_search:
+    verification: "reported"
+    text: "The phone sends its own IPv4 address as text to UDP 4001, as a broadcast. Cameras answer to UDP 4002 with text."
+  x5_a9:
+    verification: "reported"
+    source: "cam-reverse"
+    channel: 0
+    header:
+      - {offset: 0, length: 2, name: "start", description: "11 0a"}
+      - {offset: 2, length: 2, name: "command", description: "High byte first"}
+      - {offset: 4, length: 2, name: "length", description: "Low byte first. Ticket and payload."}
+      - {offset: 6, length: 2, name: "target", description: "ff 00 for the login, else 00 00. Answers have aa 55."}
+      - {offset: 8, length: 4, name: "ticket", description: "From the login. 0 before."}
+      - {offset: 12, name: "payload", description: "Scrambled if longer than 4 bytes."}
+    scramble: "Flip the lowest bit of each byte, then move the first 4 bytes to the end."
+    login: "Command 0x2010. Payload: user in 32 bytes, password in 128 bytes, zeros after each. The answer 0x2011 has the ticket."
+    commands:
+      0x0160: "set Wi-Fi. Changes the network."
+      0x0260: "get Wi-Fi"
+      0x0360: "search for networks"
+      0x0810: "state of the camera"
+      0x0a30: "infrared filter"
+      0x1030: "start video"
+      0x1130: "stop video"
+      0x1830: "set picture settings"
+      0x1930: "get picture settings"
+    dangerous:
+      0x1010: "switch off"
+      0x1110: "restart"
+    media: "55 aa 15 a8, then the kind: 03 is a JPEG, 06 is sound, A-law at 8 kHz. The data follows after 32 bytes. Packets without this mark continue the JPEG, and some cameras start one with ff d8 ff db alone."
+  test_vectors:
+    - {name: "LookCam envelope, LoginDev, time 0, zone 0", json: "{\"cmd\":\"LoginDev\",\"pwd\":\"000000\"}", bytes: "a0 af af af 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 21 00 00 00 7b 22 63 6d 64 22 3a 22 4c 6f 67 69 6e 44 65 76 22 2c 22 70 77 64 22 3a 22 30 30 30 30 30 30 22 7d f4 f3 f2 f1", source: "Computed by this project"}
+    - {name: "X5 scramble", plain: "61 64 6d 69 6e 00", bytes: "6f 01 60 65 6c 68", source: "Computed by this project"}
+
+evidence:
+  artifacts:
+    - {type: "app", artifact: "com.view.ppcs 1.3.7", obtained_via: "APK mirror"}
+    - {type: "app", artifact: "com.hichip 7.0.27", obtained_via: "APK mirror"}
+  open_questions:
+    - "Are LookCam packets readable on the air, or scrambled?"
+    - "Is the first byte of data_arrived d1 or d2?"
+    - "Do LookCam and CamHi cameras accept a session when their servers can't be reached?"
+
+remaining_unknowns:
+  - "How CamHi makes its AES key."
+  - "The inner header of LookCam video."
+  - "How the 20 bytes of the id are split when the first letters are more than 4."
+
+helpful_urls:
+  - {title: "cam-reverse", url: "https://github.com/DavidVentura/cam-reverse", kind: "implementation", description: "Works with X5 and A9 cameras."}

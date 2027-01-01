@@ -1,0 +1,827 @@
+# OKIN / DewertOkin adjustable beds — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - OKIN Smart Bed Android app, read statically
+#   - kristofferR/ha-adjustable-bed and peternijssen/okin-bluetooth-bed, cited for comparison
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "OKIN / DewertOkin adjustable beds"
+  aliases: ["OKIN Smart Bed", "CB24 bed box", "CB27 bed box", "CB1221 bed box", "Dacheng bed box"]
+  manufacturer: "DewertOkin"
+  manufacturer_status: "active"
+  companion_apps:
+  - {name: "OKIN Smart Bed", package: "com.okin.bedding.smartbedwifi", platform: "android", role: "primary"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "Byte layouts come from the vendor app. Nothing was sent to a bed by us."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "other"
+  type: "adjustable-bed"
+  notes: >-
+    Control boxes for adjustable beds, sold inside many bed brands. Several different Bluetooth protocols
+    exist. Look at the services after connecting to see which one a box speaks. All buttons are open to
+    anyone in range.
+  safety_advisory:
+    severity: "warning"
+    summary: "These commands move a bed with a person in it."
+    detail: >-
+      Hands, children and pets can be trapped under the frame. Only move the bed when you can see it,
+      and keep a stop command ready.
+    acknowledge_required: false
+  identification:
+    local_name_prefixes: ["Headboard126", "Headboard265"]
+    notes: >-
+      A box whose name starts with smartbed and has 18 characters uses the sb_ commands. Most other boxes
+      have no known name. The vendor app reads letters in the advertising data instead: DOT,
+      OK or AB. See protocol_details.
+  discovery:
+    methods:
+    - type: "ble_scan"
+      ble:
+        local_name:
+          match: "regex"
+          value: "^(Headboard126|Headboard265|[Ss][Mm][Aa][Rr][Tt][Bb][Ee][Dd].{10}$)"
+      verification: "reported"
+      notes: "Headboard names are a start, smartbed names have 18 characters. Only these names are in the app. Other boxes need to be picked by hand."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "ble_direct"
+      name: "Connect directly"
+      verified: false
+      description: "Connect over Bluetooth LE. No network or account step is known to be needed."
+      ble:
+        pairing_required: false
+      steps:
+      - action: "Wake the device and bring it close."
+        actor: "user"
+      - action: "Connect and discover services."
+        actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not found in our sources."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The sources do not show whether the device asks for a bond."
+
+services:
+- uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+  name: "Serial port of CB24, CB27, CB1221, Dacheng and smartbed boxes"
+  notes: "A common serial service, so never match on it alone."
+  characteristics:
+  - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "Command"
+    properties: ["write", "write_without_response"]
+    commands:
+      stop:
+        description: "Stop all movement."
+        encoding: "bytes"
+        template: [0x05, 0x02, 0x00, 0x00, 0x00, 0x00, "{side}"]
+        parameters:
+          side: {type: "uint8", allowed: [0, 170, 187], description: "0 for the whole bed. On a split\
+              \ bed with an AB box, 170 is side 1 and 187 is side 2."}
+        verification: "reported"
+      head_up:
+        description: "Raise the head part."
+        encoding: "bytes"
+        template: [0x05, 0x02, 0x00, 0x00, 0x00, 0x01, "{side}"]
+        parameters:
+          side: {type: "uint8", allowed: [0, 170, 187], description: "0 for the whole bed. On a split\
+              \ bed with an AB box, 170 is side 1 and 187 is side 2."}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      head_down:
+        description: "Lower the head part."
+        encoding: "bytes"
+        template: [0x05, 0x02, 0x00, 0x00, 0x00, 0x02, "{side}"]
+        parameters:
+          side: {type: "uint8", allowed: [0, 170, 187], description: "0 for the whole bed. On a split\
+              \ bed with an AB box, 170 is side 1 and 187 is side 2."}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      foot_up:
+        description: "Raise the foot part."
+        encoding: "bytes"
+        template: [0x05, 0x02, 0x00, 0x00, 0x00, 0x04, "{side}"]
+        parameters:
+          side: {type: "uint8", allowed: [0, 170, 187], description: "0 for the whole bed. On a split\
+              \ bed with an AB box, 170 is side 1 and 187 is side 2."}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      foot_down:
+        description: "Lower the foot part."
+        encoding: "bytes"
+        template: [0x05, 0x02, 0x00, 0x00, 0x00, 0x08, "{side}"]
+        parameters:
+          side: {type: "uint8", allowed: [0, 170, 187], description: "0 for the whole bed. On a split\
+              \ bed with an AB box, 170 is side 1 and 187 is side 2."}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      both_up:
+        description: "Raise head and foot."
+        encoding: "bytes"
+        template: [0x05, 0x02, 0x00, 0x00, 0x00, 0x05, "{side}"]
+        parameters:
+          side: {type: "uint8", allowed: [0, 170, 187], description: "0 for the whole bed. On a split\
+              \ bed with an AB box, 170 is side 1 and 187 is side 2."}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      both_down:
+        description: "Lower head and foot."
+        encoding: "bytes"
+        template: [0x05, 0x02, 0x00, 0x00, 0x00, 0x0a, "{side}"]
+        parameters:
+          side: {type: "uint8", allowed: [0, 170, 187], description: "0 for the whole bed. On a split\
+              \ bed with an AB box, 170 is side 1 and 187 is side 2."}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      pillow_up:
+        description: "Tilt the pillow part out."
+        encoding: "bytes"
+        template: [0x05, 0x02, 0x00, 0x00, 0x00, 0x10, "{side}"]
+        parameters:
+          side: {type: "uint8", allowed: [0, 170, 187], description: "0 for the whole bed. On a split\
+              \ bed with an AB box, 170 is side 1 and 187 is side 2."}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      pillow_down:
+        description: "Tilt the pillow part in."
+        encoding: "bytes"
+        template: [0x05, 0x02, 0x00, 0x00, 0x00, 0x20, "{side}"]
+        parameters:
+          side: {type: "uint8", allowed: [0, 170, 187], description: "0 for the whole bed. On a split\
+              \ bed with an AB box, 170 is side 1 and 187 is side 2."}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      lumbar_out:
+        description: "Push the lumbar support out."
+        encoding: "bytes"
+        template: [0x05, 0x02, 0x00, 0x00, 0x00, 0x40, "{side}"]
+        parameters:
+          side: {type: "uint8", allowed: [0, 170, 187], description: "0 for the whole bed. On a split\
+              \ bed with an AB box, 170 is side 1 and 187 is side 2."}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      lumbar_in:
+        description: "Pull the lumbar support in."
+        encoding: "bytes"
+        template: [0x05, 0x02, 0x00, 0x00, 0x00, 0x80, "{side}"]
+        parameters:
+          side: {type: "uint8", allowed: [0, 170, 187], description: "0 for the whole bed. On a split\
+              \ bed with an AB box, 170 is side 1 and 187 is side 2."}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      zero_gravity:
+        description: "Go to the zero gravity position."
+        encoding: "bytes"
+        template: [0x05, 0x02, 0x00, 0x00, 0x10, 0x00, "{side}"]
+        parameters:
+          side: {type: "uint8", allowed: [0, 170, 187], description: "0 for the whole bed. On a split\
+              \ bed with an AB box, 170 is side 1 and 187 is side 2."}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      lounge:
+        description: "Go to the lounge position."
+        encoding: "bytes"
+        template: [0x05, 0x02, 0x00, 0x00, 0x20, 0x00, "{side}"]
+        parameters:
+          side: {type: "uint8", allowed: [0, 170, 187], description: "0 for the whole bed. On a split\
+              \ bed with an AB box, 170 is side 1 and 187 is side 2."}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      tv:
+        description: "Go to the TV position."
+        encoding: "bytes"
+        template: [0x05, 0x02, 0x00, 0x00, 0x40, 0x00, "{side}"]
+        parameters:
+          side: {type: "uint8", allowed: [0, 170, 187], description: "0 for the whole bed. On a split\
+              \ bed with an AB box, 170 is side 1 and 187 is side 2."}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      anti_snore:
+        description: "Go to the anti-snore position."
+        encoding: "bytes"
+        template: [0x05, 0x02, 0x00, 0x00, 0x80, 0x00, "{side}"]
+        parameters:
+          side: {type: "uint8", allowed: [0, 170, 187], description: "0 for the whole bed. On a split\
+              \ bed with an AB box, 170 is side 1 and 187 is side 2."}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      memory_1:
+        description: "Go to memory position 1."
+        encoding: "bytes"
+        template: [0x05, 0x02, 0x00, 0x01, 0x00, 0x00, "{side}"]
+        parameters:
+          side: {type: "uint8", allowed: [0, 170, 187], description: "0 for the whole bed. On a split\
+              \ bed with an AB box, 170 is side 1 and 187 is side 2."}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      light_toggle:
+        description: "Switch the under-bed light on or off."
+        encoding: "bytes"
+        template: [0x05, 0x02, 0x00, 0x02, 0x00, 0x00, "{side}"]
+        parameters:
+          side: {type: "uint8", allowed: [0, 170, 187], description: "0 for the whole bed. On a split\
+              \ bed with an AB box, 170 is side 1 and 187 is side 2."}
+        verification: "reported"
+      stretch:
+        description: "Run the stretch movement."
+        encoding: "bytes"
+        template: [0x05, 0x02, 0x00, 0x04, 0x00, 0x00, "{side}"]
+        parameters:
+          side: {type: "uint8", allowed: [0, 170, 187], description: "0 for the whole bed. On a split\
+              \ bed with an AB box, 170 is side 1 and 187 is side 2."}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      flat:
+        description: "Lower the bed until it is flat."
+        encoding: "bytes"
+        template: [0x05, 0x02, 0x08, 0x00, 0x00, 0x00, "{side}"]
+        parameters:
+          side: {type: "uint8", allowed: [0, 170, 187], description: "0 for the whole bed. On a split\
+              \ bed with an AB box, 170 is side 1 and 187 is side 2."}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      massage_stop:
+        description: "Probably stops the massage. The mask is in the app but no button sends it."
+        encoding: "bytes"
+        template: [0x05, 0x02, 0x02, 0x00, 0x00, 0x00, "{side}"]
+        parameters:
+          side: {type: "uint8", allowed: [0, 170, 187], description: "0 for the whole bed. On a split\
+              \ bed with an AB box, 170 is side 1 and 187 is side 2."}
+        verification: "hypothesis"
+      massage_head_more:
+        description: "More massage at the head."
+        encoding: "bytes"
+        template: [0x05, 0x02, 0x00, 0x00, 0x08, 0x00, "{side}"]
+        parameters:
+          side: {type: "uint8", allowed: [0, 170, 187], description: "0 for the whole bed. On a split\
+              \ bed with an AB box, 170 is side 1 and 187 is side 2."}
+        verification: "reported"
+      massage_head_less:
+        description: "Less massage at the head."
+        encoding: "bytes"
+        template: [0x05, 0x02, 0x00, 0x80, 0x00, 0x00, "{side}"]
+        parameters:
+          side: {type: "uint8", allowed: [0, 170, 187], description: "0 for the whole bed. On a split\
+              \ bed with an AB box, 170 is side 1 and 187 is side 2."}
+        verification: "reported"
+      massage_foot_more:
+        description: "More massage at the feet."
+        encoding: "bytes"
+        template: [0x05, 0x02, 0x00, 0x00, 0x04, 0x00, "{side}"]
+        parameters:
+          side: {type: "uint8", allowed: [0, 170, 187], description: "0 for the whole bed. On a split\
+              \ bed with an AB box, 170 is side 1 and 187 is side 2."}
+        verification: "reported"
+      massage_foot_less:
+        description: "Less massage at the feet."
+        encoding: "bytes"
+        template: [0x05, 0x02, 0x01, 0x00, 0x00, 0x00, "{side}"]
+        parameters:
+          side: {type: "uint8", allowed: [0, 170, 187], description: "0 for the whole bed. On a split\
+              \ bed with an AB box, 170 is side 1 and 187 is side 2."}
+        verification: "reported"
+      massage_set:
+        description: "Set one massage part."
+        encoding: "bytes"
+        template: [0x03, 0x03, "{part}", "{level}", "{side}"]
+        parameters:
+          part: {type: "uint8", min: 1, max: 4, description: "1 timer, 2 head, 3 feet, 4 wave."}
+          level: {type: "uint8", min: 1, max: 4, description: "1 to 3. Wave also has 4. For the timer, 1 to 3 are 10, 20 and 30 minutes."}
+          side: {type: "uint8", allowed: [0, 170, 187], description: "0 for the whole bed. On a split\
+              \ bed with an AB box, 170 is side 1 and 187 is side 2."}
+        verification: "reported"
+      massage_toggle:
+        description: "Start or stop the massage. The app uses this one."
+        encoding: "bytes"
+        template: [0x05, 0x02, 0x00, 0x00, 0x01, 0x00, "{side}"]
+        parameters:
+          side: {type: "uint8", allowed: [0, 170, 187], description: "0 for the whole bed. On a split bed with an AB box, 170 is side 1 and 187 is side 2."}
+        verification: "reported"
+      status_query:
+        description: "Ask for the massage state."
+        encoding: "bytes"
+        value: [0x00, 0xb0]
+        verification: "reported"
+      alarm_query:
+        description: "Ask for the alarm."
+        encoding: "bytes"
+        value: [0x00, 0xc0]
+        verification: "reported"
+      sb_stop:
+        description: "Smartbed box: stop all movement."
+        encoding: "bytes"
+        value: [0xaa, 0x00, 0x00, 0x01, 0x02, 0x00]
+        verification: "reported"
+      sb_head_up:
+        description: "Smartbed box: raise the head part."
+        encoding: "bytes"
+        value: [0x2a, 0x00, 0x00, 0x01, 0x01, 0x04, 0x01, 0x00, 0x00, 0x00]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      sb_head_down:
+        description: "Smartbed box: lower the head part."
+        encoding: "bytes"
+        value: [0x2a, 0x00, 0x00, 0x01, 0x01, 0x04, 0x02, 0x00, 0x00, 0x00]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      sb_foot_up:
+        description: "Smartbed box: raise the foot part."
+        encoding: "bytes"
+        value: [0x2a, 0x00, 0x00, 0x01, 0x01, 0x04, 0x04, 0x00, 0x00, 0x00]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      sb_foot_down:
+        description: "Smartbed box: lower the foot part."
+        encoding: "bytes"
+        value: [0x2a, 0x00, 0x00, 0x01, 0x01, 0x04, 0x08, 0x00, 0x00, 0x00]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      sb_both_up:
+        description: "Smartbed box: raise head and foot."
+        encoding: "bytes"
+        value: [0x2a, 0x00, 0x00, 0x01, 0x01, 0x04, 0x05, 0x00, 0x00, 0x00]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      sb_both_down:
+        description: "Smartbed box: lower head and foot."
+        encoding: "bytes"
+        value: [0x2a, 0x00, 0x00, 0x01, 0x01, 0x04, 0x0a, 0x00, 0x00, 0x00]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      sb_pillow_up:
+        description: "Smartbed box: tilt the pillow part out."
+        encoding: "bytes"
+        value: [0x2a, 0x00, 0x00, 0x01, 0x01, 0x04, 0x10, 0x00, 0x00, 0x00]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      sb_pillow_down:
+        description: "Smartbed box: tilt the pillow part in."
+        encoding: "bytes"
+        value: [0x2a, 0x00, 0x00, 0x01, 0x01, 0x04, 0x20, 0x00, 0x00, 0x00]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      sb_lumbar_out:
+        description: "Smartbed box: push the lumbar support out."
+        encoding: "bytes"
+        value: [0x2a, 0x00, 0x00, 0x01, 0x01, 0x04, 0x40, 0x00, 0x00, 0x00]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      sb_lumbar_in:
+        description: "Smartbed box: pull the lumbar support in."
+        encoding: "bytes"
+        value: [0x2a, 0x00, 0x00, 0x01, 0x01, 0x04, 0x80, 0x00, 0x00, 0x00]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      sb_zero_gravity:
+        description: "Smartbed box: zero gravity position."
+        encoding: "bytes"
+        value: [0x2a, 0x00, 0x00, 0x01, 0x03, 0x01, 0x01]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      sb_lounge:
+        description: "Smartbed box: lounge position."
+        encoding: "bytes"
+        value: [0x2a, 0x00, 0x00, 0x01, 0x03, 0x01, 0x02]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      sb_tv:
+        description: "Smartbed box: TV position."
+        encoding: "bytes"
+        value: [0x2a, 0x00, 0x00, 0x01, 0x03, 0x01, 0x03]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      sb_anti_snore:
+        description: "Smartbed box: anti-snore position."
+        encoding: "bytes"
+        value: [0x2a, 0x00, 0x00, 0x01, 0x03, 0x01, 0x04]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      sb_memory_1:
+        description: "Smartbed box: memory position 1."
+        encoding: "bytes"
+        value: [0x2a, 0x00, 0x00, 0x01, 0x03, 0x01, 0x05]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      sb_flat:
+        description: "Smartbed box: flat position."
+        encoding: "bytes"
+        value: [0x2a, 0x00, 0x00, 0x01, 0x03, 0x01, 0x09]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      sb_light_on:
+        description: "Smartbed box: light on. Boxes with a colored light use 02 in byte 6."
+        encoding: "bytes"
+        value: [0xaa, 0x00, 0x00, 0x04, 0x01, 0x05, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00]
+        verification: "reported"
+      sb_light_off:
+        description: "Smartbed box: light off. Boxes with a colored light use 02 in byte 6."
+        encoding: "bytes"
+        value: [0xaa, 0x00, 0x00, 0x04, 0x01, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+        verification: "reported"
+      sb_light_query:
+        description: "Smartbed box: ask for the light state."
+        encoding: "bytes"
+        value: [0x2a, 0x00, 0x00, 0x04, 0x81, 0x00]
+        verification: "reported"
+      sb_massage_on:
+        description: "Smartbed box: start the massage."
+        encoding: "bytes"
+        value: [0x2a, 0x00, 0x00, 0x02, 0x01, 0x01, 0x40]
+        verification: "reported"
+      sb_massage_off:
+        description: "Smartbed box: stop the massage."
+        encoding: "bytes"
+        value: [0x2a, 0x00, 0x00, 0x02, 0x01, 0x01, 0x41]
+        verification: "reported"
+      sb_massage_query:
+        description: "Smartbed box: ask for the massage state."
+        encoding: "bytes"
+        value: [0x2a, 0x00, 0x00, 0x02, 0x81, 0x01, 0xff]
+        verification: "reported"
+  - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "Status"
+    properties: ["notify"]
+    notes: "See payload_formats."
+- uuid: "00001000-0000-1000-8000-00805f9b34fb"
+  name: "Standard box"
+  notes: >-
+    Frame: a5 5a, checksum, 00, data length, two opcode bytes, data. Checksum: add the bytes from the
+    length on, invert, keep the low byte.
+  characteristics:
+  - uuid: "00001001-0000-1000-8000-00805f9b34fb"
+    name: "Standard command"
+    properties: ["write", "write_without_response"]
+    commands:
+      std_stop:
+        description: "Stop."
+        encoding: "bytes"
+        value: [0xa5, 0x5a, 0xdf, 0x00, 0x00, 0x20, 0x00]
+        verification: "reported"
+      std_head_up:
+        description: "Raise the head part."
+        encoding: "bytes"
+        value: [0xa5, 0x5a, 0xde, 0x00, 0x00, 0x20, 0x01]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      std_head_down:
+        description: "Lower the head part."
+        encoding: "bytes"
+        value: [0xa5, 0x5a, 0xdd, 0x00, 0x00, 0x20, 0x02]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      std_foot_up:
+        description: "Raise the foot part."
+        encoding: "bytes"
+        value: [0xa5, 0x5a, 0xdc, 0x00, 0x00, 0x20, 0x03]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      std_foot_down:
+        description: "Lower the foot part."
+        encoding: "bytes"
+        value: [0xa5, 0x5a, 0xdb, 0x00, 0x00, 0x20, 0x04]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      std_pillow_up:
+        description: "Tilt the pillow part out."
+        encoding: "bytes"
+        value: [0xa5, 0x5a, 0xda, 0x00, 0x00, 0x20, 0x05]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      std_pillow_down:
+        description: "Tilt the pillow part in."
+        encoding: "bytes"
+        value: [0xa5, 0x5a, 0xd9, 0x00, 0x00, 0x20, 0x06]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      std_lumbar_out:
+        description: "Push the lumbar support out."
+        encoding: "bytes"
+        value: [0xa5, 0x5a, 0xd8, 0x00, 0x00, 0x20, 0x07]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      std_lumbar_in:
+        description: "Pull the lumbar support in."
+        encoding: "bytes"
+        value: [0xa5, 0x5a, 0xd7, 0x00, 0x00, 0x20, 0x08]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      std_both_up:
+        description: "Raise head and foot."
+        encoding: "bytes"
+        value: [0xa5, 0x5a, 0xd4, 0x00, 0x00, 0x20, 0x0b]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      std_both_down:
+        description: "Lower head and foot."
+        encoding: "bytes"
+        value: [0xa5, 0x5a, 0xd3, 0x00, 0x00, 0x20, 0x0c]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      std_zero_gravity:
+        description: "Zero gravity position."
+        encoding: "bytes"
+        value: [0xa5, 0x5a, 0x7f, 0x00, 0x00, 0x20, 0x60]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      std_lounge:
+        description: "Lounge position."
+        encoding: "bytes"
+        value: [0xa5, 0x5a, 0x7e, 0x00, 0x00, 0x20, 0x61]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      std_tv:
+        description: "TV position."
+        encoding: "bytes"
+        value: [0xa5, 0x5a, 0x7d, 0x00, 0x00, 0x20, 0x62]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      std_anti_snore:
+        description: "Anti-snore position."
+        encoding: "bytes"
+        value: [0xa5, 0x5a, 0x7c, 0x00, 0x00, 0x20, 0x63]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      std_memory_1:
+        description: "Memory position 1."
+        encoding: "bytes"
+        value: [0xa5, 0x5a, 0x7b, 0x00, 0x00, 0x20, 0x64]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      std_memory_2:
+        description: "Memory position 2."
+        encoding: "bytes"
+        value: [0xa5, 0x5a, 0x7a, 0x00, 0x00, 0x20, 0x65]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      std_flat:
+        description: "Flat position."
+        encoding: "bytes"
+        value: [0xa5, 0x5a, 0x79, 0x00, 0x00, 0x20, 0x66]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      std_light_toggle:
+        description: "Switch the light on or off."
+        encoding: "bytes"
+        value: [0xa5, 0x5a, 0x5f, 0x00, 0x00, 0x20, 0x80]
+        verification: "reported"
+      std_massage_on:
+        description: "Start the massage."
+        encoding: "bytes"
+        value: [0xa5, 0x5a, 0x5c, 0x00, 0x01, 0x20, 0x81, 0x01]
+        verification: "reported"
+      std_massage_off:
+        description: "Stop the massage."
+        encoding: "bytes"
+        value: [0xa5, 0x5a, 0x5d, 0x00, 0x01, 0x20, 0x81, 0x00]
+        verification: "reported"
+      std_status_query:
+        description: "Ask for the state."
+        encoding: "bytes"
+        value: [0xa5, 0x5a, 0x8f, 0x00, 0x00, 0x20, 0x50]
+        verification: "reported"
+  - uuid: "00001002-0000-1000-8000-00805f9b34fb"
+    name: "Standard status"
+    properties: ["notify"]
+- uuid: "0000ffe5-0000-1000-8000-00805f9b34fb"
+  name: "Older box, write side"
+  notes: >-
+    The app uses this for a box it does not know, so this part is less sure. Frame: e6 fe 16, button mask
+    as little-endian 32-bit, bed side, checksum. Checksum: add all bytes before it, invert, keep the low
+    byte.
+  characteristics:
+  - uuid: "0000ffe9-0000-1000-8000-00805f9b34fb"
+    name: "Older command"
+    properties: ["write", "write_without_response"]
+    commands:
+      cb_stop:
+        description: "Stop."
+        encoding: "bytes"
+        value: [0xe6, 0xfe, 0x16, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05]
+        verification: "reported"
+      cb_head_up:
+        description: "Raise the head part."
+        encoding: "bytes"
+        value: [0xe6, 0xfe, 0x16, 0x01, 0x00, 0x00, 0x00, 0x00, 0x04]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      cb_head_down:
+        description: "Lower the head part."
+        encoding: "bytes"
+        value: [0xe6, 0xfe, 0x16, 0x02, 0x00, 0x00, 0x00, 0x00, 0x03]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      cb_foot_up:
+        description: "Raise the foot part."
+        encoding: "bytes"
+        value: [0xe6, 0xfe, 0x16, 0x04, 0x00, 0x00, 0x00, 0x00, 0x01]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      cb_foot_down:
+        description: "Lower the foot part."
+        encoding: "bytes"
+        value: [0xe6, 0xfe, 0x16, 0x08, 0x00, 0x00, 0x00, 0x00, 0xfd]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      cb_zero_gravity:
+        description: "Zero gravity position."
+        encoding: "bytes"
+        value: [0xe6, 0xfe, 0x16, 0x00, 0x10, 0x00, 0x00, 0x00, 0xf5]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      cb_flat:
+        description: "Flat position."
+        encoding: "bytes"
+        value: [0xe6, 0xfe, 0x16, 0x00, 0x00, 0x00, 0x08, 0x00, 0xfd]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the bed."
+      cb_light_toggle:
+        description: "Switch the light on or off."
+        encoding: "bytes"
+        value: [0xe6, 0xfe, 0x16, 0x00, 0x00, 0x02, 0x00, 0x00, 0x03]
+        verification: "reported"
+- uuid: "0000ffe0-0000-1000-8000-00805f9b34fb"
+  name: "Older box, answer side"
+  characteristics:
+  - uuid: "0000ffe4-0000-1000-8000-00805f9b34fb"
+    name: "Older status"
+    properties: ["notify"]
+
+payload_formats:
+  MassageStatus:
+    description: "Notification from the serial port when byte 1 is 0b."
+    fields:
+    - {index: 1, length: 1, name: "kind", type: "uint8"}
+    - {index: 4, length: 1, name: "massage_time", type: "uint8", description: "Above 0 means 10 minutes,\
+        \ above 2 means 20, above 4 means 30."}
+    - {index: 6, length: 1, name: "wave", type: "uint8", description: "The step is this value minus 1."}
+    - {index: 7, length: 1, name: "head", type: "uint8", description: "0, 1, 3 and 6 are steps 0 to 3."}
+    - {index: 8, length: 1, name: "foot", type: "uint8", description: "Same steps as the head."}
+  AlarmStatus:
+    description: "Notification from the serial port when byte 1 is 0c."
+    fields:
+    - {index: 4, length: 1, name: "repeat_days", type: "uint8"}
+    - {index: 5, length: 1, name: "alarm_type", type: "uint8"}
+    - {index: 6, length: 1, name: "hour", type: "uint8"}
+    - {index: 7, length: 1, name: "minute", type: "uint8"}
+    - {index: 9, length: 1, name: "enabled", type: "uint8"}
+  StandardStatus:
+    description: "Answer of the standard box to the state request."
+    fields:
+    - {index: 8, length: 1, name: "head", type: "uint8"}
+    - {index: 9, length: 1, name: "foot", type: "uint8"}
+    - {index: 10, length: 1, name: "timer", type: "uint8", description: "1, 2 and 3 are 10, 20 and 30\
+        \ minutes."}
+    - {index: 11, length: 1, name: "wave", type: "uint8"}
+    - {index: 12, length: 1, name: "light", type: "uint8"}
+    - {index: 13, length: 1, name: "massage_on", type: "uint8"}
+
+entities:
+- platform: "button"
+  name: "Stop"
+  commands: {press: "stop"}
+- platform: "button"
+  name: "Light"
+  commands: {press: "light_toggle"}
+  notes: "Serial port boxes only."
+
+protocol_details:
+  box_type:
+  - "The app looks at the manufacturer data, counted from the start of the advertising record."
+  - "DOT with byte 10 not 1 and byte 11 not 1: CB24. Byte 11 equal to 1: CB1221. Byte 10 equal to 1: Dacheng."
+  - "OK in the data: CB27. AB in the data: CB24AB, the two-sided box."
+  - "OK in bytes 9 and 10 with service 1000: the standard box."
+  more_standard_opcodes:
+  - "2020 and 2021: head massage up and down."
+  - "2030 and 2031: foot massage up and down."
+  - "2070 and 2071: wave up and down."
+  - "2082 with 10, 20 or 30: timer. 2083 with 1 to 4: wave. 2084 and 2085 with 1 to 3: head and foot."
+  other:
+  - "Clock on a serial port box: 07 04, year from 2000, month, day, weekday (0 is Sunday), hour, minute, second."
+  - "Alarm on a serial port box: 07 05, repeat days, alarm type, hour, minute, 00, on (1) or off (0), side. All zero turns it off."
+  - "A Dacheng box takes the clock and alarm numbers as BCD. Other boxes take plain numbers."
+  - "The app sends a movement again every 300 ms while the button is held, and then sends stop."
+  - "Holding a position button for about 5 seconds stores the present position there. Do not repeat those commands that long."
+  smartbed_boxes:
+  - "Used when the name starts with smartbed and has 18 characters. Same serial port, other frames."
+  - "Frame: 2a or aa, 00 00, group, action, length, data. There is no checksum. Group 1 moves, 2 massages, 3 is clock and alarm, 4 light."
+  - "Movement data is the same button mask as on the other boxes, lowest byte first. Masks 100 and 200 move a sixth motor."
+  - "Store a position: aa 00 00 01 05 01 and 20 hex plus the position number. This overwrites it."
+  - "Massage steps: 2a 00 00 02 01 01 and 50 to 52 for head 1 to 3, 53 head off, 54 to 56 foot 1 to 3, 57 foot off, 42 to 45 wave 1 to 4, 49 to 4b for 10, 20 and 30 minutes."
+  - "Massage answer, byte 3 is 02 and byte 4 is 81: byte 7 low half is the head level and high half the wave, bytes 8 and 9 the seconds left, low byte first, byte 10 low half the foot level. Levels 1, 3 and 6 start steps 1, 2 and 3."
+  - "Light answer, byte 3 is 04 and byte 4 is 81: byte 7 above 0 is on."
+
+evidence:
+  artifacts:
+  - type: "android_app"
+    artifact: "com.okin.bedding.smartbedwifi"
+    description: "All byte layouts."
+  open_questions:
+  - "Do the two-sided values work on boxes other than CB24AB?"
+
+remaining_unknowns:
+- "The name of most boxes."
+- "Whether mask 40000 is a stretch movement or a sixth position. The app uses it for both."
+- "The Wi-Fi side of the newer boxes."
+
+helpful_urls:
+- title: "ha-adjustable-bed"
+  url: "https://github.com/kristofferR/ha-adjustable-bed"
+  kind: "implementation"
+  description: "Home Assistant client for many bed brands."
+- title: "smartbed-mqtt"
+  url: "https://github.com/richardhopton/smartbed-mqtt"
+  kind: "implementation"
+  description: "Older MQTT bridge for beds."
+- title: "okin-bluetooth-bed"
+  url: "https://github.com/peternijssen/okin-bluetooth-bed"
+  kind: "implementation"
+  description: "Client for one OKIN bed."
+- title: "DewertOkin manuals"
+  url: "https://www.dewertokin.com/contact/downloads/manuals/"
+  kind: "manual"
+  description: "Vendor manual page for all DewertOkin products."

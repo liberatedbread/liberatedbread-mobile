@@ -1,0 +1,191 @@
+# IQAir AirVisual Pro (AirVisual Node) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - bachya/pyairvisual at 3ef03a518134a8aeeb5d0bdc825a01e19cbaebdb (MIT), with its test files.
+#   - deanlyoung/homebridge-airvisual-pro at 2f2541455aa663710c09574d105782a2812fca70 (MIT).
+#   - Home Assistant's AirVisual Pro page.
+# No monitor was used. Both clients were written for real ones.
+
+device:
+  name: "IQAir AirVisual Pro"
+  manufacturer: "IQAir"
+  manufacturer_status: "active"
+  aliases: ["AirVisual Node", "AirVisual Node Pro", "AirVisual Pro"]
+  companion_apps:
+    - {name: "IQAir AirVisual", package: "com.airvisual", role: "primary", platform: "android"}
+    - {name: "IQAir AirVisual", package: "com.airvisual.airvisual", role: "primary", platform: "ios"}
+  type: "air-quality-monitor"
+  protocol: "wifi"
+  category: "sensor"
+  category_hierarchy: ["measurement", "environmental"]
+  pictogram: "air-quality"
+  integration: "identify_only"
+  openness:
+    status: "undocumented"
+    reverse_engineered: false
+    notes: "The monitor shares its data as files over the network. IQAir did not document the files where we could find it. Open clients read them."
+  testing:
+    status: untested
+    notes: "From two open clients and the test files of one. No monitor was used."
+  notes: >
+    An indoor monitor with a screen for PM2.5, CO2, temperature and humidity. It has an
+    ordinary Windows file share (SMB) on the home network. One JSON file holds the latest
+    values, and text files hold the history. No account is needed to read them.
+
+    It is filed as identify-only because this format cannot describe a read from a file
+    share. What to read is complete in protocol_details.local_files.
+
+    The AirVisual Outdoor and other IQAir monitors are not covered.
+
+  identification:
+    notes: "FCC ID 2AMBQ-N1. One sample file has a device name that starts with AIRVISUAL-. Whether it is also the network name was not checked."
+
+  discovery:
+    none: "No search method is recorded. Ask for the address, which the router knows."
+    identity:
+      stable_keys: ["mac"]
+      display: "node_name"
+    static_ip_required: true
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: "The steps on the monitor are not recorded. It has its own screen and menu, and the app can add it to an account."
+    methods:
+      - type: "device_ui"
+        name: "On the monitor"
+        role: "primary"
+        verified: false
+        basis: "Inferred from the monitor's own screen and its password display. No manual section was available."
+        description: "Probably: choose the Wi-Fi network in the monitor's own settings."
+        steps:
+          - action: "Connect the monitor to Wi-Fi in its settings menu."
+            actor: "user"
+          - action: "Find the password of the file share on the monitor's screen."
+            actor: "user"
+            notes: "Home Assistant asks for this password too."
+      - type: "ble_provisioning"
+        name: "With the app"
+        role: "alternative"
+        verified: false
+        basis: "The app has Bluetooth set-up, but the screens that use it are for air purifiers."
+        description: "Probably only for other IQAir products."
+        steps:
+          - action: "Add the monitor in the IQAir AirVisual app."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably, in the monitor's own Wi-Fi settings. Nobody has recorded it."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Name and password of the home network", "Password of the file share"]
+      issued_to_client: ["Password of the file share, read from the screen"]
+      notes: "The share's user name is airvisual."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    pin:
+      source: "device_screen"
+      notes: "The password of the file share."
+    enter_pairing_mode:
+      required: false
+    notes: "A name and a password for the file share, and nothing else. Do not put the password on a command line: other users of the computer can see it there."
+
+local_access:
+  status: "native"
+  summary: "Readings come from a file share on the monitor, without an account."
+  covers: ["latest values", "history"]
+  not_covered: ["settings", "outdoor station data without internet"]
+
+protocol_details:
+  local_files:
+    verification: "reported"
+    transport: "SMB, the Windows file share"
+    share: "airvisual"
+    username: "airvisual"
+    password: "On the monitor's screen"
+    port: "Not recorded. pyairvisual leaves it to its library, whose default is 139. Try 445 too."
+    dialect: "Not recorded. An old monitor may offer only old SMB versions, which modern systems refuse by default."
+    access: "Read only. Nobody has recorded what writing would do."
+    poll: "homebridge-airvisual-pro reads every 10 seconds."
+    latest:
+      path: "/latest_config_measurements.json"
+      example: '{"date_and_time":{"date":"2020/03/14","time":"10:00:00","timestamp":"1584204767"},"measurements":[{"co2_ppm":"442","humidity_RH":"35","pm01_ugm3":"3","pm10_ugm3":"4","pm25_AQICN":"6","pm25_AQIUS":"17","pm25_ugm3":"4.0","temperature_C":"19.3","temperature_F":"66.8","voc_ppb":"-1"}],"status":{"battery":100,"wifi_strength":5,"sensor_life":{"pm25":1556256499499}}}'
+      shape: "measurements is one object, or a list with one object in it. Accept both."
+      numbers: "Numbers come as text."
+      missing: "-1 and -202 mean no value. voc_ppb is -1 in every sample, so the monitor probably has no such sensor."
+      fields:
+        "date_and_time.timestamp": "seconds since 1970"
+        co2_ppm: "carbon dioxide, ppm"
+        humidity_RH: "relative humidity, %"
+        pm25_ugm3: "PM2.5, µg/m³"
+        pm10_ugm3: "PM10, µg/m³"
+        pm01_ugm3: "PM1 or PM0.1, µg/m³. See disputed"
+        pm25_AQIUS: "air quality index from PM2.5, US scale"
+        pm25_AQICN: "the same, Chinese scale"
+        voc_ppb: "volatile organic compounds, ppb"
+        temperature_C: "°C"
+        temperature_F: "°F"
+        "status.battery": "probably %"
+        "status.wifi_strength": "a small step number, unit not stated"
+        "status.sensor_life.pm25": "raw. It looks like a time in milliseconds since 1970 in the sample"
+        "status.used_memory": "raw, unit not stated"
+      private: "The file also holds serial numbers, network addresses, the owner's name for the monitor and the outdoor station it follows. Do not log or share it whole."
+      disputed: >
+        pm01_ugm3: pyairvisual calls it PM0.1. Probably it is PM1: air monitors of this kind
+        measure PM1, PM2.5 and PM10, and not PM0.1. The same client calls pm10_ugm3 PM1.0,
+        which is certainly a slip. Trust the field names.
+    history:
+      pattern: "*_AirVisual_values.txt"
+      choose: "Sort the names backwards. The first file that is not empty is the newest."
+      format: "Text with a header line, fields separated by semicolons, one line every 15 minutes in the sample."
+      columns: ["Date", "Time", "Timestamp", "PM2_5(ug/m3)", "AQI(US)", "AQI(CN)", "PM10(ug/m3)", "PM01(ug/m3)", "Outdoor AQI(US)", "Outdoor AQI(CN)", "Temperature(C)", "Temperature(F)", "Humidity(%RH)", "CO2(ppm)", "SGPCO2(ppm)", "VOC(ppb)", "SGPCO2LTC(ppm)", "VOCLTC(ppb)"]
+      example: "2020/03/08;05:30:25;1583645425;7.0;29;10;7.0;5.0;0;0;19.8;67.6;40;603;-1;-202;-1;-1"
+  cloud_route: "IQAir also has a web address per monitor that returns JSON. It is a cloud service with other field names: co there is CO2, not carbon monoxide. It is not covered."
+  bluetooth_leads:
+    verification: "hypothesis"
+    uuids: ["55340670-4e1c-471a-bd05-1891775a1f64", "6f5e9f58-ed60-47a2-bbe4-ec93545b94b6"]
+    notes: "Two characteristics in the vendor app. It writes the first and listens to the second. The app screens that use them set up air purifiers, so this monitor probably does not have them."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "pyairvisual at 3ef03a518134a8aeeb5d0bdc825a01e19cbaebdb"
+      url: "https://github.com/bachya/pyairvisual/tree/3ef03a518134a8aeeb5d0bdc825a01e19cbaebdb"
+      description: "Share, user name, file names, fields, sample files."
+    - type: "public_implementation"
+      artifact: "homebridge-airvisual-pro at 2f2541455aa663710c09574d105782a2812fca70"
+      url: "https://github.com/deanlyoung/homebridge-airvisual-pro/tree/2f2541455aa663710c09574d105782a2812fca70"
+      description: "The same share and file, found by someone else."
+  open_questions: "SMB version and port, and whether the file keeps updating without internet."
+
+remaining_unknowns:
+  - "SMB port and version."
+  - "Whether pm01 is PM1 or PM0.1."
+  - "Whether it keeps measuring and writing with no internet."
+  - "The Wi-Fi set-up steps, a reset, and any way to find the monitor on the network."
+  - "What the two Bluetooth identifiers in the app are for."
+
+helpful_urls:
+  - title: "AirVisual Pro in Home Assistant"
+    url: "https://www.home-assistant.io/integrations/airvisual_pro/"
+    kind: "implementation"
+    description: "Reads the file share. Says where to find the password."
+  - title: "pyairvisual"
+    url: "https://github.com/bachya/pyairvisual"
+    kind: "implementation"
+    description: "Python client for the file share."
+  - title: "AirVisual Pro user manual, ManualsLib"
+    url: "https://www.manualslib.com/manual/2097563/Iqair-Airvisual-Pro.html"
+    kind: "manual"
+    description: "User manual of the AirVisual Pro."

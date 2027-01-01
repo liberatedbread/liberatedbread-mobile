@@ -575,6 +575,70 @@ entities:
       turn_off: "plug_off"
     notes: "identify_only: no generic consumer may execute these bindings without the custom session handler."
 
+scheduling:
+  supported: true
+  mechanism: "on_device_rules"
+  confidence: "medium"
+  runs_without_a_client: true
+  applies_to: ["P100", "P105", "P110", "P110M", "P115"]
+  applies_to_notes: "These are the models the open tapo library lists. Others may differ. Use component negotiation first."
+  summary: >
+    The plug keeps clock rules, one countdown and an auto-off timer. Each
+    method below goes inside the encrypted session, like get_device_info.
+    Automations that involve several devices are a cloud feature.
+  device_clock_dependency: >
+    Rules use the plug's own clock and time zone, normally set at first setup.
+    TP-Link says changing the zone later needs a reset.
+  storage:
+    methods:
+      get_schedule_rules: "params {start_index: 0}. Read page by page. The reply has schedule_rule_max_count."
+      add_schedule_rule: "params are one rule, without id."
+      edit_schedule_rule: "params are the whole rule, with its id."
+      remove_schedule_rules: "A list of rule ids, or remove_all: true."
+      get_countdown_rules: "Read the one-shot timer."
+      add_countdown_rule: "Arm it. 1 second to 24 hours. Only one can be armed."
+      remove_countdown_rules: "Clear it."
+    rule_fields:
+      enable: "false keeps the rule but stops it."
+      id: "Given by the plug."
+      s_min: "Minutes after midnight."
+      s_type: "normal, sunrise or sunset."
+      time_offset: "Minutes before (negative) or after sunrise or sunset. The library allows -360 to 360."
+      week_day: "Bits. 1 is Sunday, 2 Monday, and so on to 64 for Saturday. 127 is every day. Send 0 when mode is once."
+      mode: "once or repeat."
+      desired_states: "{on: true} or {on: false}. Older firmware may use s_action."
+      unused_end_fields: "e_min 0, e_type normal, e_action none."
+      date_fields: "year, month and day must be present. The library sends 1970, 1, 1. One report says a P110 ignores them."
+    daily_off_23_30:
+      enable: true
+      s_min: 1410
+      s_type: "normal"
+      time_offset: 0
+      week_day: 127
+      mode: "repeat"
+      desired_states: {"on": false}
+      e_min: 0
+      e_type: "normal"
+      e_action: "none"
+      year: 1970
+      month: 1
+      day: 1
+    auto_off: "auto_off_status and auto_off_end_time in the running state show the auto-off timer. How to set it is not recorded here."
+    error_codes: {-1802: "no room for another rule", -1803: "conflicts with another rule", -1805: "no such rule index"}
+  transfer:
+    steps:
+      - action: "Read every page of rules. Compare the count with schedule_rule_max_count."
+        actor: "client"
+      - action: "Add one rule, then read the list again to get its id."
+        actor: "client"
+  limitations:
+    - "A P110 is reported to hold 32 rules. Other models may hold fewer."
+    - "There is no known way to set a rule for a chosen calendar date."
+    - "A schedule can start a heater with nobody there. Ask before adding an on rule."
+  open_questions:
+    - "Whether rules fire with the internet blocked, and how daylight saving is handled."
+  verification: "reported"
+
 local_access:
   status: "native"
   summary: "Existing bound plugs can be discovered and controlled on the LAN using TDP plus the advertised KLAP or securePassthrough transport."

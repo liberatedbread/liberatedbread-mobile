@@ -1,0 +1,167 @@
+# Zhsunyco easyTag Bluetooth e-paper tags — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - eigger/hass-ble-esl, an open-source client (MIT).
+
+device:
+  name: "Zhsunyco easyTag E-Paper Tag"
+  manufacturer: "Zhsunyco"
+  manufacturer_status: "active"
+  aliases: ["easyTag", "easyTag ESL", "ET0290", "ETR0213"]
+  testing:
+    status: untested
+    notes: >
+      Not tried by this project, nor by the authors of the one open-source client that
+      has it. Treat all of it as probable, not as known.
+  protocol: "ble"
+  transport: "ble-gatt"
+  type: "electronic-shelf-label"
+  category: "display"
+  category_hierarchy: ["display", "screen"]
+  notes: >
+    Battery e-paper price tags. A client connects, sends a header and numbered packets,
+    and gets the battery voltage and temperature back.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - {url: "https://github.com/eigger/hass-ble-esl", title: "eigger/hass-ble-esl", covers: "Advertisement, transfer and picture format."}
+
+  identification:
+    local_name_prefix: "easyTag"
+    notes: "The service number, 00001523-1212-efde-1523-785feabcd123, is from a Nordic sample program and many gadgets use it. Match on the name, then check for the service after connecting."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "prefix", value: "easyTag"}
+        verification: "hypothesis"
+        notes: "Connect and check for the service before sending."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Put the batteries in. There is nothing to join and no account."
+    methods:
+      - type: "ble_direct"
+        name: "Connect and send a picture"
+        verified: false
+        basis: "hass-ble-esl, untested by its authors."
+        description: "Scan, connect, send a picture that fits the printed model."
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Insert the batteries and keep the tag close.", actor: "user"}
+          - {action: "Read the model code printed on the tag and look up the size and colours.", actor: "user", notes: "No field in the advertisement is known to give the model."}
+          - {action: "Connect, subscribe, and send the header and packets.", actor: "client", expect: "The screen flickers for some seconds and shows the picture."}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset is documented. The tag keeps no owner, so none is needed to change hands."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Any client can connect at any time."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["The last picture"]
+      issued_to_client: []
+      notes: "None."
+
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    notes: "None. The data is only scrambled with a byte made from the address, which anyone can work out."
+
+services:
+  - uuid: "00001523-1212-efde-1523-785feabcd123"
+    name: "Picture transfer"
+    characteristics:
+      - uuid: "00001525-1212-efde-1523-785feabcd123"
+        name: "Data"
+        properties: ["write_without_response"]
+        role: "bulk"
+        verification: "hypothesis"
+        notes: "Probably the header and then the packets. See protocol_details.transfer."
+      - uuid: "00001526-1212-efde-1523-785feabcd123"
+        name: "Reply"
+        properties: ["notify"]
+        role: "notify"
+        verification: "hypothesis"
+        notes: "Probably one reply after the transfer. Unscramble it first. See protocol_details.reply."
+
+protocol_details:
+  verification: "hypothesis"
+  header:
+    length: 20
+    fields:
+      0: "ff fc"
+      2: "The text easyTag"
+      9: "Key number, 98 in the client. This byte is sent as it is."
+      10: "Picture bytes (uint32, high byte first)"
+      14: "Number of packets (uint16, high byte first) = (bytes + 201) // 200"
+      16: "The text BT"
+      18: "CRC of bytes 0 to 17 (uint16, high byte first)"
+  packet: "Number from 1 (uint16, high byte first), 200 bytes filled up with zeros, CRC (uint16, high byte first)."
+  crc: {name: "CRC-16/CMS", polynomial: "0x8005", initial: "0xffff", reflected: false}
+  scrambling:
+    rule: "XOR every byte with one key byte: the six address bytes XORed together, XORed with the character at key_table[key number]."
+    key_table: "b8b26356ec4473bd3f36e6495d756703a4bb835139f0b161423b5f286c4e97d60015bab2cdefb7ae0fcb099b599cc44d391645dde4b89b6e50f53dc046ec25acb8b26356ec4473bd3f36e6495d756703a4bb835139f0b161423b5f286c4e97d60015bab2cdefb7ae0fcb099b599ac44d391645dde4b89b6e50f53dc046ec25ac"
+    notes: "The table is text. Use the character codes, not the hex values."
+  transfer:
+    timing: "Wait 20 ms between packets, a little more after every fifth, and about 0.8 seconds after the header."
+    reply_timeout_s: 20
+  reply:
+    unscramble: "The same rule with key number 0: the six address bytes XORed together, XORed with key_table[0]."
+    fields: {2: "Battery voltage in 0.1 V", 3: "Temperature in °C, signed"}
+  picture:
+    sides: "Width and height are rounded up to a multiple of 8."
+    bits: "One bit for each pixel, row by row, first pixel in the high bit. In the black block 1 is black and 0 is not. In the red block 1 is red. The added edge is 0."
+    compressed_block: "fc, then x0, y0, bottom, right (uint16 each, high byte first), length (uint32, high byte first), data. For red, 0x8000 is added to x0 and to bottom. Black first, then red. ETR0213-39B is black and white only, so it gets no red block."
+    choice: "The client builds both forms and sends the shorter one."
+    raw_block: "fe for black or 03 for red, then 0, 0, height-1, width-1 (uint16 each, high byte first) and the bits."
+    run_lengths:
+      - "1 and seven bits: seven pixels as they are."
+      - "0, the value, six bits: a run of 7 to 31 pixels."
+      - "0, the value, 000001, one byte: a run of 32 to 255."
+      - "0, the value, 000000, uint16 low byte first: a longer run."
+  models:
+    "200x200": ["ET0154-33B"]
+    "250x122": ["ETR0213-36B", "ETR0213-39B"]
+    "296x152": ["ET0266-3A"]
+    "296x128": ["ET0290-3DB", "ETR290-FF"]
+    "384x184": ["ET0350-55B"]
+    "400x300": ["ET0420-40B", "ET0420-43B"]
+    "648x480": ["ETR0580-4FB"]
+    "800x480": ["ET0750-44B"]
+    "960x640": ["ET1020-64"]
+  vectors:
+    notes: "Worked out from the rules above for an invented address. Not a capture."
+    address: "02:00:00:00:00:01"
+    picture_bytes: 250
+    key_byte: "32"
+    header_plain: "fffc6561737954616762000000fa00024254822c"
+    header_sent: "cdce5753414b66535562323232c832307066b01e"
+
+remaining_unknowns:
+  - "Whether any of this works on a real tag."
+  - "Whether the advertisement tells the models apart."
+  - "The other bytes of the reply."
+
+helpful_urls:
+  - {title: "hass-ble-esl", url: "https://github.com/eigger/hass-ble-esl", description: "Home Assistant integration for several makes of Bluetooth tag."}
+
+evidence:
+  documentation_review: "Read from hass-ble-esl at commit 0bb246d. No other source was found."
+  open_questions:
+    - "No capture or tag of our own."

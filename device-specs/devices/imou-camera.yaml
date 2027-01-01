@@ -1,0 +1,285 @@
+# Imou Wi-Fi cameras — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static reading of the Imou Life Android app 10.5.0.
+#   - The maker's quick start guides.
+#   - The Thingino project's list of supported cameras.
+# Nothing here was run on a camera by this project.
+
+device:
+  name: "Imou Wi-Fi Cameras"
+  aliases: ["Imou Ranger", "Imou Cue", "Imou Bullet", "Imou Cruiser", "Imou Cell", "Imou DB61"]
+  manufacturer: "Imou (Hangzhou Huacheng, a Dahua company)"
+  manufacturer_status: "active"
+  companion_apps:
+    - name: "Imou Life"
+      package: "com.mm.android.smartlifeiot"
+      role: "primary"
+      platform: "android"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Imou publishes a cloud API. The Bluetooth set-up and the local network protocol are not published."
+  testing:
+    status: untested
+    notes: >
+      The Bluetooth set-up protocol was read from the app in enough detail to write a client.
+      Nobody here has sent it to a camera. The local video addresses are templates in the app
+      and may not work on every model.
+  protocol: "wifi"
+  category: "camera"
+  pictogram: "ip-camera"
+  notes: >
+    Home cameras from Dahua's consumer brand. Newer models take the Wi-Fi name and password over
+    Bluetooth. After that the app runs them mostly through Imou's cloud.
+
+    Local video over RTSP probably works on many models, as on other Dahua cameras, with the
+    user name admin and the safety code from the label. Check the camera's local settings in
+    the app first. See amcrest-dahua-camera for the wider Dahua protocol.
+
+    Imou smart locks use a different Bluetooth protocol and are not covered.
+  identification:
+    service_uuids: ["0000fdd0-0000-1000-8000-00805f9b34fb"]
+    default_port: 37777
+    notes: >
+      Service fdd0 shows only during set-up. The same advertisement carries the product code as
+      text. The app also accepts a Bluetooth
+      name that contains DAP, unless its server gives another text for the model.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["0000fdd0-0000-1000-8000-00805f9b34fb"]
+        verification: "hypothesis"
+        notes: "During set-up only. The app opens this service after it connects, but it does not scan for it, so it may not be in the advertisement. If nothing is found, scan for the manufacturer field in protocol_details.ble_advertisement, as the app does."
+    identity:
+      stable_keys: ["serial"]
+      display: "name"
+      notes: "The serial number comes from the device details answer over Bluetooth."
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Which methods a model has depends on the model."
+    methods:
+      - type: "cloud_account"
+        name: "Imou Life app"
+        role: "primary"
+        verified: false
+        description: "The maker's way. It needs an Imou account."
+        cloud:
+          provider: "Imou"
+          local_alternative: "The Bluetooth set-up below puts the camera on Wi-Fi without an account. Not tried."
+        steps:
+          - action: "Plug in the camera and wait for the light to flash green."
+            actor: "user"
+          - action: "Scan the QR code on the label in the Imou Life app and follow the steps."
+            actor: "user"
+      - type: "ble_provisioning"
+        name: "Your own Bluetooth client"
+        role: "alternative"
+        verified: false
+        description: "Probably works without an account. It comes from reading the app."
+        ble:
+          protocol: "See protocol_details.ble_setup."
+          service_uuid: "0000fdd0-0000-1000-8000-00805f9b34fb"
+          write_characteristic: "0000fd01-0000-1000-8000-00805f9b34fb"
+          read_characteristic: "0000fd02-0000-1000-8000-00805f9b34fb"
+          pairing_required: false
+        steps:
+          - action: "Connect and turn on notifications on fd02."
+            actor: "client"
+          - action: "Swap public keys with message 00 01 and work out the key."
+            actor: "client"
+          - action: "Ask for the device details with message 00 10."
+            actor: "client"
+            expect: "Product code, serial number and a token."
+          - action: "Send the network name and password with message 00 11."
+            actor: "client"
+          - action: "Ask for the state with message 00 16 until it is 3."
+            actor: "client"
+            expect: "3 means the camera joined Wi-Fi."
+      - type: "wired"
+        name: "Network cable"
+        role: "variant"
+        verified: false
+        description: "For models with an Ethernet port."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Probably clears the Wi-Fi settings and the local password."
+      procedures:
+        - name: "Hold the reset button"
+          verified: false
+          basis: "The FCC manuals for the IPC-A3x and IPC-F4x models. The place of the button depends on the model."
+          description: "Press and hold the reset button for 10 seconds. The camera then restarts."
+          hold_seconds: 10
+          steps:
+            - action: "Press and hold the reset button for 10 seconds."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Change the network in the app. A reset also works."
+    credentials:
+      wifi_passphrase_protection: "device_encrypted"
+      stored_on_device: ["Name and password of the home network"]
+      issued_to_client: ["A token, in the device details answer"]
+      notes: "The key exchange does not prove who is at the other end. Someone nearby during set-up could sit in the middle and read the password."
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    pin:
+      source: "printed_label"
+      notes: "The safety code on the label is the first admin password for local access."
+    enter_pairing_mode:
+      required: true
+      notes: "A new or reset camera is ready for set-up."
+
+services:
+  - uuid: "0000fdd0-0000-1000-8000-00805f9b34fb"
+    name: "Imou set-up"
+    notes: "Used only to put the camera on Wi-Fi. Message layout is in protocol_details.ble_setup."
+    characteristics:
+      - uuid: "0000fd01-0000-1000-8000-00805f9b34fb"
+        name: "To the camera"
+        properties: ["write"]
+        verification: "reported"
+      - uuid: "0000fd02-0000-1000-8000-00805f9b34fb"
+        name: "From the camera"
+        properties: ["notify"]
+        verification: "reported"
+
+camera:
+  enable_required: true
+  enable_notes: "Probably needs local video or ONVIF turned on in the app on some models."
+  feed_host_source: "device"
+  streams:
+    - name: "Main stream (RTSP)"
+      transport: "rtsp"
+      url_template: "rtsp://admin:{password}@{address}:554/cam/realmonitor?channel=1&subtype=0"
+      default_port: 554
+      served_by: "device"
+      auth: "user"
+      notes: "Probably right. The path is in the app. Port 554 is the Dahua default, and the app falls back to it when the camera does not give its port. The password is the safety code on the label unless changed."
+    - name: "Smaller stream (RTSP)"
+      transport: "rtsp"
+      url_template: "rtsp://admin:{password}@{address}:554/cam/realmonitor?channel=1&subtype=1"
+      default_port: 554
+      served_by: "device"
+      auth: "user"
+      notes: "Probably right, for the same reasons."
+
+cloud:
+  required: false
+  vendor_service: "Imou Life"
+  failure_mode: "Remote viewing, alerts and the app's controls stop. Local video probably goes on."
+
+local_access:
+  status: "native"
+  summary: "Dahua-style local access on the home network, where the model allows it. A few models can run Thingino."
+  software:
+    - name: "Thingino"
+      url: "https://github.com/themactep/thingino-firmware/releases/tag/firmware-2026-12-13"
+      role: "controller"
+      covers: "Replacement firmware for the Ranger 2 IPC-A22E-E only. Not tried here."
+      transcribed: false
+      verification: "reported"
+
+protocol_details:
+  ble_advertisement:
+    verification: "reported"
+    description: >
+      The manufacturer field (type FF) starts with the byte 01. Then come 16 bytes of product
+      code as ASCII, filled up with zeros. Two more bytes, 02 01, may follow and mean that the
+      camera accepts larger packets. Scanners show the first two bytes as a company number. It
+      is not one: it is 01 and the first letter of the product code.
+  ble_setup:
+    verification: "reported"
+    pages:
+      description: "Each write or notification is one page: D0, page type, length, data. The default is 17 bytes of data."
+      page_types: {1: "first", 2: "middle", 4: "last", 5: "only page"}
+      retries: "The app tries a write up to 3 times, 50 ms apart."
+      timeout: "About 10 seconds."
+    message: "Two command bytes, the number of items, then the items. Each item is two id bytes, one length byte and the value."
+    key_exchange:
+      request: "00 01 01, then item 00 03 with 64 bytes: the X and Y of a secp256k1 public key. Not encrypted."
+      reply_items:
+        "00 03": "The camera's public key, X and Y, 64 bytes."
+        "00 04": "Encryption. 01 means AES-GCM. Anything else, or no item, means AES-CBC."
+        "00 FF": "Result. 0 is good, 1 is failed."
+      key: "SHA-256 of the 32-byte shared X value."
+    encryption:
+      cbc: "AES-256-CBC with PKCS7. The first value (IV) is the product code as UTF-8, filled with zeros to 16 bytes."
+      gcm: "AES-256-GCM with a random 12-byte nonce in front and a 16-byte tag at the end."
+      encoding: "The result is turned into Base64 text without line breaks. Those characters are what goes into the pages."
+      notes: "All messages after the key exchange are encrypted, both ways."
+    messages:
+      - command: "00 10"
+        purpose: "Device details. No items."
+        reply_items: {"00 01": "product code", "00 02": "serial number", "00 03": "token"}
+      - command: "00 12"
+        purpose: "Set the cloud address. Optional."
+        items: {"00 01": "address", "00 02": "port, four bytes, high byte first", "00 05": "registration address", "00 06": "registration ports, as text such as [443]"}
+      - command: "00 11"
+        purpose: "Set the Wi-Fi network."
+        items: {"00 01": "network name", "00 02": "password", "00 05": "request id", "00 06": "random code, optional"}
+      - command: "00 16"
+        purpose: "Ask for the state. No items."
+        reply_items: {"00 01": "state", "00 02": "detail number"}
+        states: {1: "connecting to Wi-Fi", 2: "failed", 3: "joined Wi-Fi", 4: "stopped, reason not known", 5: "cloud timed out"}
+      - command: "00 17"
+        purpose: "Read the log. The text starts at byte 7 of the reply."
+      - command: "00 14"
+        purpose: "Mobile network settings, on models with a SIM. Items not worked out."
+  local_network:
+    verification: "hypothesis"
+    tcp_port: 37777
+    user: "admin"
+    description: >
+      Probably the Dahua device protocol. The app uses port 37777 and the user admin, and a
+      secured port when the camera says it supports one. It also finds cameras over UDP, in a
+      layout that was not worked out.
+    rtsp_paths:
+      - "/cam/realmonitor?channel=<n>&subtype=<n>&proto=Private3"
+      - "/cam/playback?channel=<n>&subtype=<n>&starttime=<time>&endtime=<time>&proto=<name>"
+    notes: "proto=Private3 asks for Dahua's own stream format. Leave it out for an ordinary player."
+  other_setup: "Some models use their own Wi-Fi network, sound or a cable for set-up. Those were not worked out."
+  hardware:
+    ranger_2_ipc_a22e_e: "Ingenic T31N with a GC2053 sensor, by Thingino."
+
+evidence:
+  app: "Service numbers, page and message layout, key steps and states were followed through the app's code."
+  correction: "An earlier note said the encrypted text is also turned into hexadecimal. The code does not do that."
+  open_questions:
+    - "Which models serve RTSP without a change in the app."
+    - "The UDP search layout."
+    - "Whether any camera uses AES-GCM today."
+
+remaining_unknowns:
+  - "Local control of movement, lights and alarms. Try the Dahua addresses in amcrest-dahua-camera."
+  - "What happens if the cloud address step is left out."
+
+helpful_urls:
+  - title: "Ranger 2 quick start guide"
+    url: "https://static-website.imou.com/1f1762da-1de4-4e3b-9218-4b2c626dc1c8.pdf"
+    kind: "manual"
+    description: "The maker's guide for the Ranger 2."
+  - title: "Cue 2 quick start guide"
+    url: "https://static-website.imou.com/5c51bec7-e67f-420f-a6a5-e107d2478a10.pdf"
+    kind: "manual"
+    description: "The maker's guide for the Cue 2."
+  - title: "Bullet 2C quick start guide"
+    url: "https://static-website.imou.com/7072b741-7404-4868-a0bd-78d9992abba9.pdf"
+    kind: "manual"
+    description: "The maker's guide for the Bullet 2C."
+  - title: "imou_life for Home Assistant (cloud)"
+    url: "https://github.com/user2684/imou_life"
+    kind: "implementation"
+  - title: "Imou's own Home Assistant integration (cloud)"
+    url: "https://github.com/Imou-OpenPlatform/Imou-Home-Assistant"
+    kind: "implementation"

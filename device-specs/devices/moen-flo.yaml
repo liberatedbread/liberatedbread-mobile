@@ -1,0 +1,160 @@
+# Moen Flo and Smart Water Devices (Bluetooth setup) — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Moen Android app (static analysis)
+#   - Moen help pages: pairing and hard reset of the Flo Shutoff and Detector
+
+device:
+  name: "Moen Flo and Smart Water Devices (Bluetooth setup)"
+  manufacturer: "Moen"
+  manufacturer_status: "active"
+  protocol: "ble"
+  type: "water-monitor"
+  category: "sensor"
+  integration: "identify_only"
+  notes: >-
+    Moen water devices that take the home Wi-Fi details over Bluetooth: in the app, newer Flo Shutoffs and one
+    other product line. The messages are encrypted with a key that the Moen cloud gives out. Without that key a
+    client can only find the device. Everything after setup goes through the Moen cloud.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on hardware by this project."
+  identification:
+    service_uuids: ["bc0bf6e9-4444-4819-9919-9e1c33a645a3"]
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["bc0bf6e9-4444-4819-9919-9e1c33a645a3"]
+        verification: "reported"
+        notes: >-
+          The app scans for this service. The advertised name is the serial number. The app also needs at least 10
+          bytes of manufacturer data; see protocol_details.advertisement.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "ble_provisioning"
+        name: "Bluetooth setup"
+        verified: false
+        basis: "The Moen app."
+        description: >-
+          Get the key from the Moen cloud, say hello, send the network name, then the password. Everything after the
+          hello is encrypted.
+        steps:
+          - action: "Flo Shutoff: with the VALVE light solid green, hold Reset for 5 to 10 seconds, until the STATUS light blinks."
+            actor: "user"
+          - action: "Read the serial number and the activation code from the advertisement. Get the key from the Moen cloud with them."
+            actor: "client"
+          - action: "Connect, turn on notifications on both characteristics, and do the hello in protocol_details.session."
+            actor: "client"
+          - action: "Send scan_networks and read the list on the second characteristic."
+            actor: "client"
+          - action: "Send set_ssid and then set_password. The answer to the password says whether Wi-Fi works."
+            actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Restarts the device and clears its setup. Moen calls it a hard reset and does not list what it clears."
+      procedures:
+        - name: "Flo Shutoff, Reset button"
+          verified: false
+          basis: "Moen help page for the Flo Shutoff."
+          hold_seconds: 20
+          power_state: "on"
+          steps:
+            - {action: "Hold the Reset button for 20 seconds. Let go when the STATUS light blinks fast.", actor: "user", expect: "The device restarts in about a minute."}
+        - name: "Flo Detector, reset button"
+          verified: false
+          basis: "Moen help page for the Flo Detector."
+          power_state: "on"
+          steps:
+            - {action: "Hold the reset button, which is under the battery, until the light blinks blue.", actor: "user"}
+            - {action: "Hold it again until the light turns purple. Then wait.", actor: "user", expect: "The purple light stops blinking."}
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably by running setup again. Not confirmed."
+    credentials:
+      wifi_passphrase_protection: "device_encrypted"
+      stored_on_device: ["Wi-Fi details"]
+      issued_to_client: ["Session key, from the Moen cloud"]
+      notes: "The password is sent inside an AES-256-CCM message."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: true
+      notes: "Flo Shutoff: hold Reset for 5 to 10 seconds until the STATUS light blinks."
+    notes: "No Bluetooth bond. The app uses its own encryption."
+
+services:
+  - uuid: "bc0bf6e9-4444-4819-9919-9e1c33a645a3"
+    name: "Setup"
+    characteristics:
+      - uuid: "454fdf3c-9321-4ca7-abdf-dd72d813fe8a"
+        name: "Commands"
+        properties: ["write", "notify"]
+        notes: "Every message after the hello is encrypted. See protocol_details."
+      - uuid: "bada5132-7fb0-4784-8687-5acda1c6b8bd"
+        name: "Network list"
+        properties: ["notify"]
+        notes: "Not encrypted. See protocol_details.network_list."
+cloud:
+  required: true
+  vendor_service: "Moen cloud"
+  notes: "It gives out the setup key. All water data and valve control go through it."
+
+protocol_details:
+  advertisement:
+    name: "The serial number."
+    manufacturer_data: "After the company id: model number, 4 bytes, low byte first, then the activation code, 6 bytes. The company id itself was not found."
+    shutoff_models: ["0xa8bb0d00", "0xadfbcade"]
+  session:
+    key: >-
+      The cloud takes the serial number and the activation code and gives a text with two base64 parts and a "|"
+      between them. The first part is the AES-256 key. The second part is a ticket for the device.
+    hello: "00, then the ticket. Not encrypted."
+    hello_answer: "00 for success, 6 bytes of starting counter, then an encrypted block. If that block does not open, the key is wrong."
+    encrypted_block: "Length of the plain text, 2 bytes, high byte first; the encrypted text; an 8-byte tag. AES-256-CCM with no extra data."
+    nonce: "13 bytes: seven zeros and the 6-byte counter, high byte first. Both directions share one counter. It goes up by one after every block, the one in the hello answer too."
+    command: "01, then an encrypted block. The plain text is the command byte and its data."
+    answer: "A status byte, not encrypted, then an encrypted block. The first byte inside is a status too, except for set_password."
+    status: {0: "fine", 1: "invalid operation", 2: "invalid time", 3: "not permitted", 4: "no data", 5: "authentication failed", 6: "invalid data", 7: "internal error", 8: "session error", 9: "fine, more parts follow"}
+  commands:
+    disconnect: "00 00"
+    read_wifi_abilities: "01"
+    scan_networks: "02, seconds, security kind, one more byte, band (1 2.4 GHz, 2 5 GHz, 3 both). ff for the kind or the band means any. The third byte was not understood."
+    set_ssid: "03, then the name in UTF-8. The Flo Shutoff wants a zero at the end."
+    set_password: "04, then the password in UTF-8. The Flo Shutoff wants a zero at the end."
+    set_scan_options: "05 and two bytes that were not understood"
+    read_status: "06"
+    forget_wifi: "07. The device goes offline."
+    read_network: "08"
+  password_answer: {0: "connected", 1: "unknown failure", 2: "device failure", 3: "wrong password", 4: "network not found", 5: "no IP address", 6: "no internet", 7: "timeout", 8: "security kind not supported"}
+  network_list:
+    parts: "Number of parts, 2 bytes, then the number of this part from 0, 2 bytes, both low byte first. Then data. Join the parts in order."
+    entry: "Length of the name, the name, signal as one signed byte in dBm, security kind."
+    security_kinds: {0: "unknown", 1: "open", 2: "WEP", 3: "WPA", 4: "WPA2", 5: "WPA3", 6: "WPA2 and WPA3", 7: "enterprise", 8: "OWE"}
+  other_setup_ways: >-
+    Not every Moen device sets up over Bluetooth. The Flo Detector opens its own Wi-Fi network and answers HTTP at
+    its own address under /puck/v1/ (props, scanList, pair, disconnect). The app also has a secure WebSocket at
+    a fixed address, port 8000, probably for older Shutoffs, and HTTP under /v1/prov/ at another, probably for the faucet.
+
+evidence:
+  documentation_review: "Moen Android app (static analysis) and Moen help pages."
+  open_questions: ["Which product is the second line in the app?", "The company id in the advertisement.", "Layout of the answers to read_status and read_network."]
+
+remaining_unknowns: ["Which product is the second line in the app.", "The company id in the advertisement.", "Layout of the answers to read_status and read_network."]

@@ -1,0 +1,436 @@
+# Intex PureSpa (Intex Link - Spa Management App generation) LAN device spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Scope: Wi-Fi PureSpa bases that answer on TCP 8990. Later spas that use the
+# newer INTEX Link app are Tuya devices and do not use this protocol.
+# Sources: mathieu-mp/aio-intex-spa, mmeijerink87/homey-intex-spa, owner's
+# manuals, and static analysis of the vendor app 1.0.17.
+
+device:
+  name: "Intex PureSpa Wi-Fi Hot Tub"
+  manufacturer: "Intex"
+  manufacturer_status: "active"
+  aliases: ["Intex PureSpa", "SC-WF10", "SC-WF20", "SB-HWF10", "Intex Link Spa", "Intex inflatable hot tub Wi-Fi"]
+  companion_apps:
+    - {name: "Intex Link - Spa Management App", package: "com.quest.questspaandroid", role: "primary", platform: "android", notes: "Version 1.0.17 was read. It speaks this protocol."}
+    - {name: "INTEX Link", package: "com.intex.spa", role: "variant", platform: "android", notes: "Newer app on the Tuya platform. Spas set up with it are not covered here."}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/mathieu-mp/aio-intex-spa"
+  testing:
+    status: untested
+    notes: >
+      Not run on our hardware. Two open clients and the vendor app agree on the
+      socket, the status and the toggles. Finding the spa by broadcast is from the
+      app only. The second frame family was never seen on a real spa.
+  protocol: "wifi"
+  transport: "tcp"
+  category: "climate"
+  type: "hot-tub-controller"
+  safety_advisory:
+    severity: "warning"
+    summary: "Anyone on the same network can heat the water or start pumps. There is no password."
+    detail: "Keep the spa on a trusted network and never open TCP 8990 to the internet. Keep the target at or below 40 C (104 F)."
+    acknowledge_required: false
+  notes: >
+    Open TCP 8990 and send one JSON object with keys data, sid and type. Do not
+    add a newline. The reply is one JSON line that ends with a newline. sid is
+    any text; the reply repeats it. All reads and commands here use type 1;
+    status replies have type 2.
+
+
+    data is a frame written as upper-case hex: 88 88, a length, 0F, a command
+    byte, its value, and a checksum. The length counts every byte from itself to
+    the checksum. The checksum is 255 minus (the sum of all earlier bytes modulo
+    255).
+
+
+    Every control is a toggle. Sending it twice puts things back. Read the
+    status first. The vendor app rereads every 2 seconds, up to 5 times, to see
+    the change.
+  identification:
+    lan_protocols: ["intex-udp"]
+    default_port: 8990
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 10549
+          listen_port: 10500
+          broadcast_address: "255.255.255.255"
+          # ASCII "spa_request"
+          probe_hex: "7370615f72657175657374"
+          passive_ok: false
+          response_format: "json"
+          response_match:
+            - source: "json:dtype"
+              match: "exact"
+              value: "spa"
+          identity_mapping:
+            stable_keys:
+              - source: "json:uid"
+                key: "uid"
+            display:
+              source: "json:ip"
+        verification: "reported"
+        confidence: "low"
+        notes: "From the vendor app only; never captured. Send from local port 10549. The reply may end with a zero byte. If nothing answers, enter the address by hand and check that read_module_info gives dtype spa. One open client looks for TCP 8990 across the network instead."
+    identity:
+      stable_keys: ["uid"]
+      display: "ip"
+      notes: "Keep uid private. The vendor's cloud uses it to tie a spa to an account."
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Joins 2.4 GHz Wi-Fi with Espressif's ESP-Touch. The vendor app also wants an account; the spa's own local port does not."
+    methods:
+      - type: "smartconfig"
+        verified: false
+        description: "ESP-Touch from the vendor app or any ESP-Touch tool, then ask for the module info on TCP 8990."
+        steps:
+          - {action: "Put the phone on the 2.4 GHz home network.", actor: "user"}
+          - {action: "Touch the Wi-Fi button on the panel for 5 seconds.", actor: "user", expect: "The Wi-Fi light flashes slowly."}
+          - {action: "Send the network name and passphrase with ESP-Touch within 2 minutes.", actor: "client", expect: "The Wi-Fi light stays on."}
+          - {action: "Find the spa and send read_module_info.", actor: "client"}
+    factory_reset:
+      applicable: "unknown"
+      confidence: low
+      effect: "No full reset is described. The Wi-Fi button starts pairing again and replaces the network."
+      description: "Touch the Wi-Fi button for 5 seconds to pair again. If the light is off, the manual says to hold for about 10 seconds."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Start pairing again at the panel."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Wi-Fi credentials"]
+      issued_to_client: []
+      notes: "ESP-Touch sends the passphrase over the air in a form anyone listening can decode, unless a key is set. None was seen."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: >
+      Nothing guards the port. Any host on the network can connect.
+
+protocol_details:
+  set_temperature_frames:
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Heats the water. Above 40 C (104 F) is dangerous."
+    notes: "Put the frame in the data key of a type 1 request. The spa takes 10-40 as degrees C and 50-104 as degrees F, and sending the other range changes the unit it shows. For a value in F the vendor app first sends the same temperature in C, waits 0.8 s, then sends the F frame. Why is not known."
+    celsius:
+      "10": "8888050F0C0AC4"
+      "11": "8888050F0C0BC3"
+      "12": "8888050F0C0CC2"
+      "13": "8888050F0C0DC1"
+      "14": "8888050F0C0EC0"
+      "15": "8888050F0C0FBF"
+      "16": "8888050F0C10BE"
+      "17": "8888050F0C11BD"
+      "18": "8888050F0C12BC"
+      "19": "8888050F0C13BB"
+      "20": "8888050F0C14BA"
+      "21": "8888050F0C15B9"
+      "22": "8888050F0C16B8"
+      "23": "8888050F0C17B7"
+      "24": "8888050F0C18B6"
+      "25": "8888050F0C19B5"
+      "26": "8888050F0C1AB4"
+      "27": "8888050F0C1BB3"
+      "28": "8888050F0C1CB2"
+      "29": "8888050F0C1DB1"
+      "30": "8888050F0C1EB0"
+      "31": "8888050F0C1FAF"
+      "32": "8888050F0C20AE"
+      "33": "8888050F0C21AD"
+      "34": "8888050F0C22AC"
+      "35": "8888050F0C23AB"
+      "36": "8888050F0C24AA"
+      "37": "8888050F0C25A9"
+      "38": "8888050F0C26A8"
+      "39": "8888050F0C27A7"
+      "40": "8888050F0C28A6"
+    fahrenheit:
+      "50": "8888050F0C329C"
+      "51": "8888050F0C339B"
+      "52": "8888050F0C349A"
+      "53": "8888050F0C3599"
+      "54": "8888050F0C3698"
+      "55": "8888050F0C3797"
+      "56": "8888050F0C3896"
+      "57": "8888050F0C3995"
+      "58": "8888050F0C3A94"
+      "59": "8888050F0C3B93"
+      "60": "8888050F0C3C92"
+      "61": "8888050F0C3D91"
+      "62": "8888050F0C3E90"
+      "63": "8888050F0C3F8F"
+      "64": "8888050F0C408E"
+      "65": "8888050F0C418D"
+      "66": "8888050F0C428C"
+      "67": "8888050F0C438B"
+      "68": "8888050F0C448A"
+      "69": "8888050F0C4589"
+      "70": "8888050F0C4688"
+      "71": "8888050F0C4787"
+      "72": "8888050F0C4886"
+      "73": "8888050F0C4985"
+      "74": "8888050F0C4A84"
+      "75": "8888050F0C4B83"
+      "76": "8888050F0C4C82"
+      "77": "8888050F0C4D81"
+      "78": "8888050F0C4E80"
+      "79": "8888050F0C4F7F"
+      "80": "8888050F0C507E"
+      "81": "8888050F0C517D"
+      "82": "8888050F0C527C"
+      "83": "8888050F0C537B"
+      "84": "8888050F0C547A"
+      "85": "8888050F0C5579"
+      "86": "8888050F0C5678"
+      "87": "8888050F0C5777"
+      "88": "8888050F0C5876"
+      "89": "8888050F0C5975"
+      "90": "8888050F0C5A74"
+      "91": "8888050F0C5B73"
+      "92": "8888050F0C5C72"
+      "93": "8888050F0C5D71"
+      "94": "8888050F0C5E70"
+      "95": "8888050F0C5F6F"
+      "96": "8888050F0C606E"
+      "97": "8888050F0C616D"
+      "98": "8888050F0C626C"
+      "99": "8888050F0C636B"
+      "100": "8888050F0C646A"
+      "101": "8888050F0C6569"
+      "102": "8888050F0C6668"
+      "103": "8888050F0C6767"
+      "104": "8888050F0C6866"
+  set_temperature_alternative:
+    verification: "hypothesis"
+    notes: "Two sources disagree. The Homey client sends 88 88 06 0F 02, the temperature, 00, and a checksum 4 higher than the rule gives (C7 at 20 C, not C3). Use the table above first."
+  error_codes:
+    verification: "reported"
+    notes: "Water temperature byte minus 100. E81: panel out of range. E91 and E92: salt level. Others from E80 to E99 are in the owner's manual. One open client treats only 181 and up as errors, so it misses E80."
+  schedules:
+    verification: "hypothesis"
+    notes: "Probably commands 09, 0A and 0B set one timer each (length 0x28) and 11 sets all three with a target (length 0x71). Each block is 36 bytes: 55 for set or 00 for empty, then up to 7 entries of 5 bytes: hours until start, minutes (bit 7 = weekly), hours to run, day bits, target. The code was hard to read. Do not send these without a capture."
+  second_frame_family:
+    verification: "hypothesis"
+    notes: "The vendor app also has frames starting A5 for other models; which ones is not known. Requests are padded with zeros to 142 bytes and end with CRC-16/BUYPASS, high byte first, after a 5-byte local time. Status: bytes 1-2 flags, 3-4 lights, 5 water, 6 target, 7-9 timers, 10 error. Bits of 3-4: 0 power, 1 heater green, 2 heater red, 3 filter, 4 bubbles, 5 sanitizer green, 6 sanitizer off, 7 jets."
+  message_types: {"0": "keep alive", "1": "request", "2": "status reply", "3": "module info", "4": "cloud settings reply", "5": "cloud settings reply", "7": "firmware version"}
+  test_vectors:
+    - {name: "power, filter and heater on, 34 C now, 34 C target", hex: "FFFF110F010700220000000080808022000012", water: 34, target: 34}
+    - {name: "power, filter and heater on, 100 F now, 103 F target", hex: "FFFF110F01070064000000008080806700008A", water: 100, target: 103}
+
+http_endpoints:
+  - method: "GET"
+    path: "/"
+    status: "placeholder"
+    name: "Local API Placeholder"
+    description: "Placeholder only. Control is JSON over a plain TCP socket on port 8990. No HTTP interface is documented."
+
+commands:
+  read_status:
+    description: "Ask for the state."
+    transport: "tcp-json"
+    body: "{\"data\":\"8888060FEE0F01DA\",\"sid\":\"1\",\"type\":1}"
+    body_encoding: "json"
+    verification: "reported"
+    response:
+      verification: "reported"
+      notes: "Offsets are into the bytes written as hex text in the JSON key `data`. The reply is one JSON line with keys sid, data, result and type 2. Accept it when result is ok (any case)."
+      format:
+        - {offset: 0, length: 5, name: "header", type: "bytes", role: "framing", notes: "FF FF 11 0F 01."}
+        - {offset: 5, length: 1, name: "power", type: "uint8", mask: 1, values: {0: "off", 1: "on"}}
+        - {offset: 5, length: 1, name: "filter", type: "uint8", mask: 2, values: {0: "off", 2: "on"}}
+        - {offset: 5, length: 1, name: "heater", type: "uint8", mask: 4, values: {0: "off", 4: "on"}}
+        - {offset: 5, length: 1, name: "jets", type: "uint8", mask: 8, values: {0: "off", 8: "on"}}
+        - {offset: 5, length: 1, name: "bubbles", type: "uint8", mask: 16, values: {0: "off", 16: "on"}}
+        - {offset: 5, length: 1, name: "sanitizer", type: "uint8", mask: 32, values: {0: "off", 32: "on"}}
+        - {offset: 5, length: 1, name: "heater_standby", type: "uint8", mask: 64, notes: "Probably the green heater light: heating is on but the target is reached. From the vendor app only."}
+        - {offset: 6, length: 1, name: "error_shown", type: "uint8", mask: 1, notes: "1 = an error is on the panel now."}
+        - {offset: 7, length: 1, name: "water_temperature", type: "uint8", notes: "0-179: whole degrees, in the unit the spa shows. 180-199: error, subtract 100 for the E number. 200: END. There is no unit flag."}
+        - {offset: 12, length: 1, name: "filter_timer", type: "uint8", notes: "Bit 7: timer can be used. Bits 0-6: half hours left."}
+        - {offset: 13, length: 1, name: "sanitizer_timer", type: "uint8", notes: "As filter_timer."}
+        - {offset: 14, length: 1, name: "heater_timer", type: "uint8", notes: "As filter_timer."}
+        - {offset: 15, length: 1, name: "target_temperature", type: "uint8", notes: "Above 40 means the spa shows degrees F."}
+        - {offset: 18, length: 1, name: "checksum", type: "uint8", role: "framing"}
+  toggle_power:
+    description: "Toggle: Main power."
+    transport: "tcp-json"
+    body: "{\"data\":\"8888060F01400098\",\"sid\":\"1\",\"type\":1}"
+    body_encoding: "json"
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Turning power off stops heating and filtering. In frost the tub can freeze."
+    notes: "A toggle, not an on or off. Read the status first and again after."
+  toggle_filter:
+    description: "Toggle: Filter pump."
+    transport: "tcp-json"
+    body: "{\"data\":\"8888060F010004D4\",\"sid\":\"1\",\"type\":1}"
+    body_encoding: "json"
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Starts or stops a pump."
+    notes: "A toggle, not an on or off. Read the status first and again after."
+  toggle_heater:
+    description: "Toggle: Heater."
+    transport: "tcp-json"
+    body: "{\"data\":\"8888060F010010C8\",\"sid\":\"1\",\"type\":1}"
+    body_encoding: "json"
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Heats the water."
+    notes: "A toggle, not an on or off. Read the status first and again after."
+  toggle_jets:
+    description: "Toggle: Water jets, on models that have them."
+    transport: "tcp-json"
+    body: "{\"data\":\"8888060F011000C8\",\"sid\":\"1\",\"type\":1}"
+    body_encoding: "json"
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Starts a pump. Nobody should be unaware in the tub."
+    notes: "A toggle, not an on or off. Read the status first and again after."
+  toggle_bubbles:
+    description: "Toggle: Air bubbles."
+    transport: "tcp-json"
+    body: "{\"data\":\"8888060F010400D4\",\"sid\":\"1\",\"type\":1}"
+    body_encoding: "json"
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Starts a blower."
+    notes: "A toggle, not an on or off. Read the status first and again after."
+  toggle_sanitizer:
+    description: "Toggle: Salt water sanitizer, on models that have it."
+    transport: "tcp-json"
+    body: "{\"data\":\"8888060F010001D7\",\"sid\":\"1\",\"type\":1}"
+    body_encoding: "json"
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Makes chlorine. Running it at the wrong salt level can harm people or the tub."
+    notes: "A toggle, not an on or off. Read the status first and again after."
+  read_module_info:
+    description: "Ask who the module is. The reply key data is a JSON text with ip, uid and dtype (spa)."
+    transport: "tcp-json"
+    body: "{\"data\":\"\",\"sid\":\"1\",\"type\":3}"
+    body_encoding: "json"
+    verification: "reported"
+    notes: "The Python client sends FF as data. The vendor app leaves it empty. uid identifies the unit: keep it private."
+  keep_alive:
+    description: "Keeps the socket open. The vendor app sends it every 50 seconds."
+    transport: "tcp-json"
+    body: "{\"data\":\"\",\"sid\":\"1\",\"type\":0}"
+    body_encoding: "json"
+    verification: "reported"
+  read_firmware_version:
+    description: "Probably asks for the Wi-Fi module firmware version (type 7)."
+    transport: "tcp-json"
+    body: "{\"data\":\"\",\"sid\":\"1\",\"type\":7}"
+    body_encoding: "json"
+    verification: "hypothesis"
+    notes: "From the vendor app only. The reply was not recorded."
+
+entities:
+  - platform: "sensor"
+    name: "Water Temperature"
+    state_command: "read_status"
+    state_mapping:
+      value: "water_temperature"
+    notes: "Raw. 180 and above is not a temperature. The unit is the one the spa shows."
+  - platform: "sensor"
+    name: "Target Temperature"
+    state_command: "read_status"
+    state_mapping:
+      value: "target_temperature"
+    notes: "Raw. Above 40 means degrees F."
+  - platform: "binary_sensor"
+    name: "Power"
+    state_command: "read_status"
+    state_mapping:
+      is_on: "power"
+  - platform: "binary_sensor"
+    name: "Filter"
+    state_command: "read_status"
+    state_mapping:
+      is_on: "filter"
+  - platform: "binary_sensor"
+    name: "Heater"
+    state_command: "read_status"
+    state_mapping:
+      is_on: "heater"
+  - platform: "binary_sensor"
+    name: "Jets"
+    state_command: "read_status"
+    state_mapping:
+      is_on: "jets"
+  - platform: "binary_sensor"
+    name: "Bubbles"
+    state_command: "read_status"
+    state_mapping:
+      is_on: "bubbles"
+  - platform: "binary_sensor"
+    name: "Sanitizer"
+    state_command: "read_status"
+    state_mapping:
+      is_on: "sanitizer"
+  - platform: "button"
+    name: "Power Toggle"
+    commands:
+      press: "toggle_power"
+    notes: "Advanced. Flips the state; it does not set it."
+  - platform: "button"
+    name: "Filter Toggle"
+    commands:
+      press: "toggle_filter"
+    notes: "Advanced. Flips the state; it does not set it."
+  - platform: "button"
+    name: "Heater Toggle"
+    commands:
+      press: "toggle_heater"
+    notes: "Advanced. Flips the state; it does not set it."
+  - platform: "button"
+    name: "Jets Toggle"
+    commands:
+      press: "toggle_jets"
+    notes: "Advanced. Flips the state; it does not set it."
+  - platform: "button"
+    name: "Bubbles Toggle"
+    commands:
+      press: "toggle_bubbles"
+    notes: "Advanced. Flips the state; it does not set it."
+  - platform: "button"
+    name: "Sanitizer Toggle"
+    commands:
+      press: "toggle_sanitizer"
+    notes: "Advanced. Flips the state; it does not set it."
+
+evidence:
+  open_questions:
+    - "Does the UDP broadcast work on a real spa?"
+    - "Which models use the second frame family?"
+    - "Is the Homey set-temperature frame accepted?"
+remaining_unknowns:
+  - "Status bytes 8-11, 16 and 17."
+  - "Which hardware revisions of SC-WF10 and SB-HWF10 moved to Tuya."
+
+helpful_urls:
+  - title: "mathieu-mp/aio-intex-spa"
+    url: "https://github.com/mathieu-mp/aio-intex-spa"
+    description: "Python client."
+  - title: "mmeijerink87/homey-intex-spa"
+    url: "https://github.com/mmeijerink87/homey-intex-spa"
+    description: "Homey app that talks to the spa directly."
+  - title: "PureSpa SC-WF10 owner's manual (PDF)"
+    url: "https://www.intexdevelopment.com/support/downloadmnl?filename=351PO_R0_2211_EN.pdf"
+    kind: "manual"
+    description: "Owner's manual from the time of the first app, with pairing steps."

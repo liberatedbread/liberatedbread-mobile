@@ -1,0 +1,133 @@
+# Circular Ring — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - Circular Android app 29.23.4 (static analysis of its code)
+
+device:
+  name: "Circular Ring"
+  manufacturer: "Circular SAS"
+  manufacturer_status: "active"
+  aliases: ["Circular Ring Slim", "Circular Ring 2"]
+  testing:
+    status: "untested"
+    notes: "Not tried on a ring. UUIDs, names and the short text commands come from the code of the Android\
+      \ app. The answers were not decoded."
+  companion_apps:
+    - name: "Circular"
+      package: "xyz.circular.circular"
+      role: "primary"
+      platform: "android"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "wearable"
+  integration: "identify_only"
+  notes: "A ring that measures heart rate, sleep and oxygen. The phone reads it over Bluetooth, and the\
+    \ scores are worked out in the vendor's cloud."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No vendor protocol document was found."
+  identification:
+    local_name_prefixes: ["Circular"]
+    notes: "The name starts with Circular_ on the first ring and with Circular2_ on Ring 2. Ring 2 may also advertise\
+      \ service 180a. The services are generic and do not identify the ring."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "Circular"
+        verification: "reported"
+        notes: "The app looks for Circular_ and Circular2_ at the start of the name."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Use the vendor app. Most messages are not known."
+    methods:
+      - type: "cloud_account"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        basis: "Circular Android app 29.23.4 (static analysis)"
+        description: "Pair the ring in the Circular app."
+        cloud:
+          local_alternative: "None known."
+        steps:
+          - action: "Pair the ring in the Circular app."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably. Nothing in the sources says a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The sources do not say whether a bond is needed."
+
+services:
+  - uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "Main link, first ring"
+    notes: "Ring 2 does not use this service."
+    characteristics:
+      - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "App to ring"
+        properties: ["write_without_response"]
+        notes: "Commands are three capital letters as plain text, with no end mark. A setting adds its value after them."
+        commands:
+          get_battery: {description: "Ask for the battery. Text BAT.", value: [0x42, 0x41, 0x54], verification: "reported"}
+          get_firmware: {description: "Ask for the firmware version. Text FWV.", value: [0x46, 0x57, 0x56], verification: "reported"}
+      - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Ring to app"
+        properties: ["notify"]
+        notes: "Answers. Their layout was not decoded."
+  - uuid: "00001822-0000-1000-8000-00805f9b34fb"
+    name: "Main link, Ring 2"
+    notes: "This is the number of the standard pulse oximeter service, but Ring 2 uses it for its own messages."
+    characteristics:
+      - uuid: "000066fe-0000-1000-8000-00805f9b34fb"
+        name: "Messages both ways"
+        properties: ["write", "notify"]
+        notes: "The app writes commands and listens on this one characteristic. They are bytes, not the text of the first ring. Layout not decoded."
+
+cloud:
+  required: true
+  vendor_service: "Circular"
+
+protocol_details:
+  text_commands_first_ring:
+    verification: "reported"
+    read: {"BAT": "battery", "FWV": "firmware version", "FBC": "stored data", "FBQ": "amount of stored data", "FBL": "live data"}
+    other: {"ALR": "alarm", "CAL": "calendar", "NAM": "name", "MOD": "mode", "IBT": "ideal bedtime", "UPT": "time since restart", "ALT00": "low oxygen warning", "ALT01": "low heart rate warning", "ALT02": "high heart rate warning"}
+    do_not_send: {"FBD": "deletes the stored data", "BSM": "turns Bluetooth off", "CTR2": "restarts the ring", "CTR3": "power saving mode"}
+  firmware_services:
+    first_ring: "0000fe59-0000-1000-8000-00805f9b34fb"
+    ring_2: "0000fef5-0000-1000-8000-00805f9b34fb"
+
+remaining_unknowns:
+  - "The answers of the first ring."
+  - "All messages of Ring 2."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "xyz.circular.circular"
+      description: "Read from the Android app. No device was contacted."

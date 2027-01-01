@@ -1,0 +1,920 @@
+# Sphero 1.0, 2.0 and SPRK Edition (Bluetooth Classic) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: Orbotix's published API document (rev 1.20, 2012) and Sphero's
+# open JavaScript SDK (MIT). No ball was paired or driven.
+
+device:
+  name: "Sphero (original, Bluetooth Classic)"
+  manufacturer: "Sphero, Inc. (formerly Orbotix)"
+  manufacturer_status: "unsupported"
+  aliases: ["Sphero 1.0", "Sphero 2.0", "Sphero SPRK Edition"]
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    source_code: "https://github.com/orbotix/sphero.js"
+    license: "MIT"
+    upstream_docs:
+      - title: "Sphero API 1.20"
+        url: "https://s3.amazonaws.com/docs.gosphero.com/api/Sphero_API_1.20.pdf"
+        covers: "Packets, checksum, every core and ball command, and the messages the ball sends."
+    notes: "The maker published the protocol for developers."
+  testing:
+    status: untested
+    notes: >
+      Almost everything here is from the maker's own document. The locator
+      commands are from the maker's SDK. No ball was used, and no test packet
+      was sent.
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  category: "robot"
+  type: "robot-ball"
+  safety_advisory:
+    severity: "caution"
+    summary: "Fast rolling ball. Keep clear space and have stop ready."
+    detail: >
+      The manual asks for at least 1 m of clear space and 0 to 40 °C. Keep it
+      away from stairs, traffic and pets. Send stop before you leave a driving
+      screen.
+    acknowledge_required: false
+  notes: >
+    Covers the balls that use Bluetooth Classic serial. SPRK+, BB-8, Ollie,
+    Sphero Mini, BOLT, RVR and Specdrums use Bluetooth LE and a different
+    protocol. They are not covered.
+
+    Use secure SPP after pairing. Every command carries a sequence number that
+    the ball repeats in its reply.
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name:
+            match: "regex"
+            value: "^Sphero-[A-Z]{3}$"
+          service_uuids: ["00001101-0000-1000-8000-00805f9b34fb"]
+          requires_discoverable_mode: true
+        verification: "reported"
+        notes: "The three letters are the colours the ball blinks when it is waiting, for example Sphero-RGB. They tell balls apart."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From the user manual and the maker's support page. Not run here."
+    methods:
+      - type: "bt_classic_pairing"
+        verified: false
+        description: "Wake the ball, pair it in the system settings, then open SPP."
+        steps:
+          - action: "Wake the ball. How to wake it differs by model; see the manual."
+            actor: "user"
+            expect: "It blinks three colours in turn."
+          - action: "In the host's Bluetooth settings, pick the Sphero whose three letters match the colours."
+            actor: "user"
+          - action: "Find SPP by SDP and open a secure RFCOMM socket. Send ping."
+            actor: "client"
+            expect: "ff ff 00, the same sequence number, 01, checksum. The ball shows a steady colour."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known."
+      description: "No factory reset was found in the documents."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "A paired host can open SPP again. The ball can also look for its last host by itself."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Bluetooth link keys"]
+      issued_to_client: []
+      notes: "No account or Wi-Fi."
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "required"
+    exclusivity:
+      single_connection: true
+      single_bond: false
+      recovery: "Close every other Sphero app, or turn that host's Bluetooth off."
+    enter_pairing_mode:
+      required: false
+      indicator: "Three colours blink in turn."
+      notes: "An awake ball with no connection can be paired. No separate pairing mode is described."
+    notes: "No source gives a PIN."
+  host_compatibility:
+    - stack: "android"
+      status: "compatible"
+      verification: "reported"
+      basis: "The maker's Android app and SDK used this link."
+    - stack: "bluez"
+      status: "compatible"
+      verification: "reported"
+      basis: "The sphero-linux-api project drives the ball over RFCOMM."
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "none_known"
+      verification: "reported"
+      basis: "CoreBluetooth has no RFCOMM. The maker's iOS app used Apple's accessory program."
+  variants:
+    - model: "Sphero 1.0"
+      notes: "2011."
+    - model: "Sphero 2.0"
+      notes: "2013. Faster, brighter."
+    - model: "SPRK Edition"
+      notes: "Clear shell. The later SPRK+ is Bluetooth LE and is not covered."
+
+bluetooth_classic:
+  dual_mode: false
+  ble_role: "none"
+  profiles:
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      role: "control"
+      secure: true
+      verification: "reported"
+      notes: "Find the channel by SDP. One note says channel 1. Treat that as a guess."
+  serial:
+    profile_uuid: "00001101-0000-1000-8000-00805f9b34fb"
+    encoding: "binary"
+    correlation: "in_order"
+    framing:
+      length_prefix: true
+      length_offset: 4
+      length_size: 1
+      length_adjust: 5
+      checksum: "other"
+      rx_start_bytes: ["FF FF", "FF FE"]
+      tx_start_bytes: "FF FF"
+      resync: "scan_to_start_bytes"
+      notes: >
+        Command: ff ff DID CID SEQ DLEN data CHK. Use ff fe instead to ask for
+        no reply. Here the length byte is at offset 5.
+        Reply: ff ff MRSP SEQ DLEN data CHK.
+        Message: ff fe ID DLEN-high DLEN-low data CHK. The high byte is 0 for
+        messages shorter than 256 bytes, so the same length rule works.
+        DLEN counts the data and the checksum. CHK is the ones complement of
+        the sum of every byte after the two start bytes, except itself. All
+        numbers are big-endian. Match replies by SEQ.
+    unsolicited:
+      - name: "power_notification"
+        prefix: "FF FE 01"
+        length: 7
+        format:
+          - {offset: 5, length: 1, name: "power_state", type: "uint8", notes: "1 charging, 2 OK, 3 low, 4 critical"}
+        verification: "reported"
+        notes: "Every 10 seconds once turned on."
+      - name: "sensor_stream"
+        prefix: "FF FE 03"
+        verification: "reported"
+        notes: "Signed 16-bit big-endian values, in mask order from the highest bit down, then mask 2. Repeated for each sample."
+      - name: "config_block"
+        prefix: "FF FE 04"
+        verification: "reported"
+      - name: "sleep_warning"
+        prefix: "FF FE 05"
+        verification: "reported"
+        notes: "The ball will sleep in 10 seconds. Any command stops that."
+      - name: "macro_marker"
+        prefix: "FF FE 06"
+        verification: "reported"
+      - name: "collision"
+        prefix: "FF FE 07"
+        length: 22
+        format:
+          - {offset: 5, length: 2, name: "x", type: "int16", endianness: "big", notes: "Relative impact, no unit"}
+          - {offset: 7, length: 2, name: "y", type: "int16", endianness: "big", notes: "Relative impact, no unit"}
+          - {offset: 9, length: 2, name: "z", type: "int16", endianness: "big", notes: "Relative impact, no unit"}
+          - {offset: 11, length: 1, name: "axis", type: "uint8", notes: "Bit 0: X passed its limit. Bit 1: Y did."}
+          - {offset: 12, length: 2, name: "x_magnitude", type: "uint16", endianness: "big", notes: "The document does not say whether it is signed."}
+          - {offset: 14, length: 2, name: "y_magnitude", type: "uint16", endianness: "big", notes: "The document does not say whether it is signed."}
+          - {offset: 16, length: 1, name: "speed", type: "uint8", notes: "Raw"}
+          - {offset: 17, length: 4, name: "time", type: "uint32", endianness: "big", role: "timestamp", unit: "ms"}
+        verification: "reported"
+  verification: "reported"
+
+commands:
+  ping:
+    description: "Check the link. Safe to send first."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x00, 0x01, "{seq}", 0x01, "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 6
+    verification: "reported"
+  get_version:
+    description: "Read model, firmware and API versions."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x00, 0x02, "{seq}", 0x01, "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 16
+      format:
+        - {offset: 5, length: 1, name: "record_version", type: "uint8", role: "framing"}
+        - {offset: 6, length: 1, name: "model", type: "uint8", notes: "2 is Sphero"}
+        - {offset: 7, length: 1, name: "hardware_version", type: "uint8"}
+        - {offset: 8, length: 1, name: "main_app_version", type: "uint8"}
+        - {offset: 9, length: 1, name: "main_app_revision", type: "uint8"}
+        - {offset: 10, length: 1, name: "bootloader_version", type: "uint8", notes: "Two 4-bit numbers, major and minor"}
+        - {offset: 11, length: 1, name: "orbbasic_version", type: "uint8", notes: "Two 4-bit numbers, major and minor"}
+        - {offset: 12, length: 1, name: "macro_version", type: "uint8", notes: "Two 4-bit numbers, major and minor"}
+        - {offset: 13, length: 1, name: "api_major", type: "uint8"}
+        - {offset: 14, length: 1, name: "api_minor", type: "uint8"}
+      notes: "The vendor document gives a length that includes the two API bytes. Older firmware may send fewer, so read DLEN."
+    verification: "reported"
+  get_bluetooth_info:
+    description: "Read the name and address of the ball."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x00, 0x11, "{seq}", 0x01, "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 38
+      format:
+        - {offset: 5, length: 16, name: "name", type: "bytes", role: "identity", notes: "ASCII, zero padded"}
+        - {offset: 21, length: 16, name: "address_block", type: "bytes", role: "identity", notes: "Two sources disagree. The vendor document says a 16-byte ASCII address. The JavaScript SDK reads a 12-character address, a separator and three colour letters."}
+    verification: "reported"
+  set_auto_reconnect:
+    description: "Set whether the ball looks for its last host at power on."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x00, 0x12, "{seq}", 0x03, "{enabled}", "{seconds}", "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      enabled: {type: "uint8", min: 0, max: 1, description: "1 on, 0 off."}
+      seconds: {type: "uint8", min: 0, max: 255, unit: "s", description: "How long after power on, in seconds."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 6
+    verification: "reported"
+  get_auto_reconnect:
+    description: "Read the auto reconnect setting."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x00, 0x13, "{seq}", 0x01, "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 8
+      format:
+        - {offset: 5, length: 1, name: "enabled", type: "uint8"}
+        - {offset: 6, length: 1, name: "delay", type: "uint8", unit: "s"}
+    verification: "reported"
+  get_power_state:
+    description: "Read battery state, voltage and charge count."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x00, 0x20, "{seq}", 0x01, "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 14
+      format:
+        - {offset: 5, length: 1, name: "record_version", type: "uint8", role: "framing"}
+        - {offset: 6, length: 1, name: "power_state", type: "uint8", notes: "1 charging, 2 OK, 3 low, 4 critical"}
+        - {offset: 7, length: 2, name: "battery_voltage", type: "uint16", endianness: "big", scale: 0.01, unit: "V"}
+        - {offset: 9, length: 2, name: "charge_count", type: "uint16", endianness: "big"}
+        - {offset: 11, length: 2, name: "awake_since_charge", type: "uint16", endianness: "big", unit: "s"}
+    verification: "reported"
+  set_power_notification:
+    description: "Turn the 10-second power messages on or off."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x00, 0x21, "{seq}", 0x02, "{enabled}", "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      enabled: {type: "uint8", min: 0, max: 1, description: "1 on, 0 off."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 6
+    verification: "reported"
+  sleep:
+    description: "Put the ball to sleep now. The link drops. Pick it up or use the charger to wake it."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x00, 0x22, "{seq}", 0x06, "{wake_after}", "{macro}", "{orbbasic_line}", "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      wake_after: {type: "uint16", min: 0, max: 65535, endianness: "big", unit: "s", default: 0, description: "Seconds until it wakes by itself. 0 means never."}
+      macro: {type: "uint8", min: 0, max: 255, default: 0, description: "Macro to run on waking. 0 is none."}
+      orbbasic_line: {type: "uint16", min: 0, max: 65535, endianness: "big", default: 0, description: "orbBasic line to run on waking. 0 is none."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 6
+    verification: "reported"
+  get_voltage_trip_points:
+    description: "Read the low and critical battery limits."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x00, 0x23, "{seq}", 0x01, "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 10
+      format:
+        - {offset: 5, length: 2, name: "low_voltage", type: "uint16", endianness: "big", scale: 0.01, unit: "V"}
+        - {offset: 7, length: 2, name: "critical_voltage", type: "uint16", endianness: "big", scale: 0.01, unit: "V"}
+    verification: "reported"
+  set_voltage_trip_points:
+    description: "Set the low and critical battery limits."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x00, 0x24, "{seq}", 0x05, "{low}", "{critical}", "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      low: {type: "uint16", min: 675, max: 725, endianness: "big", scale: 0.01, unit: "V", description: "Low limit in 0.01 V. Factory value 700."}
+      critical: {type: "uint16", min: 625, max: 675, endianness: "big", scale: 0.01, unit: "V", description: "Critical limit in 0.01 V. Factory value 650."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 6
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Wrong limits can drain the lithium battery too far."
+  set_inactivity_timeout:
+    description: "Set how long the ball waits without commands before it sleeps."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x00, 0x25, "{seq}", 0x03, "{seconds}", "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      seconds: {type: "uint16", min: 60, max: 65535, endianness: "big", unit: "s", description: "At least 60. Factory value 600."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 6
+    verification: "reported"
+    notes: "The vendor document prints DLEN 02 here. The two data bytes need 03, which its own rule gives."
+  jump_to_bootloader:
+    description: "Leave normal mode and start the bootloader."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x00, 0x30, "{seq}", 0x01, "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 6
+    verification: "reported"
+    advanced: true
+    advanced_reason: "The ball stops working as a toy until it is restarted. This is the first step of a firmware change."
+  get_time_sync:
+    description: "Compare the ball's millisecond clock with the host's."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x00, 0x51, "{seq}", 0x05, "{client_time}", "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      client_time: {type: "uint32", min: 0, max: 4294967295, endianness: "big", unit: "ms", description: "Host time in ms."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 18
+      format:
+        - {offset: 5, length: 4, name: "client_time_echo", type: "uint32", endianness: "big", role: "timestamp", unit: "ms"}
+        - {offset: 9, length: 4, name: "received_time", type: "uint32", endianness: "big", role: "timestamp", unit: "ms"}
+        - {offset: 13, length: 4, name: "sent_time", type: "uint32", endianness: "big", role: "timestamp", unit: "ms"}
+    verification: "reported"
+  set_heading:
+    description: "Call the current direction this many degrees. Used to aim. The ball turns in place."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x02, 0x01, "{seq}", 0x03, "{heading}", "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      heading: {type: "uint16", min: 0, max: 359, endianness: "big", unit: "°", description: "Degrees. 0 is ahead, 90 right, 180 back, 270 left."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 6
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Sphero rolls. Keep it on the floor with a metre of clear space, and have stop ready."
+  set_stabilization:
+    description: "Turn self-balancing on or off. Turn it off to hold the ball as a controller."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x02, 0x02, "{seq}", 0x02, "{enabled}", "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      enabled: {type: "uint8", min: 0, max: 1, description: "1 on, 0 off. On at power up."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 6
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Turning it on can make the ball move at once."
+  set_rotation_rate:
+    description: "Set how fast the ball turns to a new heading."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x02, 0x03, "{seq}", 0x02, "{rate}", "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      rate: {type: "uint8", min: 0, max: 255, scale: 0.784, unit: "°/s", description: "Steps of 0.784 degrees per second. 255 means the maximum, about 400."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 6
+    verification: "reported"
+  get_chassis_id:
+    description: "Read the factory chassis number."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x02, 0x07, "{seq}", 0x01, "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 8
+      format:
+        - {offset: 5, length: 2, name: "chassis_id", type: "uint16", endianness: "big", role: "identity"}
+    verification: "reported"
+  self_level:
+    description: "Turn until the ball is level."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x02, 0x09, "{seq}", 0x06, "{start}", "{sleep_after}", "{angle_limit}", "{timeout}", "{rate}", "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      start: {type: "uint8", min: 0, max: 1, description: "1 start, 0 stop."}
+      sleep_after: {type: "uint8", min: 0, max: 1, description: "1 sleeps when done."}
+      angle_limit: {type: "uint8", min: 0, max: 90, unit: "°", description: "Largest error allowed. 0 uses the default."}
+      timeout: {type: "uint8", min: 0, max: 255, unit: "s", description: "Longest run. 0 uses the default."}
+      rate: {type: "uint8", min: 0, max: 255, description: "Turning rate, raw. 0 uses the default."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 6
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Sphero rolls. Keep it on the floor with a metre of clear space, and have stop ready."
+    notes: "The vendor document prints no usable DLEN. 06 follows from its five data bytes."
+  set_data_streaming:
+    description: "Start or stop sensor messages."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x02, 0x11, "{seq}", 0x0e, "{rate_divisor}", "{samples_per_packet}", "{mask}", "{packet_count}", "{mask2}", "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      rate_divisor: {type: "uint16", min: 1, max: 65535, endianness: "big", description: "The ball samples at 400 Hz divided by this."}
+      samples_per_packet: {type: "uint16", min: 1, max: 65535, endianness: "big", description: "Samples in each message."}
+      mask: {type: "uint32", min: 0, max: 4294967295, endianness: "big", description: "Sensor bits. See protocol_details.stream_mask. 0 stops it."}
+      packet_count: {type: "uint8", min: 0, max: 255, description: "Messages to send. 0 is no limit."}
+      mask2: {type: "uint32", min: 0, max: 4294967295, endianness: "big", description: "More sensor bits. See protocol_details.stream_mask_2."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 6
+    verification: "reported"
+    notes: "Firmware 1.15 or later. Older firmware uses DLEN 0A and no mask2. The vendor document's table prints a different length for this form."
+  set_collision_detection:
+    description: "Turn collision messages on or off and set how sensitive they are."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x02, 0x12, "{seq}", 0x07, "{method}", "{x_threshold}", "{x_speed}", "{y_threshold}", "{y_speed}", "{dead_time}", "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      method: {type: "uint8", min: 0, max: 1, description: "1 on, 0 off."}
+      x_threshold: {type: "uint8", min: 0, max: 255, description: "Raw. 0 ignores this axis."}
+      x_speed: {type: "uint8", min: 0, max: 255, description: "Raw. Added to the threshold in proportion to speed."}
+      y_threshold: {type: "uint8", min: 0, max: 255, description: "Raw. 0 ignores this axis."}
+      y_speed: {type: "uint8", min: 0, max: 255, description: "Raw. Added to the threshold in proportion to speed."}
+      dead_time: {type: "uint8", min: 0, max: 255, scale: 10, unit: "ms", description: "Steps of 10 ms with no new message."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 6
+    verification: "reported"
+  configure_locator:
+    description: "Set the current position for the position tracker."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x02, 0x13, "{seq}", 0x08, "{flags}", "{x}", "{y}", "{yaw_tare}", "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      flags: {type: "uint8", min: 0, max: 1, description: "Bit 0 set: set_heading also corrects the yaw offset."}
+      x: {type: "int16", min: -32768, max: 32767, endianness: "big", unit: "cm", description: "cm"}
+      y: {type: "int16", min: -32768, max: 32767, endianness: "big", unit: "cm", description: "cm"}
+      yaw_tare: {type: "uint16", min: 0, max: 359, endianness: "big", unit: "°", description: "Degrees between the Y axis and heading 0."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 6
+    verification: "reported"
+    notes: "From the JavaScript SDK. It is not in API 1.20."
+  read_locator:
+    description: "Read position and speed."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x02, 0x15, "{seq}", 0x01, "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 16
+      format:
+        - {offset: 5, length: 2, name: "x", type: "int16", endianness: "big", unit: "cm"}
+        - {offset: 7, length: 2, name: "y", type: "int16", endianness: "big", unit: "cm"}
+        - {offset: 9, length: 2, name: "x_velocity", type: "int16", endianness: "big", unit: "cm/s"}
+        - {offset: 11, length: 2, name: "y_velocity", type: "int16", endianness: "big", unit: "cm/s"}
+        - {offset: 13, length: 2, name: "speed", type: "uint16", endianness: "big", unit: "cm/s"}
+    verification: "reported"
+    notes: "From the JavaScript SDK. It is not in API 1.20."
+  set_rgb:
+    description: "Set the ball's colour."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x02, 0x20, "{seq}", 0x05, "{red}", "{green}", "{blue}", "{save}", "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      red: {type: "uint8", min: 0, max: 255, description: "Red."}
+      green: {type: "uint8", min: 0, max: 255, description: "Green."}
+      blue: {type: "uint8", min: 0, max: 255, description: "Blue."}
+      save: {type: "uint8", min: 0, max: 1, default: 0, description: "1 keeps the colour after power off."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 6
+    verification: "reported"
+  led_off:
+    description: "Turn the colour light off."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x02, 0x20, "{seq}", 0x05, 0x00, 0x00, 0x00, 0x00, "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 6
+    verification: "reported"
+  set_back_led:
+    description: "Set the small blue light that marks the back."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x02, 0x21, "{seq}", 0x02, "{brightness}", "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      brightness: {type: "uint8", min: 0, max: 255, description: "0 is off."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 6
+    verification: "reported"
+  get_rgb:
+    description: "Read the saved colour. It may not be the colour showing now."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x02, 0x22, "{seq}", 0x01, "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 9
+      format:
+        - {offset: 5, length: 1, name: "red", type: "uint8"}
+        - {offset: 6, length: 1, name: "green", type: "uint8"}
+        - {offset: 7, length: 1, name: "blue", type: "uint8"}
+    verification: "reported"
+  roll:
+    description: "Roll in a direction. It stops after the motion timeout, 2 seconds by default, unless repeated."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x02, 0x30, "{seq}", 0x05, "{speed}", "{heading}", 0x01, "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      speed: {type: "uint8", min: 0, max: 255, description: "Raw, 0 to 255. Not a physical speed."}
+      heading: {type: "uint16", min: 0, max: 359, endianness: "big", unit: "°", description: "Degrees. 0 is ahead, 90 right, 180 back, 270 left."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 6
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Sphero rolls. Keep it on the floor with a metre of clear space, and have stop ready."
+  stop:
+    description: "Stop rolling. Speed 0, heading 0, drive state 0."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x02, 0x30, "{seq}", 0x05, 0x00, 0x00, 0x00, 0x00, "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 6
+    verification: "reported"
+  boost:
+    description: "Full speed in one direction for a set time."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x02, 0x31, "{seq}", 0x04, "{duration}", "{heading}", "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      duration: {type: "uint8", min: 1, max: 255, scale: 0.1, unit: "s", description: "Steps of 0.1 s. 0 never stops by itself."}
+      heading: {type: "uint16", min: 0, max: 359, endianness: "big", unit: "°", description: "Degrees. 0 is ahead, 90 right, 180 back, 270 left."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 6
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Sphero rolls. Keep it on the floor with a metre of clear space, and have stop ready. This runs the motors at full power with balancing off."
+    notes: "The minimum here is 1 on purpose. 0 means run until balancing is turned back on."
+  set_raw_motors:
+    description: "Drive each motor directly. Turns balancing off."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x02, 0x33, "{seq}", 0x05, "{left_mode}", "{left_power}", "{right_mode}", "{right_power}", "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      left_mode: {type: "uint8", min: 0, max: 4, labels: ["Off", "Forward", "Reverse", "Brake", "No change"], description: "Left motor."}
+      left_power: {type: "uint8", min: 0, max: 255, description: "Raw power."}
+      right_mode: {type: "uint8", min: 0, max: 4, labels: ["Off", "Forward", "Reverse", "Brake", "No change"], description: "Right motor."}
+      right_power: {type: "uint8", min: 0, max: 255, description: "Raw power."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 6
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Sphero rolls. Keep it on the floor with a metre of clear space, and have stop ready. Balancing stays off until you turn it on again."
+  set_motion_timeout:
+    description: "Set how long the ball keeps rolling after the last motion command."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x02, 0x34, "{seq}", 0x03, "{timeout}", "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      timeout: {type: "uint16", min: 0, max: 65535, endianness: "big", unit: "ms", description: "Milliseconds. 2000 after waking."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 6
+    verification: "reported"
+    advanced: true
+    advanced_reason: "A long timeout lets the ball run away if the app stops."
+  set_option_flags:
+    description: "Save the option bits. See protocol_details.option_flags."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x02, 0x35, "{seq}", 0x05, "{flags}", "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      flags: {type: "uint32", min: 0, max: 7, endianness: "big", description: "Bits 0 to 2."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 6
+    verification: "reported"
+    notes: "Kept after power off."
+  get_option_flags:
+    description: "Read the option bits."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x02, 0x36, "{seq}", 0x01, "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 10
+      format:
+        - {offset: 5, length: 4, name: "flags", type: "uint32", endianness: "big"}
+    verification: "reported"
+  get_device_mode:
+    description: "Read the mode."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x02, 0x44, "{seq}", 0x01, "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 7
+      format:
+        - {offset: 5, length: 1, name: "mode", type: "uint8", notes: "0 normal, 1 user hack"}
+    verification: "reported"
+  run_macro:
+    description: "Run a stored macro."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x02, 0x50, "{seq}", 0x02, "{macro_id}", "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      macro_id: {type: "uint8", min: 1, max: 255, description: "1-31 built in, 32-253 saved, 255 temporary."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 6
+    verification: "reported"
+    advanced: true
+    advanced_reason: "A macro can move the ball."
+  abort_macro:
+    description: "Stop the running macro."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x02, 0x55, "{seq}", 0x01, "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 9
+      format:
+        - {offset: 5, length: 1, name: "macro_id", type: "uint8"}
+        - {offset: 6, length: 2, name: "command_number", type: "uint16", endianness: "big"}
+    verification: "reported"
+    notes: "All zero: no macro was running. All ff: the macro cannot be stopped."
+  abort_orbbasic:
+    description: "Stop the running orbBasic program."
+    transport: "rfcomm"
+    template: [0xff, 0xff, 0x02, 0x63, "{seq}", 0x01, "{chk}"]
+    parameters:
+      seq: {type: "uint8", auto: "sequence", description: "Any number. The reply repeats it."}
+      chk: {type: "uint8", auto: "checksum", checksum_start: 2, checksum_xor: 255, description: "Ones complement of the byte sum from DID to the last data byte."}
+    response:
+      expected: true
+      prefix: "FF FF 00"
+      length: 6
+    verification: "reported"
+
+entities:
+  - platform: "button"
+    name: "Stop"
+    key: "stop"
+    commands: {press: "stop"}
+  - platform: "button"
+    name: "Light Off"
+    commands: {press: "led_off"}
+  - platform: "sensor"
+    name: "Battery Voltage"
+    device_class: "voltage"
+    state_command: "get_power_state"
+    state_field: "get_power_state.battery_voltage"
+  - platform: "sensor"
+    name: "Power State"
+    state_command: "get_power_state"
+    state_field: "get_power_state.power_state"
+    notes: "1 charging, 2 OK, 3 low, 4 critical."
+
+protocol_details:
+  reply_codes:
+    0x00: "OK"
+    0x01: "general error"
+    0x02: "bad checksum"
+    0x03: "incomplete command"
+    0x04: "unknown command"
+    0x05: "unsupported command"
+    0x06: "bad message"
+    0x07: "bad parameter value"
+    0x08: "failed to run, or busy"
+    0x09: "unknown device ID"
+    0x31: "battery too low to reflash"
+    0x32: "illegal flash page"
+    0x33: "flash write failed"
+    0x34: "main app damaged"
+    0x35: "timeout"
+  message_ids:
+    0x01: "power"
+    0x02: "level 1 diagnostics (text)"
+    0x03: "sensor stream"
+    0x04: "config block"
+    0x05: "sleep warning"
+    0x06: "macro marker"
+    0x07: "collision"
+    0x08: "orbBasic print"
+    0x09: "orbBasic error, text"
+    0x0a: "orbBasic error, binary"
+  stream_mask:
+    0x00000001: "gyro H, filtered"
+    0x00000002: "gyro M, filtered"
+    0x00000004: "gyro L, filtered"
+    0x00000020: "left motor back EMF, filtered"
+    0x00000040: "right motor back EMF, filtered"
+    0x00000080: "magnetometer Z, filtered"
+    0x00000100: "magnetometer Y, filtered"
+    0x00000200: "magnetometer X, filtered"
+    0x00000400: "gyro Z, filtered"
+    0x00000800: "gyro Y, filtered"
+    0x00001000: "gyro X, filtered"
+    0x00002000: "accelerometer Z, filtered"
+    0x00004000: "accelerometer Y, filtered"
+    0x00008000: "accelerometer X, filtered"
+    0x00010000: "yaw, degrees"
+    0x00020000: "roll, degrees"
+    0x00040000: "pitch, degrees"
+    0x00200000: "left motor back EMF, raw"
+    0x00400000: "right motor back EMF, raw"
+    0x00800000: "magnetometer Z, raw"
+    0x01000000: "magnetometer Y, raw"
+    0x02000000: "magnetometer X, raw"
+    0x04000000: "gyro Z, raw"
+    0x08000000: "gyro Y, raw"
+    0x10000000: "gyro X, raw"
+    0x20000000: "accelerometer Z, raw"
+    0x40000000: "accelerometer Y, raw"
+    0x80000000: "accelerometer X, raw"
+  stream_mask_2:
+    0x00000001: "quaternion Q0"
+    0x00000002: "quaternion Q1"
+    0x00000004: "quaternion Q2"
+    0x00000008: "quaternion Q3"
+    0x00000010: "odometer X, cm"
+    0x00000020: "odometer Y, cm"
+    0x00000040: "total acceleration, no unit given"
+    0x00000080: "velocity X, mm/s"
+    0x00000100: "velocity Y, mm/s"
+  stream_units: "API 1.20 leaves gyro, accelerometer and magnetometer units blank. Keep those raw."
+  option_flags:
+    0: "Stay awake in the charger while connected."
+    1: "Turn to the new heading before rolling."
+    2: "Do not self-level in the charger."
+  not_declared:
+    notes: "Known but not offered as commands. They rewrite stored data, need a program format, or do little."
+    core: {0x10: "set name, up to 48 characters. The document says it no longer changes the Bluetooth name.", 0x40: "level 1 diagnostics", 0x41: "level 2 diagnostics", 0x42: "clear counters (factory only)", 0x50: "set clock, uint32 ms"}
+    ball: {0x04: "write 32-byte app block", 0x05: "read app block", 0x06: "demo mode (does nothing since firmware 0.99)", 0x08: "set chassis number (factory only)", 0x14: "accelerometer range (SDK)", 0x37: "set temporary option flags (SDK)", 0x38: "get temporary option flags (SDK)", 0x40: "ask for a config block, 0 factory or 1 user", 0x42: "set mode. 1 opens a text shell.", 0x43: "write the whole config block. Can disable the ball.", 0x51: "save temporary macro", 0x52: "save macro", 0x54: "erase macros and restart the macro engine", 0x56: "macro status", 0x57: "set macro parameter", 0x58: "append macro chunk", 0x60: "erase orbBasic storage", 0x61: "append orbBasic text", 0x62: "run orbBasic", 0x64: "answer orbBasic input (SDK)", 0x65: "save orbBasic to flash (SDK)"}
+  bootloader: "Device 01 in the same packet format. Not described here."
+  examples:
+    ping: {command: "ff ff 00 01 52 01 ab", reply: "ff ff 00 52 01 ac"}
+    stop: "ff ff 02 30 01 05 00 00 00 00 c7"
+    power_state: {reply: "ff ff 00 07 09 01 02 03 2a 00 10 00 3c 73", meaning: "state OK, 8.10 V, 16 charges, 60 s awake"}
+  examples_origin: "Ping command is the maker's example. The others are made from the rules."
+  advertised_radio: "RN-42 module."
+
+evidence:
+  vendor_document: "API rev 1.20 was read in full for packets, commands and masks."
+  sdk: "The JavaScript SDK gives the locator commands and agrees on the packet format."
+  disagreements: "The Bluetooth-info reply differs between the two. The document also misprints three length bytes. Each is noted on its command."
+  open_questions: "Which SDP channel does each model use, and does any model ask for a PIN?"
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "Sphero API rev 1.20, 2012-06-04"
+      url: "https://s3.amazonaws.com/docs.gosphero.com/api/Sphero_API_1.20.pdf"
+      description: "The protocol."
+    - type: "public_implementation"
+      artifact: "orbotix/sphero.js"
+      url: "https://github.com/orbotix/sphero.js"
+      description: "Maker's MIT SDK."
+
+remaining_unknowns:
+  - "The SDP channel on each model."
+  - "The layout of the second half of the Bluetooth-info reply."
+  - "Sensor units that the document leaves blank."
+  - "Which commands Sphero 1.0 firmware lacks."
+  - "Whether any model asks for a PIN."
+
+helpful_urls:
+  - title: "Sphero API 1.20"
+    url: "https://s3.amazonaws.com/docs.gosphero.com/api/Sphero_API_1.20.pdf"
+    kind: "protocol_writeup"
+    description: "The maker's protocol document."
+  - title: "sphero.js"
+    url: "https://github.com/orbotix/sphero.js"
+    kind: "implementation"
+    description: "The maker's JavaScript SDK."
+  - title: "sphero-linux-api"
+    url: "https://github.com/slock83/sphero-linux-api"
+    kind: "implementation"
+    description: "Independent C++ client for Linux."
+  - title: "Sphero user manual"
+    url: "https://www.als.lib.wi.us/site/wp-content/uploads/2018/05/Sphero-User-Manual-1.pdf"
+    kind: "manual"
+    description: "Sphero 2.0 manual: waking, charging and safety."
+  - title: "Connecting an original Sphero or Sphero 2.0"
+    url: "https://help.sphero.com/sphero-support/connecting-your-sphero-original-2011-or-sphero-2.0-2013-robot"
+    kind: "vendor_support"
+    description: "The maker's pairing steps."

@@ -1,0 +1,291 @@
+# Escea network gas fireplaces - UDP port 3300 on the home network
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: Escea's "Fireplace LAN Communications Protocol Specification" v0.3
+# (2014) and "Escea Controller Network Communications Summary" (2016), static
+# reading of the older Escea Fireplace Remote app, the owner manuals, and the
+# build strings of the newer SmartHeat app. No fireplace was used.
+
+device:
+  name: "Escea Network Gas Fireplace"
+  manufacturer: "Escea"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not run against a fireplace by this project. The messages come from
+      Escea's own document, and its worked example passes the checksum. The
+      older vendor app uses the same port and the same 15-byte size.
+  protocol: "wifi"
+  transport: "udp"
+  category: "climate"
+  type: "gas-fireplace"
+  aliases: ["Escea Smart Heat", "Escea Fireplace Remote", "Escea DX", "Escea DS", "Escea DF", "Escea DL"]
+  notes: >
+    Gas fireplaces with a wired Ethernet port, sold with a white remote. They
+    answer short UDP messages on port 3300 with no password and no
+    encryption. Any device on the network can light the fire.
+
+    Newer fires (third generation, black remote) use Bluetooth and Wi-Fi with
+    the SmartHeat app. Home Assistant users report that port 3300 still works
+    on some of them. That is not checked. Their Bluetooth messages are not
+    known.
+  safety_advisory:
+    severity: "danger"
+    summary: "These commands light a real gas fire."
+    detail: >
+      Nobody has to be in the room when the command arrives. Keep the area in
+      front of the fire clear, and do not automate lighting it for an empty
+      house. There is no password on the local network, so keep untrusted
+      devices off it.
+    acknowledge_required: true
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    notes: "Escea gave the document to integrators. Community projects host copies."
+  variants:
+    - model: "White remote, wired Ethernet"
+      notes: "The fires this spec describes."
+    - model: "G3, black remote"
+      notes: "Bluetooth and Wi-Fi. Needs the fire's PIN and serial number to add it. Probably also answers on UDP 3300."
+  identification:
+    lan_protocols: ["escea-udp"]
+    default_port: 3300
+    mac_prefixes: ["ac:de:48"]
+    notes: >
+      The I_AM_A_FIRE reply is the real identification. AC:DE:48 is a private
+      prefix that other products also use, so it is only a hint. The last
+      three bytes come from the remote's radio address. The fire also answers
+      to escea-<serial>.local and to the Windows name ESCEA-<serial>.
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 3300
+          probe_hex: "475000000000000000000000005046"
+          response_format: "binary"
+          identity_mapping:
+            stable_keys:
+              - source: "payload"
+                key: "serial"
+            display:
+              source: "payload"
+              key: "serial"
+        notes: >
+          SEARCH_FOR_FIRES. The reply is I_AM_A_FIRE (ID 0x90). Its data is
+          the serial number, uint32 big-endian, then the PIN, uint16
+          big-endian. Replies mostly arrive within 3 seconds. The vendor app
+          also sends from port 3300, so bind it if you can.
+    identity:
+      stable_keys: ["serial"]
+      display: "serial"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Plug the fire into a router's LAN port. It asks for an address by DHCP."
+    methods:
+      - type: "wired"
+        name: "Ethernet cable"
+        role: "primary"
+        verified: false
+        description: "For the white-remote fires."
+        steps:
+          - action: "Connect the fire to a LAN port on the router, not the WAN port."
+            actor: "user"
+          - action: "Broadcast the search message and read the serial number and PIN."
+            actor: "client"
+            expect: "I_AM_A_FIRE within about 3 seconds."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+      description: "No network reset was found in the manuals read."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Move the cable. The fire tries DHCP 5 times, 10 seconds each, then uses a fixed address that is not recorded, and tries DHCP again every 2 minutes."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "The fire sends its PIN in the discovery reply. The app compares it with what the user typed. The fire itself does not check it."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "Nothing pairs for UDP 3300. The PIN check is done by the client and is optional."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  notes: "The fire works on the LAN without Escea's server. Let it ping the router: it pings every 50 seconds and restarts its network if no answer comes in 5 seconds."
+
+cloud:
+  required: false
+  vendor_service: "Escea Smart Heat server"
+  failure_mode: "Only control from outside the home stops. The LAN messages keep working."
+
+commands:
+  search:
+    description: "SEARCH_FOR_FIRES. Broadcast it. Reply: payload_formats.IAmAFire."
+    transport: "udp"
+    template: [0x47, 0x50, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x50, 0x46]
+    verification: "reported"
+  get_status:
+    description: "STATUS_PLEASE. Reply: payload_formats.Status."
+    transport: "udp"
+    template: [0x47, 0x31, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x31, 0x46]
+    verification: "reported"
+    returns:
+      - {name: "new_timers", type: "bool", description: "Data byte 0."}
+      - {name: "fire_on", type: "bool", description: "Data byte 1."}
+      - {name: "fan_boost", type: "bool", description: "Data byte 2."}
+      - {name: "flame_effect", type: "bool", description: "Data byte 3."}
+      - {name: "target_temperature", type: "uint8", unit: "C", description: "Data byte 4."}
+      - {name: "room_temperature", type: "uint8", unit: "C", description: "Data byte 5."}
+    example_body: "473100000000000000000000003146"
+  power_on:
+    description: "Light the fire. Reply ID 0x8D."
+    transport: "udp"
+    template: [0x47, 0x39, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x39, 0x46]
+    verification: "reported"
+    advanced: true
+    advanced_reason: "This lights a real gas fire, possibly with nobody in the room. Check that the area is clear. Send power_off to put it out."
+  power_off:
+    description: "Put the fire out. Reply ID 0x8F."
+    transport: "udp"
+    template: [0x47, 0x3a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x3a, 0x46]
+    verification: "reported"
+  fan_boost_on:
+    description: "Turn fan boost on. Reply ID 0x89."
+    transport: "udp"
+    template: [0x47, 0x37, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x37, 0x46]
+    verification: "reported"
+  fan_boost_off:
+    description: "Turn fan boost off. Reply ID 0x8B."
+    transport: "udp"
+    template: [0x47, 0x38, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x38, 0x46]
+    verification: "reported"
+  flame_effect_on:
+    description: "Turn on flame effect only. Reply ID 0x61."
+    transport: "udp"
+    template: [0x47, 0x56, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x56, 0x46]
+    verification: "reported"
+    notes: "The document does not say whether this lights a fire that is off. Check fire_on first."
+  flame_effect_off:
+    description: "Turn off flame effect only. Reply ID 0x60."
+    transport: "udp"
+    template: [0x47, 0x55, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x55, 0x46]
+    verification: "reported"
+  set_temperature:
+    description: "Set the wanted room temperature in whole degrees Celsius. Reply ID 0x66."
+    transport: "udp"
+    template: [0x47, 0x57, 0x01, "{temperature}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, "{checksum}", 0x46]
+    parameters:
+      temperature: {type: "uint8", min: 4, max: 30, unit: "C", description: "More than 3 and less than 31, by the vendor document."}
+      checksum: {type: "uint8", auto: "checksum", checksum_start: 1, description: "Sum of bytes 1 to 12, mod 256."}
+    example_body: "475701150000000000000000006d46"
+    example_notes: "21 C."
+    verification: "reported"
+
+payload_formats:
+  Frame:
+    description: "Every message, both ways. Always 15 bytes."
+    fields:
+      - {name: "start", description: "Byte 0, always 0x47."}
+      - {name: "id", description: "Byte 1. Command or reply ID."}
+      - {name: "size", description: "Byte 2. How many data bytes are used, 0 to 10."}
+      - {name: "data", description: "Bytes 3 to 12. Unused bytes are usually zero."}
+      - {name: "checksum", description: "Byte 13. Sum of bytes 1 to 12, mod 256."}
+      - {name: "end", description: "Byte 14, always 0x46."}
+  Status:
+    description: "Reply to get_status. ID 0x80, size 6."
+    fields:
+      - {name: "new_timers", description: "Byte 3. 1 when the fire has new timers."}
+      - {name: "fire_on", description: "Byte 4. 1 when lit."}
+      - {name: "fan_boost", description: "Byte 5."}
+      - {name: "flame_effect", description: "Byte 6."}
+      - {name: "target_temperature", unit: "C", description: "Byte 7, whole degrees."}
+      - {name: "room_temperature", unit: "C", description: "Byte 8, whole degrees."}
+    example: "478006000100001B1800000000BA46"
+  IAmAFire:
+    description: "Reply to search. ID 0x90, size 6."
+    fields:
+      - {name: "serial", description: "Bytes 3 to 6, uint32 big-endian."}
+      - {name: "pin", description: "Bytes 7 and 8, uint16 big-endian. Do not log it."}
+
+entities:
+  - platform: "climate"
+    name: "Fireplace"
+    unit: "C"
+    min_temp: 4
+    max_temp: 30
+    temp_step: 1
+    features: ["target_temperature"]
+    state_command: "get_status"
+    state_mapping:
+      current_temperature: "room_temperature"
+      target_temperature: "target_temperature"
+      hvac_mode: "fire_on"
+    commands:
+      set_temperature: "set_temperature"
+      turn_on: "power_on"
+      turn_off: "power_off"
+    notes: "turn_on lights a gas fire. Ask the user first."
+  - platform: "switch"
+    name: "Fan boost"
+    state_command: "get_status"
+    state_mapping: {is_on: "fan_boost"}
+    commands: {turn_on: "fan_boost_on", turn_off: "fan_boost_off"}
+  - platform: "switch"
+    name: "Flame effect"
+    state_command: "get_status"
+    state_mapping: {is_on: "flame_effect"}
+    commands: {turn_on: "flame_effect_on", turn_off: "flame_effect_off"}
+
+protocol_details:
+  test_vectors:
+    - {name: "status request", hex: "473100000000000000000000003146"}
+    - {name: "status reply, lit, set 27 C, room 24 C", hex: "478006000100001B1800000000BA46"}
+  other_network_services:
+    verification: "reported"
+    web_page: "HTTP on TCP 80. What the page offers is not recorded."
+    names: "mDNS escea-<serial>.local, sent again every 60 seconds, and NetBIOS ESCEA-<serial>."
+    cloud: "The fire opens TCP port 8001 on Escea's server from ports 29152 to 29202. Its messages are not recorded."
+  third_generation:
+    verification: "hypothesis"
+    notes: "Probably Bluetooth for setup and nearby use, then Wi-Fi. Adding a fire needs its PIN and serial number. The SmartHeat app has a switch to enable or disable the \"Escea NCAPI\", which is probably this LAN interface, so it may have to be turned on first. The Bluetooth services and messages are not known."
+
+evidence:
+  documentation_review: "The message table, byte order, limits and example are from the vendor's LAN document. Network services are from its 2016 network summary."
+  app_static_analysis: "The older app sends 15-byte datagrams to port 3300 and waits 1.5 seconds."
+  open_questions: "Does a G3 fire answer on UDP 3300? Does flame effect light the fire?"
+
+remaining_unknowns:
+  - "Whether third-generation fires answer these messages."
+  - "The Bluetooth protocol of third-generation fires."
+  - "How timers are read or set. Status only says that new ones exist."
+  - "The fixed address used when DHCP fails."
+
+helpful_urls:
+  - title: "Home Assistant Escea integration"
+    url: "https://www.home-assistant.io/integrations/escea/"
+    kind: "implementation"
+    description: "Uses the same local messages."
+  - title: "Escea controller network summary (2016)"
+    url: "https://raw.githubusercontent.com/lazdavila/pescea/master/Escea_Controller_Network_Communications_Summary.pdf"
+    kind: "protocol_writeup"
+    description: "Ports, names and DHCP behaviour of the Ethernet controller."
+  - title: "Fireplace LAN Communications Protocol Specification v0.3"
+    url: "https://github.com/snikch/escea/files/644165/630260_3.Escea.Fireplace.LAN.Comms.Spec.pdf"
+    kind: "protocol_writeup"
+    description: "The vendor's message list."
+  - title: "Escea Smart Heat user guide, white remote"
+    url: "https://www.escea.com/en-au/tech-docs-files/smart-heat-user-guide-white-remote"
+    kind: "manual"
+    description: "For the wired, white-remote fires."

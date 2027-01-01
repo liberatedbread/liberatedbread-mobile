@@ -1,0 +1,449 @@
+# Fujifilm X and GFX cameras — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - gkoh/furble at 0cac22aa (lib/furble/Fujifilm*.cpp)
+#   - FUJIFILM Camera Remote Android app 4.10.2
+
+device:
+  name: Fujifilm X and GFX cameras (Bluetooth)
+  manufacturer: Fujifilm
+  manufacturer_status: active
+  protocol: ble
+  transport: ble-gatt
+  category: camera
+  testing:
+    status: untested
+    notes: The open client furble is used with about twenty Fujifilm models by its users. The rest comes
+      from the vendor app 4.10.2. This project used no camera.
+  notes: |
+    Remote shutter, clock, location and Wi-Fi start over Bluetooth. Picture transfer happens over the Wi-Fi network of the camera and is not covered here.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: mirrorless-camera
+  variants:
+    - model: Older cameras
+      notes: 'They advertise a 4-byte pairing key. Example: X-T3, X-T30, X100V.'
+    - model: Newer cameras
+      notes: 'They use encrypted Bluetooth pairing. Example: GFX100 II, X-S20, X-H2S.'
+  companion_apps:
+    - {name: FUJIFILM XApp / Camera Remote, platform: android, role: primary, package: com.fujifilm_dsc.app.remoteshooter,
+      notes: Version 4.10.2 was read.}
+  identification:
+    manufacturer_data:
+      company_id: 1240
+      notes: After the company id, the older cameras send 02 and the 4-byte pairing key. The newer ones send
+        a type byte and then 5 bytes that stay the same for one camera.
+    service_uuids:
+      - "117c4142-edd4-4c77-8696-dd18eebb770a"
+      - "af854c2e-b214-458e-97e2-912c4ecf2cb8"
+      - "a9d2b304-e8d6-4902-8336-352b772d7597"
+      - "123d8f06-62a1-4935-9322-833c531ee225"
+    notes: The first two are for older cameras. a9d2b304 is for newer ones, and 123d8f06 is a newer camera
+      that is already paired. The company id alone also belongs to Microchip modules, so check the service
+      too.
+  discovery:
+    methods:
+      - type: ble_scan
+        ble:
+          service_uuids: ["117c4142-edd4-4c77-8696-dd18eebb770a", "af854c2e-b214-458e-97e2-912c4ecf2cb8",
+            "a9d2b304-e8d6-4902-8336-352b772d7597"]
+        notes: Any one of the three. The camera must be in pairing mode the first time.
+    identity:
+      stable_keys: [ble_address]
+      display: local_name
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: medium
+    notes: 'The open client does these steps. Keep the key of an older camera: you need it each time.'
+    methods:
+      - type: ble_direct
+        name: Connect over Bluetooth
+        role: primary
+        description: Connect directly over Bluetooth.
+        verified: false
+        steps:
+          - {action: 'On the camera, open Bluetooth settings and choose pairing registration.', actor: user}
+          - {action: 'Older cameras: read the 4-byte key from the scan data, after 02. Write it to the
+              pairing key characteristic.', actor: client}
+          - {action: 'Newer cameras: pair at Bluetooth level. Then read the 4-byte status, and write back
+              its first 3 bytes followed by 20 (hex).', actor: client}
+          - {action: Write a name for your device to the device name characteristic., actor: client, expect: The
+              camera shows the name.}
+          - {action: Turn on the state notifications., actor: client}
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: Not known.
+      description: No reset steps were found.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Nothing ties the device to one phone as far as we know.
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: [The name of the paired phone]
+  pairing:
+    required: true
+    confidence: medium
+    security_mode: app_layer
+    bonding: optional
+    notes: Older cameras use a 4-byte key at app level. Newer cameras use a normal Bluetooth bond.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: true
+      method: device_ui
+      notes: Choose pairing registration in the Bluetooth menu of the camera.
+services:
+  - uuid: "91f1de68-dff6-466e-8b65-ff13b0f16fb8"
+    name: Pairing (older cameras)
+    characteristics:
+      - uuid: "aba356eb-9633-4e60-b73f-f52516dbd671"
+        name: Pairing key
+        properties: [write]
+        notes: The 4 bytes from the scan data, in the same order.
+        verification: reported
+      - uuid: "85b9163e-62d1-49ff-a6f5-054b4630d4a1"
+        name: Device name
+        properties: [write]
+        notes: Plain text. The app adds a zero byte at the end, the open client does not.
+        verification: reported
+      - uuid: "a80be3f8-8bcb-4add-a725-170b7a53adc9"
+        name: Phone is ready to receive
+        properties: [write]
+        notes: 'One byte, 1 or 0. The app writes it for picture transfer.'
+        verification: reported
+      - uuid: "763514e8-c627-4b9e-b7e8-89074ad3ccc7"
+        name: Error state of the phone
+        properties: [write]
+        notes: '16-bit number, low byte first. The phone tells the camera. The app writes 1 to start over.'
+        verification: reported
+      - uuid: "7ede1988-b27e-43fc-80f4-6fec994f0552"
+        name: Reason of disconnect
+        properties: [write]
+        notes: '16-bit number, low byte first. The phone tells the camera. The app writes 1 when it stops a transfer.'
+        verification: reported
+      - uuid: "eb4166b0-9cca-445e-a4e4-75b3817fd57a"
+        name: Protocol version of the phone
+        properties: [write]
+        notes: '16-bit number, low byte first. The app writes 2. Not every camera has it.'
+        verification: reported
+  - uuid: "123d8f06-62a1-4935-9322-833c531ee225"
+    name: Pairing (newer cameras)
+    characteristics:
+      - uuid: "f557d96b-8284-4667-8793-b971c1deca2a"
+        name: Connection status
+        properties: [read, write]
+        notes: 4 bytes. Write back the first 3 and 20 (hex).
+        verification: reported
+      - uuid: "85b9163e-62d1-49ff-a6f5-054b4630d4a1"
+        name: Device name
+        properties: [write]
+        notes: The same number as in the older pairing service.
+        verification: reported
+      - uuid: "a80be3f8-8bcb-4add-a725-170b7a53adc9"
+        name: Phone is ready to receive
+        properties: [write]
+        notes: 'One byte, 1 or 0. The app writes it for picture transfer.'
+        verification: reported
+      - uuid: "763514e8-c627-4b9e-b7e8-89074ad3ccc7"
+        name: Error state of the phone
+        properties: [write]
+        notes: '16-bit number, low byte first. The phone tells the camera. The app writes 1 to start over.'
+        verification: reported
+      - uuid: "7ede1988-b27e-43fc-80f4-6fec994f0552"
+        name: Reason of disconnect
+        properties: [write]
+        notes: '16-bit number, low byte first. The phone tells the camera. The app writes 1 when it stops a transfer.'
+        verification: reported
+      - uuid: "eb4166b0-9cca-445e-a4e4-75b3817fd57a"
+        name: Protocol version of the phone
+        properties: [write]
+        notes: '16-bit number, low byte first. The app writes 2. Not every camera has it.'
+        verification: reported
+  - uuid: "6514eb81-4e8f-458d-aa2a-e691336cdfac"
+    name: Remote control
+    notes: The vendor app has a table that says which service holds which characteristic. This list follows
+      it, except for the power-off request, which is not in the table.
+    characteristics:
+      - uuid: "7fcf49c6-4ff0-4777-a03d-1a79166af7a8"
+        name: Shutter
+        properties: [write]
+        role: command
+        notes: 'Every action is two writes: shutter_start, then the action.'
+        verification: reported
+        commands:
+          shutter_start:
+            description: First write of every shutter action. Send it before press, focus or release.
+            value: [0x01, 0x00]
+            verification: reported
+          shutter_press:
+            description: Press the shutter all the way. Send shutter_start first.
+            value: [0x02, 0x00]
+            verification: reported
+          shutter_focus:
+            description: Press the shutter half way to focus. Send shutter_start first.
+            value: [0x03, 0x00]
+            notes: The open client uses this value. The vendor app seems to treat 01 00 alone as the half
+              press.
+            verification: reported
+          shutter_release:
+            description: Let the shutter go. Send shutter_start first.
+            value: [0x00, 0x00]
+            verification: reported
+      - uuid: "861442ab-b94e-4935-90d9-41e291d91374"
+        name: Movie
+        properties: [write]
+        notes: '16-bit number, low byte first. The app writes 1 for a press of the movie button.'
+        verification: reported
+      - uuid: "600655e6-3637-42f1-8fb2-44efc5c63b13"
+        name: Start the Wi-Fi network for a function
+        properties: [write]
+        notes: '16-bit number, low byte first. 1 receive pictures, 2 location help, 3 camera viewer, 4 remote view. Then wait until the Wi-Fi network state is 1. Do not send 5: it starts a firmware update.'
+        verification: reported
+      - uuid: "fb15c357-364f-49d3-b5c5-1e32c0ded038"
+        name: Request the Wi-Fi network
+        properties: [write]
+        notes: 'The app names it but never writes it. It uses the function request above.'
+        verification: hypothesis
+      - uuid: "43070f6c-51e0-4887-86a7-5f762bda5791"
+        name: Power off
+        properties: [write]
+        notes: 'Probably in this service. The app names it but never uses it, so the value is not known.'
+        verification: hypothesis
+      - uuid: "b1307521-7ac5-4199-aaee-9d094781ce69"
+        name: Firmware update request
+        properties: [write]
+        notes: '58 bytes. Do not use it. A wrong update can stop the camera from working.'
+        verification: reported
+  - uuid: "4c0020fe-f3b6-40de-acc9-77d129067b14"
+    name: State
+    characteristics:
+      - uuid: "a68e3f66-0fcc-4395-8d4c-aa980b5877fa"
+        name: Wi-Fi network state
+        properties: [read, indicate]
+        verification: reported
+        format:
+          - {offset: 0, length: 2, name: ap_state, type: uint16, endianness: little, notes: '0 off, 1
+              ready, 2 starting, 3 busy or other.'}
+      - uuid: "bd17ba04-b76b-4892-a545-b73ba1f74dae"
+        name: Transfer state
+        properties: [read, indicate]
+        notes: Values not known.
+        verification: reported
+      - uuid: "f9150137-5d40-4801-a8dc-f7fc5b01da50"
+        name: Clock request
+        properties: [notify]
+        notes: 1 means that the camera asks for the time.
+        verification: reported
+      - uuid: "ad06c7b7-f41a-46f4-a29a-712055319122"
+        name: Location request
+        properties: [notify]
+        notes: 01 00 means that the camera asks for the location.
+        verification: reported
+      - uuid: "049ec406-ef75-4205-a390-08fe209c51f0"
+        name: Firmware transfer state
+        properties: [read, indicate]
+        notes: Values not known.
+        verification: reported
+      - uuid: "34d8c8de-e2a9-43ff-822c-7d945dd8d8e1"
+        name: Card state
+        properties: [read]
+        notes: Values not known.
+        verification: reported
+      - uuid: "e6692c5c-b7cd-44f4-95fc-eda07ce32560"
+        name: Unknown
+        properties: [notify]
+        notes: The open client turns it on for newer cameras.
+        verification: hypothesis
+  - uuid: "3b46ec2b-48ba-41fd-b1b8-ed860b60d22b"
+    name: Location
+    characteristics:
+      - uuid: "0f36ec14-29e5-411a-a1b6-64ee8383f090"
+        name: Location and time
+        properties: [write]
+        notes: 23 bytes. Send it when the camera asks. The time is in UTC.
+        verification: reported
+        format:
+          - {offset: 0, length: 4, name: latitude, type: int32, endianness: little, scale: 1.0e-07, unit: deg}
+          - {offset: 4, length: 4, name: longitude, type: int32, endianness: little, scale: 1.0e-07, unit: deg}
+          - {offset: 8, length: 4, name: altitude, type: int32, endianness: little, unit: m}
+          - {offset: 12, length: 4, name: speed, type: int32, endianness: little, unit: km/h, notes: 'From
+              the vendor app. The open client sends zeros.'}
+          - {offset: 16, length: 2, name: year, type: uint16, endianness: little}
+          - {offset: 18, length: 1, name: month, type: uint8}
+          - {offset: 19, length: 1, name: day, type: uint8}
+          - {offset: 20, length: 1, name: hour, type: uint8}
+          - {offset: 21, length: 1, name: minute, type: uint8}
+          - {offset: 22, length: 1, name: second, type: uint8}
+  - uuid: "e872b11f-d526-4ae1-9bb4-89a99d48fa59"
+    name: Time
+    characteristics:
+      - uuid: "b9bfd37f-ccad-4d36-a1ee-018e792b3edf"
+        name: Date and time
+        properties: [write]
+        notes: 7 bytes. Send it when the camera asks. The vendor app sends the local time of the phone.
+        verification: reported
+        format:
+          - {offset: 0, length: 2, name: year, type: uint16, endianness: little}
+          - {offset: 2, length: 1, name: month, type: uint8}
+          - {offset: 3, length: 1, name: day, type: uint8}
+          - {offset: 4, length: 1, name: hour, type: uint8}
+          - {offset: 5, length: 1, name: minute, type: uint8}
+          - {offset: 6, length: 1, name: second, type: uint8}
+  - uuid: "4e941240-d01d-46b9-a5ea-67636806830b"
+    name: Settings
+    characteristics:
+      - uuid: "bf6dc9cf-3606-4ec9-a4c8-d77576e93ea4"
+        name: Name of the camera Wi-Fi network
+        properties: [read, notify]
+        notes: Text.
+        verification: reported
+      - uuid: "e809256a-915c-4967-92e8-53b7d4cad213"
+        name: Password of the camera Wi-Fi network
+        properties: [read]
+        notes: Text. Keep it private.
+        verification: reported
+      - uuid: "bd45f887-a6be-4cb7-8565-390df38bf5bf"
+        name: Transfer after shooting
+        properties: [read]
+        notes: 'Values not known.'
+        verification: reported
+      - uuid: "8814441b-1d7b-4046-891d-d8f80864cc8e"
+        name: Number of paired phones
+        properties: [read]
+        verification: reported
+      - uuid: "c95d91ae-b247-4d6d-8661-7dd5d6a0f85b"
+        name: Location interval
+        properties: [write, notify]
+        notes: 16-bit number, low byte first. The open client writes 10, probably seconds.
+        verification: reported
+  - uuid: "117c4142-edd4-4c77-8696-dd18eebb770a"
+    name: Camera information (older cameras)
+    notes: The service that the camera also advertises.
+    characteristics:
+      - uuid: "f398c909-9c5f-4865-b83a-7d0a35eaccbc"
+        name: Product name
+        properties: [read]
+        verification: reported
+      - uuid: "e8e40d50-a625-4f1d-96ed-8cec034f5690"
+        name: Serial number
+        properties: [read]
+        notes: 'Keep it private.'
+        verification: reported
+      - uuid: "417cf7ff-54e3-442f-b77f-76e228252211"
+        name: Firmware version
+        properties: [read]
+        verification: reported
+      - uuid: "389363e4-712e-4cf2-a72e-bfcf7fb6adc1"
+        name: Protocol version
+        properties: [read]
+        notes: 'Not every camera has it.'
+        verification: reported
+      - uuid: "49a12959-dfaa-4eb2-89ce-62548ad948f3"
+        name: Wi-Fi address
+        properties: [read]
+        notes: 'It identifies the camera. Not every camera has it.'
+        verification: reported
+      - uuid: "9c72c205-5740-4f17-9949-0d3fadf2f67a"
+        name: Wake-up mode
+        properties: [read]
+        notes: 'Values not known.'
+        verification: reported
+      - uuid: "4bf16f6d-7264-4e76-b0d2-52cde16d2c7d"
+        name: Start-up value
+        properties: [read]
+        notes: 'Values not known.'
+        verification: reported
+      - uuid: "cae8c738-4bb6-4605-98c1-58331c87f3b6"
+        name: Movie button
+        properties: [read]
+        notes: 'Tells if the camera has a movie button. Not every camera has this characteristic. Values not known.'
+        verification: reported
+  - uuid: "a9d2b304-e8d6-4902-8336-352b772d7597"
+    name: Camera information (newer cameras)
+    notes: The same characteristics as on the older cameras.
+    characteristics:
+      - uuid: "f398c909-9c5f-4865-b83a-7d0a35eaccbc"
+        name: Product name
+        properties: [read]
+        verification: reported
+      - uuid: "e8e40d50-a625-4f1d-96ed-8cec034f5690"
+        name: Serial number
+        properties: [read]
+        notes: 'Keep it private.'
+        verification: reported
+      - uuid: "417cf7ff-54e3-442f-b77f-76e228252211"
+        name: Firmware version
+        properties: [read]
+        verification: reported
+      - uuid: "389363e4-712e-4cf2-a72e-bfcf7fb6adc1"
+        name: Protocol version
+        properties: [read]
+        notes: 'Not every camera has it.'
+        verification: reported
+      - uuid: "49a12959-dfaa-4eb2-89ce-62548ad948f3"
+        name: Wi-Fi address
+        properties: [read]
+        notes: 'It identifies the camera. Not every camera has it.'
+        verification: reported
+      - uuid: "9c72c205-5740-4f17-9949-0d3fadf2f67a"
+        name: Wake-up mode
+        properties: [read]
+        notes: 'Values not known.'
+        verification: reported
+      - uuid: "4bf16f6d-7264-4e76-b0d2-52cde16d2c7d"
+        name: Start-up value
+        properties: [read]
+        notes: 'Values not known.'
+        verification: reported
+      - uuid: "cae8c738-4bb6-4605-98c1-58331c87f3b6"
+        name: Movie button
+        properties: [read]
+        notes: 'Tells if the camera has a movie button. Not every camera has this characteristic. Values not known.'
+        verification: reported
+  - uuid: "15ca59fe-620c-464d-a987-223fab660cde"
+    name: Lens
+    characteristics:
+      - uuid: "68887a7a-10a7-4a4a-aadd-6f9db1abaa0e"
+        name: Lens name
+        properties: [read]
+        verification: reported
+      - uuid: "621a98d8-6314-4c3e-a683-eea1d6166606"
+        name: Lens firmware
+        properties: [read]
+        verification: reported
+protocol_details:
+  not_used_by_the_app: The app also names a service f24e2b80-03b5-49cd-a2f7-f633b940cea0 and a serial number characteristic
+    d3f67af3-161b-45ee-bd20-2aea80da92de, but it reads the serial number elsewhere.
+  take_a_picture: [shutter_start, shutter_press, shutter_start, shutter_release]
+  focus: [shutter_start, shutter_focus, shutter_start, shutter_release]
+  scan_data_older: Company id d8 04, then 02, then the 4-byte key.
+  location_vector: {hex: "40 2d 08 1d 80 2e ab f4 64 00 00 00 00 00 00 00 ea 07 06 0f 0c 1e 00", meaning: 'latitude
+      48.7075136, longitude -19.0108032, 100 m, 2026-06-15 12:30:00. Made up for checking'}
+helpful_urls:
+  - title: gkoh/furble
+    url: https://github.com/gkoh/furble
+    kind: implementation
+    description: Remote shutter firmware that works with many Fujifilm cameras.
+  - title: petabyt/libfuji
+    url: https://github.com/petabyt/libfuji
+    kind: implementation
+    description: Library for the Wi-Fi side.
+evidence:
+  artifacts:
+    - {type: reference_implementation, artifact: gkoh/furble, revision: "0cac22aacc3d9ef250be40849118af78a5f39f27",
+      files: [lib/furble/Fujifilm.cpp, lib/furble/FujifilmBasic.cpp, lib/furble/FujifilmSecure.cpp]}
+    - {type: app_static_analysis, artifact: FUJIFILM Camera Remote 4.10.2, description: 'The vendor''s
+        Android app, read for interoperability.'}
+  open_questions:
+    - What do the wake-up, start-up and card values mean?
+remaining_unknowns:
+  - The value for power off.
+  - Picture transfer over Wi-Fi.
+  - How to clear the pairing list from outside. Use the camera menu.

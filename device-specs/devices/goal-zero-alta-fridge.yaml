@@ -1,0 +1,246 @@
+# Goal Zero Alta portable fridges — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: our own notes on how the maker's phone app talks to the fridge, and Goal
+# Zero's user guides. Nothing here was run by this project against a fridge.
+# Example settings bytes are ours (tests/test_goal_zero_alta_fridge_spec.py).
+
+device:
+  name: "Goal Zero Alta Portable Fridge"
+  manufacturer: "Goal Zero"
+  manufacturer_status: "active"
+  aliases: ["Alta 50", "Alta 80"]
+  type: "portable-fridge"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+    notes: "Everything about Bluetooth comes from the maker's app, version 4.4.0. No fridge, capture or second source was available."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "appliance"
+  pictogram: "fridge"
+  notes: >
+    Compressor cooler boxes that run on 12 V, 24 V or mains. The Alta 80 has two
+    boxes with separate temperatures. They have Bluetooth only, with no Wi-Fi.
+
+  safety_advisory:
+    severity: "caution"
+    summary: "A wrong setting can spoil food or medicine, and a low battery protection setting can empty a car battery."
+    detail: "Read the settings back after each change."
+
+  identification:
+    local_name_prefixes: ["gzf1-50", "gzf1-45", "gzf1-80"]
+    notes: >
+      Names are compared in lower case. gzf1-45 is a name in the app; no Alta 45
+      is known. The service UUID is a made-up short number that other products
+      also use, so it is not enough alone.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name_prefix: "gzf1-"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No network setup. The fridge has Bluetooth only."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect, turn on notifications and send bind or read_settings."
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "A reset command exists. What it changes is not recorded."
+      procedures:
+        - name: "Bluetooth command"
+          verified: false
+          basis: "maker's app"
+          steps:
+            - action: "Send restore_defaults."
+    rejoin:
+      requires_factory_reset: false
+      notes: "The fridge does not use Wi-Fi."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "There is no Wi-Fi password."
+
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The app sends a bind command when it adds a fridge, then sets the bind mode to 0. Whether someone must press a button on the fridge is not known."
+
+protocol_handler: "alta_fridge"
+
+services:
+  - uuid: "00001234-0000-1000-8000-00805f9b34fb"
+    name: "Fridge"
+    characteristics:
+      - uuid: "00001235-0000-1000-8000-00805f9b34fb"
+        name: "Commands"
+        properties: ["write_without_response"]
+        role: "command"
+        framing:
+          description: "FE FE, length, command, data, checksum. Length counts everything after itself. The checksum is the sum of all bytes before it, 2 bytes, high byte first. The app writes at most 20 bytes at a time, so a longer frame goes in several writes."
+        commands:
+          read_settings:
+            description: "Ask for settings and temperatures. The reply comes on the other characteristic."
+            value: [0xFE, 0xFE, 0x03, 0x01, 0x02, 0x00]
+            notes: "Reply: SettingsReply."
+            verification: "reported"
+          bind:
+            description: "Sent by the app when it adds a fridge. Probably asks the fridge to accept this phone."
+            value: [0xFE, 0xFE, 0x03, 0x00, 0x01, 0xFF]
+            verification: "hypothesis"
+          set_bind_mode_off:
+            description: "Probably stops the fridge from accepting other phones. The app sends it right after bind."
+            value: [0xFE, 0xFE, 0x04, 0x00, 0x00, 0x02, 0x00]
+            advanced: true
+            advanced_reason: "It may keep other phones from connecting, and how to undo that is not known. The app names mode 1 as allow."
+            verification: "hypothesis"
+          restore_defaults:
+            description: "Put the settings back to factory values."
+            value: [0xFE, 0xFE, 0x03, 0x04, 0x02, 0x03]
+            advanced: true
+            advanced_reason: "Changes the temperature settings, which can spoil what is inside."
+            verification: "reported"
+      - uuid: "00001236-0000-1000-8000-00805f9b34fb"
+        name: "Replies"
+        properties: ["notify"]
+        role: "notify"
+
+payload_formats:
+  SettingsReply:
+    description: "Notification that starts FE FE, length, 01. The other bytes are in protocol_details.settings_reply."
+    fields:
+      - {name: "locked", offset: 4, type: "uint8", description: "Buttons locked when 1."}
+      - {name: "power", offset: 5, type: "uint8", description: "1 on, 0 off."}
+      - {name: "compressor_mode", offset: 6, type: "uint8", description: "0 max, 1 eco."}
+      - {name: "battery_protection", offset: 7, type: "uint8", description: "0 low, 1 medium, 2 high."}
+      - {name: "left_target", offset: 8, type: "int8", description: "In the unit at byte 13."}
+      - {name: "left_actual", offset: 18, type: "int8", description: "In the unit at byte 13."}
+      - {name: "battery_level", offset: 19, type: "uint8", unit: "%"}
+      - {name: "battery_volts", offset: 20, type: "uint8", unit: "V"}
+      - {name: "battery_volts_decimal", offset: 21, type: "uint8", description: "Digits after the point. Probably tenths."}
+
+commands:
+  set_left_temperature:
+    description: "Target of the left box. Frame: FE FE 04 05, temperature, checksum."
+    characteristic: "00001235-0000-1000-8000-00805f9b34fb"
+    parameters: &temperature
+      temperature: {type: "int8", description: "In the unit the fridge is set to. Stay inside min_control and max_control from read_settings. The guide gives -20 to 20 °C."}
+    example_body: "FE FE 04 05 04 02 09"
+    example_notes: "4 degrees."
+    verification: "reported"
+  set_right_temperature:
+    description: "Target of the right box. Frame: FE FE 04 06, temperature, checksum."
+    characteristic: "00001235-0000-1000-8000-00805f9b34fb"
+    parameters: *temperature
+    example_body: "FE FE 04 06 EE 02 F4"
+    example_notes: "-18 degrees."
+    verification: "reported"
+  set_temperature:
+    description: "Probably for models with one box. Frame: FE FE 04 07, temperature, checksum."
+    characteristic: "00001235-0000-1000-8000-00805f9b34fb"
+    parameters: *temperature
+    example_body: "FE FE 04 07 04 02 0B"
+    verification: "hypothesis"
+  write_settings:
+    description: "Write all settings at once: FE FE 1C 02, 25 bytes, checksum. See protocol_details.settings_write. This is how the app turns the fridge on or off and changes mode, unit and battery protection."
+    characteristic: "00001235-0000-1000-8000-00805f9b34fb"
+    parameters:
+      settings: {type: "bytes", description: "25 bytes. Start from a fresh read_settings reply and change one value."}
+    example_body: "FE FE 1C 02 00 01 01 02 04 14 EC 02 00 00 00 00 00 00 EE 14 EC 02 00 00 00 00 00 01 00 05 15"
+    example_notes: "Power on, eco, high battery protection, left 4 °C, right -18 °C. The limits and corrections are invented."
+    advanced: true
+    advanced_reason: "It replaces every setting, including temperature corrections. A wrong byte can spoil what is inside."
+    verification: "reported"
+
+entities:
+  - platform: "sensor"
+    name: "Left Box Temperature"
+    device_class: "temperature"
+    state_command: "read_settings"
+    notes: "left_actual. Take the unit from byte 13."
+  - platform: "sensor"
+    name: "Supply Battery"
+    device_class: "battery"
+    unit: "%"
+    state_command: "read_settings"
+    notes: "battery_level. A percentage of the battery that feeds the fridge."
+
+local_access:
+  status: "native"
+  summary: "Bluetooth, with no account needed by the fridge itself."
+
+protocol_details:
+  frame:
+    layout: "FE FE, length (1 byte), command (1 byte), data, checksum (2 bytes)"
+    length: "Bytes after the length byte: command, data and checksum."
+    checksum: "Sum of all earlier bytes, including FE FE. High byte first."
+    negative_numbers: "256 is added to a negative temperature."
+  settings_reply:
+    note: "Byte positions in the reply to command 1. The app reads positions and does not check the checksum."
+    bytes:
+      "4": "Buttons locked"
+      "5": "Power, 0 off, 1 on"
+      "6": "Compressor, 0 max, 1 eco"
+      "7": "Battery protection, 0 low, 1 medium, 2 high"
+      "8": "Left target"
+      "9": "Highest target allowed"
+      "10": "Lowest target allowed"
+      "11": "Left: degrees of warming before the compressor starts"
+      "12": "Start delay, probably minutes"
+      "13": "Unit, 0 °C, 1 °F"
+      "14 to 17": "Left temperature corrections, three ranges and switched off"
+      "18": "Left actual"
+      "19": "Battery level, %"
+      "20": "Battery volts"
+      "21": "Battery volts after the point"
+      "22": "Right target"
+      "23": "Highest right target"
+      "24": "Lowest right target"
+      "25": "Right: degrees of warming before the compressor starts"
+      "26 to 29": "Right temperature corrections"
+      "30": "Right actual"
+      "31": "Running state of the boxes, values not known"
+      "32": "Model: 0 older, 1 Alta 50, 2 one box with heating, 3 Alta 80, 4 one box with cooling and heating"
+      "33": "Heating temperature, for models that can heat. No Alta is known to"
+    one_box: "On a fridge with one box the reply may end before byte 22. Check the length first."
+  settings_write:
+    note: "25 data bytes, in this order. The order is not the same as in the reply."
+    order: ["locked", "power", "compressor", "battery protection", "left target", "highest target", "lowest target", "left difference", "start delay", "unit", "left correction 1", "left correction 2", "left correction 3", "left correction off", "right target", "highest right", "lowest right", "right difference", "right correction 1", "right correction 2", "right correction 3", "right correction off", "heating temperature", "model", "always 0"]
+
+evidence:
+  documentation_review: "Commands, byte positions and the checksum were read from the maker's app. The user guides confirm the modes, the three protection levels and Bluetooth."
+  open_questions:
+    - "Does bind need a button press on the fridge?"
+    - "Is the reply of a one-box Alta 50 shorter?"
+
+remaining_unknowns:
+  - "Meaning of the running state and of the heating temperature."
+  - "Whether the fridge sends settings by itself."
+  - "Whether the fridge answers a write, and what it does with a bad checksum."
+
+helpful_urls:
+  - title: "Alta 50 product page"
+    url: "https://goalzero.com/products/alta-50-portable-refrigerator-freezer-electric-cooler"
+    kind: "vendor_support"
+    description: "The one-zone Alta 50."
+  - title: "Goal Zero user guides"
+    url: "https://goalzero.com/pages/user-guides"
+    kind: "vendor_support"
+    description: "Guides for the Alta 50 and Alta 80, among others."

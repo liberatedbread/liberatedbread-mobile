@@ -1,0 +1,370 @@
+# Worx Landroid mowers - old LAN page, and the Bluetooth link of current models
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: two open clients and the openHAB wiki for the 2014 to 2016 mowers,
+# static reading of the vendor app 3.1.21 for Bluetooth, and pyworxcloud for
+# the JSON of current mowers. No mower was used.
+
+device:
+  name: "Worx Landroid Robot Mowers"
+  manufacturer: "Worx (Positec)"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not run against a mower by this project. The LAN page of the old mowers
+      is used by two open clients. The Bluetooth part comes only from reading
+      the app, so it is less sure.
+  protocol: "wifi"
+  transport: "http"
+  category: "robot"
+  type: "robot-lawn-mower"
+  aliases: ["Landroid M", "Landroid L", "Landroid S", "Landroid Vision", "WG796E.1", "WG797E"]
+  notes: >
+    Two different products share the name. Mowers from 2014 to 2016 with Wi-Fi
+    built in serve a small JSON page on the home network: commands and
+    entities here are for those.
+
+    Later mowers have no LAN page. They use the vendor's cloud and Bluetooth
+    Low Energy. `services` describes that Bluetooth link. The transport is
+    known, but not the exact JSON, so there is no ready command for it.
+  safety_advisory:
+    severity: "danger"
+    summary: "These commands start a mower with spinning blades."
+    detail: "Never start it when children, pets or hedgehogs can be on the lawn. Check with your own eyes first. Stop it with the red button before you touch it."
+    acknowledge_required: true
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/mjiderhamn/worx-landroid-nodejs"
+  variants:
+    - {model: "WG796E.1, WG797E and others from 2014 to 2016", notes: "LAN page. M1000i and M1500i."}
+    - {model: "2017 and later", notes: "Cloud and Bluetooth. No LAN page is known."}
+  identification:
+    default_port: 80
+    default_scheme: "http"
+    notes: >
+      Old mowers: GET /jsondata.cgi with the PIN returns JSON with settaggi and
+      perc_batt. New mowers: the app scans for service abf0. That number is an
+      Espressif example and many products use it, so it proves nothing alone.
+      The Bluetooth name is not recorded.
+  discovery:
+    none: "Old mowers need their address from the router. For new mowers only a shared service number is known."
+  setup:
+    required: true
+    confidence: "low"
+    notes: "The vendor app puts the mower on Wi-Fi. The steps were not studied."
+    methods:
+      - type: "cloud_account"
+        name: "Vendor app"
+        cloud:
+          local_alternative: "The mowers from 2014 to 2016 have a LAN page. The Bluetooth link of later ones is only partly known."
+        role: "primary"
+        verified: false
+        description: "The usual way for all models."
+        issues_credentials:
+          pin:
+            user_entered: true
+            notes: "The mower's own PIN, as typed on its keypad."
+        steps:
+          - action: "Add the mower in the vendor app and follow its steps. They are not recorded here."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+      description: "Not recorded."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Not recorded. No source says that a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "The steps of the app were not studied."
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "Old mowers want the mower's PIN as an HTTP password. For new mowers the app has a Bluetooth pairing feature, but whether the link is encrypted or bonded is not known."
+
+auth_schemes:
+  pin:
+    type: "http_basic"
+    credential: "pin"
+    username: "admin"
+    password: "{pin}"
+    description: "Old mowers. The PIN you type on the mower."
+
+local_access:
+  status: "native"
+  summary: "Mowers from 2014 to 2016 only."
+  not_covered: ["Mowers from 2017 on: the Bluetooth frames are known, the JSON inside is not"]
+
+cloud:
+  required: false
+  vendor_service: "Worx Landroid cloud"
+  failure_mode: "Old mowers keep their LAN page. New mowers keep their schedule, and only Bluetooth is left for control."
+
+http_endpoints:
+  - method: "GET"
+    path: "/jsondata.cgi"
+    name: "Status"
+    description: "Old mowers. All settings and state as one JSON object with Italian names. It holds the owner's email address and the mower's MAC, so do not log it."
+  - method: "POST"
+    path: "/jsondata.cgi"
+    name: "Command"
+    description: "Old mowers. Form field data holds a JSON array of changes: name, index, value. The answer is the new status."
+
+commands:
+  get_status:
+    description: "Read everything. Once a minute is enough."
+    transport: "http"
+    method: "GET"
+    path: "/jsondata.cgi"
+    auth: ["pin"]
+    returns:
+      - {name: "perc_batt", type: "string", unit: "%", description: "Battery, as text."}
+      - {name: "ore_movimento", type: "int", description: "Total mowing time in tenths of an hour."}
+      - {name: "settaggi", type: "array", description: "State flags. See protocol_details.lan_page."}
+      - {name: "allarmi", type: "array", description: "Alarm flags. See protocol_details.lan_page."}
+      - {name: "rit_pioggia", type: "int", unit: "min", description: "Wait after rain."}
+    verification: "reported"
+  start_mowing:
+    description: "Start mowing."
+    transport: "http"
+    method: "POST"
+    path: "/jsondata.cgi"
+    auth: ["pin"]
+    headers: {Content-Type: "application/x-www-form-urlencoded"}
+    body: 'data=[["settaggi",11,1]]'
+    advanced: true
+    advanced_reason: "Starts the blades and the wheels. Make sure nobody is on the lawn. Send return_to_base or press the red button to stop."
+    verification: "reported"
+  return_to_base:
+    description: "Stop mowing and go back to the base."
+    transport: "http"
+    method: "POST"
+    path: "/jsondata.cgi"
+    auth: ["pin"]
+    headers: {Content-Type: "application/x-www-form-urlencoded"}
+    body: 'data=[["settaggi",12,1]]'
+    advanced: true
+    advanced_reason: "The mower drives home across the lawn. Make sure its way is clear."
+    verification: "reported"
+
+services:
+  - uuid: "0000abf0-0000-1000-8000-00805f9b34fb"
+    name: "Mower link (2017 and later)"
+    notes: >
+      From the app. Connect, ask for an MTU of 517, subscribe to abf2, then
+      write to abf1. The app waits up to 5 seconds for the subscription. Every
+      message is UTF-8 JSON cut into frames. See protocol_details.bluetooth.
+    characteristics:
+      - uuid: "0000abf1-0000-1000-8000-00805f9b34fb"
+        name: "Commands and questions"
+        properties: ["write"]
+        role: "command"
+        verification: "reported"
+        notes: "Written with response. The JSON envelope fields are now named in protocol_details.bluetooth.envelope, so a command JSON can be built; none is offered and no entity is bound here because command 1 starts the blades and no Bluetooth capture confirms it."
+        format:
+          - {offset: 0, length: 2, name: "frame_count", type: "uint16", endianness: "little", role: "framing", notes: "Frames in this message."}
+          - {offset: 2, length: 2, name: "frame_index", type: "uint16", endianness: "little", role: "framing", notes: "From 1."}
+      - uuid: "0000abf2-0000-1000-8000-00805f9b34fb"
+        name: "Answers and state"
+        properties: ["notify"]
+        role: "notify"
+        verification: "reported"
+        notes: "The app keeps this open all the time."
+        format:
+          - {offset: 0, length: 2, name: "frame_count", type: "uint16", endianness: "little", role: "framing", notes: "Frames in this message."}
+          - {offset: 2, length: 2, name: "frame_index", type: "uint16", endianness: "little", role: "framing", notes: "From 1."}
+      - uuid: "0000abf6-0000-1000-8000-00805f9b34fb"
+        name: "Second write channel"
+        properties: ["write_without_response"]
+        verification: "reported"
+        notes: "The same frames. What the app uses it for is not clear."
+        format:
+          - {offset: 0, length: 2, name: "frame_count", type: "uint16", endianness: "little", role: "framing", notes: "Frames in this message."}
+          - {offset: 2, length: 2, name: "frame_index", type: "uint16", endianness: "little", role: "framing", notes: "From 1."}
+      - uuid: "0000abf7-0000-1000-8000-00805f9b34fb"
+        name: "Second notification channel"
+        properties: ["notify"]
+        verification: "reported"
+        notes: "The same frames. Purpose not known."
+        format:
+          - {offset: 0, length: 2, name: "frame_count", type: "uint16", endianness: "little", role: "framing", notes: "Frames in this message."}
+          - {offset: 2, length: 2, name: "frame_index", type: "uint16", endianness: "little", role: "framing", notes: "From 1."}
+
+entities:
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_command: "get_status"
+    state_mapping: {value: "perc_batt"}
+    notes: "Mowers from 2014 to 2016."
+  - platform: "button"
+    name: "Start mowing"
+    commands: {press: "start_mowing"}
+    notes: "Mowers from 2014 to 2016. Starts the blades."
+  - platform: "button"
+    name: "Return to base"
+    commands: {press: "return_to_base"}
+    notes: "Mowers from 2014 to 2016."
+
+protocol_details:
+  lan_page:
+    verification: "reported"
+    applies_to: "Mowers from 2014 to 2016."
+    settaggi: {5: "in the base", 11: "start", 12: "stop", 13: "charging complete", 14: "stopped by hand", 15: "going home"}
+    state_order: "The client checks alarms first, then 14 stopped, 5 without 13 charging, 5 with 13 charged, 15 going home. Otherwise it is mowing."
+    allarmi: {0: "blade blocked", 1: "repositioning error", 2: "outside the wire", 3: "blade blocked", 4: "outside the wire", 5: "lifted", 7: "upside down", 9: "collision", 10: "tilted", 11: "charge error", 12: "battery error"}
+    allarmi_notes: "Two sources disagree on 5: lifted or tilted. One client ignores 2 and calls it a bounce at the wire."
+    other_fields:
+      ore_funz: "Mowing time for each day, tenths of an hour."
+      ora_on: "Start hour for each day."
+      min_on: "Start minute for each day."
+      num_aree_lavoro: "Number of zones."
+      Dist_area: "Distance to each zone start, meters."
+      perc_per_area: "Share of each zone, steps of 10 %."
+      enab_bordo: "1 cuts the edge."
+      indice_area: "Probably garden size in units of 100 square meters."
+  bluetooth:
+    verification: "reported"
+    applies_to: "Mowers from 2017 on. From app code only."
+    frame: "Number of frames (uint16 little-endian), index from 1 (uint16 little-endian), then data."
+    data_size: "The smaller of 512 and MTU minus 3, less the 4 header bytes."
+    empty_message: "One frame with count 1, index 1 and no data."
+    receiving: "Collect frames by index until the count is reached, then join the data and read it as JSON."
+    test_vectors:
+      - {json: '{"cmd":0}', mtu: 517, frames: ["010001007b22636d64223a307d"]}
+      - {json: '{"cmd":0}', mtu: 12, frames: ["020001007b22636d64", "02000200223a307d"]}
+    envelope: >
+      The JSON carries the command under the key "cmd" (values in cloud_json)
+      plus envelope fields. Two generations wrap it differently. The older one
+      adds "sn" (serial number), "tm" (time as HH:mm:ss), "dt" (date as
+      dd/MM/yyyy) and "id" (a random integer). The newer one adds "uuid", "tm"
+      (an ISO-8601 UTC timestamp) and "id". All fields but "cmd" are optional on
+      the wire. After connecting, the app sends a question up to three times, 1,
+      2 and 3 seconds apart.
+  cloud_json:
+    verification: "reported"
+    relation_to_bluetooth: "Probably the same JSON travels over Bluetooth. This is a guess: the app uses one model for both, but no Bluetooth capture was seen."
+    commands: {0: "send state now", 1: "start", 2: "pause", 3: "go home", 4: "zone training", 5: "lock", 6: "unlock", 7: "restart", 8: "pause over the wire", 9: "safe home, probably with the blades off"}
+    command_form: 'A JSON object with cmd, such as {"cmd":0}. Command 1 starts the blades.'
+    settings:
+      schedule_on: '{"cmd":0,"sc":{"enabled":1}}'
+      cutting_height: '{"cmd":0,"modules":{"EA":{"h":50}}} (probably millimeters)'
+      ultrasonic_sensor: '{"modules":{"US":{"enabled":1}}}'
+    state_fields:
+      "dat.ls": "state, see states"
+      "dat.le": "error, see errors"
+      "dat.lz": "zone index"
+      "dat.lk": "1 locked"
+      "dat.bt": "battery: t temperature in C, v volts, p percent"
+      "dat.st": "totals: b blade minutes, d meters, wt work minutes"
+      "dat.dmp": "pitch, roll, yaw in degrees"
+      "dat.rsi": "signal, dBm"
+      "cfg.rd": "rain delay, minutes"
+      "cfg.mz, cfg.mzv": "zone starts in meters, and their order"
+      "cfg.sc": "schedule. Older mowers use d, a list of start, minutes and edge cut for each day. Newer ones use slots with d day, s start minute, t minutes."
+    states:
+        "-1": "unknown"
+        "0": "idle"
+        "1": "home"
+        "2": "start sequence"
+        "3": "leaving home"
+        "4": "follow wire"
+        "5": "searching home"
+        "6": "searching wire"
+        "7": "mowing"
+        "8": "mowing"
+        "9": "trapped"
+        "10": "blade blocked"
+        "11": "debug"
+        "12": "remote control"
+        "13": "digital fence escape"
+        "30": "going home"
+        "31": "zoning"
+        "32": "cutting edge"
+        "33": "searching area"
+        "34": "pause"
+        "103": "searching zone"
+        "104": "searching home"
+        "110": "border crossing"
+        "111": "exploring lawn"
+    errors:
+        "-1": "unknown"
+        "0": "no error"
+        "1": "trapped"
+        "2": "lifted"
+        "3": "wire missing"
+        "4": "outside wire"
+        "5": "rain delay"
+        "6": "close door to mow"
+        "7": "close door to go home"
+        "8": "blade motor blocked"
+        "9": "wheel motor blocked"
+        "10": "trapped timeout"
+        "11": "upside down"
+        "12": "battery low"
+        "13": "reverse wire"
+        "14": "charge error"
+        "15": "timeout finding home"
+        "16": "locked"
+        "17": "battery temperature error"
+        "18": "dummy model"
+        "19": "battery trunk open timeout"
+        "20": "wire sync"
+        "21": "msg num"
+        "100": "charging station docking error"
+        "101": "hbi error"
+        "102": "ota error"
+        "103": "map error"
+        "104": "excessive slope"
+        "105": "unreachable zone"
+        "106": "unreachable charging station"
+        "108": "insufficient sensor data"
+        "109": "training start disallowed"
+        "110": "camera error"
+        "111": "mapping exploration required"
+        "112": "mapping exploration failed"
+        "113": "rfid reader error"
+        "114": "headlight error"
+        "115": "missing charging station"
+        "116": "blade height adjustment blocked"
+
+evidence:
+  open_source_code: "The LAN page and its codes are from two clients. The JSON numbers of current mowers are from pyworxcloud."
+  documentation_review: "The openHAB wiki describes the same LAN page."
+  app_static_analysis: "The Bluetooth service, its four characteristics, the MTU and the frame layout are from app 3.1.21."
+  open_questions: "Whether the Bluetooth link is encrypted, and the JSON fields around a command."
+
+remaining_unknowns:
+  - "The Bluetooth name of current mowers."
+  - "Pairing and encryption of the Bluetooth link."
+  - "Whether the Bluetooth JSON really matches the cloud JSON (no capture seen)."
+  - "What characteristics abf6 and abf7 are for."
+
+helpful_urls:
+  - title: "mjiderhamn/worx-landroid-nodejs"
+    url: "https://github.com/mjiderhamn/worx-landroid-nodejs"
+    kind: "implementation"
+    description: "LAN page client with notes on the fields."
+  - title: "trieb/worx-landroid"
+    url: "https://github.com/trieb/worx-landroid"
+    kind: "implementation"
+    description: "Python LAN page client that also sends commands."
+  - title: "openHAB wiki: Worx Landroid"
+    url: "https://github.com/openhab/openhab1-addons/wiki/Worx-Landroid"
+    kind: "protocol_writeup"
+    description: "LAN page reading and control."
+  - title: "MTrab/pyworxcloud"
+    url: "https://github.com/MTrab/pyworxcloud"
+    kind: "implementation"
+    description: "Cloud client. Source of the JSON numbers of current mowers."

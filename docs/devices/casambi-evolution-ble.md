@@ -204,6 +204,31 @@ scaled by 65535. The app reading is a recorded disagreement, **not**
 corroboration; an owner-controlled capture is still needed, and the four-byte
 form is not offered as an alternative encoding here.
 
+### Opcodes seen only in the vendor app
+
+Read from the app and not run. Treat them as maybes: do not offer them as
+controls until a capture confirms them.
+
+| Opcode | Operation | Payload |
+|---:|---|---|
+| 2 | Set physical level | level, min, max |
+| 4 | Set vertical balance | `u8` |
+| 8–11 | Set dimmer 0–3 | `u8` |
+| 12–15, 50–53 | Set element 0–3, 4–7 | `u8`, 0 or 255 |
+| 18 | Clear overheat warning | none |
+| 20 | Identify input | `0a` |
+| 25, 27 | Get parameter, get sensor | id, `u8` |
+| 28 | Start calibration | unknown byte, then `0f` |
+| 41, 46 | Resume automation, activate timers | none |
+| 45 | Run a DALI command | raw DALI bytes |
+| 29–39, 64–72 | Buttons, presence, inputs, trace | sent by the node |
+
+Opcodes 17 (delete node), 26 (set parameter) and 40 (restart network) are in the
+spec so you can recognise them. Do not send them.
+
+The app also reads a signed `ca 5c` information advert and two services that are
+probably a gateway and a demo LED. Their layouts are in the spec.
+
 The spec includes fresh vectors for all six operations and a bitmap SetLevel to
 units 16, 17 and 20. It also checks overlong payloads, truncated headers,
 origin handles, state vectors and trailing data.

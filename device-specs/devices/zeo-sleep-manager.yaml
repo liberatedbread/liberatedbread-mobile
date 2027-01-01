@@ -1,0 +1,307 @@
+# Zeo Sleep Manager Pro headband — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: our own static reading of two Android apps, the vendor's Zeo 1.2.7
+# and the community Companion for Zeo 1.1.3 (facts only, no code is copied),
+# and the FCC user manual for WH4ZEO301. No headband was used.
+
+device:
+  name: "Zeo Sleep Manager Pro"
+  manufacturer: "Zeo"
+  manufacturer_status: "shutdown"
+  aliases: ["Zeo Mobile Sleep Manager", "Zeo Mobile", "WH4ZEO301"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Zeo closed in 2013 and its cloud is gone. The headband does not need the cloud."
+  testing:
+    status: untested
+    notes: >
+      No headband was used and no recording exists. The frame, checksum and
+      message sizes are the same in two separate apps. The field layouts come
+      from the vendor's app. The commands here were built from those rules.
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  category: "wearable"
+  type: "sleep-headband"
+  integration: "identify_only"
+  companion_apps:
+    - platform: "android"
+      name: "Zeo"
+      package: "com.myzeo.android"
+      role: "historical"
+    - platform: "android"
+      name: "Companion for Zeo"
+      package: "opensource.zeocompanion"
+      role: "alternative"
+  notes: >
+    A headband that works out sleep stages from brain waves and sends them to a
+    phone. It keeps the night itself. This is the phone model, not the older
+    Zeo with a bedside screen.
+
+    The community app still needs the vendor app's database on the phone. A new
+    client does not: everything it needs is described here.
+  safety_advisory:
+    severity: "caution"
+    summary: "Sleep stages from this headband are not a medical result."
+    detail: "Never wear it while it is charging."
+    acknowledge_required: false
+  identification:
+    mac_prefixes: ["4C:98:EF"]
+    notes: "The vendor app looks for this address prefix."
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          service_uuids: ["56b32a76-479b-43d4-99ff-42d79823d0a6"]
+          requires_discoverable_mode: true
+        verification: "reported"
+        notes: "The service is private to Zeo. The name shown by the headband was not recorded, and the owner can change it."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Pairing is from the vendor manual. The client steps are from the apps. Nobody here has run them."
+    methods:
+      - type: "bt_classic_pairing"
+        name: "Pair after lifting it off the dock"
+        verified: false
+        description: "Make the headband visible, pair it, then open its private service."
+        steps:
+          - action: "Charge the headband until the green light on the dock stops flashing."
+            actor: "user"
+          - action: "Lift the headband off the dock. If the blue light stops flashing too soon, hold the headband button for 3 seconds."
+            actor: "user"
+            expect: "The blue light flashes."
+          - action: "Pick the headband in the phone's Bluetooth settings. If a PIN is asked for, try 0000."
+            actor: "user"
+          - action: "Open service 56b32a76-479b-43d4-99ff-42d79823d0a6, without requiring encryption. The headband may also call the phone; see protocol_details.phone_service."
+            actor: "client"
+          - action: "Send query_state."
+            actor: "client"
+            expect: "A message of type 9."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Probably erases stored sleep, the name and the pairing. Never seen."
+      description: "There is a factory_reset message. No button reset is known."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Bluetooth link keys", "a PIN that can be changed"]
+      issued_to_client: []
+      notes: "No account is needed to talk to the headband."
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "legacy_pin"
+    bonding: "required"
+    pin:
+      source: "fixed_default"
+      value: "0000"
+      length: 4
+      notes: "The app has this as the default PIN. The manual does not mention a PIN. The owner can change it."
+    enter_pairing_mode:
+      required: true
+      indicator: "Flashing blue light."
+      notes: "Lift it off the dock, or hold the button for 3 seconds."
+  host_compatibility:
+    - stack: "android"
+      status: "compatible"
+      verification: "reported"
+      basis: "Both apps ran on Android."
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "none_known"
+      verification: "reported"
+      basis: "CoreBluetooth has no RFCOMM."
+
+bluetooth_classic:
+  dual_mode: false
+  ble_role: "none"
+  profiles:
+    - profile: "vendor"
+      uuid: "56b32a76-479b-43d4-99ff-42d79823d0a6"
+      role: "control"
+      secure: false
+      verification: "reported"
+      notes: "On the headband. If the lookup fails, the community app tries channel 4 and the vendor app channel 2."
+    - profile: "vendor"
+      uuid: "00000000-deca-fade-deca-deafdecacaff"
+      role: "undocumented"
+      verification: "hypothesis"
+      notes: "Probably the Apple accessory link. Named in the community app only."
+  serial:
+    profile_uuid: "56b32a76-479b-43d4-99ff-42d79823d0a6"
+    encoding: "binary"
+    correlation: "none"
+    framing:
+      length_prefix: true
+      length_offset: 10
+      length_size: 2
+      length_endianness: "little"
+      length_adjust: 12
+      checksum: "other"
+      rx_start_bytes: ["48 4d 53 47"]
+      tx_start_bytes: "48 4d 53 47"
+      resync: "scan_to_start_bytes"
+      notes: >
+        HMSG, CRC (uint16 little-endian), version 2, type, 1 if an answer is
+        wanted, sequence number, data length (uint16 little-endian), data. The
+        CRC is CRC-16/CCITT-FALSE (1021, start ffff) over everything from byte
+        6 to the end.
+    unsolicited:
+      - name: "starting"
+        prefix: "48 4d 53 47"
+        verification: "reported"
+        notes: "All messages start the same way. Byte 7 is the type. See protocol_details.messages."
+  verification: "reported"
+
+commands:
+  query_state:
+    description: "Ask for the headband's state. It answers with message 9."
+    transport: "rfcomm"
+    value: [0x48, 0x4d, 0x53, 0x47, 0xc9, 0x4d, 0x02, 0x01, 0x00, 0x01, 0x04, 0x00, 0x06, 0x00, 0x00, 0x00]
+    verification: "reported"
+    response: {expected: "unknown", notes: "Probably message 9, state."}
+  send_sleep_record:
+    description: "Ask for the stored night. It answers with message 7."
+    transport: "rfcomm"
+    value: [0x48, 0x4d, 0x53, 0x47, 0x93, 0xef, 0x02, 0x01, 0x00, 0x01, 0x04, 0x00, 0x08, 0x00, 0x00, 0x00]
+    verification: "reported"
+    response: {expected: "unknown", notes: "Probably message 7, sleep record."}
+  start_sleep:
+    description: "Start recording a night."
+    transport: "rfcomm"
+    value: [0x48, 0x4d, 0x53, 0x47, 0x27, 0x99, 0x02, 0x01, 0x00, 0x01, 0x04, 0x00, 0x09, 0x00, 0x00, 0x00]
+    verification: "reported"
+    response: {expected: "unknown", notes: "Probably message 4, event 20."}
+  stop_sleep:
+    description: "End the night."
+    transport: "rfcomm"
+    value: [0x48, 0x4d, 0x53, 0x47, 0xfb, 0x02, 0x02, 0x01, 0x00, 0x01, 0x04, 0x00, 0x0a, 0x00, 0x00, 0x00]
+    verification: "reported"
+    response: {expected: "unknown", notes: "Probably message 4, event 19."}
+  factory_reset:
+    description: "Erase the headband's settings. What exactly is erased is not known."
+    transport: "rfcomm"
+    value: [0x48, 0x4d, 0x53, 0x47, 0x15, 0xd6, 0x02, 0x01, 0x00, 0x01, 0x04, 0x00, 0x05, 0x00, 0x00, 0x00]
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Probably erases stored sleep, the name and the pairing. Zeo is gone, so nobody can repair a mistake."
+    response: {expected: "unknown", notes: "Never seen."}
+  reset_sensor_use:
+    description: "Set the sensor pad's use counter back to zero, after fitting a new pad."
+    transport: "rfcomm"
+    value: [0x48, 0x4d, 0x53, 0x47, 0x7d, 0x3b, 0x02, 0x01, 0x00, 0x01, 0x04, 0x00, 0x07, 0x00, 0x00, 0x00]
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Clears a counter that cannot be restored."
+    response: {expected: "unknown", notes: "Never seen."}
+  reboot:
+    description: "Restart the headband."
+    transport: "rfcomm"
+    value: [0x48, 0x4d, 0x53, 0x47, 0x73, 0xf9, 0x02, 0x01, 0x00, 0x01, 0x04, 0x00, 0x64, 0x00, 0x00, 0x00]
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Stops a recording."
+    response: {expected: "unknown", notes: "Never seen."}
+
+protocol_details:
+  command_numbers: {1: "lock Bluetooth", 2: "unlock Bluetooth", 3: "demo mode off", 4: "demo mode on", 5: "factory reset", 6: "query state", 7: "reset sensor use", 8: "send sleep record", 9: "start sleep", 10: "stop sleep", 100: "reboot"}
+  sequence: "The commands here use sequence number 1 and ask for no answer. Changing the sequence number changes the CRC."
+  phone_service: "The apps also offer a service on the phone, 56b32a76-479b-43d4-99ff-42d79823d0a5, named Zeo Android. The headband connects to it by itself."
+  messages:
+    verification: "reported"
+    notes: "Offsets count from the start of the data, which is byte 12 of the frame. Numbers are little-endian. Flags are one byte, 0 or 1. Short times are uint32 Unix seconds. Long times are uint32 seconds, then uint32 milliseconds."
+    1_command: {length: 4, layout: "command number, 3 zeros"}
+    2_acknowledge: {length: 4, layout: "sequence number being answered, 3 zeros"}
+    3_starting: {length: 104, layout: "0 name (20), 20 unused (6), 26, 28, 30 three flash counters (uint16), 32 hardware version (uint32), 36 model (12), 48 serial number (16), 64 software version (uint32), 68 Bluetooth address (8 bytes, low byte first, top 2 are zero), 76 last crash function (20), 96 last crash line (uint32), 100 reset cause, 101 was asked for, 102 reset count (uint16)"}
+    4_event: {length: 4, layout: "event number, 3 zeros"}
+    5_accelerometer: {length: 72, layout: "0 ten uint32 movement sums, one for each 30 seconds; 40 ten sets of x, y, z peaks (int8); 70 sample average; 71 unused"}
+    6_error: {length: 4, layout: "error number, 3 zeros"}
+    7_sleep_record: {length: 1144, layout: "see sleep_record"}
+    8_bluetooth_setup: {length: 56, layout: "0 address (8), 8 link key (16), 24 name (20), 44 PIN (8), 52 what to set (0 address and key, 1 name, 2 new PIN, 3 PIN), 53 three zeros"}
+    9_state: {length: 16, layout: "flags: 0 recording forced on, 1 Bluetooth locked, 2 demo mode, 3 on dock, 4 on head, 5 PIN needed, 6 was charged, 7 was asked for. 8 battery voltage (raw), 9 battery state, 10 last alarm reason, 11 last sleep mode, 12 sensor use in seconds (uint32)"}
+    10_time_question: {length: 8, layout: "long time"}
+    11_time_answer: {length: 12, layout: "0 long time, 8 is an offset, 9 offset is negative, 10 sequence number of the question, 11 zero"}
+    12_wake: {length: 4, layout: "reason, 3 zeros"}
+    13_wake_window: {length: 12, layout: "three short times: now, window start, window end. The app allows at most 40 minutes. Zeros probably turn it off."}
+  events: {1: "alarm", 2: "wake window ended", 3: "wake window started", 4: "on dock", 5: "battery low", 6: "off head", 7: "on head", 8: "sleep mode changed", 9: "night ended", 10: "night restored", 11: "night saved", 12: "night starting", 13: "fell asleep", 14: "rating wanted", 15: "sleep stage changed", 16: "clock jumped", 17: "off dock", 18: "sleep locked by user", 19: "sleep off by user", 20: "sleep on by user", 21: "sleep restarted by user"}
+  errors: {1: "bad name", 2: "bad PIN", 3: "PIN needed", 4: "PIN not needed", 5: "reset needed", 6: "wrong channel"}
+  battery_states: {0: "none", 1: "charged", 2: "charging", 3: "on battery", 4: "too low"}
+  reset_causes: {0: "none", 1: "brownout", 2: "external", 3: "internal", 4: "lockup", 5: "power up", 6: "watchdog"}
+  wake_reasons: {0: "REM to other", 1: "other to REM", 2: "already awake", 3: "rising out of deep", 8: "end of the window"}
+  last_alarm_reasons: {0: "none", 1: "rising out of deep", 2: "other to REM", 3: "REM to other", 4: "already awake"}
+  reason_notes: "wake_reasons come from the community app. last_alarm_reasons are the vendor app's alarm numbers, which differ. They are probably for byte 10 of message 9, but that app never uses them."
+  sleep_record:
+    verification: "reported"
+    notes: "Offsets worked out from the order in which the vendor app reads the record. They add up to the full 1144 bytes. The five times are probably counts of 30 seconds."
+    fields:
+      0: "start of the 5-minute graph (short time)"
+      4: "times woken (uint16)"
+      6: "time in deep sleep (uint16)"
+      8: "time in light sleep (uint16)"
+      10: "time in REM (uint16)"
+      12: "time awake (uint16)"
+      14: "time to fall asleep (uint16)"
+      16: "total sleep (uint16)"
+      18: "ZQ score (uint16)"
+      20: "sleep is valid, good for history, battery voltage, started by user (4 bytes)"
+      24: "running totals (20 bytes): uint32, five uint16 stage counts, three uint16"
+      44: "count to sleep (uint16), 2 unused"
+      48: "end of night (short time)"
+      52: "number of 5-minute stages (uint32, up to 192)"
+      56: "count at end of night (uint32)"
+      60: "5-minute stages (96 bytes)"
+      156: "start of those stages (short time)"
+      160: "too little data, 3 unused, then when that started (short time)"
+      168: "light changed to deep (uint16), 2 unused"
+      172: "start of night (short time)"
+      176: "record is valid, 3 unused"
+      180: "number of 30-second stages (uint32, up to 1920)"
+      184: "30-second stages (960 bytes)"
+    stages: "Two in each byte, the earlier one in the low half. 0 unknown, 1 awake, 2 REM, 3 light, 4 deep, 6 light changing to deep."
+  factory_test_messages: "Types 150 to 170 are for the factory (calibration, serial number, power off). Do not send them."
+
+evidence:
+  open_questions: "Does the headband answer a phone that never ran the vendor app?"
+  artifacts:
+    - type: "android_app"
+      artifact: "com.myzeo.android 1.2.7"
+      description: "Frame, checksum, all message layouts."
+    - type: "android_app"
+      artifact: "opensource.zeocompanion 1.1.3"
+      description: "The same frame and sizes, written separately."
+    - type: "fcc_filing"
+      artifact: "WH4ZEO301 user manual"
+      url: "https://fccid.co/api/files/s1/wh4zeo301_usersmanual_1529846_614a53f3d6.pdf"
+      description: "First-time setup, lights and button."
+
+remaining_unknowns:
+  - "Whether the headband works with a phone that has no vendor app."
+  - "Its Bluetooth name."
+  - "The unit of the sleep times and the battery voltage."
+
+helpful_urls:
+  - title: "Zeo Sleep Manager setup (FCC WH4ZEO301)"
+    url: "https://fccid.co/api/files/s1/wh4zeo301_usersmanual_1529846_614a53f3d6.pdf"
+    kind: "manual"
+    description: "Six steps with pictures."
+  - title: "GRC: Zeo resources"
+    url: "https://www.grc.com/zeo.htm"
+    kind: "other"
+    description: "Long-running page for owners."
+  - title: "Zeo headband care sheet (archived)"
+    url: "https://web.archive.org/web/20110304134429/http://www.myzeo.com:80/download/7_zeo_headband_pdf.pdf"
+    kind: "manual"
+    description: "Sensor pad care. For the bedside model."

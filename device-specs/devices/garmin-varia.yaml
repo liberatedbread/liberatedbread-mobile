@@ -1,0 +1,472 @@
+# Garmin Varia rear radars and lights — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - partymola/bike-radar-docs, commit 383c1cbd (recorded from a RearVue 820
+#     and a front camera light).
+#   - rale/radarble, commit efb6b606 (an earlier RearVue 820 client).
+#   - hansbakker/variaconnector, commit beb47425 (a small RTL515 client).
+#   - Garmin owner's manuals.
+
+device:
+  name: "Garmin Varia rear radar"
+  manufacturer: "Garmin"
+  manufacturer_status: "active"
+  aliases: ["Varia RearVue 820", "Varia RTL515", "Varia RTL516", "Varia RVR315", "Varia RCT715", "Varia eRTL615", "Varia Vue"]
+  testing:
+    status: untested
+    notes: >
+      Not tried on a radar by this project. The RearVue 820 facts come from one
+      careful open project that recorded real packets, on firmware 6.70. We ran
+      its decoders on its sample recordings and they agreed. The RTL515 rests
+      on one small client. The other models have no packet evidence.
+  companion_apps:
+    - name: "Varia"
+      package: "com.garmin.android.apps.variamobile"
+      role: "primary"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.garmin.android.apps.variamobile"
+    - name: "Varia"
+      role: "primary"
+      platform: "ios"
+      url: "https://apps.apple.com/us/app/garmin-varia/id1463175187"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "sensor"
+  type: "bike-radar"
+  notes: >
+    A radar on the back of a bike that reports vehicles coming up behind. Most
+    models have a tail light too.
+
+    There are two data streams. V1 is simple: an ID and a distance for each
+    vehicle. It needs no pairing. V2 adds side position and speed. It needs a
+    secure bond and a start-up exchange that is only partly published.
+
+  safety_advisory:
+    severity: "warning"
+    summary: "Do not rely on this data to stay safe on the road."
+    detail: >
+      Vehicles can be missed, late or wrong. A silent display can also mean
+      that the link or the decoder has failed. Keep looking behind you. Never
+      steer or brake from this data.
+    acknowledge_required: true
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/partymola/bike-radar-docs"
+    notes: "Garmin publishes nothing about the Bluetooth link. The protocol notes used here are GPL-3.0-or-later; only facts are taken."
+
+  identification:
+    local_name_prefixes: ["RearVue8", "RTL"]
+    service_uuids:
+      - "6a4e3200-667b-11e3-949a-0800200c9a66"
+      - "0000fe1f-0000-1000-8000-00805f9b34fb"
+    notes: >
+      The radar service is a sure sign, and the 820 advertises it. fe1f is
+      Garmin's own number and appears on many Garmin products, so it is not
+      enough by itself. "RTL" is short; check for the radar service after you
+      connect.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids:
+            - "6a4e3200-667b-11e3-949a-0800200c9a66"
+        verification: "reported"
+        notes: "RearVue 820."
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "RTL"
+        verification: "hypothesis"
+        notes: "RTL515. Confirm with the radar service after you connect."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "V1 needs no account, no app and no pairing on the 820. V2 and the light need a bond."
+    methods:
+      - type: "ble_direct"
+        name: "Read the V1 stream"
+        role: "primary"
+        verified: false
+        basis: "bike-radar-docs and variaconnector."
+        description: "Connect and subscribe. Nothing else is needed."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Turn the radar on. Hold the button for 1 second."
+            actor: "user"
+          - action: "Connect and subscribe to 6a4e3203-667b-11e3-949a-0800200c9a66."
+            actor: "client"
+            expect: "A one-byte heartbeat, and a longer message when a vehicle is behind."
+      - type: "ble_direct"
+        name: "Start the V2 stream (RearVue 820)"
+        role: "alternative"
+        verified: false
+        basis: "bike-radar-docs. Step 5 is not fully published, so this cannot be finished from this spec alone."
+        description: "Bond, touch the battery service, do the start-up exchange, then subscribe."
+        ble:
+          pairing_required: true
+        steps:
+          - action: "Pair the radar in the phone's Bluetooth settings or in the Varia app."
+            actor: "user"
+          - action: "Connect. Do NOT subscribe to 6a4e3203-667b-11e3-949a-0800200c9a66. That locks the radar to V1 until it is turned off and on."
+            actor: "client"
+          - action: "Subscribe to 6a4e2f11-667b-11e3-949a-0800200c9a66 and 6a4e2811-667b-11e3-949a-0800200c9a66."
+            actor: "client"
+          - action: "Read 00002a19-0000-1000-8000-00805f9b34fb and subscribe to it. Without this the radar stays on V1."
+            actor: "client"
+          - action: "Do the six-message exchange in protocol_details.v2_start."
+            actor: "client"
+          - action: "Subscribe to 6a4e3204-667b-11e3-949a-0800200c9a66."
+            actor: "client"
+            expect: "Messages after about 0.1 second."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Clears every pairing on the radar. Also helps when it has stopped responding. To clear the settings too, use Restore Default Settings in the Varia app; that deletes custom light modes."
+      procedures:
+        - name: "Hold the button (RTL515, RTL516, RVR315)"
+          verified: false
+          basis: "Garmin owner's manuals."
+          hold_seconds: 8
+          steps:
+            - action: "Hold the device button for 8 seconds."
+              actor: "user"
+        - name: "Hold the button (RearVue 820, eRTL615)"
+          verified: false
+          basis: "Garmin owner's manuals."
+          hold_seconds: 10
+          steps:
+            - action: "Hold the device button for 10 seconds."
+              actor: "user"
+            - action: "Remove the radar from the phone's Bluetooth settings before you pair again."
+              actor: "user"
+        - name: "Hold both buttons (RCT715)"
+          verified: false
+          basis: "Garmin RCT715 manual."
+          hold_seconds: 10
+          steps:
+            - action: "Hold both buttons for 10 seconds, until both LEDs turn off."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "If V2 stays silent, turn the radar off and on first."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Bluetooth bond"]
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "required"
+    enter_pairing_mode:
+      required: true
+      notes: "Only for V2 and the light. V1 works without it on the 820."
+      procedures:
+        - name: "Hold the button from off"
+          verified: false
+          basis: "Garmin manuals for the 820, RTL515, RVR315 and RCT715."
+          hold_seconds: 2
+          steps:
+            - action: "Turn the radar off."
+              actor: "user"
+            - action: "Hold the device button for 2 seconds. The LED flashes. On most models this lasts 5 minutes."
+              actor: "user"
+        - name: "Hold the button while on (eRTL615)"
+          verified: false
+          basis: "Garmin eRTL615 manual."
+          hold_seconds: 4
+          steps:
+            - action: "With the light on, hold the device button for 4 seconds. The LED flashes purple."
+              actor: "user"
+    notes: >
+      The 820 needs LE Secure Connections and refuses the older kind of pairing. On one phone (Pixel 10 Pro XL,
+      Android 16) an app could not start the pairing itself. Pairing from the
+      phone's settings worked.
+
+  variants:
+    - model: "RearVue 820"
+      identification:
+        local_name_prefix: "RearVue8"
+      notes: "Has V1, V2 and a tail light. Everything here was recorded from this model."
+    - model: "RTL515 / RTL516"
+      identification:
+        local_name_prefix: "RTL"
+      notes: "V1 only, as far as is known. One client reads it."
+    - model: "Front camera light"
+      notes: "Probably the Varia Vue; the source says only front-camera light. Firmware 5.80. It has no radar service. See protocol_details.front_light."
+    - model: "RVR315, RCT715, eRTL615"
+      notes: "Listed by the Varia app. No packets have been published."
+
+services:
+  - uuid: "6a4e3200-667b-11e3-949a-0800200c9a66"
+    name: "Radar"
+    variants: ["RearVue 820", "RTL515 / RTL516"]
+    characteristics:
+      - uuid: "6a4e3203-667b-11e3-949a-0800200c9a66"
+        name: "Radar V1"
+        properties: ["notify"]
+        role: "notify"
+        notes: >
+          A heartbeat or a list of vehicles, so there is no fixed layout. See
+          payload_formats.RadarV1. On the 820, subscribing here stops V2 until
+          the radar is turned off and on.
+      - uuid: "6a4e3204-667b-11e3-949a-0800200c9a66"
+        name: "Radar V2"
+        properties: ["notify"]
+        role: "notify"
+        notes: "A header and a list of vehicles. See payload_formats.RadarV2Target and RadarV2Status. Silent until V2 is started."
+  - uuid: "6a4e2f00-667b-11e3-949a-0800200c9a66"
+    name: "Control"
+    variants: ["RearVue 820", "Front camera light"]
+    characteristics:
+      - uuid: "6a4e2f11-667b-11e3-949a-0800200c9a66"
+        name: "Control point"
+        properties: ["write", "write_without_response", "indicate"]
+        role: "command"
+        notes: "Needs a bond. Subscribe before you write. Replies start with 20, then the command number."
+        commands:
+          set_tail_light:
+            description: "Set what the 820's tail light does now. The button's own list does not change."
+            encoding: "bytes"
+            template: [0x06, 0x09, 0x01, "{mode}"]
+            parameters:
+              mode:
+                type: "uint8"
+                min: 1
+                max: 31
+                allowed: [17, 18, 19, 20, 31, 1]
+                labels: ["Solid", "Peloton", "Day flash", "Night flash", "Off", "Custom"]
+            verification: "reported"
+            notes: "RearVue 820 only. The state message does not report this change."
+          select_light_slot:
+            description: "Pick an entry from the light's own list, counting from 1."
+            encoding: "bytes"
+            template: [0x07, 0x00, "{slot}"]
+            parameters:
+              slot: {type: "uint8", min: 1, max: 6}
+            verification: "reported"
+            notes: "On the 820 the result depends on the list the owner has set. On the front light the list is fixed: high, medium, low, night flash, day flash, off."
+          next_light_mode:
+            description: "Move to the next light mode."
+            encoding: "bytes"
+            value: [0x07, 0x00]
+            verification: "reported"
+            notes: "From radarble only."
+          read_light_list:
+            description: "Ask which modes the button steps through."
+            encoding: "bytes"
+            value: [0x06, 0x09, 0x05]
+            verification: "reported"
+          set_light_list:
+            description: "Set which modes the button steps through, in order."
+            encoding: "bytes"
+            template: [0x06, 0x09, 0x05, "{slot1}", "{slot2}", "{slot3}", "{slot4}", 0xff, 0xff]
+            parameters:
+              slot1: {type: "uint8", min: 1, max: 255, notes: "Mode numbers as in set_tail_light. 255 is empty."}
+              slot2: {type: "uint8", min: 1, max: 255}
+              slot3: {type: "uint8", min: 1, max: 255}
+              slot4: {type: "uint8", min: 1, max: 255}
+            advanced: true
+            advanced_reason: "Replaces the owner's own list of light modes."
+            verification: "reported"
+          read_settings:
+            description: "Ask for the radar settings."
+            encoding: "bytes"
+            value: [0x04]
+            verification: "reported"
+            notes: "The reply is 20 04 01, then the same two bytes as set_settings."
+          set_settings:
+            description: "Set the threat mode, brake light and mounting direction together."
+            encoding: "bytes"
+            template: [0x04, "{threat}", "{light_and_direction}"]
+            parameters:
+              threat: {type: "uint8", min: 0, max: 240, notes: "Threat mode x 16. radarble uses mode 1. Other modes are not explained."}
+              light_and_direction: {type: "uint8", min: 0, max: 10, notes: "Brake light x 4 (0 off, 1 solid, 2 flashing) plus direction (0 automatic, 1 up, 2 down)."}
+            advanced: true
+            advanced_reason: "A wrong direction or threat mode can stop the radar warning properly."
+            verification: "reported"
+            notes: "From radarble. A recorded reply, 20 04 01 10 04, fits this layout."
+      - uuid: "6a4e2f12-667b-11e3-949a-0800200c9a66"
+        name: "System settings"
+        properties: ["notify"]
+        notes: "Layout not known."
+      - uuid: "6a4e2f14-667b-11e3-949a-0800200c9a66"
+        name: "Light state"
+        properties: ["notify"]
+        notes: >
+          The layout is the 820's 4-byte state. It reports the chosen list
+          entry, not always what the light is doing. Ignore messages of any
+          other length. The front light sends 3 bytes instead: 01, the mode
+          from 0, and a flag byte.
+        format_match: {offset: 0, value: 0x01}
+        format:
+          - {offset: 0, length: 1, name: "record_type", type: "uint8", role: "framing"}
+          - {offset: 1, length: 1, name: "slot", type: "uint8", notes: "Counts from 0."}
+          - {offset: 2, length: 1, name: "fixed_ff", type: "uint8", role: "framing"}
+          - {offset: 3, length: 1, name: "light_mode", type: "uint8", values: {1: "Custom", 17: "Solid", 18: "Peloton", 19: "Day flash", 20: "Night flash", 31: "Off"}}
+  - uuid: "6a4e2800-667b-11e3-949a-0800200c9a66"
+    name: "Start-up exchange"
+    variants: ["RearVue 820", "Front camera light"]
+    characteristics:
+      - uuid: "6a4e2821-667b-11e3-949a-0800200c9a66"
+        name: "To radar"
+        properties: ["write"]
+        notes: "Rear radar. See protocol_details.v2_start."
+      - uuid: "6a4e2811-667b-11e3-949a-0800200c9a66"
+        name: "From radar"
+        properties: ["notify"]
+        notes: "Rear radar. Subscribe using whichever of notify or indicate the device offers; the source uses both words."
+      - uuid: "6a4e2820-667b-11e3-949a-0800200c9a66"
+        name: "To front light"
+        properties: ["write"]
+        notes: "Front light only. Using the wrong pair gets no answer."
+      - uuid: "6a4e2810-667b-11e3-949a-0800200c9a66"
+        name: "From front light"
+        properties: ["notify"]
+        notes: "Front light only."
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery Level"
+        properties: ["read", "notify"]
+        notes: "Readable without pairing on the 820 and the front light."
+        format:
+          - {offset: 0, length: 1, name: "battery_percent", type: "uint8", unit: "%", device_class: "battery"}
+
+payload_formats:
+  RadarV1:
+    description: "One header byte, then three bytes for each vehicle."
+    fields:
+      - {index: 0, length: 1, name: "sequence", role: "framing", description: "Low four bits are 2. High four bits count up."}
+      - {index: 1, length: 1, name: "vehicle_id", description: "Bit 7 set means a real vehicle. The ID is the other seven bits."}
+      - {index: 2, length: 1, name: "distance", unit: "m", description: "Distance behind the rider."}
+      - {index: 3, length: 1, name: "unknown_flag", description: "0 or 1. Not a speed, although one older client shows it as one."}
+    parse_rules:
+      - "One byte alone is a heartbeat and means no vehicles."
+      - "Bytes 1 to 3 repeat for each vehicle, up to six."
+      - "Skip an entry if the ID byte is below 80 or equals fd, or if the distance is ff."
+      - "Six bytes starting 06 are signal strength by sector, not vehicles. Byte 1 bits 2 and 3 give the sector and byte 5 the strength."
+  RadarV2Target:
+    description: "After a two-byte header, nine bytes for each vehicle."
+    fields:
+      - {index: 0, length: 1, name: "target_id", description: "Can be used again for another vehicle."}
+      - {index: 1, length: 1, name: "target_class", description: "36 large, 23 or 26 moderate, 16 or 13 faint, 4 unknown. This is signal strength, not the kind of vehicle."}
+      - {index: 2, length: 3, name: "packed_position", description: "24 bits, low byte first. Bits 0-10 are side position x and bits 11-23 are distance y. Both signed, in 0.1 m. y above 0 is behind the rider. x above 0 is to the right."}
+      - {index: 5, length: 1, name: "length", unit: "m", scale: 0.25, description: "A typical size for the class, not measured."}
+      - {index: 6, length: 1, name: "width", unit: "m", scale: 0.25, description: "A typical size for the class, not measured."}
+      - {index: 7, length: 1, name: "closing_speed", unit: "m/s", scale: 0.5, description: "Signed. Below 0 is coming closer."}
+      - {index: 8, length: 1, name: "side_speed", unit: "m/s", scale: 0.5, description: "Signed. 80 means not known."}
+    parse_rules:
+      - "index counts from the start of each vehicle, after the two-byte header."
+      - "Header, low byte first: if bit 0 is set, skip the message. If bit 2 is set, it is RadarV2Status."
+      - "A header alone means no vehicles."
+      - "radarble reads the position high byte first and swaps the two speeds. The recordings show that this is wrong."
+    example: "00 00 05 17 0f 40 0e 00 00 f6 80"
+  RadarV2Status:
+    description: "A V2 message whose header has bit 2 set. Five or six bytes."
+    fields:
+      - {index: 2, length: 1, name: "contents", role: "framing", description: "Bit 0: operating state is present. Bit 2: rider speed is present. From radarble."}
+      - {index: 3, length: 1, name: "operating_state", description: "0 normal, 1 low speed, 2 limited, 3 updating, 4 blocked. From radarble only."}
+      - {index: 5, length: 1, name: "rider_speed", unit: "m/s", scale: 0.25, description: "Only in the six-byte form. radarble calls the unit mph; the recordings fit m/s."}
+
+protocol_details:
+  v2_start:
+    verification: "reported"
+    status: "Incomplete. The bytes to send are not published."
+    known:
+      - "Six writes to 6a4e2821-667b-11e3-949a-0800200c9a66, each answered on 6a4e2811-667b-11e3-949a-0800200c9a66."
+      - "Every write is fixed except its first byte, which is copied from an earlier answer. The last one is that value plus one."
+      - "Nothing in it is secret or calculated."
+      - "The source holds a recording of the radar's answers."
+  front_light:
+    verification: "reported"
+    firmware: "5.80"
+    start:
+      - "Subscribe to 6a4e2f11-667b-11e3-949a-0800200c9a66 and 6a4e2810-667b-11e3-949a-0800200c9a66. Read and subscribe to the battery level."
+      - "Send a version request (command 04) and five list requests (00 to 04). Their exact bytes are not published."
+      - "Write 00 SS 00 00 00 00 00 00 41 4d 56 18 PP three times to 6a4e2820-667b-11e3-949a-0800200c9a66, with SS and PP = 00 02, then 02 82, then 00 02."
+    modes: {1: "High", 2: "Medium", 3: "Low", 4: "Night flash", 5: "Day flash", 6: "Off"}
+    set_mode: "07 00 <mode>. The answer is 20 07 01 and one more byte."
+  custom_light_pattern:
+    verification: "hypothesis"
+    note: "Command 03 29 sets the custom pattern. Brightness is probably a plain percentage. Timing and the last byte are not decoded, so do not send it."
+
+entities:
+  - platform: "select"
+    name: "Tail light"
+    variants: ["RearVue 820"]
+    command_characteristic: "6a4e2f11-667b-11e3-949a-0800200c9a66"
+    commands: {select_option: "set_tail_light"}
+    notes: "The radar does not report this change back."
+  - platform: "sensor"
+    name: "Selected light mode"
+    variants: ["RearVue 820"]
+    state_characteristic: "6a4e2f14-667b-11e3-949a-0800200c9a66"
+    state_mapping: {value: "light_mode"}
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "battery_percent"}
+
+cloud:
+  required: false
+  notes: "Not needed for radar data. Video backup on the camera models is separate."
+
+remaining_unknowns:
+  - "The bytes that start V2."
+  - "Whether V2 needs the battery read, the battery subscription, or both."
+  - "The third byte of each V1 vehicle entry."
+  - "Whether an RTL515 has V2."
+  - "Anything about the RVR315, RCT715 and eRTL615 on the air."
+
+evidence:
+  artifacts:
+    - type: "public_protocol_writeup"
+      artifact: "partymola/bike-radar-docs at 383c1cbd"
+      url: "https://github.com/partymola/bike-radar-docs"
+      description: "Both streams, pairing, start-up order and light control, from recordings of a RearVue 820 and a front light."
+    - type: "public_implementation"
+      artifact: "rale/radarble at efb6b606"
+      url: "https://github.com/rale/radarble"
+      description: "Settings, operating states and light control for the 820."
+    - type: "public_implementation"
+      artifact: "hansbakker/variaconnector at beb47425"
+      url: "https://github.com/hansbakker/variaconnector"
+      description: "RTL515 on the V1 stream."
+    - type: "vendor_documentation"
+      artifact: "Garmin RTL515/RTL516 owner's manual"
+      description: "Pairing and reset. The 820, RVR315, RCT715 and eRTL615 manuals were read too."
+  open_questions:
+    - "A recording of an official app starting V2."
+    - "A V1 recording from an RTL515."
+
+helpful_urls:
+  - title: "bike-radar-docs"
+    url: "https://github.com/partymola/bike-radar-docs"
+    kind: "protocol_writeup"
+    description: "The most complete notes, with recordings and decoders."
+  - title: "radarble"
+    url: "https://github.com/rale/radarble"
+    kind: "implementation"
+    description: "Python client for the RearVue 820."
+  - title: "Garmin product page"
+    url: "https://www.garmin.com/en-US/p/716691/"
+    kind: "vendor_support"
+    description: "Garmin's page for the Varia app."

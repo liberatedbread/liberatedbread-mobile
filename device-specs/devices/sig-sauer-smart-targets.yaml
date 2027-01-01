@@ -1,0 +1,368 @@
+# SIG Sauer T200 and T300 smart targets — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - SIG CONNECT Android app (static analysis)
+
+device:
+  name: SIG Sauer T200 and T300 smart targets
+  manufacturer: SIG Sauer
+  manufacturer_status: active
+  aliases:
+  - SIG Sauer T200
+  - SIG Sauer T300
+  testing:
+    status: untested
+    notes: Read in the vendor's Android app. Not tried on a target by this project.
+  companion_apps:
+  - name: SIG CONNECT
+    package: com.sigsauer.connect
+    role: primary
+    platform: android
+  protocol: ble
+  transport: ble-gatt
+  type: shooting-target
+  category: sensor
+  notes: Practice targets that report each hit. The T200 is steel and the T300 holds paper. The targets send small
+    JSON messages and have coloured lights.
+  safety_advisory:
+    severity: warning
+    acknowledge_required: false
+    summary: Used on a shooting range.
+    detail: Never go to the target because an app says that the range is clear. Follow the range rules.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+    notes: No vendor protocol document was found.
+  identification:
+    service_uuids:
+    - 49531753-fe44-4a66-8fa9-9fafd278e452
+    notes: This service belongs to the T200. The T300 uses the common service ffe0, which does not identify it.
+      Check that JSON messages arrive.
+  discovery:
+    methods:
+    - type: ble_scan
+      ble:
+        service_uuids:
+        - 49531753-fe44-4a66-8fa9-9fafd278e452
+      verification: hypothesis
+      notes: Probably, for the T200. The app itself goes by the name, so it is not known whether the service is
+        advertised.
+    - type: ble_scan
+      ble:
+        local_name:
+          match: regex
+          value: (?i)(SIG|TST)
+      verification: reported
+      notes: The app lists every device whose advertised name contains SIG or TST, in any case. TST is the T300
+        and SIG alone is the T200. Other products can match too, so let the user choose, then check the services.
+    identity:
+      stable_keys:
+      - address
+      display: local_name
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: medium
+    notes: Connect and listen. No account is needed for the Bluetooth link.
+    methods:
+    - type: ble_direct
+      name: Connect
+      verified: false
+      basis: The vendor's Android app (static analysis).
+      description: No account and no network.
+      steps:
+      - action: Turn the target on and pick it from a list.
+        actor: user
+      - action: Connect, ask for an MTU of 512 and turn on notifications.
+        actor: client
+        expect: A heartbeat with the battery level.
+      - action: Send the keep-alive every 15 seconds.
+        actor: client
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: No reset steps were found.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Probably. Nothing in the sources says a reset is needed.
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: medium
+    security_mode: none
+    bonding: none
+    enter_pairing_mode:
+      required: false
+    notes: The app connects without pairing.
+services:
+- uuid: 49531753-fe44-4a66-8fa9-9fafd278e452
+  name: T200
+  characteristics:
+  - uuid: 0000fff2-0000-1000-8000-00805f9b34fb
+    name: Messages
+    properties:
+    - notify
+    verification: reported
+    notes: JSON text. See protocol_details.
+- uuid: 0000ffe0-0000-1000-8000-00805f9b34fb
+  name: T300
+  characteristics:
+  - uuid: 0000ffe1-0000-1000-8000-00805f9b34fb
+    name: Messages
+    properties:
+    - notify
+    - write
+    verification: reported
+    notes: JSON text inside a frame.
+    commands:
+      keep_alive:
+        description: Send every 15 seconds.
+        value:
+        - 1
+        - 0
+        - 7
+        - 123
+        - 34
+        - 100
+        - 34
+        - 58
+        - 49
+        - 125
+        - 32
+        - 0
+        - 4
+        verification: reported
+      get_status:
+        description: Ask for the state of the sensor zones.
+        value:
+        - 1
+        - 0
+        - 7
+        - 123
+        - 34
+        - 100
+        - 34
+        - 58
+        - 56
+        - 125
+        - 154
+        - 152
+        - 4
+        verification: reported
+      light_red:
+        description: Light red.
+        value:
+        - 1
+        - 0
+        - 29
+        - 123
+        - 34
+        - 100
+        - 34
+        - 58
+        - 51
+        - 44
+        - 34
+        - 108
+        - 98
+        - 34
+        - 58
+        - 50
+        - 53
+        - 53
+        - 44
+        - 34
+        - 108
+        - 34
+        - 58
+        - 91
+        - 56
+        - 50
+        - 44
+        - 48
+        - 44
+        - 48
+        - 93
+        - 125
+        - 118
+        - 185
+        - 4
+        verification: reported
+      light_green:
+        description: Light green.
+        value:
+        - 1
+        - 0
+        - 29
+        - 123
+        - 34
+        - 100
+        - 34
+        - 58
+        - 51
+        - 44
+        - 34
+        - 108
+        - 98
+        - 34
+        - 58
+        - 50
+        - 53
+        - 53
+        - 44
+        - 34
+        - 108
+        - 34
+        - 58
+        - 91
+        - 48
+        - 44
+        - 56
+        - 50
+        - 44
+        - 48
+        - 93
+        - 125
+        - 53
+        - 54
+        - 4
+        verification: reported
+      light_blue:
+        description: Light blue.
+        value:
+        - 1
+        - 0
+        - 29
+        - 123
+        - 34
+        - 100
+        - 34
+        - 58
+        - 51
+        - 44
+        - 34
+        - 108
+        - 98
+        - 34
+        - 58
+        - 50
+        - 53
+        - 53
+        - 44
+        - 34
+        - 108
+        - 34
+        - 58
+        - 91
+        - 48
+        - 44
+        - 48
+        - 44
+        - 56
+        - 50
+        - 93
+        - 125
+        - 76
+        - 176
+        - 4
+        verification: reported
+      light_off:
+        description: Probably turns the light off.
+        value:
+        - 1
+        - 0
+        - 28
+        - 123
+        - 34
+        - 100
+        - 34
+        - 58
+        - 51
+        - 44
+        - 34
+        - 108
+        - 98
+        - 34
+        - 58
+        - 50
+        - 53
+        - 53
+        - 44
+        - 34
+        - 108
+        - 34
+        - 58
+        - 91
+        - 48
+        - 44
+        - 48
+        - 44
+        - 48
+        - 93
+        - 125
+        - 80
+        - 141
+        - 4
+        verification: hypothesis
+payload_formats:
+  Frame:
+    description: Messages to the T300. The example is the keep-alive.
+    fields:
+    - index: 0
+      length: 1
+      name: start
+      type: uint8
+      role: framing
+      description: '01.'
+    - index: 1
+      length: 1
+      name: zero
+      type: uint8
+      role: framing
+      description: '00.'
+    - index: 2
+      length: 1
+      name: text_length
+      type: uint8
+      role: framing
+    - index: 3
+      length: 1
+      name: text
+      type: string
+      description: JSON. CRC and end byte follow.
+    parse_rules:
+    - 'After the text: CRC, high byte first, and 04.'
+    - The CRC is CRC-16 with polynomial 0x1021 over the text. It starts at 5490 (0x1572).
+    example: 01 00 07 7B 22 64 22 3A 31 7D 20 00 04
+protocol_details:
+  verification: reported
+  read: Take the text from the first { to the first } and read it as JSON. Key d is the kind of message. After 5
+    seconds without a message the app treats the target as gone.
+  from_target:
+    b: heartbeat; P is the battery percent
+    bE: longer heartbeat
+    i: hit; x and y are the place, mark 0 probably means it does not count
+    s: status; sz lists the zones, 0 is good, anything else a short circuit; hm is also shown by the app, meaning not
+      known
+  to_target:
+    '1': keep alive
+    '3': 'light: lb 255, l is [red, green, blue]'
+    '6': 'light on a hit: r, g, b as three keys, for example {"d":6, "r": 82, "g": 0, "b": 0}'
+    '8': ask for status
+  colour_level: The app uses 82 for a colour that is on. White is all three.
+remaining_unknowns:
+- The unit and origin of x and y.
+- What the targets advertise besides a name.
+- Whether the T200 takes commands. The app writes to characteristic ffe1 inside the T200 service, not to fff2.
+evidence:
+  artifacts:
+  - type: static_analysis
+    artifact: SIG CONNECT for Android, com.sigsauer.connect
+    sha256: 7c2f18d9b3b2a96a06e57e032dbf2887b57fc5ff4c9f1eb2ae55ec708c4ba5b4
+    description: Services, frame, CRC and messages.

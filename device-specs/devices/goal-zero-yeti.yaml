@@ -1,0 +1,515 @@
+# Goal Zero Yeti power stations — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: a public write-up of a Yeti 3000, the tkdrob/goalzero Python client used
+# by Home Assistant, Goal Zero's user guides and public wiki, and our own notes on
+# how the maker's phone app talks to the units, and text inside firmware 0.7.2 to 1.9.5.
+# Nothing here was run by this project against a power station.
+
+device:
+  name: "Goal Zero Yeti Power Station"
+  manufacturer: "Goal Zero"
+  manufacturer_status: "active"
+  aliases: ["Yeti 1400 Lithium", "Yeti 3000 Lithium", "Yeti 1500X", "Yeti 6000X", "Yeti PRO 4000", "Yeti 300", "Yeti 500", "Yeti 700"]
+  type: "power-station"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+    notes: >
+      The web API is used by Home Assistant and described in a public write-up
+      of firmware 0.7.2. Bluetooth comes from the maker's app only. This project
+      has not sent anything to a power station.
+  protocol: "wifi"
+  transport: "http"
+  category: "energy"
+  pictogram: "power-station"
+  notes: >
+    There are two generations, and they talk differently.
+
+    Older Wi-Fi models: Yeti 1400 and 3000 Lithium, 1000X, 1500X, 3000X and
+    6000X. They have a web API with no sign-in, and Bluetooth in pairing mode
+    from firmware 0.7.8.
+
+    6th generation: Yeti 300, 500, 700, 1000, 1500, PRO 2000 and PRO 4000. The
+    app talks to them over Bluetooth or the maker's cloud. No web API is known.
+
+    The Alta fridges are in their own spec, goal-zero-alta-fridge.
+
+  safety_advisory:
+    severity: "caution"
+    summary: "The output commands switch real power, including mains voltage at the AC sockets."
+    detail: "Check what is plugged in before you turn an output on or off. Do not rely on this for medical equipment."
+
+  security_advisory:
+    severity: "reported"
+    summary: "The older models' web API has no sign-in."
+    detail: "Anyone on the same network can switch outputs, change the password or reset the unit."
+
+  identification:
+    local_name_prefixes: ["yeti", "gzy3c-", "gzy5c-", "gzy7c-", "gzy1k-", "gzy1k5-", "gzy2k-", "gzy1-"]
+    dhcp_hostnames: ["yeti*"]
+    default_port: 80
+    notes: >
+      Names are compared in lower case. gzy3c- is Yeti 300, gzy5c- 500, gzy7c-
+      700, gzy1k- 1000, gzy1k5- 1500, gzy2k- PRO 2000 and gzy1- PRO 4000. The
+      Bluetooth service UUIDs belong to Mongoose OS and appear in many other
+      products, so they do not identify a Yeti. On the network, confirm with
+      get_sysinfo.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name_prefix: "gzy"
+        notes: "6th generation. Older models start with yeti and advertise in pairing mode only."
+    identity:
+      stable_keys: ["thingName"]
+      display: "name"
+      notes: "thingName holds the unit's own hardware address. Do not log it."
+    static_ip_required: true
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "The web API works without joining the home network, over the unit's own Wi-Fi."
+    methods:
+      - type: "softap_http"
+        name: "Direct Wi-Fi, older models"
+        role: "primary"
+        verified: false
+        description: "The unit has its own Wi-Fi network. All web commands work there."
+        softap:
+          gateway_ip: "10.1.1.1"
+          passphrase_source: "GOALZERO in capitals on every unit, until somebody changes it with set_password."
+        steps:
+          - action: "Hold the Wi-Fi button for about 3 seconds until the Wi-Fi symbol flashes."
+            actor: "user"
+          - action: "Join the power station's Wi-Fi network."
+            actor: "user"
+            expect: "Its name is Yeti and 12 hex digits."
+          - action: "Send get_sysinfo."
+            actor: "client"
+      - type: "ble_provisioning"
+        name: "Bluetooth"
+        role: "variant"
+        verified: false
+        description: "6th generation units have a PAIR button. Older ones show up on Bluetooth in pairing mode. The app lists networks and sends the home Wi-Fi details together with cloud settings."
+        steps:
+          - action: "Press PAIR, or hold the Wi-Fi button on older models."
+            actor: "user"
+          - action: "Connect in the Goal Zero Power app and choose the home network."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "On the 1500X the guide says this deletes the Wi-Fi details and settings. For the 300, 500 and 700 the guide says only that it resets the unit."
+      procedures:
+        - name: "Yeti X series"
+          verified: false
+          basis: "manufacturer manual for the Yeti 1500X"
+          steps:
+            - action: "Hold UNITS and INFO together for 3 seconds."
+        - name: "Yeti 300, 500 and 700"
+          verified: false
+          basis: "manufacturer manual"
+          steps:
+            - action: "Hold LIGHT and INFO together for 3 seconds."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Put the unit in pairing mode again and choose the new network in the app."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Home Wi-Fi password", "Cloud connection settings"]
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: true
+      notes: "Older models: hold the Wi-Fi button for about 3 seconds. 6th generation: press PAIR."
+    notes: "For Bluetooth only. The app does not ask for a bond or a PIN. Whether a 6th generation unit needs PAIR for every new phone is not known."
+
+protocol_handler: "goalzero_yeti"
+
+http_endpoints:
+  - method: "GET"
+    path: "/state"
+    name: "State"
+    description: "Readings and output states of an older model."
+    response_body:
+      content_type: "application/json"
+      example: '{"thingName":"yeti000000000000","v12PortStatus":0,"usbPortStatus":1,"acPortStatus":0,"backlight":1,"app_online":0,"wattsIn":0,"ampsIn":0,"wattsOut":12,"ampsOut":1,"whOut":350,"whStored":1200,"volts":11.9,"socPercent":80,"isCharging":0,"timeToEmptyFull":6000,"temperature":24,"wifiStrength":-55,"timestamp":1000,"firmwareVersion":"1.9.5","version":"2.0"}'
+  - method: "GET"
+    path: "/sysinfo"
+    name: "System information"
+    response_body:
+      content_type: "application/json"
+      example: '{"name":"yeti000000000000","model":"Yeti 3000","firmwareVersion":"0.7.2","macAddress":"000000000000","platform":"esp32"}'
+  - method: "POST"
+    path: "/state"
+    name: "Switch outputs"
+    request_body:
+      content_type: "application/json"
+      example: '{"acPortStatus":1}'
+
+services:
+  - uuid: "5f6d4f53-5f52-5043-5f53-56435f49445f"
+    name: "Remote calls (Mongoose OS)"
+    notes: "See protocol_details.bluetooth for how to send a request."
+    characteristics:
+      - uuid: "5f6d4f53-5f52-5043-5f64-6174615f5f5f"
+        name: "Data"
+        properties: ["read", "write"]
+        role: "command"
+      - uuid: "5f6d4f53-5f52-5043-5f74-785f63746c5f"
+        name: "Request length"
+        properties: ["write"]
+      - uuid: "5f6d4f53-5f52-5043-5f72-785f63746c5f"
+        name: "Reply length"
+        properties: ["read", "notify"]
+  - uuid: "5f6d4f53-5f43-4647-5f53-56435f49445f"
+    name: "Configuration (Mongoose OS)"
+    notes: "Named in the app. It was not seen in use."
+
+commands:
+  get_state:
+    description: "Power, battery, temperature and output states. Older models."
+    transport: "http"
+    method: "GET"
+    path: "/state"
+    headers: {Cache-Control: "no-cache"}
+    verification: "reported"
+  get_sysinfo:
+    description: "Model, firmware version and hardware address. Older models."
+    transport: "http"
+    method: "GET"
+    path: "/sysinfo"
+    headers: {Cache-Control: "no-cache"}
+    verification: "reported"
+  get_wifi_networks:
+    description: "Wi-Fi networks in range, by name, with signal (db) and whether the unit has stored them (saved)."
+    transport: "http"
+    method: "GET"
+    path: "/wifi"
+    verification: "reported"
+  get_log_levels:
+    description: "Log level of each part of the firmware."
+    transport: "http"
+    method: "GET"
+    path: "/loglevel"
+    verification: "reported"
+  ac_on:
+    description: "Turn the AC outlets on."
+    transport: "http"
+    method: "POST"
+    path: "/state"
+    headers: {Cache-Control: "no-cache", Content-Type: "application/json"}
+    body: '{"acPortStatus":1}'
+    body_encoding: "text"
+    verification: "reported"
+  ac_off:
+    transport: "http"
+    method: "POST"
+    path: "/state"
+    headers: {Cache-Control: "no-cache", Content-Type: "application/json"}
+    body_encoding: "text"
+    verification: "reported"
+    description: "Turn the AC outlets off."
+    body: '{"acPortStatus":0}'
+  v12_on:
+    transport: "http"
+    method: "POST"
+    path: "/state"
+    headers: {Cache-Control: "no-cache", Content-Type: "application/json"}
+    body_encoding: "text"
+    verification: "reported"
+    description: "Turn the 12 V outputs on."
+    body: '{"v12PortStatus":1}'
+  v12_off:
+    transport: "http"
+    method: "POST"
+    path: "/state"
+    headers: {Cache-Control: "no-cache", Content-Type: "application/json"}
+    body_encoding: "text"
+    verification: "reported"
+    description: "Turn the 12 V outputs off."
+    body: '{"v12PortStatus":0}'
+  usb_on:
+    transport: "http"
+    method: "POST"
+    path: "/state"
+    headers: {Cache-Control: "no-cache", Content-Type: "application/json"}
+    body_encoding: "text"
+    verification: "reported"
+    description: "Turn the USB outputs on."
+    body: '{"usbPortStatus":1}'
+  usb_off:
+    transport: "http"
+    method: "POST"
+    path: "/state"
+    headers: {Cache-Control: "no-cache", Content-Type: "application/json"}
+    body_encoding: "text"
+    verification: "reported"
+    description: "Turn the USB outputs off."
+    body: '{"usbPortStatus":0}'
+  backlight_on:
+    description: "Turn the display light on."
+    transport: "http"
+    method: "POST"
+    path: "/state"
+    headers: {Cache-Control: "no-cache", Content-Type: "application/json"}
+    body: '{"backlight":1}'
+    body_encoding: "text"
+    verification: "reported"
+  backlight_off:
+    description: "Turn the display light off."
+    transport: "http"
+    method: "POST"
+    path: "/state"
+    headers: {Cache-Control: "no-cache", Content-Type: "application/json"}
+    body: '{"backlight":0}'
+    body_encoding: "text"
+    verification: "reported"
+  set_charge_profile:
+    description: "Set the battery levels to stop using, stop charging and start charging again. X series."
+    transport: "http"
+    method: "POST"
+    path: "/state"
+    headers: {Cache-Control: "no-cache", Content-Type: "application/json"}
+    body: '{"chargeProfile":{"min":{min},"max":{max},"re":{recharge}}}'
+    body_encoding: "text"
+    parameters:
+      min: {type: "uint8", min: 0, max: 100, unit: "%", description: "Lowest level."}
+      max: {type: "uint8", min: 0, max: 100, unit: "%", description: "Highest level."}
+      recharge: {type: "uint8", min: 0, max: 100, unit: "%", description: "Charge again below this level."}
+    advanced: true
+    advanced_reason: "A wrong profile can leave the battery empty or stop it charging. The unit's own limits are not recorded."
+    verification: "reported"
+  use_direct_wifi:
+    description: "Leave the home network and go back to the unit's own Wi-Fi."
+    transport: "http"
+    method: "POST"
+    path: "/join-direct"
+    headers: {Content-Type: "application/json"}
+    body: "{}"
+    body_encoding: "text"
+    advanced: true
+    advanced_reason: "The unit leaves the home network. You must then join its own Wi-Fi to reach it."
+    verification: "reported"
+  set_password:
+    description: "Set a new password for the unit's own Wi-Fi. It counts after that Wi-Fi restarts."
+    transport: "http"
+    method: "POST"
+    path: "/password-set"
+    headers: {Content-Type: "application/json"}
+    body: '{"new_password":"{password}"}'
+    body_encoding: "text"
+    parameters:
+      password: {type: "string", min_length: 8, max_length: 63, description: "New Wi-Fi password, 8 to 63 characters."}
+    advanced: true
+    advanced_reason: "Changes a password. If it is lost, a factory reset is probably the only way back."
+    verification: "reported"
+  restart:
+    description: "Restart the unit's controller."
+    transport: "http"
+    method: "GET"
+    path: "/rpc/Sys.Reboot"
+    advanced: true
+    advanced_reason: "The unit leaves the network while it restarts. Whether outputs stay on is not recorded."
+    verification: "reported"
+  factory_reset:
+    description: "Two sources disagree: the write-up sends POST with an empty object, the Python client sends GET. The path is in firmware 0.7.2. It is not in 0.8.1 to 1.9.5, so use the buttons there."
+    transport: "http"
+    method: "POST"
+    path: "/factory-reset"
+    headers: {Content-Type: "application/json"}
+    body: "{}"
+    body_encoding: "text"
+    advanced: true
+    advanced_reason: "Erases the Wi-Fi details and settings. The unit must be set up again."
+    verification: "hypothesis"
+  ble_get_state:
+    description: "Older models over Bluetooth: the same reply as get_state, inside result."
+    characteristic: "5f6d4f53-5f52-5043-5f64-6174615f5f5f"
+    body: '{"id":{id},"method":"state"}'
+    body_encoding: "text"
+    parameters: &rpc_id
+      id: {type: "integer", auto: "sequence"}
+    verification: "reported"
+  ble_get_sysinfo:
+    description: "Older models over Bluetooth: the same reply as get_sysinfo, inside result."
+    characteristic: "5f6d4f53-5f52-5043-5f64-6174615f5f5f"
+    body: '{"id":{id},"method":"sysinfo"}'
+    body_encoding: "text"
+    parameters: *rpc_id
+    verification: "reported"
+  ble_get_status:
+    description: "6th generation: battery, ports and network now. See protocol_details.sixth_generation."
+    characteristic: "5f6d4f53-5f52-5043-5f64-6174615f5f5f"
+    body: '{"id":{id},"method":"status"}'
+    body_encoding: "text"
+    parameters: *rpc_id
+    verification: "reported"
+  ble_get_config:
+    description: "6th generation: settings, such as charge limits."
+    characteristic: "5f6d4f53-5f52-5043-5f64-6174615f5f5f"
+    body: '{"id":{id},"method":"config"}'
+    body_encoding: "text"
+    parameters: *rpc_id
+    verification: "reported"
+  ble_get_device:
+    description: "6th generation: model, serial number, firmware and battery capacity."
+    characteristic: "5f6d4f53-5f52-5043-5f64-6174615f5f5f"
+    body: '{"id":{id},"method":"device"}'
+    body_encoding: "text"
+    parameters: *rpc_id
+    verification: "reported"
+  ble_get_lifetime:
+    description: "6th generation: totals and battery health."
+    characteristic: "5f6d4f53-5f52-5043-5f64-6174615f5f5f"
+    body: '{"id":{id},"method":"lifetime"}'
+    body_encoding: "text"
+    parameters: *rpc_id
+    verification: "reported"
+  ble_set_ac:
+    description: "Probably switches the AC outlets of a 6th generation unit. The app sends params in this form. That the method is status is our reading."
+    characteristic: "5f6d4f53-5f52-5043-5f64-6174615f5f5f"
+    body: '{"id":{id},"method":"status","params":{"action":"PATCH","body":{"ports":{"acOut":{"s":{state}}}}}}'
+    body_encoding: "text"
+    parameters:
+      id: {type: "integer", auto: "sequence"}
+      state: {type: "uint8", allowed: [0, 1], labels: ["Off", "On"]}
+    notes: "For the other outputs use v12Out or usbOut in place of acOut."
+    advanced: true
+    advanced_reason: "It switches mains voltage, and the message has not been checked."
+    verification: "hypothesis"
+
+entities:
+  - platform: "sensor"
+    name: "Battery Level"
+    device_class: "battery"
+    unit: "%"
+    state_command: "get_state"
+    notes: "socPercent. Show values above 100 as 100."
+  - platform: "sensor"
+    name: "Power In"
+    device_class: "power"
+    unit: "W"
+    state_command: "get_state"
+    notes: "wattsIn."
+  - platform: "sensor"
+    name: "Power Out"
+    device_class: "power"
+    unit: "W"
+    state_command: "get_state"
+    notes: "wattsOut."
+  - platform: "sensor"
+    name: "Energy Stored"
+    unit: "Wh"
+    state_command: "get_state"
+    notes: "whStored."
+  - platform: "switch"
+    name: "AC Outlets"
+    device_class: "outlet"
+    state_command: "get_state"
+    commands: {turn_on: "ac_on", turn_off: "ac_off"}
+    notes: "acPortStatus."
+  - platform: "switch"
+    name: "12 V Outputs"
+    device_class: "outlet"
+    state_command: "get_state"
+    commands: {turn_on: "v12_on", turn_off: "v12_off"}
+    notes: "v12PortStatus."
+  - platform: "switch"
+    name: "USB Outputs"
+    device_class: "outlet"
+    state_command: "get_state"
+    commands: {turn_on: "usb_on", turn_off: "usb_off"}
+    notes: "usbPortStatus."
+
+local_access:
+  status: "native"
+  summary: "Older models answer on their own Wi-Fi and, by user reports, on the home network. 6th generation units answer over Bluetooth."
+
+protocol_details:
+  state_fields:
+    wattsIn_wattsOut: "W"
+    ampsIn_ampsOut: "A"
+    whOut: "Energy delivered, Wh"
+    whStored: "Energy left, Wh"
+    volts: "Battery voltage, V"
+    timeToEmptyFull: "Minutes. isCharging tells whether it is to full. -1 means no activity"
+    temperature: "°C"
+    wifiStrength: "Negative number, probably dBm"
+    inputDetected: "1 when a charger is connected. Newer firmware"
+    ssid_ipAddr: "Home network name and the unit's address. Newer firmware. Do not log them"
+    chargeProfile: "min, max and re, in %. Newer firmware"
+    timestamp: "Meaning not known"
+  home_network:
+    confidence: "medium"
+    note: "The write-up (firmware 0.7.2) and Home Assistant say the web API stays up on the home network. The maker's app only ever uses the unit's own Wi-Fi. The settings files in firmware 1.7.6 and 1.9.5 turn the web server on in pairing and direct mode only, so on those versions expect no answer on the home network."
+  http_habits: "Send one request at a time. Check the HTTP status, because error replies can contain valid JSON."
+  join:
+    body: '{"wifi":{"name":"<network>","pass":"<password>"},"iot":{"env":"<environment>","hostname":"<cloud broker>","endpoint":"<cloud address>"}}'
+    note: "POST /join with this body. The password is needed unless the unit has the network stored. The iot part points the unit at the maker's cloud, so it is not offered as a command. 6th generation: method config, action PATCH, body iot.sta with wlan.ssid, wlan.pass and the cloud addresses."
+  start_pair: "POST /start-pair with no body. By its name it starts pairing mode."
+  bluetooth:
+    firmware: "Older models need firmware 0.7.8 or later, and pairing mode."
+    request: "1. Ask for an MTU of 512. 2. Write the length of the JSON text to the request length characteristic as a 4-byte number, high byte first. 3. Write the JSON to the data characteristic in pieces."
+    reply: "Read the reply length characteristic until it is not zero (4 bytes, high byte first). Then read the data characteristic until you have that many bytes."
+    changes: "6th generation: params is {\"action\":\"PATCH\",\"body\":{...}}. The reply has the new values in result.body."
+    envelope: "The request has id, method and, when there is something to send, args (older models) or params (6th generation). The reply repeats id. Ignore a reply with another id."
+    older_methods: ["state", "sysinfo", "wifi", "join", "join-direct", "start-pair", "ota"]
+    sixth_generation_methods: ["status", "config", "device", "lifetime", "ota"]
+  sixth_generation:
+    confidence: "low"
+    note: "Names read by the app. Units are our reading of the names."
+    status:
+      batt.soc: "Battery level, %"
+      batt.v: "Battery voltage, probably V"
+      batt.whRem: "Energy left, Wh"
+      batt.WNetAvg: "Average power in or out, W. Some firmware spells it wNetAvg"
+      batt.mTtef: "Minutes to empty or full"
+      batt.cHtsTmp: "Battery temperature, °C"
+      batt.pctHtsRh: "Humidity, %"
+      ports.acOut_v12Out_usbOut_aux: "Outputs. s is the state and w the power in W"
+      ports.acIn_lvDcIn_hvDcIn: "Inputs. s is 0 inactive, 1 detected, 2 charging, 3 error. w is the power in W"
+    v12_state: "0 off, 1 on, 2 discharging, 3 warning, 4 24 V auxiliary on, 5 fault"
+    config: "ports.acIn.wall.aLmt and aChgLmt are AC input and charge limits in A. chgPrfl has min, max and rchg battery levels in %."
+    lifetime: "batt.soh health in %, batt.cyc cycles, whIn and whOut totals"
+    device: "fw firmware, batt.whCap capacity in Wh, sn serial number"
+
+evidence:
+  documentation_review: "The web API agrees between a write-up and an open client, except for factory reset. Bluetooth was read from the maker's app, version 4.4.0."
+  open_questions:
+    - "Do any units with firmware 1.7.6 or later answer on the home network? The firmware files say no."
+    - "Is the message in ble_set_ac right?"
+    - "Is factory reset a POST or a GET, and what replaced it after firmware 0.7.2?"
+
+remaining_unknowns:
+  - "Meaning of timestamp."
+  - "Whether blocking the internet changes local access."
+
+helpful_urls:
+  - title: "Goal Zero Yeti local Wi-Fi REST API"
+    url: "https://blog.nicholasandre.com/goal-zero-yeti-local-wifi-rest-api/"
+    kind: "protocol_writeup"
+    description: "First description of the web API, on a Yeti 3000."
+  - title: "goalzero Python client"
+    url: "https://github.com/tkdrob/goalzero"
+    kind: "implementation"
+    description: "Used by Home Assistant."
+  - title: "Home Assistant Goal Zero Yeti integration"
+    url: "https://www.home-assistant.io/integrations/goalzero/"
+    kind: "other"
+    description: "For the older Wi-Fi models."
+  - title: "Goal Zero user guides"
+    url: "https://goalzero.com/pages/user-guides"
+    kind: "vendor_support"
+    description: "Guides for both generations of Yeti."

@@ -1,0 +1,177 @@
+# Petcube pet cameras — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - Petcube Android app, read statically
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "Petcube pet cameras"
+  aliases: ["Petcube Bites", "Petcube Bites 2", "Petcube Play", "Petcube Play 2"]
+  manufacturer: "Petcube"
+  manufacturer_status: "active"
+  companion_apps:
+  - {name: "Petcube", package: "com.petcube.android", platform: "android", role: "primary"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "UUIDs and message names come from the vendor app. Nothing was run on a camera."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "camera"
+  type: "pet-camera"
+  integration: "identify_only"
+  notes: >-
+    Pet cameras with a treat thrower or a laser. Bluetooth is only used to put them on Wi-Fi. Video, treats
+    and laser all go through the vendor cloud. This spec lets a client name the model and understand the
+    setup link.
+  identification:
+    service_uuids: ["e7889b80-48e2-474e-8b6c-b585cc039b77", "b5cc439b-cfbd-4088-a606-86facc6c77fe", "1c9be4ef-7391-4d7b-a56c-44b0d87ee7c1",
+      "66971b13-74ee-4ecd-aae8-cac5b756f2b7", "4f375a04-5092-468e-9d88-be65f7bb9a3f", "197e44bf-06e5-4a7e-95d7-b27e8c7f80ad",
+      "edc968d2-10e7-4ad8-9b68-2c545aa3e7ca", "de180c5e-6bbd-11e7-907b-a6006ad3dba0", "8f22fc9b-c180-43f4-ac04-d5b0a001ae77"]
+    notes: "The service tells the model and the board inside."
+  discovery:
+    methods:
+    - type: "ble_scan"
+      ble:
+        service_uuids: ["e7889b80-48e2-474e-8b6c-b585cc039b77", "b5cc439b-cfbd-4088-a606-86facc6c77fe",
+          "1c9be4ef-7391-4d7b-a56c-44b0d87ee7c1", "66971b13-74ee-4ecd-aae8-cac5b756f2b7", "4f375a04-5092-468e-9d88-be65f7bb9a3f",
+          "197e44bf-06e5-4a7e-95d7-b27e8c7f80ad", "edc968d2-10e7-4ad8-9b68-2c545aa3e7ca", "de180c5e-6bbd-11e7-907b-a6006ad3dba0",
+          "8f22fc9b-c180-43f4-ac04-d5b0a001ae77"]
+      verification: "reported"
+      notes: "Probably only in setup mode."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "cloud_account"
+      name: "Petcube app"
+      verified: false
+      description: "The app sends the Wi-Fi details over Bluetooth and ties the camera to an account."
+      cloud:
+        account_required: true
+        local_alternative: "None known. The setup messages can be sent over Bluetooth, but the camera\
+          \ has no known local video."
+      steps:
+      - action: "Put the camera in setup mode and follow the app. On the Play 2, push the reset pin into the hole on the bottom for 3 seconds, until the light pulses green."
+        actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Back to the factory settings."
+      procedures:
+        - name: "Play 2"
+          verified: false
+          basis: "Petcube's guide for the Play 2."
+          hold_seconds: 8
+          steps:
+            - {action: "Push the reset pin into the small hole on the bottom for 8 seconds, until you hear a sound.", actor: "user"}
+            - {action: "Wait until it restarts and blinks green.", actor: "user"}
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Wi-Fi password", "Owner account"]
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The sources do not show whether the device asks for a bond."
+  variants:
+  - {model: "Bites, Allwinner board", notes: "Service e7889b80-48e2-474e-8b6c-b585cc039b77."}
+  - {model: "Bites, Rockchip board", notes: "Service b5cc439b-cfbd-4088-a606-86facc6c77fe."}
+  - {model: "Bites 2", notes: "Service 1c9be4ef-7391-4d7b-a56c-44b0d87ee7c1."}
+  - {model: "Play 1.1", notes: "Service 66971b13-74ee-4ecd-aae8-cac5b756f2b7."}
+  - {model: "Play, Allwinner board", notes: "Service 4f375a04-5092-468e-9d88-be65f7bb9a3f."}
+  - {model: "Play, older Allwinner board", notes: "Service 197e44bf-06e5-4a7e-95d7-b27e8c7f80ad."}
+  - {model: "Play, Chicony board", notes: "Service edc968d2-10e7-4ad8-9b68-2c545aa3e7ca."}
+  - {model: "Play, Rockchip board", notes: "Service de180c5e-6bbd-11e7-907b-a6006ad3dba0."}
+  - {model: "Play 2", notes: "Service 8f22fc9b-c180-43f4-ac04-d5b0a001ae77."}
+
+services:
+- uuid: "e7889b80-48e2-474e-8b6c-b585cc039b77"
+  name: "Bites, Allwinner board"
+  characteristics:
+  - uuid: "3fbf20cd-c75f-4a9b-a5c0-5f6f660489ec"
+    name: "Setup messages"
+    properties: ["write", "notify"]
+    notes: "Turn on notifications, then write requests here."
+- uuid: "b5cc439b-cfbd-4088-a606-86facc6c77fe"
+  name: "Bites, Rockchip board"
+  notes: "Same characteristic as the first service."
+- uuid: "1c9be4ef-7391-4d7b-a56c-44b0d87ee7c1"
+  name: "Bites 2"
+  notes: "Same characteristic as the first service."
+- uuid: "66971b13-74ee-4ecd-aae8-cac5b756f2b7"
+  name: "Play 1.1"
+  notes: "Same characteristic as the first service."
+- uuid: "4f375a04-5092-468e-9d88-be65f7bb9a3f"
+  name: "Play, Allwinner board"
+  notes: "Same characteristic as the first service."
+- uuid: "197e44bf-06e5-4a7e-95d7-b27e8c7f80ad"
+  name: "Play, older Allwinner board"
+  notes: "Same characteristic as the first service."
+- uuid: "edc968d2-10e7-4ad8-9b68-2c545aa3e7ca"
+  name: "Play, Chicony board"
+  notes: "Same characteristic as the first service."
+- uuid: "de180c5e-6bbd-11e7-907b-a6006ad3dba0"
+  name: "Play, Rockchip board"
+  notes: "Same characteristic as the first service."
+- uuid: "8f22fc9b-c180-43f4-ac04-d5b0a001ae77"
+  name: "Play 2"
+  notes: "Same characteristic as the first service."
+
+protocol_details:
+  requests:
+  - "Byte 01, then the text 1.0, a new line (0a), REQ, a new line, the name, a new line, then byte 00."
+  - "With values, a new line and a JSON text come between the name and the last new line."
+  - >-
+    HELLO, Identify, GetOwner, GetWiFiNetworks, GetCapabilities, GetStatus and GetNetworkCheckStatus read
+    things. HELLO checks the link. Upper and lower case matter. GetCapabilities has one more new line at the end.
+  - >-
+    SetWiFiSettings and SetOwner change the setup. RunNetworkCheck tests the network. Bye ends the talk.
+    SetupOff leaves setup mode. RunNetworkCheck and GetNetworkCheckStatus carry a JSON text.
+  - 'SetWiFiSettings takes {"data":{"ssid":"...","passphrase":"...","security mode":"..."}}. The last one may be left out.'
+  - >-
+    SetOwner takes a data object with ownerId, ownerUsername, ownerName, petcubeId and authToken. These come
+    from the vendor cloud.
+  answers:
+  - "JSON text in parts. The first byte is 1 in the first part. The last byte is 0 in the last part."
+  - "An API version comes before the text, between byte 01 and a new line."
+  out_of_scope: "Cam, Cam 360, Bites 3 and Play 2 Lite are set up with a QR code."
+
+evidence:
+  artifacts:
+  - type: "android_app"
+    artifact: "com.petcube.android"
+    description: "UUIDs, message names and part markers."
+  open_questions:
+  - "Does any model keep Bluetooth on after setup?"
+
+remaining_unknowns:
+- "The values that security mode takes."
+- "Any local video or treat control."
+
+helpful_urls:
+- title: "Petcube support"
+  url: "https://petcube.com/support/"
+  kind: "vendor_support"
+  description: "Vendor help pages."
+- title: "Petcube Bites user guide"
+  url: "https://petcube.com/support/bites/user-guide/"
+  kind: "manual"
+  description: "Guide for the first Petcube Bites."

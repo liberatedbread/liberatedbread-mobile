@@ -1,0 +1,289 @@
+# Motorola and Hubble Wi-Fi baby monitors — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - Hubble Connected Android app, static reading
+
+device:
+  name: "Motorola and Hubble Wi-Fi baby monitors"
+  manufacturer: "Binatone (Motorola, Hubble Connected)"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: >-
+      Read in the Hubble app. Nothing was sent to a device. Which models still have the local server is
+      not known.
+  protocol: "wifi"
+  transport: "http"
+  category: "camera"
+  type: "baby-monitor"
+  notes: >-
+    Wi-Fi baby cameras of the Hubble Connected family, many sold as Motorola. They answer simple web requests
+    on the local network and can stream video over RTSP. The app uses this during setup and when the phone
+    is at home.
+  openness: {status: "undocumented", reverse_engineered: true}
+  identification:
+    ssid_prefix: "CameraHD-"
+    default_port: 80
+    default_scheme: "http"
+    notes: >-
+      In setup mode the camera opens its own Wi-Fi, CameraHD- or Camera- and its number, at 192.168.2.1.
+      The app also takes names that start with Orbit, Atom, Focus-, CN75 or CN-.
+  companion_apps:
+    - {name: "Hubble Connected", package: "com.blinkhd", platform: "android"}
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_camera._tcp.local."
+          identity_mapping:
+            stable_keys:
+              - {source: "hostname", key: "hostname"}
+            display: {source: "name"}
+        notes: "The app has a search for this name. We do not know which models answer."
+    identity: {stable_keys: ["hostname"], display: "name"}
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "softap_http"
+        name: "Camera hotspot"
+        role: "primary"
+        verified: false
+        description: "The camera gets its Wi-Fi settings over its own hotspot."
+        steps:
+          - action: "Hold the pair button until the camera says it is in setup mode."
+            actor: "user"
+          - action: "Join the CameraHD- network and ask 192.168.2.1 for get_version."
+            actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Clears the settings. Add the camera again afterwards."
+      procedures:
+        - name: "PAIR button"
+          verified: false
+          basis: "Manuals of the VM85 Connect and the PIP1610 HD."
+          hold_seconds: 20
+          steps:
+            - action: "Hold the PAIR button for about 20 seconds. Let go when the camera says that it resets."
+              actor: "user"
+            - {action: "Add the camera again.", actor: "user"}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi password"]
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode: {required: false}
+    notes: >-
+      We saw a default user name (camera) for web requests. Some models may want a password.
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: >-
+    Simple requests work on the local network. Remote viewing needs the Hubble cloud.
+
+http_endpoints:
+  - method: "GET"
+    path: "/?action=command&command=get_version"
+    name: "Get version"
+    description: "Read the firmware version."
+  - method: "GET"
+    path: "/?action=command&command=get_model"
+    name: "Get model"
+    description: "Read the model."
+  - method: "GET"
+    path: "/?action=command&command=get_wifi_strength"
+    name: "Get wifi strength"
+    description: "Read the Wi-Fi signal."
+  - method: "GET"
+    path: "/?action=command&command=get_brightness"
+    name: "Get brightness"
+    description: "Read the picture brightness."
+  - method: "GET"
+    path: "/?action=command&command=get_spk_volume"
+    name: "Get speaker volume"
+    description: "Read the speaker volume."
+  - method: "GET"
+    path: "/?action=command&command=get_night_vision"
+    name: "Get night vision"
+    description: "Read the night vision mode."
+  - method: "GET"
+    path: "/?action=command&command=get_motion_area"
+    name: "Get motion area"
+    description: "Read the motion area."
+  - method: "GET"
+    path: "/?action=command&command=get_battery_value"
+    name: "Get battery"
+    description: "Read the battery level on models that have one."
+  - method: "GET"
+    path: "/?action=command&command=get_rt_list"
+    name: "List networks"
+    description: "List Wi-Fi networks. Used during setup."
+  - method: "GET"
+    path: "/?action=command&command=get_wifi_connection_state"
+    name: "Get wifi state"
+    description: "Read the Wi-Fi state during setup."
+  - method: "GET"
+    path: "/?action=command&command=set_spk_volume&value={level}"
+    name: "Set speaker volume"
+    description: "Set the speaker volume."
+  - method: "GET"
+    path: "/?action=command&command=set_brightness&value={level}"
+    name: "Set brightness"
+    description: "Set the brightness."
+  - method: "GET"
+    path: "/?action=command&command=restart_system"
+    name: "Restart"
+    description: "Restart the camera."
+
+commands:
+  get_version:
+    description: "Read the firmware version."
+    transport: "http"
+    method: "GET"
+    path: "/?action=command&command=get_version"
+    notes: "The reply is text: the command name, a colon and the value."
+    verification: "reported"
+  get_model:
+    description: "Read the model."
+    transport: "http"
+    method: "GET"
+    path: "/?action=command&command=get_model"
+    verification: "reported"
+  get_wifi_strength:
+    description: "Read the Wi-Fi signal."
+    transport: "http"
+    method: "GET"
+    path: "/?action=command&command=get_wifi_strength"
+    verification: "reported"
+  get_brightness:
+    description: "Read the picture brightness."
+    transport: "http"
+    method: "GET"
+    path: "/?action=command&command=get_brightness"
+    verification: "reported"
+  get_speaker_volume:
+    description: "Read the speaker volume."
+    transport: "http"
+    method: "GET"
+    path: "/?action=command&command=get_spk_volume"
+    verification: "reported"
+  get_night_vision:
+    description: "Read the night vision mode."
+    transport: "http"
+    method: "GET"
+    path: "/?action=command&command=get_night_vision"
+    verification: "reported"
+  get_motion_area:
+    description: "Read the motion area."
+    transport: "http"
+    method: "GET"
+    path: "/?action=command&command=get_motion_area"
+    verification: "reported"
+  get_battery:
+    description: "Read the battery level on models that have one."
+    transport: "http"
+    method: "GET"
+    path: "/?action=command&command=get_battery_value"
+    verification: "reported"
+  list_networks:
+    description: "List Wi-Fi networks. Used during setup."
+    transport: "http"
+    method: "GET"
+    path: "/?action=command&command=get_rt_list"
+    verification: "reported"
+  get_wifi_state:
+    description: "Read the Wi-Fi state during setup."
+    transport: "http"
+    method: "GET"
+    path: "/?action=command&command=get_wifi_connection_state"
+    verification: "reported"
+  set_speaker_volume:
+    description: "Set the speaker volume."
+    transport: "http"
+    method: "GET"
+    path: "/?action=command&command=set_spk_volume&value={level}"
+    parameters:
+      level:
+        type: "integer"
+        required: true
+        description: "Volume. The range was not recorded."
+    verification: "reported"
+  set_brightness:
+    description: "Set the brightness."
+    transport: "http"
+    method: "GET"
+    path: "/?action=command&command=set_brightness&value={level}"
+    parameters:
+      level:
+        type: "integer"
+        required: true
+        description: "Brightness. The range was not recorded."
+    verification: "reported"
+  restart:
+    description: "Restart the camera."
+    transport: "http"
+    method: "GET"
+    path: "/?action=command&command=restart_system"
+    advanced: true
+    advanced_reason: "The picture and sound stop for a minute."
+    verification: "reported"
+
+camera:
+  streams:
+    - name: "Live view"
+      transport: "rtsp"
+      url_template: "rtsp://{address}:6667/blinkhd"
+      served_by: "device"
+      auth: "basic"
+      notes: >-
+        The app uses port 6667 on the home network. It gets the user and the password from the camera first.
+
+protocol_details:
+  reply: "Plain text: command name, colon, space, value."
+  more_commands: ["get_mac_address", "get_udid", "get_codecs_support", "get_contrast", "get_led_func",
+    "get_ir_mode", "get_md_type", "vox_disable", "stand_by_mode", "set_recording_parameter&value=01 or\
+      \ 11", "set_temp_lo_enable&value=0", "set_temp_hi_enable&value=0", "get_image_snapshot",
+    "value_temperature", "get_humidity", "get_battery_percent", "set_night_vision", "get_soc_night_light",
+    "set_soc_night_light", "value_flipup", "move_left", "move_right", "move_forward", "move_backward", "lr_stop",
+    "fb_stop"]
+  do_not_send: "reset_factory erases the settings. enable_telnet opens a remote shell to the whole network."
+  session: >-
+    get_session_key&mode=local&port1=...&ip=...&streamname=... starts a stream in local mode.
+  setup: >-
+    setup_wireless_save&setup=... stores the network. setup_wireless_read reads it back, with the password.
+  logs: "Port 8080 has /cgi-bin pages for logs and firmware."
+
+evidence:
+  artifacts:
+    - type: "apk"
+      artifact: "com.blinkhd"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. Not redistributed."
+  open_questions: ["Do current models still answer on port 80?"]
+
+remaining_unknowns: ["Value ranges.", "Models."]
+
+helpful_urls:
+  - title: "ctxis/stun-remote-control"
+    url: "https://github.com/ctxis/stun-remote-control"
+    kind: "implementation"
+    description: "Security research tool for these cameras."
+  - title: "hubble-connected-home-assistant"
+    url: "https://github.com/jingle-jew/hubble-connected-home-assistant"
+    kind: "implementation"
+    description: "Cloud integration."
+  - title: "homebridge-hubble-temp"
+    url: "https://github.com/onderweg/homebridge-hubble-temp"
+    kind: "implementation"
+    description: "Reads the temperature."

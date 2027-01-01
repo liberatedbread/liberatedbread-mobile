@@ -1,0 +1,222 @@
+# Homematic IP (via CCU3 / RaspberryMatic / OpenCCU / Home Control Unit) — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: the open CCU firmware ecosystem (eQ-3 CCU3 / RaspberryMatic / OpenCCU) XML-RPC and
+# JSON-RPC interfaces, the pmatic/hahomematic open clients, and static analysis of the vendor
+# Home Control Unit (HCU) local-API app module. A capture referenced in the research is a
+# Homematic IP wall plug (HMIP-PSM/HMIP-PS) behind an Access Point. No hardware by this project.
+# Clean-room: roles described, no vendor class name reproduced.
+
+device:
+  name: "Homematic IP (via CCU3 / RaspberryMatic / HCU hub)"
+  manufacturer: "eQ-3 (Homematic IP)"
+  manufacturer_status: "active"
+  aliases: ["Homematic IP", "HmIP", "HMIP-PS", "HMIP-PSM", "HMIP-HAP (Access Point)", "CCU3", "RaspberryMatic", "OpenCCU", "HCU1", "Home Control Unit"]
+  companion_apps:
+    - {name: "Homematic IP", package: "com.eq3.homematicip", role: "primary", platform: "android", notes: "Cloud app for the Access Point (HAP). Package id approximate."}
+    - {name: "Home Control Unit local", role: "variant", platform: "android", notes: "The HCU's local-API module; developer/local access."}
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    source_code: "https://github.com/danielperna84/hahomematic"
+    notes: >
+      The CCU firmware line (CCU3 and the open RaspberryMatic/OpenCCU) exposes documented XML-RPC
+      and JSON-RPC interfaces with many open clients. The cloud-only Access Point (HAP) has no
+      documented local API. The HCU adds a documented local WebSocket API (developer mode).
+  testing:
+    status: untested
+    notes: >
+      Not run against hardware by this project. The CCU XML-RPC/JSON-RPC ports and setValue call
+      are well established by multiple open clients; the HCU local WebSocket API is read from the
+      vendor app and is the softer part. The referenced capture is an HmIP wall plug behind an
+      Access Point (Homematic IP radio), not a BidCoS/classic Homematic device.
+  protocol: "wifi"
+  transport: "http"
+  category: "hub"
+  type: "home-automation-gateway"
+  notes: >
+    Homematic IP actuators (such as the HMIP-PS/PSM switching plug) are 868 MHz radio devices;
+    nothing talks to the plug directly over IP. They are reachable only through a hub. Three
+    hub paths exist:
+      1. A CCU3 / RaspberryMatic / OpenCCU central: XML-RPC and JSON-RPC on the LAN (below). The
+         richest and most open path.
+      2. The cloud Access Point (HMIP-HAP): a plain-TCP link on port 9292 to the eQ-3 cloud with
+         encrypted message bodies; NO documented local control. OUI 00:1a:22.
+      3. The newer Home Control Unit (HCU1): a local WebSocket API once developer mode is enabled.
+    This spec documents the two LOCAL hub paths (CCU and HCU). The plug is addressed by its SGTIN.
+  security_advisory:
+    severity: "reported"
+    summary: "The CCU XML-RPC/JSON-RPC ports are unauthenticated by default on the LAN; the TLS ports still need the firewall set."
+    detail: >
+      On a stock CCU the plaintext XML-RPC (2001/2010) and JSON-RPC interfaces answer to anyone on
+      the LAN unless the built-in firewall and authentication are enabled. Enable authentication
+      and restrict the interfaces. The HCU local API requires a token.
+
+  identification:
+    default_port: 2010
+    lan_protocols: ["homematic-xmlrpc"]
+    notes: >
+      A CCU is usually found by its user-entered IP; RaspberryMatic images answer on the LAN. The
+      HCU advertises a hostname like hcu1-XXXX.local (XXXX from its serial). The Access Point's
+      cloud link uses the eQ-3 OUI 00:1a:22. Homematic IP devices are named by SGTIN (a GS1
+      serial), channels appended as <SGTIN>:<channel>.
+
+  discovery:
+    none: >
+      No reliable Homematic-specific local discovery beacon. A CCU is added by IP; the HCU resolves
+      at hcu1-<serial>.local. RaspberryMatic/CCU appliances can be spotted by their SSH/HTTP ports
+      but nothing advertises the Homematic role, so no matcher is offered.
+    identity:
+      stable_keys: ["serial"]
+      display: "name"
+      notes: "Hub by serial/SGTIN; devices by SGTIN. The HCU hostname embeds its serial."
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      A CCU needs no per-client setup for the plaintext XML-RPC/JSON-RPC interfaces beyond being on
+      the LAN (enable auth for safety). Pairing a plug to the hub is done in the hub's web UI
+      (teach-in). The HCU needs developer mode enabled and a token minted once; developer mode is
+      permanent once on.
+    methods:
+      - type: "device_ui"
+        name: "CCU web UI (teach-in + interfaces)"
+        role: "primary"
+        verified: false
+        description: "Pair the plug to the CCU in its web UI, then control it over XML-RPC/JSON-RPC from the LAN."
+        steps:
+          - action: "Teach the HmIP device in to the CCU (WebUI > install mode)."
+            actor: "user"
+          - action: "Call XML-RPC listDevices / JSON-RPC to find the device's address (SGTIN)."
+            actor: "client"
+      - type: "device_ui"
+        name: "HCU developer mode + token"
+        role: "alternative"
+        verified: false
+        description: "Enable developer mode on the HCU and mint a local API token, then use the local WebSocket API."
+        steps:
+          - action: "Enable developer mode on the HCU (permanent once enabled)."
+            actor: "user"
+          - action: "Request a token on the activation port, confirm on the device, then connect the WebSocket."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Hub and device resets are vendor procedures (web UI / device button long-press); not established here."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Change the hub's network through its own UI."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Paired HmIP devices (SGTINs)", "CCU auth (if enabled)", "HCU developer token"]
+      issued_to_client: ["HCU local API token"]
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: true
+      indicator: "Hub install/teach-in mode in the web UI; the device's own button confirms."
+      notes: "Pairing is hub teach-in of the 868 MHz device, not a client bond. The client authenticates to the hub API (CCU auth or HCU token)."
+    notes: >
+      A client does not pair with the plug; it authenticates to the hub. On a CCU that is optional
+      HTTP auth; on the HCU it is a minted token carried in headers.
+
+http_endpoints:
+  - method: "POST"
+    path: "/api/homematic.cgi"
+    name: "json_rpc"
+    description: "CCU JSON-RPC: login, Device.listAllDetail, Interface.setValue, etc. Body is a JSON-RPC call; a session id from Session.login is passed on later calls."
+  - method: "POST"
+    path: "/"
+    name: "xml_rpc_hmip"
+    description: "CCU XML-RPC for the Homematic IP interface (port 2010 plaintext / 42010 TLS). Methods listDevices, getParamset, setValue."
+
+commands:
+  set_switch_state_ccu:
+    description: "CCU XML-RPC: switch an HmIP plug on/off. setValue(\"<SGTIN>:3\", \"STATE\", <bool>) on the HmIP interface (port 2010)."
+    transport: "http"
+    method: "POST"
+    path: "/"
+    body: '<?xml version="1.0"?><methodCall><methodName>setValue</methodName><params><param><value><string>{sgtin}:3</string></value></param><param><value><string>STATE</string></value></param><param><value><boolean>{state}</boolean></value></param></params></methodCall>'
+    parameters:
+      sgtin: {type: "string", required: true, description: "The device SGTIN from listDevices; channel :3 is the switch channel on HMIP-PS/PSM."}
+      state: {type: "boolean", required: true, description: "1 on, 0 off."}
+    advanced: true
+    advanced_reason: "Switches a mains relay; may control heating or other loads."
+    verification: "reported"
+    notes: "Send to the HmIP XML-RPC interface on TCP 2010 (plaintext) or 42010 (TLS). The channel index is :3 for the PS/PSM switch; confirm per device with listDevices."
+entities:
+  - platform: "switch"
+    name: "Switch"
+    commands:
+      turn_on: {command: "set_switch_state_ccu", values: {state: true}}
+      turn_off: {command: "set_switch_state_ccu", values: {state: false}}
+    notes: "For an HMIP-PS/PSM switching plug via a CCU. sgtin comes from listDevices. The HCU uses its own setSwitchState (protocol_details.hcu)."
+
+protocol_details:
+  ports:
+    summary: "CCU interface ports."
+    plaintext: {"2000": "BidCos-Wired XML-RPC", "2001": "BidCos-RF (classic Homematic) XML-RPC", "2010": "HmIP (Homematic IP) XML-RPC", "9292": "CUxD / other", "8181": "JSON-RPC (homematic.cgi via ReGaHSS)"}
+    tls: {"42000": "BidCos-Wired", "42001": "BidCos-RF", "42010": "HmIP", "49292": "CUxD"}
+    note: "Use 2010/42010 for Homematic IP devices; 2001/42001 is classic BidCos-RF, a different radio."
+    verification: "reported"
+  addressing:
+    summary: "HmIP devices are addressed by SGTIN; channels are <SGTIN>:<index>. The HMIP-PS/PSM switch is channel 3 on the CCU (STATE datapoint); the HCU uses channelIndex 1 for the same switch."
+    verification: "reported"
+  access_point:
+    summary: >
+      The cloud Access Point (HMIP-HAP) connects out to the eQ-3 cloud on plain TCP 9292 with
+      ENCRYPTED message bodies; there is no documented local control interface. OUI 00:1a:22.
+      Local control of an HAP-only install is not possible without the cloud.
+    verification: "reported"
+  hcu:
+    summary: "Home Control Unit local API (WebSocket over TLS)."
+    transport: "WSS on port 9001 to hcu1-<serial>.local. Messages are JSON with a 'type' field; every message carries authtoken + plugin-id."
+    activation: "Developer mode (permanent once enabled). Token requested on port 6969, confirmed on the device, then carried on every message."
+    set_switch: "setSwitchState with channelIndex 1 and on true/false switches an HmIP plug (the HCU uses channelIndex 1, not the CCU's :3 channel)."
+    verification: "reported"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: >
+    Full local control via a CCU3/RaspberryMatic/OpenCCU central (XML-RPC/JSON-RPC) or the HCU
+    local WebSocket API. The cloud-only Access Point (HAP) has NO local control and is not
+    internet-block-safe.
+  covers: ["Device list and state", "Switch/dimmer/thermostat control", "Paramsets", "Events (XML-RPC callback or HCU WS)"]
+  not_covered: ["Local control of a cloud-only Access Point (HAP) install", "Teach-in of new devices (hub UI)"]
+  software:
+    - {name: "hahomematic", role: "reference_implementation", url: "https://github.com/danielperna84/hahomematic", language: "Python", verification: "reported"}
+    - {name: "pmatic", role: "reference_implementation", url: "https://github.com/LarsMichelsen/pmatic", language: "Python", verification: "reported"}
+
+cloud:
+  required: false
+  vendor_service: "eQ-3 cloud for the Homematic IP app/Access Point. The CCU and HCU local paths do not require it."
+  failure_mode: >
+    A CCU or HCU install keeps full local control offline. An Access-Point-only install loses all
+    control when the cloud is unreachable.
+
+evidence:
+  artifacts:
+    - {type: "source_code", artifact: "hahomematic / pmatic", url: "https://github.com/danielperna84/hahomematic", description: "CCU XML-RPC/JSON-RPC ports, methods, setValue and SGTIN addressing."}
+    - {type: "app_analysis", artifact: "Home Control Unit local-API module", description: "HCU WebSocket URL, token activation flow, setSwitchState with channelIndex 1."}
+    - {type: "capture_context", artifact: "HmIP wall plug behind an Access Point (referenced)", description: "Confirms the device is Homematic IP radio, reachable only via a hub, not BidCoS/classic."}
+  open_questions: >
+    The exact HCU token-activation message sequence and port 6969 handshake; the HAP encrypted
+    body format (not needed for local control); whether the HCU exposes XML-RPC like a CCU.
+
+remaining_unknowns:
+  - "The exact HCU developer-mode token activation handshake."
+  - "Whether the HCU also exposes a CCU-style XML-RPC interface."
+  - "The HAP cloud encryption (out of scope for local control)."
+
+helpful_urls:
+  - {title: "hahomematic", url: "https://github.com/danielperna84/hahomematic", kind: "implementation", description: "Maintained Python client for the CCU XML-RPC/JSON-RPC interfaces."}
+  - {title: "pmatic", url: "https://github.com/LarsMichelsen/pmatic", kind: "implementation", description: "Python CCU API client with the interface/port layout."}

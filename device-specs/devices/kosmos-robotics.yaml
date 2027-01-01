@@ -1,0 +1,142 @@
+# Thames & Kosmos Robotics: Smart Machines — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The KOSMOS Robotics Android app (static analysis of its web bundle).
+# Nothing here was run on a device by this project.
+
+device:
+  name: "Robotics: Smart Machines"
+  aliases: ["KOSMOS Robotics", "Smart Machines Tracks & Treads"]
+  manufacturer: "Thames & Kosmos / KOSMOS"
+  manufacturer_status: "active"
+  openness: {status: "undocumented", reverse_engineered: true}
+  testing:
+    status: untested
+    notes: "Read from the vendor app. No kit was used."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "robot"
+  type: "toy-robot-kit"
+  companion_apps:
+    - {name: "KOSMOS Robotics", package: "com.kosmos.robotics", role: "primary", platform: "android"}
+  notes: >
+    A building kit with a Bluetooth battery box, two motors and an ultrasonic distance sensor. The app
+    knows two boxes with different messages. Box A shows a name with lbuartble in it. Box B shows a name
+    that starts with G4- or the name Octopus.
+  identification:
+    local_name_prefixes: ["G4-", "Octopus", "LBUARTBLE", "lbuartble"]
+    service_uuids: ["0000f680-0000-1000-8000-00805f9b34fb", "00001a20-0000-1000-8000-00805f9b34fb"]
+    notes: "Box A: the app looks for lbuartble anywhere in the name, in any case. Box B: G4- is followed by the last part of the address. Check the service after connecting."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {local_name_prefix: "G4-"}
+        verification: "reported"
+        notes: "Box B."
+      - type: "ble_scan"
+        ble: {service_uuid: "0000f680-0000-1000-8000-00805f9b34fb"}
+        verification: "hypothesis"
+        notes: "Box A. Probably advertised. The app uses the name."
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Taken from the sources named below. We have not done it."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "The vendor app."
+        description: "Switch the battery box on, connect and turn on notifications. Lift the model first, because a motor can start."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Bluetooth only, as far as this spec goes. No network to rejoin."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "No pairing step was found in the app."
+services:
+  - uuid: "0000f680-0000-1000-8000-00805f9b34fb"
+    name: "Box A"
+    characteristics:
+      - uuid: "0000f681-0000-1000-8000-00805f9b34fb"
+        name: "To box A"
+        properties: ["write_without_response"]
+        role: "command"
+        framing: {description: "55, length, message, data, check. The length counts message and data. The check is the low byte of the sum of all bytes before it."}
+        commands:
+          motor_1_forward: {description: "Set motor 1 to run forward.", value: [0x55, 0x03, 0xF5, 0x00, 0x01, 0x4E], advanced: true, advanced_reason: "Affects a motor.", verification: "reported"}
+          motor_1_backward: {description: "Set motor 1 to run backward.", value: [0x55, 0x03, 0xF5, 0x00, 0x00, 0x4D], advanced: true, advanced_reason: "Affects a motor.", verification: "reported"}
+          motor_2_forward: {description: "Set motor 2 to run forward.", value: [0x55, 0x03, 0xF5, 0x02, 0x01, 0x50], advanced: true, advanced_reason: "Affects a motor.", verification: "reported"}
+          motor_2_backward: {description: "Set motor 2 to run backward.", value: [0x55, 0x03, 0xF5, 0x02, 0x00, 0x4F], advanced: true, advanced_reason: "Affects a motor.", verification: "reported"}
+          motor_1_stop: {description: "Motor 1 speed 0.", value: [0x55, 0x03, 0xE0, 0x00, 0x00, 0x38], verification: "reported"}
+          motor_2_stop: {description: "Motor 2 speed 0.", value: [0x55, 0x03, 0xE2, 0x00, 0x00, 0x3A], verification: "reported"}
+          motor_1_half: {description: "Motor 1 speed 128 of 255.", value: [0x55, 0x03, 0xE0, 0x00, 0x01, 0x39], advanced: true, advanced_reason: "Starts a motor.", verification: "reported"}
+          motor_2_half: {description: "Motor 2 speed 128 of 255.", value: [0x55, 0x03, 0xE2, 0x00, 0x01, 0x3B], advanced: true, advanced_reason: "Starts a motor.", verification: "reported"}
+          distance_on: {description: "Report the distance every 200 ms.", value: [0x55, 0x05, 0xF0, 0x80, 0x01, 0x02, 0xF7, 0xC4], verification: "reported"}
+          distance_off: {description: "Stop reporting the distance.", value: [0x55, 0x05, 0xF0, 0x80, 0x00, 0x02, 0xF7, 0xC3], verification: "reported"}
+      - uuid: "0000f684-0000-1000-8000-00805f9b34fb"
+        name: "From box A"
+        properties: ["notify"]
+        role: "notify"
+        format_match: {offset: 2, value: 240, notes: "Distance when byte 3 is 80 (hex). Byte 3 is 79 for the firmware version."}
+        format:
+          - {offset: 0, length: 1, name: "start", type: "uint8", role: "framing"}
+          - {offset: 1, length: 1, name: "packet_length", type: "uint8", role: "framing"}
+          - {offset: 2, length: 1, name: "message", type: "uint8", role: "framing"}
+          - {offset: 3, length: 1, name: "kind", type: "uint8", role: "framing"}
+          - {offset: 4, length: 1, name: "distance_low", type: "uint8", notes: "Distance is distance_low + 128 x distance_high. Probably centimetres."}
+          - {offset: 5, length: 1, name: "distance_high", type: "uint8"}
+  - uuid: "00001a20-0000-1000-8000-00805f9b34fb"
+    name: "Box B"
+    characteristics:
+      - uuid: "00002a91-0000-1000-8000-00805f9b34fb"
+        name: "Messages of box B"
+        properties: ["write", "notify"]
+        role: "command"
+        framing: {description: "fa, message, length of the data, data. The motor message does not follow the length rule. No check."}
+        commands:
+          stop: {description: "Stop all motors.", value: [0xFA, 0xC1, 0x04, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01], verification: "reported", notes: "The third byte is 04, although seven bytes follow. The app sends it that way."}
+          distance_on: {description: "Report the distance every 300 ms.", value: [0xFA, 0xA1, 0x02, 0x01, 0x03], verification: "reported"}
+          distance_off: {description: "Stop reporting the distance.", value: [0xFA, 0xA2, 0x01, 0x00], verification: "reported"}
+        format_match: {offset: 1, value: 161, notes: "Distance."}
+        format:
+          - {offset: 0, length: 1, name: "start", type: "uint8", role: "framing"}
+          - {offset: 1, length: 1, name: "message", type: "uint8", role: "framing"}
+          - {offset: 2, length: 1, name: "data_length", type: "uint8", role: "framing"}
+          - {offset: 3, length: 4, name: "distance", type: "uint32", notes: "Unit not stated. Probably centimetres."}
+entities:
+  - {platform: "button", name: "Box A: stop motor 1", commands: {press: "motor_1_stop"}}
+  - {platform: "button", name: "Box A: stop motor 2", commands: {press: "motor_2_stop"}}
+  - {platform: "sensor", name: "Box B: distance", state_characteristic: "00002a91-0000-1000-8000-00805f9b34fb", state_mapping: {value: "distance"}}
+protocol_details:
+  box_a:
+    verification: "reported"
+    speed: "55 03 E0 (motor 1) or E2 (motor 2), speed and 7f, speed divided by 128, check. Speed 0 to 255. Set the direction first."
+    fast_distance: "55 05 f0 80 01 0a f7 cc reports every 100 ms"
+    answers: {"f0 80": "distance", "f0 79": "firmware version", "e8": "button", "ea 00": "knob", "ea 01": "microphone", "eb": "light sensor, low byte first"}
+    program_upload: "fa, fb and fc start the loader for program files (Ymodem). Not described here."
+  box_b:
+    verification: "reported"
+    motors: "fa c1 04, then for each of three motors a change flag and a value, then a time in steps of 100 ms. 0 stops, 1 to 16 turns clockwise, 17 to 32 the other way."
+  start: "The vendor app moves the motors for a moment when it connects."
+local_access: {status: "native", internet_block_safe: true, summary: "Bluetooth only. No account."}
+evidence:
+  app_static_analysis: "The Bluetooth scripts in the vendor app's web bundle."
+  open_questions: ["Which catalogue number has which box?", "What is the distance unit?"]
+remaining_unknowns: ["The size of a motor step in box B.", "Battery level."]
+helpful_urls:
+  - {title: "App troubleshooting", url: "https://thamesandkosmos.zendesk.com/hc/en-us/articles/360047509453-Robotics-Smart-Machines-and-Robotics-Smart-Machines-Tracks-Treads-App-Troubleshooting", kind: "vendor_support", description: "Help page of the maker."}

@@ -1,0 +1,266 @@
+# Lutron RadioRA 2 Main Repeater — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Lutron Integration Protocol, document 040249
+#   - Lutron Residential Systems Networking Guide
+
+device:
+  name: "Lutron RadioRA 2 Main Repeater"
+  manufacturer: "Lutron"
+  manufacturer_status: "active"
+  aliases: ["RR-MAIN-REP", "RadioRA 2"]
+  protocol: "lan"
+  type: "lighting-hub"
+  category: "hub"
+  notes: >-
+    The main repeater of a RadioRA 2 lighting system. It takes plain text commands over Telnet, which Lutron documents.
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    notes: "Lutron publishes the protocol."
+  testing:
+    status: untested
+    notes: "From Lutron's documents. Not tried by this project."
+  identification:
+    default_port: 23
+    lan_protocols: ["lutron-radiora2-udp"]
+    notes: "Telnet is not proof of a repeater. It answers with a login prompt."
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 2647
+          broadcast_address: "224.0.37.42"
+          probe_hex: "3c4c5554524f4e3d313e"
+          response_format: "delimited"
+          delimiter: ">"
+        notes: >-
+          From the vendor's phone app. Join the multicast group 224.0.37.42 on UDP port 2647 and send the text
+          <LUTRON=1> there. Each answer starts with <LUTRON=2> and then has fields such as <IPADDR=...>,
+          <MACADDR=...>, <SERNUM=...>, <PRODFAM=RadioRA2>, <CODEVER=...>, <GUID=...> and <TELPORT=...>. The Telnet
+          port is a hex number. Other Lutron systems answer too, so check PRODFAM.
+    identity:
+      stable_keys: ["MACADDR"]
+      display: "PROJECT NAME"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "wired"
+        name: "Network cable and software"
+        verified: false
+        basis: "Lutron's networking guide."
+        description: "The repeater plugs into the router. The installer sets the logins in the RadioRA 2 software."
+        steps:
+          - action: "Connect the repeater with a network cable."
+            actor: "user"
+          - action: "Create a Telnet login in the RadioRA 2 software and send the project to the repeater."
+            actor: "user"
+          - action: "Open TCP port 23, answer the login and password prompts, and send a request."
+            actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Erases all programming from the repeater and all devices. The installer must program it again."
+      procedures:
+        - name: "Test button"
+          verified: false
+          basis: "The maker's user manual in the FCC files."
+          steps:
+            - action: "Press the Test button three times and keep it pressed on the third press, for about 3 seconds, until all LEDs flash red slowly."
+              actor: "user"
+            - action: "Let go and at once press it three times again. The LEDs flash red quickly, and the reset is done when they stop."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Telnet logins"]
+      issued_to_client: []
+      notes: "The installer makes the Telnet logins in the RadioRA 2 software. Before software version 13.0 there was a default login. From 13.0 on there is none."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing button was found in the sources."
+
+commands:
+  get_level:
+    description: "Ask for the level of one load."
+    body: "?OUTPUT,{id},1\r\n"
+    parameters:
+      id:
+        type: "integer"
+        min: 1
+        max: 9999
+        description: >-
+          Integration ID of the dimmer, switch or shade. The installer finds it in the RadioRA 2 software report.
+    verification: "reported"
+  set_level:
+    description: "Set a load to a level."
+    body: "#OUTPUT,{id},1,{level},00:01\r\n"
+    parameters:
+      id:
+        type: "integer"
+        min: 1
+        max: 9999
+        description: >-
+          Integration ID of the dimmer, switch or shade. The installer finds it in the RadioRA 2 software report.
+      level:
+        type: "integer"
+        min: 0
+        max: 100
+        unit: "%"
+        description: "0 is off."
+    verification: "reported"
+  raise:
+    description: "Start raising."
+    body: "#OUTPUT,{id},2\r\n"
+    parameters:
+      id:
+        type: "integer"
+        min: 1
+        max: 9999
+        description: >-
+          Integration ID of the dimmer, switch or shade. The installer finds it in the RadioRA 2 software report.
+    verification: "reported"
+  lower:
+    description: "Start lowering."
+    body: "#OUTPUT,{id},3\r\n"
+    parameters:
+      id:
+        type: "integer"
+        min: 1
+        max: 9999
+        description: >-
+          Integration ID of the dimmer, switch or shade. The installer finds it in the RadioRA 2 software report.
+    verification: "reported"
+  stop:
+    description: "Stop raising or lowering."
+    body: "#OUTPUT,{id},4\r\n"
+    parameters:
+      id:
+        type: "integer"
+        min: 1
+        max: 9999
+        description: >-
+          Integration ID of the dimmer, switch or shade. The installer finds it in the RadioRA 2 software report.
+    verification: "reported"
+  press_button:
+    description: "Press a main repeater button, which runs a scene."
+    body: "#DEVICE,1,{button},3\r\n"
+    parameters:
+      button:
+        type: "integer"
+        min: 1
+        max: 100
+        description: "Button number set up by the installer. The main repeater is ID 1."
+    verification: "reported"
+  get_occupancy:
+    description: "Ask a sensor group."
+    body: "?GROUP,{id},3\r\n"
+    parameters:
+      id:
+        type: "integer"
+        min: 1
+        max: 9999
+        description: >-
+          Integration ID of the dimmer, switch or shade. The installer finds it in the RadioRA 2 software report.
+    verification: "reported"
+    notes: "3 occupied, 4 empty, 255 unknown."
+  watch_zones:
+    description: "Report load changes."
+    body: "#MONITORING,5,1\r\n"
+    verification: "reported"
+  watch_buttons:
+    description: "Report button presses."
+    body: "#MONITORING,3,1\r\n"
+    verification: "reported"
+  watch_occupancy:
+    description: "Report occupancy."
+    body: "#MONITORING,6,1\r\n"
+    verification: "reported"
+    notes: "Number 13 is for sensor groups. If no ~GROUP lines come, send #MONITORING,13,1 too."
+cloud:
+  required: false
+  vendor_service: "Lutron Connect"
+  notes: "Optional bridge for the phone app. Telnet does not use it."
+
+entities:
+  - platform: "button"
+    name: "Watch loads"
+    commands:
+      press: "watch_zones"
+
+protocol_details:
+  lines: >-
+    Each line ends with carriage return and line feed. # sets, ? asks, ~ reports. Levels have two decimals in reports:
+    ~OUTPUT,3,1,90.00.
+  fade: "Fade and delay times are SS, SS.ss, MM:SS or HH:MM:SS. 00:01 is one second."
+  output_actions:
+    "1": "level"
+    "2": "raise"
+    "3": "lower"
+    "4": "stop"
+    "5": "flash"
+    "6": "pulse"
+  device_actions:
+    "3": "press"
+    "4": "release"
+    "9": "light on a button: 0 off, 1 on. Repeater lights are numbers 101-200 for buttons 1-100."
+  monitoring:
+    "1": "diagnostics"
+    "2": "events"
+    "3": "buttons"
+    "4": "button lights"
+    "5": "loads"
+    "6": "occupancy"
+    "8": "scenes"
+    "11": "replies"
+    "12": "prompt"
+    "13": "groups"
+    "17": "heating"
+    "18": "modes"
+    "23": "shade groups"
+    "255": "all"
+  errors:
+    "~ERROR,1": "wrong number of values"
+    "~ERROR,2": "no such ID"
+    "~ERROR,3": "action not possible"
+    "~ERROR,4": "value out of range"
+    "~ERROR,5": "bad value"
+  heating:
+    form: "#HVAC or ?HVAC, id, action, values"
+    "1": "temperature °F"
+    "2": "heat and cool setpoints °F. 255 leaves one unchanged"
+    "3": "mode: 1 off, 2 heat, 3 cool, 4 auto, 5 emergency heat, 7 fan, 8 dry"
+    "4": "fan: 1 auto, 2 on, 3 cycle, 4 no fan, 5 high, 6 medium, 7 low, 8 top"
+    "5": "eco: 1 off, 2 on"
+    "15": "temperature °C"
+    "16": "heat and cool setpoints °C"
+  other_systems: >-
+    HomeWorks QS and the QS standalone network interface speak the same language. Caseta and RA2 Select have their
+    own page.
+
+helpful_urls:
+  - title: "Lutron Integration Protocol"
+    url: "https://assets.lutron.com/a/documents/040249.pdf"
+    description: "The maker's command list."
+
+evidence:
+  app_static_analysis: "Discovery message, from the Lutron Connect app."
+  documentation_review: "Lutron Integration Protocol, document 040249; Lutron Residential Systems Networking Guide"
+  open_questions:
+    - "Whether a repeater also announces _lutron._tcp on mDNS. The vendor app looks for it, but it may only find the Connect bridge."
+
+remaining_unknowns:
+  - "The port and messages of the programming software (TCP 51023, UDP 2056)."

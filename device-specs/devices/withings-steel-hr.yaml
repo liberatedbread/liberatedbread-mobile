@@ -1,0 +1,371 @@
+# Withings Steel HR — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Gadgetbridge (AGPL-3.0) at fa7f6afcb665729cdbadc5135d3571d6819abeae, its
+#     Withings Steel HR support and tests. Facts only; no code is copied.
+#   - Vendor manual for the Steel HR and Steel HR Sport, v4.0.
+# No watch was contacted.
+
+device:
+  name: "Withings Steel HR"
+  manufacturer: "Withings"
+  manufacturer_status: "active"
+  type: "hybrid-watch"
+  category: "wearable"
+  protocol: "ble"
+  transport: "ble-gatt"
+  integration: "identify_only"
+  aliases: ["Nokia Steel HR", "Withings Steel HR Sport"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://codeberg.org/Freeyourgadget/Gadgetbridge"
+  testing:
+    status: "untested"
+    notes: "Evidence is Gadgetbridge, which works with real watches, and the vendor manual. This project has not run it."
+  companion_apps:
+    - name: "Withings"
+      package: "com.withings.wiscale2"
+      role: "primary"
+      platform: "android"
+    - name: "Gadgetbridge"
+      package: "nodomain.freeyourgadget.gadgetbridge"
+      role: "alternative"
+      platform: "android"
+      notes: "Open source. Needs no account."
+  notes: >
+    A watch with real hands and a small round screen. It measures steps, sleep
+    and heart rate. Over Bluetooth a client can set the time, alarms, step goal
+    and screens, read the battery and heart rate, and fetch the activity history.
+
+    The watch and client prove to each other that they know a shared secret before
+    anything else. That needs a session handler, so integration is identify_only.
+    The messages are listed in protocol_details.
+
+    The scales use the same kind of message but different services. See
+    withings-body-smart-comp-ble and withings-body-wbs06-classic.
+
+  identification:
+    local_name_prefixes: ["Steel HR", "Activite"]
+    notes: "Ignore upper and lower case. Gadgetbridge accepts any name that starts with Steel; that is too general here. Whether the service number is advertised is not recorded, so check it after connecting."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            values: ["Steel HR", "Activite"]
+          verification: "reported"
+        notes: "After connecting, check for service 00000020-5749-5448-0037-000000000000."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Gadgetbridge sets the watch up without an account."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "Gadgetbridge's support code and the vendor manual."
+        description: "Pair, prove the shared secret, then send the first settings."
+        steps:
+          - action: "Press the button on the side until the watch is ready to pair."
+            actor: "user"
+          - action: "Pair from the phone. Enter the code if the watch shows one."
+            actor: "user"
+          - action: "Subscribe, wait two seconds, ask for an MTU of 512, and run protocol_details.authentication."
+            actor: "client"
+          - action: "On first use send the secret, user, units, language, goal, time and screens, then setup finished (275)."
+            actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Erases the watch's data and the link to its owner."
+      description: "Done with the button on the watch."
+      procedures:
+        - name: "Factory reset from the watch menu"
+          verified: false
+          basis: "Vendor manual, v4.0."
+          steps:
+            - action: "Hold the button for 5 to 6 seconds to open the settings menu."
+              actor: "user"
+            - action: "Press three times, until the screen says Factory reset. Hold for one second."
+              actor: "user"
+              expect: "The watch asks for five more presses."
+            - action: "Press five times. Then remove the watch from the phone's Bluetooth settings."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Assumed for the same client. Moving from the Withings app to another client probably needs a factory reset, because the secret differs."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["The shared secret", "The Bluetooth bond", "User details"]
+      issued_to_client: ["The Bluetooth bond"]
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "passkey_entry"
+    bonding: "required"
+    pin:
+      source: "device_screen"
+      length: 6
+    exclusivity:
+      single_connection: true
+      single_bond: "unknown"
+      recovery: "Close the other app, or turn off Bluetooth on the other phone."
+    enter_pairing_mode:
+      required: true
+      procedures:
+        - name: "Side button"
+          verified: false
+          basis: "Vendor setup article."
+          steps:
+            - action: "Press the button on the side until the watch is ready to pair."
+              actor: "user"
+    unpair:
+      supported: "unknown"
+      requires_factory_reset: true
+      notes: "The manual does a factory reset and then removes the watch on the phone."
+    notes: "The vendor says to enter the code shown on the watch. Its length is assumed to be the usual six digits."
+
+client_hosted_services:
+  - uuid: "10000057-5749-5448-0037-000000000000"
+    name: "Phone notifications"
+    requirement: "optional"
+    link: "client_connects"
+    advertised: false
+    characteristics:
+      - uuid: "10000059-5749-5448-0037-000000000000"
+        name: "Notification source"
+        properties: ["notify"]
+      - uuid: "10000058-5749-5448-0037-000000000000"
+        name: "Control point"
+        properties: ["write"]
+      - uuid: "1000005a-5749-5448-0037-000000000000"
+        name: "Data source"
+        properties: ["notify"]
+    verification: "reported"
+    notes: >
+      The client serves this and the watch uses it. It works like Apple's
+      notification service: a short notice, then the watch asks for the title and
+      text. Turn it on with message 2345 and structure 2346 set to 1.
+
+services:
+  - uuid: "00000020-5749-5448-0037-000000000000"
+    name: "Withings messages"
+    characteristics:
+      - uuid: "00000024-5749-5448-0037-000000000000"
+        name: "Messages"
+        properties: ["write", "notify"]
+        role: "command"
+        verification: "reported"
+        notes: "All messages go both ways here, cut into pieces of MTU minus 3 bytes. Nothing is accepted before authentication."
+        commands:
+          initial_connect:
+            description: "First message after authentication."
+            value: [0x01, 0x01, 0x11, 0x00, 0x00]
+            verification: "reported"
+          read_battery:
+            description: "Ask for the battery. The answer is structure 1284."
+            value: [0x01, 0x05, 0x04, 0x00, 0x00]
+            verification: "reported"
+          read_heart_rate:
+            description: "Measure the heart rate now. The answer is structure 2343."
+            value: [0x01, 0x09, 0x27, 0x00, 0x00]
+            verification: "reported"
+          set_time:
+            description: "Set the clock and the next daylight-saving change."
+            template: [0x01, 0x05, 0x01, 0x00, 0x14, 0x05, 0x01, 0x00, 0x10, "{unix_time}", "{utc_offset}", "{next_change}", "{next_offset}"]
+            parameters:
+              unix_time: {type: "uint32", endianness: "big", unit: "s", description: "Seconds since 1970, UTC."}
+              utc_offset: {type: "int32", endianness: "big", unit: "s", description: "Time zone now."}
+              next_change: {type: "uint32", endianness: "big", unit: "s", description: "When the time zone changes next, in seconds since 1970."}
+              next_offset: {type: "int32", endianness: "big", unit: "s", description: "Time zone after that change."}
+            verification: "reported"
+          set_step_goal:
+            description: "Set the daily step goal."
+            template: [0x01, 0x05, 0x0A, 0x00, 0x0C, 0x05, 0x11, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, "{steps}"]
+            parameters:
+              steps: {type: "uint32", endianness: "big", unit: "steps", description: "The low half of a 64-bit number."}
+            verification: "reported"
+          sync_ok:
+            description: "End a sync. Without it the watch may stop answering."
+            value: [0x01, 0x01, 0x15, 0x00, 0x00]
+            verification: "reported"
+          start_hand_calibration:
+            description: "Let the client move the hands."
+            value: [0x01, 0x01, 0x1E, 0x00, 0x00]
+            advanced: true
+            advanced_reason: "Moves the hands by motor. The watch shows the wrong time until they are lined up again."
+            verification: "reported"
+          move_hand:
+            description: "Move one hand by a number of steps."
+            template: [0x01, 0x01, 0x1C, 0x00, 0x07, 0x05, 0x0C, 0x00, 0x03, "{hand}", "{steps}"]
+            parameters:
+              hand: {type: "uint8", min: 0, max: 2, labels: ["minutes", "hours", "activity"]}
+              steps: {type: "int16", endianness: "big", description: "Negative is backwards. The size of a step is not known."}
+            advanced: true
+            advanced_reason: "Moves the hands by motor. The watch shows the wrong time until they are lined up again."
+            verification: "reported"
+          stop_hand_calibration:
+            description: "Finish moving the hands."
+            value: [0x01, 0x01, 0x1F, 0x00, 0x00]
+            advanced: true
+            advanced_reason: "Takes the current position of the hands as correct."
+            verification: "reported"
+      - uuid: "10000059-5749-5448-0037-000000000000"
+        name: "Unknown"
+        properties: ["write"]
+        verification: "hypothesis"
+        notes: "Probably part of notifications. Two sources list it, neither says what it does, and the properties are a guess."
+      - uuid: "10000028-5749-5448-0037-000000000000"
+        name: "Unknown"
+        properties: ["write"]
+        verification: "hypothesis"
+        notes: "Listed by Gadgetbridge. What it does is not known, and the properties are a guess."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Works over Bluetooth with no account when the client did the setup."
+  covers: ["time", "alarms", "step goal", "screens", "battery", "heart rate", "activity history", "phone notifications"]
+  not_covered: ["firmware update", "a watch still tied to a Withings account"]
+
+protocol_details:
+  message:
+    layout: "01, type uint16 BE, length uint16 BE, then structures"
+    structure: "type uint16 BE, length uint16 BE, data"
+    end_marker: "01 00 00 00 after the last structure. Only needed when setting an alarm, as far as is known."
+    from_watch: "Messages the watch starts itself have 0x4000 added to the type. A first byte of 0x81 has been seen too."
+    text: "Strings are one length byte, then UTF-8."
+  authentication:
+    secret: "2EM5zNP37QzM00hmP6BFTD92nG15XwNd"
+    secret_notes: >
+      The same in every copy of Gadgetbridge. It works on a watch that Gadgetbridge
+      set up. A watch tied to a Withings account probably has its own secret.
+    proof: "SHA-1 over: the 16-byte challenge, the Bluetooth address as text, the secret"
+    steps:
+      - "client: 257 with 298 (system uint8 1, app uint8 1, version uint32 BE 5100401) and 2344 (system version uint16 BE)"
+      - "watch: 296 with 290 (address as text, then length byte and 16-byte challenge)"
+      - "client: 296 with 291 (length byte and proof) and 290 (address, and a new challenge for the watch)"
+      - "watch: 257 with 257 (who it is) and 291 (its proof). Check it."
+    test_vector:
+      address: "00:24:e4:00:00:01"
+      challenge: "000102030405060708090a0b0c0d0e0f"
+      proof: "9b90eedcbad3263615a7c825b08ce233cdfa2891"
+      notes: "Made up for this spec."
+  messages:
+    257: "probe"
+    273: "initial connect"
+    274: "set units"
+    275: "setup finished"
+    277: "sync ok"
+    282: "set language"
+    284: "move hand"
+    286: "start hand calibration"
+    287: "stop hand calibration"
+    293: "read an alarm"
+    296: "challenge"
+    298: "read alarm settings"
+    315: "read workout screens"
+    316: "set workout screen"
+    317: "start live workout"
+    318: "stop live workout"
+    320: "live workout data"
+    321: "sync (the watch asks for one; arrives as 16705)"
+    323: "workout GPS"
+    325: "set alarm"
+    1281: "set time"
+    1282: "set user"
+    1283: "read user"
+    1284: "battery"
+    1286: "movement history"
+    1290: "set step goal"
+    1292: "set screens"
+    1293: "read screens"
+    2330: "read alarm on or off"
+    2331: "set alarm on or off"
+    2343: "heart rate"
+    2344: "heart-rate history"
+    2345: "set notifications on or off"
+    2353: "read notifications on or off"
+    2371: "sport mode"
+    2403: "draw a character"
+    2404: "read a notification"
+    2424: "activity history"
+  structures:
+    281: "units: 00 00, kind uint16 BE (2 distance, 4 clock), choice uint16 BE (24 km, 25 miles, 26 24-hour, 27 12-hour)"
+    289: "language: text, one of de, en, es, fr, it"
+    1283: "user: id, weight in grams, height in cm (each uint32 BE), gender uint8, birth date uint32 BE in seconds since 1970, name as text"
+    1284: "battery: percent uint8, state uint8 (0 charging, 1 low, 2 normal, 3 critical), voltage uint32 BE in millivolts"
+    1286: "history request: start uint32 BE in seconds since 1970, then the most samples wanted, uint16 BE, 0 for all. 6 bytes. Messages 1286 and 2344 also need a second structure, 2401, with the single byte 01."
+    1292: "hand: which uint8 (0 minutes, 1 hours, 2 activity), steps int16 BE"
+    1297: "goal: steps, uint64 BE"
+    1298: "alarm: hour, minute, weekdays, day, month, year, smart wake-up minutes (7 bytes). Weekdays: Sunday 1, Monday 2, Tuesday 4, Wednesday 8, Thursday 16, Friday 32, Saturday 64, plus 128. Three alarms at most."
+    1299: "secret: text"
+    1300: "alarm name: text"
+    1302: "screen: id uint32 BE, user uint32 BE (123456), two zero uint32, position uint8, 01"
+    2329: "alarm on: uint8"
+    2343: "heart rate: byte 1 is beats per minute"
+    2345: "heart rate in the history: byte 0 is beats per minute"
+    2346: "notifications on: uint8"
+    2369: "live heart rate: byte 0 is beats per minute"
+  probe_answer: "vendor uint16 BE, product uint16 BE, name, address, secret, hardware version uint32 BE, maker id, boot loader uint32 BE, firmware uint32 BE, rescue firmware uint32 BE. Name, address, secret and maker id are texts as above. An example firmware number is 7041."
+  history:
+    1537: "time, uint32 BE, seconds since 1970. Starts a new sample."
+    1538: "duration, uint16 BE, seconds"
+    1539: "steps uint16 BE, distance uint32 BE, climb uint32 BE, descent uint32 BE. The app divides distance and climb by 100, probably to metres."
+    1540: "walking level, uint16 BE"
+    1541: "running level, uint16 BE"
+    1543: "sleep, uint16 BE: 0 light, 2 deep, 3 dreaming"
+    1544: "calories uint16 BE and effort uint16 BE. The app divides the calories by 100."
+    1546: "calories uint16 BE and effort uint16 BE. The app divides the calories by 100."
+    1547: "not known"
+    1549: "swimming level"
+    2409: "workout type, uint16 BE"
+    2418: "workout start, uint32 BE"
+    2419: "workout end, uint32 BE"
+    2439: "pause: uint8, time uint32 BE, length uint32 BE in seconds"
+  workout_types: {1: "walk", 2: "run", 3: "hike", 6: "bike", 7: "swim", 8: "surf", 9: "kitesurf", 10: "windsurf", 12: "tennis", 13: "table tennis", 14: "squash", 15: "badminton", 16: "weights", 17: "gym", 18: "elliptical", 19: "pilates", 20: "basketball", 21: "soccer", 22: "football", 23: "rugby", 24: "volleyball", 26: "riding", 28: "yoga", 29: "dance", 30: "boxing", 34: "ski", 35: "snowboard", 36: "other", 188: "zumba", 191: "baseball", 192: "handball", 193: "hockey", 194: "ice hockey", 195: "climbing", 196: "skating", 227: "golf"}
+  screens:
+    notes: "Screen ids and the position Gadgetbridge gives each. What each id shows is not recorded here."
+    positions: {0x3D: 1, 0x2D: 2, 0x2A: 3, 0x33: 4, 0xFF: 6, 0x26: 7, 0x39: 9}
+  test_vectors:
+    battery: {structure: "0504000a470200000f0100000000", meaning: "71 percent, normal, 3841 mV"}
+    battery_message: {message: "010504000e0504000a470200000f0100000000", meaning: "the same, as a whole message"}
+    time: {structure: "0501001038e5c8a000001c2039f7740000000960", meaning: "time 954583200, offset 7200, next change 972518400, then offset 2400"}
+
+evidence:
+  documentation_review: >
+    Read from Gadgetbridge at the pinned revision and checked against its tests.
+    An earlier note of ours listed the notification service as the watch's own. It
+    is served by the phone.
+  open_questions:
+    - "What secret does a watch set up by the Withings app use?"
+    - "Which message opens the firmware update?"
+
+remaining_unknowns:
+  - "Whether the published secret works on a watch tied to a Withings account."
+  - "Whether distance and climb really come in centimetres."
+  - "How firmware is updated."
+  - "Whether other Withings watches (Move, ScanWatch) accept the same messages."
+  - "What characteristics 10000059 and 10000028 on the watch do."
+
+helpful_urls:
+  - title: "Gadgetbridge: Withings"
+    url: "https://gadgetbridge.org/gadgets/wearables/withings/"
+    kind: "implementation"
+    description: "Open-source app that supports this watch."
+  - title: "Withings: installing the Steel HR"
+    url: "https://support.withings.com/hc/en-us/articles/227852508-Steel-HR-Steel-HR-Sport-Installing-my-device"
+    kind: "manual"
+    description: "The vendor's own setup steps."
+  - title: "Steel HR manual"
+    url: "https://www.manua.ls/withings/steel-hr/manual"
+    kind: "manual"
+    description: "Includes the factory reset steps."

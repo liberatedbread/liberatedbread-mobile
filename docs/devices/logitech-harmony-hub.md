@@ -15,6 +15,13 @@ A local WebSocket API on TCP 8088; a one-time HTTP POST to port 8088 returns the
 
 See `device-specs/devices/logitech-harmony-hub.yaml` for the full machine-readable spec.
 
+## Finding a hub the way Logitech's app does
+
+The app sends a UDP broadcast to port 5224 and listens on TCP port 5446. Each hub then connects back and
+sends its facts as `key:value;key:value`. The broadcast is four lines: `_logitech-reverse-bonjour._tcp.local.`, `5446`, the phone's address and `string`.
+
+The app can also set up Wi-Fi over Bluetooth Classic. It sends JSON after a short header. The spec has the layout.
+
 ## References
 
 - <https://github.com/ehendrix23/aioharmony>

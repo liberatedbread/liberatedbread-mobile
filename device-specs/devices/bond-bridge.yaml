@@ -1,0 +1,321 @@
+# Bond Bridge and Smart by Bond devices — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - Bond Local API v3 documentation, https://docs-local.appbond.com/
+#   - Bond Home Android app (static analysis)
+
+device:
+  name: "Bond Bridge and Smart by Bond devices"
+  manufacturer: "Olibra"
+  manufacturer_status: "active"
+  aliases: ["Smart by Bond", "Bond Bridge Pro", "BD-1000"]
+  testing:
+    status: "untested"
+    notes: "Not tried by this project. The HTTP and UDP parts come from the vendor's published API. The\
+      \ Bluetooth parts come only from the vendor app."
+  companion_apps:
+    - name: "Bond Home"
+      package: "io.olibra.bondapp"
+      role: "primary"
+      platform: "android"
+  protocol: "wifi"
+  transport: "http"
+  category: "hub"
+  notes: "A hub that controls ceiling fans, shades and fireplaces by radio. Fans and lights sold as Smart\
+    \ by Bond have the same interface built in. It has a documented local HTTP API, a push feed over UDP,\
+    \ and a Bluetooth service used for setup."
+  openness:
+    status: "documented_api"
+    reverse_engineered: true
+    upstream_docs:
+      - title: "Bond Local API"
+        url: "https://docs-local.appbond.com/"
+    notes: "The local API is documented by the vendor."
+  identification:
+    mdns_service_type: "_bond._tcp.local."
+    notes: "The Bond ID is printed on the device. The setup access point of a Smart by Bond device starts\
+      \ with K."
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_bond._tcp.local."
+          identity_mapping:
+            stable_keys:
+              - source: "name"
+                key: "bond_id"
+            display:
+              source: "name"
+        notes: "The service name is the Bond ID."
+        verification: "reported"
+    identity:
+      stable_keys: ["bond_id"]
+      display: "name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "high"
+    notes: "Put the Bond on Wi-Fi with the vendor app first. After that no cloud is needed."
+    methods:
+      - type: "cloud_account"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        basis: "Bond Local API v3 documentation, https://docs-local.appbond.com/"
+        description: "Put the Bond on Wi-Fi with the Bond Home app."
+        cloud:
+          local_alternative: "None known."
+        issues_credentials:
+          local_token:
+            command: "get_token"
+            reply_path: "token"
+            notes: "Works for 10 minutes after power on."
+        steps:
+          - action: "Put the Bond on Wi-Fi with the Bond Home app."
+            actor: "user"
+          - action: "Turn the Bond off and on. The token can be read for 10 minutes."
+            actor: "user"
+          - action: "GET /v2/token and keep the token."
+            actor: "client"
+            expect: "JSON with locked 0 and a token"
+          - action: "Send the token in the BOND-Token header on every other request."
+            actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "A factory reset erases every device and setting. A setup reset only brings the setup network back and lets another account add the Bond."
+      procedures:
+        - name: "Reset request"
+          verified: false
+          basis: "The vendor's local API document."
+          description: "PUT /v2/sys/reset with the token and {\"type\": \"factory\"} or {\"type\": \"setup\"}. The Bond then needs Wi-Fi setup again."
+          steps:
+            - action: "Read the token as the setup flow describes."
+              actor: "client"
+            - action: "PUT /v2/sys/reset with the token and body {\"type\": \"factory\"} to erase everything, or {\"type\": \"setup\"} to reopen setup only."
+              actor: "client"
+            - action: "Put the Bond back on Wi-Fi with the app or the setup flow."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably. Nothing in the sources says a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi passphrase"]
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: true
+      procedures:
+        - name: "Power cycle"
+          verified: false
+          basis: "Bond Local API v3"
+          window_seconds: 600
+          steps:
+            - action: "Turn the Bond off and on."
+              actor: "user"
+    notes: "A client needs the token. Turn the Bond off and on, then read the token within 10 minutes."
+
+helpful_urls:
+  - title: "Bond Local API"
+    url: "https://docs-local.appbond.com/"
+  - title: "Bond security white paper"
+    url: "https://bondhome.io/wp-content/uploads/2020/05/OLIBRA-Security-Whitepaper.pdf"
+
+services:
+  - uuid: "0000fd20-cc7a-482a-984a-7f2ed5b3e58f"
+    name: "JSON command line"
+    notes: "Seen in the app only."
+    characteristics:
+      - uuid: "0000fd24-8e22-4541-9d4c-21edae82ed19"
+        name: "Requests"
+        properties: ["write"]
+        role: "command"
+      - uuid: "0000fd23-8e22-4541-9d4c-21edae82ed19"
+        name: "Responses"
+        properties: ["notify"]
+        role: "notify"
+  - uuid: "0000fe20-cc7a-482a-984a-7f2ed5b3e58f"
+    name: "Firmware update"
+    notes: "Recorded so clients leave it alone. The properties are a guess from how the app uses them."
+    characteristics:
+      - uuid: "0000fe22-8e22-4541-9d4c-21edae82ed19"
+        name: "Base address"
+        properties: ["write"]
+      - uuid: "0000fe23-8e22-4541-9d4c-21edae82ed19"
+        name: "Confirm"
+        properties: ["notify"]
+      - uuid: "0000fe24-8e22-4541-9d4c-21edae82ed19"
+        name: "Raw data"
+        properties: ["write"]
+      - uuid: "0000fe25-8e22-4541-9d4c-21edae82ed19"
+        name: "Chunk map"
+        properties: ["write"]
+      - uuid: "0000fe26-8e22-4541-9d4c-21edae82ed19"
+        name: "Chunk"
+        properties: ["write"]
+
+auth_schemes:
+  local_token:
+    type: "header"
+    credential: "local_token"
+    headers:
+      BOND-Token: "{local_token}"
+    description: "The token from GET /v2/token or the device settings in the app."
+
+commands:
+  get_version:
+    description: "Model and firmware. Needs no token."
+    transport: "http"
+    method: "GET"
+    path: "/v2/sys/version"
+    verification: "reported"
+  get_token:
+    description: "Read the token. Works for 10 minutes after power on, or while unlocked."
+    transport: "http"
+    method: "GET"
+    path: "/v2/token"
+    verification: "reported"
+  list_devices:
+    description: "List the devices."
+    transport: "http"
+    method: "GET"
+    path: "/v2/devices"
+    verification: "reported"
+    auth: ["local_token"]
+  get_state:
+    description: "Last known state of one device."
+    transport: "http"
+    method: "GET"
+    path: "/v2/devices/{device_id}/state"
+    verification: "reported"
+    parameters:
+      device_id:
+        type: "string"
+        required: true
+        description: "ID from list_devices."
+    auth: ["local_token"]
+  device_action:
+    description: "Run an action such as TurnOn, TurnOff, SetSpeed, Open or Close."
+    transport: "http"
+    method: "PUT"
+    path: "/v2/devices/{device_id}/actions/{action}"
+    verification: "reported"
+    headers:
+      Content-Type: "application/json"
+    body: "{body}"
+    parameters:
+      device_id:
+        type: "string"
+        required: true
+        description: "ID from list_devices."
+      action:
+        type: "string"
+        required: true
+        description: "One of the names in the device's actions list."
+      body:
+        type: "string"
+        default: "{}"
+        description: "{} or {\"argument\": number}."
+    auth: ["local_token"]
+  run_scene:
+    description: "Run a scene."
+    transport: "http"
+    method: "PUT"
+    path: "/v2/scenes/{scene_id}/run"
+    verification: "reported"
+    body: "{}"
+    parameters:
+      scene_id:
+        type: "string"
+        required: true
+        description: "ID from GET /v2/scenes."
+    auth: ["local_token"]
+  reboot:
+    description: "Restart the Bond."
+    transport: "http"
+    method: "PUT"
+    path: "/v2/sys/reboot"
+    verification: "reported"
+    body: "{}"
+    advanced: true
+    advanced_reason: "Interrupts control of every device."
+    auth: ["local_token"]
+
+cloud:
+  required: false
+  notes: "Setup uses the vendor app. Local control does not use the cloud."
+
+protocol_details:
+  push_feed:
+    transport: "udp"
+    port: 30007
+    keep_alive_hex: "0a"
+    keep_alive_seconds: 60
+    timeout_seconds: 125
+    discovery: "Broadcast 0a to port 30007. Each Bond answers with JSON whose B key is its ID."
+    update_keys:
+      B: "Bond ID"
+      d: "discoverability: 0 on an account, 1 setup mode, 2 SOS mode. From firmware 2.18.2"
+      t: "topic, for example devices/<id>/state"
+      b: "body"
+      s: "HTTP status"
+      m: "method: 0 GET, 1 POST, 2 PUT, 3 DELETE, 4 PATCH"
+      v: "firmware version, from 2.18.2"
+    verification: "reported"
+  ble_json:
+    encoding: "UTF-8 JSON followed by a newline, cut into pieces of MTU minus 7"
+    keys:
+      i: "request ID"
+      t: "topic, such as sys/version"
+      m: "method number"
+      b: "body"
+      tk: "token"
+    timeout_ms: 3500
+    verification: "hypothesis"
+    basis: "Probably. App only."
+  ble_advertisement:
+    company_ids: [3843, 34305]
+    company_note: "3843 is the newer number and 34305 the older one. Neither is an ordinary use of a Bluetooth\
+      \ SIG number, so do not match on it alone."
+    layout:
+      0-1: "identifier b0 7d or 7d b0; the app compares it with 45181"
+      '2': "advertisement type"
+      '3': "discovery age"
+      4-9: "Bond ID, packed"
+      '10': "reserved"
+      '11': "battery percent"
+      12-15: "firmware, 32 bits, low byte first"
+      '16': "model"
+      '17': "colour"
+    verification: "hypothesis"
+    bond_id_rule: "Bytes 0-2 are a number, low byte first. Write it in base 27 with 1=A, lowest digit\
+      \ first, up to 5 letters. Bytes 3-5 are a second number m. r = m mod 145. r 144 gives XX, otherwise\
+      \ letter r mod 12 then letter r div 12, counting from A. m div 145 gives five decimal digits, lowest\
+      \ first."
+    firmware_rule: "x is the 32-bit number. v{(x&3)+3}.{(x>>2)&1023}.{(x>>12)&255}. Bits 20-23 add a fourth\
+      \ number, bits 24-28 a build number."
+    example:
+      bond_id_hex: "5a 03 00 57 50 1b"
+      bond_id: "UDACB54321"
+
+remaining_unknowns:
+  - "Which Bond models advertise over Bluetooth after setup."
+  - "How the app is given a token over Bluetooth."
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "Bond Local API v3"
+      url: "https://docs-local.appbond.com/"
+      description: "HTTP calls, token, mDNS and the push feed."
+    - type: "static_analysis"
+      artifact: "io.olibra.bondapp"
+      description: "Read from the Android app. No device was contacted."

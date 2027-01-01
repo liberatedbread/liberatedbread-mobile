@@ -193,6 +193,12 @@ command, or executable firmware-update implementation is claimed. The RFC and
 offline report discuss more surfaces; their presence is not second-client
 validation.
 
+## Second service in the Galaxy Wearable app
+
+The Galaxy Wearable app also names service `79d34772-bc93-4360-8244-42b50a4a2b27` with write
+characteristic `2fb6a5aa-1219-4129-bc97-dd4df70613cd` for the ring. It is probably used during official
+setup. SamsungOpenRing lists it on a real ring. We do not know its messages, so do not write to it.
+
 ## References
 
 - [Official SM-Q509 support and manual downloads](https://www.samsung.com/hk_en/support/model/SM-Q509NZSATGY/)

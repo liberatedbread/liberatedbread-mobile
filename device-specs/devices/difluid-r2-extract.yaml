@@ -1,0 +1,214 @@
+# DiFluid R2 Extract refractometer (BLE) device spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - tadelv/reaprime, an open-source client
+#   - Static reading of the DiFluid Café Android app 4.2.0
+#   - Nothing was run on a unit.
+
+device:
+  name: "DiFluid R2 Extract"
+  manufacturer: "DiFluid (Shenzhen Digitizing Fluid Technology)"
+  manufacturer_status: "active"
+  aliases: ["R2 Extract", "DFT-R102"]
+  companion_apps:
+    - name: "DiFluid Café"
+      package: "com.digitizefluid.ap201"
+      role: "primary"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.digitizefluid.ap201"
+      notes: "Version 4.2.0 was read for this spec."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "sensor"
+  category_hierarchy: ["measurement", "other"]
+  type: "refractometer"
+  openness: {status: "undocumented", reverse_engineered: true, source_code: "https://github.com/tadelv/reaprime"}
+  testing:
+    status: "untested"
+    notes: >-
+      From one open-source client, reaprime, and from reading the vendor app. Nothing was run on a unit by this project.
+  notes: >-
+    A coffee refractometer. It measures dissolved solids (TDS) in percent. A client asks for a reading, then gets several frames: status,
+    temperatures and the result.
+  identification:
+    local_name_prefixes: ["R2 PP", "R2 PU", "DiFluid R2"]
+    notes: >-
+      The vendor app looks for names containing R2 PP or R2 PU. reaprime looks for a name containing both difluid and r2, in any case. Service
+      000000ff is a common made-up number, so it is a check after connecting and not a matcher.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {local_name: {match: "regex", value: "(?i)R2 P[PU]|difluid.*r2"}}
+        verification: "reported"
+        notes: "Then require service 000000ff-0000-1000-8000-00805f9b34fb."
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to provision."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect without pairing."
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Turn on the R2 and close DiFluid Café.", actor: "user"}
+          - {action: "Connect and subscribe to aa01.", actor: "client"}
+          - {action: "Write set_celsius.", actor: "client"}
+          - action: "Put a drop on the lens, then write measure."
+            actor: "client"
+            expect: "Status 11, then temperatures, then a result frame."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not established."
+      description: "No reset procedure is known."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership. A new client just connects."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No credential is used."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    notes: "reaprime connects without pairing."
+    enter_pairing_mode: {required: false}
+
+initialization:
+  - {characteristic: "0000aa01-0000-1000-8000-00805f9b34fb", subscribe: true}
+  - characteristic: "0000aa01-0000-1000-8000-00805f9b34fb"
+    write: [223, 223, 1, 0, 1, 0, 192]
+    notes: "Use °C."
+
+services:
+  - uuid: "000000ff-0000-1000-8000-00805f9b34fb"
+    name: "R2 service"
+    characteristics:
+      - uuid: "0000aa01-0000-1000-8000-00805f9b34fb"
+        name: "Results and commands"
+        properties: ["write", "notify"]
+        role: "command"
+        notes: >-
+          Frames: df df, function, command, data length, data, then the sum of all earlier bytes modulo 256. Function 3 carries a reading,
+          and its first data byte says which part. This layout is the result part. The others are in payload_formats.
+        format_match: {offset: 5, value: 2}
+        format:
+          - {offset: 0, length: 2, name: "header", type: "bytes", role: "framing", notes: "df df."}
+          - {offset: 2, length: 1, name: "function", type: "uint8", role: "framing", notes: "3."}
+          - offset: 3
+            length: 1
+            name: "command"
+            type: "uint8"
+            role: "framing"
+            notes: "fe is an error frame: do not decode it here."
+          - {offset: 4, length: 1, name: "data_length", type: "uint8", role: "framing"}
+          - {offset: 5, length: 1, name: "part", type: "uint8", role: "framing", notes: "2 is the result."}
+          - {offset: 6, length: 2, name: "tds", type: "int16", endianness: "big", scale: 0.01, unit: "%"}
+        commands:
+          set_celsius: {description: "Send temperatures in °C.", verification: "reported", value: [223, 223, 1, 0, 1, 0, 192]}
+          measure:
+            description: >-
+              Take one reading. Put the sample on the lens first. Answers come over several seconds; give up after 30 s.
+            verification: "reported"
+            value: [223, 223, 3, 0, 0, 193]
+      - uuid: "0000ff01-0000-1000-8000-00805f9b34fb"
+        name: "Vendor app channel"
+        properties: ["write", "notify"]
+        notes: "See protocol_details.vendor_channel. No command is offered."
+
+entities:
+  - platform: "sensor"
+    name: "TDS"
+    state_characteristic: "0000aa01-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "tds"}
+    unit: "%"
+  - platform: "button"
+    name: "Measure"
+    command_characteristic: "0000aa01-0000-1000-8000-00805f9b34fb"
+    commands: {press: "measure"}
+
+payload_formats:
+  StatusPart:
+    description: "First data byte 0. The next byte is the status."
+    values:
+      '0': "finished"
+      '4': "averaging started"
+      '5': "averaging"
+      '6': "averaging finished"
+      '9': "repeat finished"
+      '11': "started"
+  TemperaturePart:
+    description: "First data byte 1."
+    parse_rules:
+      - "Data bytes 1-2: prism temperature, unsigned, big-endian, tenths of °C."
+      - "Data bytes 3-4: tank temperature, the same way."
+      - "reaprime shows the average of the two."
+  ResultPart:
+    description: "First data byte 2."
+    parse_rules:
+      - "Data bytes 1-2: TDS, signed, big-endian, hundredths of a percent."
+      - "Data bytes 3-6, when present: refractive index, unsigned, big-endian, divided by 100000."
+  ErrorFrame:
+    description: "Command byte fe with first data byte 2. The next byte is the error."
+    values: {'3': "no liquid on the lens", '4': "out of range"}
+
+helpful_urls:
+  - url: "https://github.com/tadelv/reaprime"
+    title: "reaprime: open-source client for both devices"
+    kind: "implementation"
+  - url: "https://fccid.co/api/files/s1/2a26idft_r102_usersmanual_6144908_c996a977ad.pdf"
+    title: "R2 Extract user manual (FCC filing)"
+    kind: "manual"
+    description: "User manual for DFT-R102 from FCC ID 2A26IDFT-R102. It does not describe the protocol."
+
+protocol_details:
+  vendor_channel:
+    what: >-
+      A second protocol on characteristic ff01, which the vendor app uses. It is not the same as aa01. Read from the app only. Nobody has
+      replayed it.
+    outer: >-
+      da da, the inner message, its byte sum modulo 256, 0a 0a. Inside, any byte equal to da, 0a or fa is preceded by fa, and so is the
+      sum itself. The sum counts the message bytes without those extra fa bytes.
+    inner: >-
+      Address u8 (0 device, 1 app), function u8, register u16, length u16, data, CRC-16/MODBUS over all of that. All little-endian. Zero
+      bytes fill it up to a multiple of 16.
+    encryption: >-
+      When the level is above 0, the inner message is encrypted with AES-128-CBC and PKCS#7 padding. One byte follows it: random high bits
+      with the level in the low two.
+    key:
+      level_1_key: "00102030405060708090a0b0c0d0e0f0"
+      level_1_iv: "000102030405060708090a0b0c0d0e0f"
+      note: >-
+        Built into the app as the default, the same for everyone. Level 2, used for firmware, derives a key for each session.
+  service_map:
+    "00ee": "Microbalance"
+    "00dd": "newer Microbalance"
+    "00ff and e01e": "R2 Extract"
+    "00e0": "Omni"
+    "00e1": "Omix"
+  fcc_id: "2A26IDFT-R102"
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "tadelv/reaprime commit b4acf861051607464976c6c237add448604bb681"
+      url: "https://github.com/tadelv/reaprime"
+      description: "The aa01 protocol of the scale and the R2."
+    - type: "static_analysis"
+      artifact: "DiFluid Café, com.digitizefluid.ap201 4.2.0"
+      description: "The service map, the name rules and the whole ff01 protocol."
+  open_questions: ["Is the offset of the error byte right for every error?"]
+
+remaining_unknowns:
+  - "Battery level."
+  - "Command bytes for repeat and average readings."
+  - "Anything on ff01, until someone captures it."

@@ -538,7 +538,13 @@ def test_family_is_not_an_ev1_model_id_matcher_and_pp1_stays_separate(spec):
 
 def test_every_fact_is_reported_and_every_procedure_unverified(spec):
     assert spec["device"]["testing"]["status"] == "untested"
-    assert set(walk_values(spec, "verification")) == {"reported", "trust_on_first_use"}
+    # Except the unchecked list of other library requests, which is not executable.
+    other = spec["protocol_details"]["other_library_requests"]
+    assert other["verification"] == "hypothesis"
+    assert other["executable"] is False
+    rest = copy.deepcopy(spec)
+    del rest["protocol_details"]["other_library_requests"]
+    assert set(walk_values(rest, "verification")) == {"reported", "trust_on_first_use"}
     assert all(value is False for value in walk_values(spec, "verified"))
     for procedure in spec["device"]["setup"]["factory_reset"]["procedures"]:
         assert procedure["basis"]

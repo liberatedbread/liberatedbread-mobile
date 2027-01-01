@@ -1,0 +1,264 @@
+# ConnectedYard pHin pool monitor and Wi-Fi bridge BLE device spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Scope: reading the pHin monitor's adverts, and what is known of the bridge's
+# Bluetooth setup service. Sources: static analysis of the vendor app 4.0.1 and
+# of a third-party app that still supports the monitor. No real advert was seen.
+
+device:
+  name: "pHin Smart Water Monitor"
+  manufacturer: "ConnectedYard (Hayward)"
+  manufacturer_status: "shutdown"
+  aliases: ["pHin", "pHin Smart Monitor", "pHin Wireless Bridge", "CY-PM1510-A1", "CY-WB1500-A1", "HPM1510", "HWB1500"]
+  companion_apps:
+    - {name: "pHin", package: "com.connectedyard.phin", role: "historical", platform: "android", notes: "Version 4.0.1 was read. Its service ended on 2021-12-20."}
+    - {name: "iopool", role: "alternative", platform: "android", notes: "Supports the monitor by Bluetooth, but not the bridge."}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+    notes: >
+      Not run on our hardware, and no real advert has been captured. The byte
+      layout was read from two apps. The test vector is made up.
+  protocol: "ble"
+  category: "sensor"
+  type: "pool-water-monitor"
+  safety_advisory:
+    severity: "warning"
+    summary: "Do not use these numbers to decide if water is safe or how much chemical to add."
+    detail: "They are raw and not calibrated, and the sensors are old. Use a fresh test kit."
+    acknowledge_required: false
+  notes: >
+    The monitor puts its readings in its Bluetooth advert. No connection, login
+    or server is needed to receive them. What is missing is the step from raw
+    numbers to pH.
+
+
+    The advert layout is payload_formats.Advertisement. Offsets there start after
+    the two company ID bytes.
+  identification:
+    local_name_prefix: "pHin-"
+    manufacturer_data:
+      company_id: 743
+      company_id_hex: "0x02E7"
+      description: "20 bytes follow the company ID in the vendor app's reading. The third-party app reads the first 18."
+    notes: "The service fe63 belongs to a shared 16-bit range, so do not match it alone."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "prefix", value: "pHin-"}
+          manufacturer_data: {company_id: 743}
+        verification: "reported"
+        confidence: "medium"
+        notes: "The monitor. It also lists service fe63. Names look like pHin-xxxx."
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["c92c815e-a812-4b99-896e-87cd27720000"]
+        verification: "reported"
+        confidence: "medium"
+        notes: "The Wi-Fi bridge, in setup."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Listening needs no setup. A new or stored monitor may need to be woken first."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Listen to adverts. Do not connect."
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Take off the bottom cap. Slide its tip slowly across the water drop mark on the monitor.", actor: "user", expect: "The light behind the drop blinks."}
+          - {action: "Scan for the name and company ID, and decode the advert.", actor: "client"}
+        timing:
+          poll_interval_s: "0"
+          notes: "Passive. How often the monitor samples is not recorded."
+    factory_reset:
+      applicable: "unknown"
+      confidence: low
+      effect: "Not known."
+      description: "For the bridge: push a paper clip into the reset hole on its left side and hold for 15 seconds, until the upper lights flash. It restarts in about 2 minutes. No reset is known for the monitor."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership. A new client just connects."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "None are used by this interface."
+
+  pairing:
+    required: false
+    confidence: low
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: >
+      Adverts need no pairing. The vendor app connects without bonding, after a cap swipe.
+
+services:
+  - uuid: "0000fe63-0000-1000-8000-00805f9b34fb"
+    name: "pHin monitor"
+    verification: "reported"
+    notes: "Only the command characteristic is confirmed to sit in this service. The vendor app also scans for a service 32061523-76fd-4996-952b-2a1be2cb9450, probably older firmware. Model, firmware and hardware text are in the standard Device Information service."
+    characteristics:
+      - uuid: "32061527-76fd-4996-952b-2a1be2cb9450"
+        name: "Factory calibration"
+        properties: ["read"]
+        role: "bulk"
+        notes: "8 bytes. Layout: protocol_details.calibration. The vendor app still has the decoder but no longer reads it. The containing service is assumed to be this one."
+      - uuid: "3206152c-76fd-4996-952b-2a1be2cb9450"
+        name: "Monitor command"
+        properties: ["write"]
+        role: "command"
+        notes: "One byte. The monitor takes it only after the cap swipe, and then drops the connection. Other values, such as winter and shipping mode, are not known."
+        commands:
+          mark_set_up:
+            description: "Sent by the vendor app at the end of setup (value 5). It probably starts normal sampling and sets bit 0 of the advert flags."
+            verification: "reported"
+            value: [0x05]
+            advanced: true
+            advanced_reason: "Changes the monitor's state. How to undo it is not known."
+          enter_firmware_update:
+            description: "Restart in firmware update mode (value 7)."
+            verification: "reported"
+            value: [0x07]
+            advanced: true
+            advanced_reason: "Leaves the monitor waiting for firmware. The vendor no longer supplies any, and it may not go back by itself."
+  - uuid: "c92c815e-a812-4b99-896e-87cd27720000"
+    name: "pHin Wi-Fi bridge setup"
+    verification: "reported"
+    notes: "Order used by the vendor app: subscribe to the state, read the flags, write the clock, swap keys, read the scan list, write name, security type and passphrase, then the setup address."
+    characteristics:
+      - uuid: "c92c815e-a812-4b99-896e-87cd2772000b"
+        name: "Bridge state"
+        properties: ["notify"]
+        role: "notify"
+        format:
+          - {offset: 0, length: 1, name: "bridge_state", type: "uint8", values: {0: "not set up", 1: "joining Wi-Fi", 2: "Wi-Fi connected", 3: "Wi-Fi error", 4: "internet reachable", 5: "internet not reachable", 6: "all good", 7: "setup error"}}
+      - uuid: "c92c815e-a812-4b99-896e-87cd27720001"
+        name: "Wi-Fi scan list, part 1"
+        properties: ["read"]
+        role: "bulk"
+        notes: "JSON text. If a part is longer than 500 bytes, read the next one and join them. Parts 2 to 10 are the UUIDs ending 0002 to 000a."
+      - uuid: "c92c815e-a812-4b99-896e-87cd2772000c"
+        name: "Wi-Fi name"
+        properties: ["write"]
+        role: "bulk"
+        notes: "Text. Write this first, then the security type, then the passphrase."
+      - uuid: "c92c815e-a812-4b99-896e-87cd2772000d"
+        name: "Wi-Fi security type"
+        properties: ["write"]
+        role: "bulk"
+        notes: "Text taken from the scan list. \"none\" means open."
+      - uuid: "c92c815e-a812-4b99-896e-87cd2772000e"
+        name: "Wi-Fi passphrase"
+        properties: ["write"]
+        role: "bulk"
+        notes: "Encrypted. See protocol_details.bridge_encryption."
+      - uuid: "c92c815e-a812-4b99-896e-87cd2772000f"
+        name: "Bridge public key"
+        properties: ["read"]
+        role: "bulk"
+        notes: "PEM text, NIST P-256."
+      - uuid: "c92c815e-a812-4b99-896e-87cd27720010"
+        name: "Client public key"
+        properties: ["write"]
+        role: "bulk"
+        notes: "PEM text, NIST P-256."
+      - uuid: "c92c815e-a812-4b99-896e-87cd27720011"
+        name: "Setup address"
+        properties: ["write"]
+        role: "bulk"
+        notes: "Encrypted. The web address the bridge should report to, given by the vendor's server. That server is off. Whether another address is accepted is not known."
+      - uuid: "c92c815e-a812-4b99-896e-87cd27720012"
+        name: "Set up flag"
+        properties: ["read"]
+        role: "bulk"
+        notes: "1 = set up."
+      - uuid: "c92c815e-a812-4b99-896e-87cd27720013"
+        name: "Wi-Fi connected flag"
+        properties: ["read"]
+        role: "bulk"
+        notes: "1 = connected."
+      - uuid: "c92c815e-a812-4b99-896e-87cd27720014"
+        name: "Internet flag"
+        properties: ["read"]
+        role: "bulk"
+        notes: "1 = reachable."
+      - uuid: "c92c815e-a812-4b99-896e-87cd27720015"
+        name: "Configuration flags"
+        properties: ["read"]
+        role: "bulk"
+        notes: "Text. Meaning not known."
+      - uuid: "c92c815e-a812-4b99-896e-87cd27720016"
+        name: "Clock"
+        properties: ["write"]
+        role: "bulk"
+        notes: "Unix time in seconds, as decimal text."
+
+payload_formats:
+  Advertisement:
+    description: "Monitor advert, after the company ID. Many fields are 12 bits across two bytes, so the sum is written in each description."
+    fields:
+      - {name: "adc_sample", offset: 0, length: 2, type: "bytes", description: "12 bits: byte 0, then the low 4 bits of byte 1 as bits 8-11."}
+      - {name: "slope_raw", offset: 1, length: 2, type: "bytes", description: "12 bits: high 4 bits of byte 1, then byte 2 as bits 4-11. Used in the temperature sum only."}
+      - {name: "flags", offset: 3, length: 1, type: "uint8", description: "Bit 0: set up by the vendor app. Bit 1: a mode flag, meaning not known. The vendor app and the third-party app agree on bit 0."}
+      - {name: "raw_ph", offset: 4, length: 2, type: "bytes", description: "12 bits: byte 4, then the low 4 bits of byte 5 as bits 8-11. Subtract the 12-bit correction in bytes 9-10. Not a pH value: the scale is not known. Probably an electrode voltage or hundredths of a pH."}
+      - {name: "raw_orp", offset: 5, length: 2, type: "bytes", description: "12 bits: high 4 bits of byte 5, then byte 6 as bits 4-11. Taken as mV by the third-party app, before calibration."}
+      - {name: "sequence", offset: 7, length: 1, type: "uint8", description: "Goes up with each sample and wraps at 256. The vendor app and the third-party app agree."}
+      - {name: "battery_raw", offset: 8, length: 2, type: "bytes", description: "12 bits: byte 8, then the low 4 bits of byte 9 as bits 8-11. Taken as mV. Percent is battery_raw / 5 - 500; ignore it outside 0 to 100."}
+      - {name: "ph_correction", offset: 9, length: 2, type: "bytes", description: "12 bits: high 4 bits of byte 9, then byte 10 as bits 4-11."}
+      - {name: "reserved", offset: 11, length: 1, type: "uint8", description: "Not known."}
+      - {name: "hardware_id", offset: 12, length: 8, type: "bytes", description: "Identifies the unit. Do not log it. Two sources disagree on its length: the vendor app reads 8 bytes, the third-party app 6."}
+    parse_rules:
+      - "Check company ID 743 and the pHin- name first. Need at least 12 bytes."
+      - "Temperature: slope = slope_raw; corr = (adc_sample / 2 - slope) * 20000; ref = battery_raw * 10000; raw = round(10000 * (ref - corr) / (ref + corr)). Skip it when ref + corr is 0."
+      - "The raw temperature is probably hundredths of a degree C. That is a guess from its size only."
+
+protocol_details:
+  test_vectors:
+    - name: "made-up advert, with company ID"
+      verification: "hypothesis"
+      hex: "e70290060001bc322e2af00a0000000000000000"
+      expect: {set_up: true, sequence: 42, raw_ph: 700, raw_orp: 739, battery_raw: 2800, battery_percent: 60, raw_temperature: 2500}
+  calibration:
+    verification: "reported"
+    notes: "Two 32-bit numbers, low byte first, called A and B here. Offsets are in mV and their sign is flipped before use. How they combine with the advert is not known."
+    format_code: "A bits 20-22. Only 0 and 1 are understood."
+    temperature_offset: "A bits 0-7, signed."
+    ph_slope: "B bits 14-21, signed, divided by 10, added to -59.2 mV per pH."
+    ph_offset: "B bits 7-13, signed 7 bits."
+    orp_offset: "B bits 0-6, signed 7 bits."
+  bridge_encryption:
+    verification: "reported"
+    key_agreement: "ECDH on NIST P-256. The key is the SHA-256 of the shared secret, all 32 bytes."
+    cipher: "AES-256-CBC with an all-zero IV and PKCS#7 padding."
+  firmware_update: "In update mode the monitor advertises the standard Nordic legacy DFU service. No firmware file is published here."
+
+evidence:
+  open_questions:
+    - "What turns raw_ph into pH? The calibration slope in mV per pH suggests the raw value is a voltage."
+    - "Does the advert carry 18 or 20 bytes after the company ID?"
+    - "Will the bridge report to an address the owner picks?"
+remaining_unknowns:
+  - "Scale of raw_ph and of the raw temperature."
+  - "Command values other than 5 and 7."
+  - "Whether a monitor that was never set up sends readings."
+
+helpful_urls:
+  - title: "iopool: connect a pHin monitor"
+    url: "https://help.iopool.com/en/articles/5842555-how-to-connect-your-phin-xxxx-smart-monitor-to-the-iopool-app"
+    description: "Help page from an app that still supports the monitor."
+  - title: "iopool: pHin alternative"
+    url: "https://iopool.com/blogs/connected-objects/phin-alternative"
+    description: "Describes the end of the pHin service."

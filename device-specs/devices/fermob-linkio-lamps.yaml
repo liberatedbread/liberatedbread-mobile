@@ -1,0 +1,308 @@
+# Fermob connected lamps (Linkio) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: the open ha-fermob integration, a static reading of Fermob's
+# Android app 3.0.2, and Fermob's Hoopik guide. No lamp was driven here.
+
+device:
+  name: "Fermob connected lamps (Hoopik, MOOON!, INOUI, Aplô)"
+  manufacturer: "Fermob (radio protocol by Linkio)"
+  manufacturer_status: "active"
+  aliases: ["Hoopik L1200", "Hoopik GL1200", "Fermob MOOON!", "Fermob INOUI", "Fermob LUDO", "Fermob Aplô", "Linkio LMP"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/edouardrosset/ha-fermob"
+    license: "MIT"
+    notes: "Fermob publishes no protocol."
+  testing:
+    status: untested
+    notes: >
+      The pairing, the encryption and the Hoopik commands come from an open
+      integration whose author runs it on a Hoopik L1200. The other models
+      come only from the vendor app. Nobody is known to have tried them with
+      an open client.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "light"
+  type: "dimmable-lamp"
+  integration: "identify_only"
+  companion_apps:
+    - {platform: "android", name: "Fermob Lighting", package: "fr.fermob.app_light", notes: "Version 3.0.2 was read."}
+    - {platform: "ios", name: "Fermob Lighting", url: "https://apps.apple.com/fr/app/fermob-lighting/id1456590371", notes: "Not read."}
+  notes: >
+    Garden and table lamps with a phone-direct Bluetooth link. There is no
+    account and no cloud. A client pairs once, gets three 16-byte values from
+    the lamp and keeps them. After that every message is 20 bytes, scrambled
+    with those values.
+
+    The commands below are the plain payloads. They cannot be written as they
+    are: protocol_handler linkio_lmp names the code that must add the header,
+    the check byte and the scrambling in protocol_details.frame.
+
+    The same protocol is used by other Linkio brands. The app lists maker
+    numbers for them in protocol_details.linkio_makers. None was tried.
+  identification:
+    service_uuids: ["41c13060-6def-11e5-bcde-0002a5d5c51b"]
+    notes: "This is the advertised UUID. It belongs to Linkio, so other Linkio brands may send it too. The service used after connecting is a different UUID."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["41c13060-6def-11e5-bcde-0002a5d5c51b"]
+        verification: "reported"
+        notes: "A power cycle makes the lamp advertise in a burst. The maker number (7 for Fermob) and the model number are in the advertisement, but their place in it is not worked out."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "The order is from the open integration. Not run here."
+    methods:
+      - type: "ble_provisioning"
+        verified: false
+        description: "Switch the lamp off and on, connect, run the key exchange once, and save the three values."
+        steps:
+          - action: "Close the Fermob app on every phone nearby. Switch the lamp off and on."
+            actor: "user"
+          - action: "Connect, turn on notifications and run protocol_details.pairing_steps."
+            actor: "client"
+            expect: "The lamp sends a state event after the last step."
+          - action: "Save the public key, private key, nonce and short address before the last step."
+            actor: "client"
+        troubleshooting:
+          - symptom: "The first reply is already scrambled with the private key."
+            causes: ["The lamp is paired with someone else. Reset it: hold its button for 10 seconds until it flashes."]
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Clears the pairing. Every client must pair again."
+      description: "A button on the lamp."
+      procedures:
+        - name: "Hold the button (Hoopik L1200)"
+          verified: false
+          basis: "Fermob's Hoopik L1200 user guide, 2020."
+          duration_seconds: 10
+          indicator: "The lamp flashes."
+          steps:
+            - action: "Hold the lamp's button for 10 seconds, until the lamp flashes."
+              actor: "user"
+              expect: "The lamp can be paired with a new phone."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "A client with the saved values connects and turns on notifications. It does not pair again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Public key, private key and nonce for the pairing"]
+      issued_to_client: ["public_key", "private_key", "nonce", "short_address"]
+      notes: "Keep them secret. Anyone with them can control the lamp."
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    exclusivity:
+      single_connection: true
+      single_bond: "unknown"
+      recovery: "Close the vendor app. If the values are lost, reset the lamp."
+    enter_pairing_mode:
+      required: "unknown"
+      notes: "A new or reset lamp accepts the exchange. A paired one answers the first message with a private-key reply."
+    unpair:
+      supported: true
+      requires_factory_reset: false
+      clears: "The client's registration. The lamp flashes three times."
+      notes: "See the unregister command."
+    notes: "There is no Bluetooth PIN or bond. The public key and the nonce cross the air in the clear while pairing, so someone listening at that moment can work out the private key."
+  variants:
+    - {model: "Hoopik L1200", notes: "App model 3. Dimmable white. The only model an open client is known to run. Mains power."}
+    - {model: "MOOON! H134", notes: "App model 0. Tunable white. Battery."}
+    - {model: "MOOON! H63", notes: "App model 1. Tunable white. Battery."}
+    - {model: "INOUI H44", notes: "App model 2. Tunable white. Battery."}
+    - {model: "LUDO", notes: "App model 4. A different kind of device. Battery. Commands not known."}
+    - {model: "MOOON! Ø15", notes: "App model 5. Tunable white."}
+    - {model: "MOOON! 3 x Ø15", notes: "App model 6. Tunable white."}
+    - {model: "MOOON! Ø25", notes: "App model 7. Tunable white."}
+    - {model: "Hoopik H24", notes: "App model 8. Tunable white. Battery."}
+    - {model: "Aplô H24", notes: "App model 9. Tunable white. Battery."}
+    - {model: "Moliare", notes: "App model 10. Tunable white."}
+    - {model: "MOOON! 1 x Ø15", notes: "App model 11. Tunable white."}
+
+protocol_handler: "linkio_lmp"
+
+initialization:
+  - characteristic: "00005002-0000-1000-8000-00805f9b34fb"
+    subscribe: true
+    notes: "First pairing then runs protocol_details.pairing_steps. A reconnect needs nothing more."
+
+services:
+  - uuid: "41c15000-6def-11e5-bcde-0002a5d5c51b"
+    name: "Linkio LMP"
+    notes: "Found after connecting. It is not the advertised UUID."
+    characteristics:
+      - uuid: "00005002-0000-1000-8000-00805f9b34fb"
+        name: "Messages"
+        properties: ["write_without_response", "notify"]
+        role: "command"
+        encryption: {algorithm: "aes-128-ecb", key_derivation: "handshake"}
+        notes: "Both directions. Always 20 bytes. The cipher makes a fixed 16-byte mask; it does not encrypt the message itself. See protocol_details.frame."
+        commands:
+          turn_on:
+            description: "Hoopik, dimmable white: on at a level. Send as FIRE with the private key."
+            encoding: "bytes"
+            template: [0x06, 0x41, 0x00, 0x11, "{level}", 0x32, 0x00]
+            parameters:
+              level: {type: "uint8", min: 0, max: 100, unit: "%", description: "Brightness. Fermob says the Hoopik dims from 10 to 100."}
+            verification: "reported"
+            notes: "The last two bytes are the fade, low byte first. The integration always sends 50. Probably steps of 10 ms, going by a name in the app."
+          turn_off:
+            description: "Hoopik, dimmable white: off. Send as FIRE with the private key."
+            encoding: "bytes"
+            value: [0x06, 0x41, 0x00, 0x10, 0x32, 0x32, 0x00]
+            verification: "reported"
+            notes: "Byte 3 keeps the LED mode (1) in its high half and has 0, off, in its low half. Byte 4 is a level; the integration sends 50 here."
+          set_tunable_white:
+            description: "Tunable white models: cold and warm levels. Read from the app. Nobody is known to have tried it outside the app."
+            encoding: "bytes"
+            template: [0x07, 0x41, 0x00, "{on_mode}", "{cold}", "{warm}", 0x32, 0x00]
+            parameters:
+              on_mode: {type: "uint8", min: 0x10, max: 0x11, labels: ["Off", "On"], description: "Low half: 1 on, 0 off. High half: the LED mode, 1 for a fixed colour."}
+              cold: {type: "uint8", min: 0, max: 100, unit: "%", description: "Cold white level. The app starts at 100."}
+              warm: {type: "uint8", min: 0, max: 100, unit: "%", description: "Warm white level. The app starts at 0."}
+            verification: "reported"
+          get_state:
+            description: "Ask for the state. Send as a mesh command (type 2) with the private key and the short address."
+            encoding: "bytes"
+            value: [0x0e, 0x42, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]
+            verification: "reported"
+            notes: "The integration does not use it after a reconnect, because the lamp did not answer it then."
+          unregister:
+            description: "Forget this client. Send as FIRE with the private key to address ff ff. The lamp flashes three times."
+            encoding: "bytes"
+            value: [0x01, 0x11]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Removes the pairing. The client must pair again."
+
+payload_formats:
+  Frame:
+    description: "The 20 bytes on the air."
+    fields:
+      - {index: 0, name: "header", description: "Bits 5-7 message type, bits 3-4 key (0 none, 1 public, 2 private), bits 0-2 frame type."}
+      - {index: 1, name: "sequence", description: "Goes up by one for each message. A reply carries the same number."}
+      - {index: 2, name: "address", description: "Two bytes. The lamp's short address in a short LMP frame; 00 00 in a local one. In a long frame: part number, then how many parts."}
+      - {index: 4, name: "block", description: "16 bytes: the XOR of the 15 payload bytes, then the payload, all XORed with the mask."}
+  State_Event:
+    description: "The 15 payload bytes of a state event (message type 4) or of a get_state reply, after unmasking."
+    fields:
+      - {index: 1, name: "command", description: "92 hex (146) for a state event."}
+      - {index: 7, name: "status", description: "Must be 0. Ignore the message if not."}
+      - {index: 8, name: "on_mode", description: "Low half: not 0 means on. High half: the LED mode. 1 is a fixed level or colour, 2 a countdown, 3 rainbow, 4 candle, 5 blinking, 9 a timer."}
+      - {index: 9, name: "level", description: "Brightness 0 to 100. On tunable white models, the cold level."}
+      - {index: 10, name: "warm", description: "Tunable white models only: the warm level, 0 to 100."}
+
+protocol_details:
+  frame:
+    message_types: {0: "fire, no reply", 1: "command, wants a reply", 2: "mesh command when sent; reply when received", 4: "event"}
+    frame_types: {0: "short, local", 2: "short, with the short address (fire and mesh command)", 3: "long, first part", 6: "long, later parts"}
+    padding: "If the payload is under 15 bytes, add one 00, then ff up to 15."
+    check: "XOR of the 15 padded payload bytes. It goes in front of them."
+    mask: "AES-128-ECB(key, nonce). XOR it with the 16-byte block. The mask is the same for every message with that key."
+    long_messages: "Split into 15-byte parts. Pad the last one. Wait 50 ms between parts."
+    reply_timeout_s: 3
+    weakness: "The mask never changes, so one known message shows it. This keeps out accidents, not attackers."
+    check_on_receive: "The open integration does not test the check byte. A client should."
+  pairing_steps:
+    send_as: "Message type 1. The steps with key none are not masked."
+    steps:
+      - {step: 1, payload: [2, 16, 0], key: "none", result: "Register, first stage. If the reply uses the private key, the lamp is already paired and must be reset."}
+      - {step: 2, payload: [2, 23, 0], key: "none", result: "Reply payload bytes 3 to 18 are the public key."}
+      - {step: 3, payload: [1, 19], key: "none", result: "Reply payload bytes 3 to 18 are the nonce."}
+      - {step: 4, payload: [2, 25, 1], key: "none", result: "Switch to the public key."}
+      - {step: 5, payload: [2, 22, 1], key: "public", result: "Reply payload bytes 3 to 18 are the private key."}
+      - {step: 6, payload: [2, 25, 2], key: "public", result: "Switch to the private key."}
+      - {step: 7, payload: [1, 48], key: "private", result: "Items of length, type, value. Type 177 is the two-byte short address. Type 184 is the API version."}
+      - {step: 8, payload: [1, 50], key: "private", result: "Device information. Optional and not decoded."}
+      - {step: 9, payload: [2, 16, 1], key: "private", result: "Register, last stage. The lamp then sends a state event."}
+    note: "The 16-byte values do not fit one 15-byte part, so those replies are long frames. Join the parts first, then count bytes."
+    default_keys: "The app also carries built-in default keys. What they are for is not known. They are not copied here."
+  command_numbers:
+    verification: "reported"
+    basis: "Names in the vendor app. Only 16, 17, 19, 22, 23, 25, 48, 50, 65, 66 and 146 are used by the open client."
+    numbers:
+      16: "register"
+      17: "unregister"
+      19: "make nonce"
+      22: "make private key"
+      23: "get public key"
+      25: "set key mode"
+      48: "module information"
+      50: "device information"
+      52: "delete device"
+      53: "set module property"
+      54: "get module property"
+      55: "delete module property"
+      65: "set device data"
+      66: "get device data"
+      67: "set device property"
+      68: "get device property"
+      69: "delete device property"
+      70: "host message or parameter"
+      71: "host message or parameter"
+      72: "host message or parameter"
+      74: "get data for a list of devices"
+      81: "get group"
+      82: "set group"
+      83: "add to group"
+      84: "delete from group"
+      146: "state event"
+    replies: {0: "done", 1: "not supported", 2: "bad command", 255: "timeout"}
+  linkio_makers: {0: "Linkio", 1: "Smart & Green", 2: "Nodon", 3: "Hager", 4: "HBF", 5: "Cotherm", 6: "iDLED", 7: "Fermob", 8: "Maiori"}
+  company_id:
+    value: "0x04aa"
+    verification: "hypothesis"
+    notes: "Probably Linkio's Bluetooth company number. The app holds the two bytes 4 and 170, and their order is not certain. Do not match on it."
+  unused_characteristic: "The app also names 00005001-0000-1000-8000-00805f9b34fb. The open client does not use it."
+  reconnect_dispute: "Two sources disagree: the integration's own notes say it reads the state after a reconnect, but its code skips that. A button press while disconnected may go unseen."
+  test_vector:
+    note: "Invented values built from the rules above. Not a capture."
+    private_key_hex: "000102030405060708090a0b0c0d0e0f"
+    nonce_hex: "00112233445566778899aabbccddeeff"
+    mask_hex: "69c4e0d86a7b0430d8cdb78070b4c55a"
+    short_address_hex: "1234"
+    sequence: 7
+    turn_on_60_plain_block_hex: "a7064100113c320000ffffffffffffff"
+    turn_on_60_frame_hex: "12071234cec2a1d87b473630d832487f8f4b3aa5"
+
+entities:
+  - platform: "light"
+    name: "Lamp"
+    variants: ["Hoopik L1200"]
+    state_characteristic: "00005002-0000-1000-8000-00805f9b34fb"
+    commands: {turn_on: "turn_on", turn_off: "turn_off", set_brightness: "turn_on"}
+    notes: "State comes from State_Event after unmasking. It is only sent while a client is connected."
+
+evidence:
+  client: "edouardrosset/ha-fermob at 8f403c1, run by its author on a Hoopik L1200."
+  app: "Fermob Lighting 3.0.2 for Android, static reading: service, models, both payload layouts, command names."
+  guide: "Fermob's Hoopik L1200 guide gives the 10-second reset."
+  open_questions: "Do the tunable white models obey the app's layout from an open client, and what does the fade unit mean?"
+  artifacts:
+    - {type: "public_implementation", artifact: "edouardrosset/ha-fermob", url: "https://github.com/edouardrosset/ha-fermob", description: "Home Assistant integration."}
+    - {type: "android_app", artifact: "fr.fermob.app_light 3.0.2", description: "Vendor app, build 1209."}
+
+remaining_unknowns:
+  - "The unit of the fade time. Steps of 10 ms are a guess."
+  - "How cold and warm levels map to kelvin."
+  - "Battery level, groups, scenes, timers and the LUDO commands."
+  - "Where the model number sits in the advertisement."
+  - "Whether lamps from other Linkio brands work the same way."
+
+helpful_urls:
+  - {title: "ha-fermob", url: "https://github.com/edouardrosset/ha-fermob", kind: "implementation", description: "Home Assistant integration for the Hoopik L1200."}
+  - {title: "ha-fermob thread", url: "https://community.home-assistant.io/t/fermob-hoopik-gl1200-new-ble-integration-for-home-assistant-no-hub-no-cloud/1010855", kind: "forum", description: "Where the integration was announced."}
+  - {title: "Hoopik L1200 user guide", url: "https://media.fermob.com/mediatheque/3_notices_et_fiches/Notices%20utilisation/notice%20HOOP%20L1200%20-0220%20v2.pdf", kind: "manual", description: "Hoopik L1200: dimming by button and the 10-second reset."}
+  - {title: "Fermob connected lighting", url: "https://www.fermob.com/en_int/innovative-connectable-lighting/", kind: "other", description: "Product overview."}

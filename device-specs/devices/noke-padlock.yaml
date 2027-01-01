@@ -1,0 +1,263 @@
+# Nokē Bluetooth smart padlock and key fob (Fuz Designs / Noke) — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: static analysis of the vendor app Noke (com.fuzdesigns.noke, archived 2016
+# listing v1.8.6) and the official open Nokē documentation (noke-inc/noke-mobile-library-android
+# and noke-inc/noke-core-api-documentation). No hardware, no BLE captures. The packet
+# framing and session handshake are read from the decompiled app; roles are described, no
+# vendor class/method name is reproduced, and no per-lock key is published.
+
+device:
+  name: "Nokē Bluetooth Smart Padlock"
+  manufacturer: "Nokē (Fuz Designs; later Janus International)"
+  manufacturer_status: "abandoned"
+  aliases: ["Noke", "Noke padlock", "Noke U-Lock", "Noke Fob", "Noke key fob"]
+  companion_apps:
+    - {name: "Noke", package: "com.fuzdesigns.noke", role: "primary", platform: "android", notes: "Consumer app delisted (~2018 pivot to Janus self-storage). Archived listing v1.8.6."}
+  openness:
+    status: "documented_api"
+    reverse_engineered: true
+    source_code: "https://github.com/noke-inc/noke-mobile-library-android"
+    upstream_docs:
+      - {url: "https://github.com/noke-inc/noke-core-api-documentation", title: "Nokē Core API documentation", covers: "Server values, battery levels, lock setup/sync, firmware-update flow, REST endpoints (/lock/, /unlock/, /unshackle/)."}
+    notes: "An official open SDK and Core API doc exist; the BLE packet framing below is recovered from the consumer app's decompile."
+  testing:
+    status: untested
+    notes: >
+      Not run against hardware by this project. GATT layout, the packet framing and the
+      XOR session-key handshake are read from the decompiled consumer app and agree with
+      the open Nokē SDK's described unlock flow. The AES key itself is issued by the Nokē
+      cloud per lock and is not in the app.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "lock"
+  type: "padlock"
+  notes: >
+    A battery BLE padlock. It is ASLEEP and not advertising until the user presses the
+    shackle, which wakes it; the phone then connects and unlocks. There is no unlock button
+    in the app because the sequence starts at the hardware.
+
+    Unlock is a cloud-gated challenge-response: on connect the app starts a session (command
+    1) and the lock returns a random nonce; the app XORs it with its own random to form a
+    4-byte session key, and the unlock command (6) is AES-encrypted under a 16-byte per-lock
+    key that the Nokē cloud mints. With the backend gone, the documented unlock route does
+    not work; orphaned consumer locks may be permanently unopenable by the official path.
+
+    Newer ION-2 locks use a separate "Phone Key" scheme: ECDSA P-256 signatures in the
+    Android Keystore, provisioned from router.smartentry.noke.com. That path is not framed here.
+  safety_advisory:
+    severity: "warning"
+    summary: "This is a physical padlock. The unlock path is security-critical and cloud-dependent."
+    detail: >
+      Work on the unlock exchange is vulnerability research, legitimate on your own hardware,
+      and should be disclosed as such. Because the unlock key is server-issued per lock, an
+      orphaned lock may not be openable by the official route at all; the spec documents what
+      the protocol does, not a bypass. No per-lock key is published here.
+
+  identification:
+    local_names: ["NOKE", "FOB"]
+    service_uuids: ["1bc50001-0200-d29e-e511-446c609db825"]
+    require_name_and_service: true
+    manufacturer_data:
+      description: "When present, manufacturer-specific data bytes 1 and 2 are the firmware major.minor; the device name's characters 5-6 give a product code (e.g. 2P = padlock gen 2)."
+    notes: >
+      The app matches an advertised name containing "NOKE" or "FOB". The vendor GATT service
+      1bc50001-... is proprietary; a legacy SDK1 service bed00001-a42b-11e5-8f19-0002a5d5c51b
+      also exists. Match name AND service. The lock advertises only after a shackle press.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          require_name_and_service: true
+          local_name:
+            match: "contains"
+            values: ["NOKE", "FOB"]
+          service_uuids: ["1bc50001-0200-d29e-e511-446c609db825"]
+        notes: "The lock is not discoverable until woken by a physical shackle press."
+    identity:
+      stable_keys: ["mac"]
+      display: "name"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      An account and the Nokē cloud are required to claim a lock: the first online unlock
+      sends the base, master and limited keys to the lock, and the lock must acknowledge
+      them. Sending a second unlock before that acknowledgement can leave the lock in a
+      state only a server-side reset clears.
+    methods:
+      - type: "cloud_account"
+        name: "Claim / enrol a lock"
+        role: "primary"
+        verified: false
+        description: "Scan and claim the woken lock to a Nokē account; the shared secret is established through the Core API's first online unlock."
+        cloud:
+          provider: "Nokē Core API"
+          local_alternative: "None for enrolment: keys come from the cloud."
+        steps:
+          - action: "Press the shackle to wake the lock."
+            actor: "user"
+          - action: "Scan, then claim the lock in the app (account required)."
+            actor: "user"
+          - action: "Perform the first online unlock so the cloud keys are written and acknowledged; wait ~60 s before a second unlock."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "A server-side reset clears the lock's limited keys. No standalone local factory-reset procedure was established from the material examined."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "BLE; no network to rejoin."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Base / master / limited keys (cloud-issued)", "Quick-click codes"]
+      issued_to_client: ["Per-lock 16-byte AES key", "Per-nonce session key"]
+      notes: "The AES key is issued by the Nokē cloud per lock; it is not in the app. Sandbox locks use default keys."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "optional"
+    enter_pairing_mode:
+      required: true
+      indicator: "The lock advertises only after a physical shackle press."
+      notes: "Waking is the 'pairing' gesture; there is no separate pairing window."
+    notes: >
+      The app creates an OS bond (createBond) and uses a service-cache refresh workaround for
+      DFU. The control channel is secured at the app layer by the AES session, not by the BLE
+      link. No Bluetooth passkey.
+
+protocol_handler: "noke_session_aes"
+
+services:
+  - uuid: "1bc50001-0200-d29e-e511-446c609db825"
+    name: "Nokē lock service"
+    notes: "Vendor service. Write commands to RX, receive on TX (notify), read lock state on STATE."
+    characteristics:
+      - uuid: "1bc50002-0200-d29e-e511-446c609db825"
+        name: "RX (phone -> lock)"
+        properties: ["write"]
+        role: "command"
+        notes: "Command packets are written here, 20-byte (one AES block + framing) writes."
+        commands:
+          session_start:
+            description: "Open a session (command 1). The lock replies on TX with its 4-byte random nonce; the client XORs it with its own 4-byte random to form the session key."
+            encoding: "bytes"
+            template: [0x7e, 0x08, 0x01, 0x00, 0x00, 0x00, 0x00]
+            verification: "reported"
+            notes: "Then AES-encrypted to 16 bytes with the plain per-lock key (session key not yet mixed). See protocol_details.envelope."
+          unlock:
+            description: "Unlock the shackle (command 6). Carries the 6-byte lock key; AES-encrypted under the per-lock key with the session key mixed into key bytes 5-8."
+            encoding: "bytes"
+            template: [0x7e, 0x0a, 0x06, "{lock_key_6}"]
+            parameters:
+              lock_key_6: {type: "bytes", min_length: 6, max_length: 6, description: "The 6-byte lock key for this lock (cloud-provisioned; not published)."}
+            advanced: true
+            advanced_reason: "Opens a physical lock. Requires a cloud-minted per-lock key and a live session; there is no safe offline default."
+            verification: "reported"
+          get_battery:
+            description: "Request battery level (command 8). Reply carries millivolts (3000 = 3.000 V)."
+            encoding: "bytes"
+            template: [0x7e, 0x04, 0x08]
+            verification: "reported"
+          reset_lock:
+            description: "Reset the lock (command 12 / 0x0C)."
+            encoding: "bytes"
+            template: [0x7e, 0x04, 0x0c]
+            advanced: true
+            advanced_reason: "Clears lock state; recovery needs a cloud key re-sync. Can leave the lock unusable until the server resets it."
+            verification: "reported"
+      - uuid: "1bc50003-0200-d29e-e511-446c609db825"
+        name: "TX (lock -> phone)"
+        properties: ["notify"]
+        role: "notify"
+        notes: "Inbound session/command replies arrive here in 7-, 16- or 17-byte frames. The session-start reply carries the lock's random nonce."
+      - uuid: "1bc50004-0200-d29e-e511-446c609db825"
+        name: "STATE"
+        properties: ["read"]
+        role: "stream"
+        notes: "Lock state read on connect."
+  - uuid: "00001530-1212-efde-1523-785feabcd123"
+    name: "Nordic legacy DFU"
+    notes: "Standard Nordic buttonless DFU (control 00001531-...). OTA is Nordic DFU; firmware files are cloud-issued, not public."
+    characteristics:
+      - uuid: "00001531-1212-efde-1523-785feabcd123"
+        name: "DFU control/packet"
+        properties: ["write", "notify"]
+        role: "command"
+        notes: "Standard Nordic legacy DFU."
+
+protocol_details:
+  envelope:
+    summary: >
+      Command packets: 0x7E start byte, length byte, command code, data, then a 1-byte
+      checksum = the 8-bit sum of all preceding bytes (start byte through the last data
+      byte). The framed packet is AES-encrypted to a single 16-byte block before it is
+      written to RX.
+    session_key: "4 bytes: session_key[i] = lock_random[i] XOR app_random[i], for i in 0..3. The lock's random arrives in the session-start reply; the app generates its own."
+    key_mixing: >
+      The AES key is the 16-byte per-lock key. For every command EXCEPT session-start (1)
+      and the random exchange (2), the session key is added byte-wise into key bytes 5-8
+      (key[i+5] += session_key[i], i in 0..3) before encryption. Commands 1 and 2 use the
+      plain key.
+    cipher: "AES (single 16-byte ECB block per packet) via the app's bundled AES routine."
+    command_codes: {1: "session start", 2: "random exchange", 6: "unlock", 8: "get battery", 10: "set quick-click code", 12: "reset lock", 14: "firmware update", 20: "get logs", "4": "rekey", 28: "test mode"}
+    notes: >
+      The modern Core-API packet-type constants (e.g. SETKEY 0xB0, UNLOCK 0xA2, GETBATTERY
+      0xAA) differ from the older single-byte command codes above; the older codes are what
+      the archived consumer app builds. Byte-level detail is reported from the decompile and
+      a capture should confirm it.
+    verification: "reported"
+  battery_levels:
+    summary: "Core API reports battery in millivolts. Guide: ~3.0 V full range; 2.85 V is the danger floor."
+    verification: "reported"
+  offline_keys:
+    summary: >
+      The Core API can issue offline keys (and quick-click codes) that a client caches and
+      sends to a lock later without a live connection to the server. That is the only
+      documented route to unlock without the cloud present at unlock time, and it still
+      needs the cloud to mint the offline keys first.
+    verification: "reported"
+
+local_access:
+  status: "none_known"
+  internet_block_safe: false
+  summary: >
+    Unlock is cloud-gated: the per-lock AES key and session responses are minted by the Nokē
+    Core API. Without the backend (the consumer service is gone), the official unlock route
+    does not work. Offline keys, if issued while the cloud was alive, can be cached and
+    replayed by a client that stored them.
+  covers: []
+  not_covered: ["Unlock without a cloud-issued key", "Enrolment", "Firmware update"]
+
+cloud:
+  required: true
+  vendor_service: "Nokē Core API (coreapi servers; ION-2 router.smartentry.noke.com). Mints per-lock keys, session responses, offline keys, firmware."
+  failure_mode: >
+    Consumer service abandoned. Without it, enrolment and online unlock are impossible.
+    A lock that had offline keys issued before shutdown may still be opened by a client that
+    cached them. Fingerprint/Morse backups (if configured on the lock) are local and survive.
+
+evidence:
+  artifacts:
+    - {type: "app_analysis", artifact: "Noke com.fuzdesigns.noke (archived v1.8.6)", description: "GATT UUIDs, packet framing, session XOR key handshake, command codes."}
+    - {type: "documentation", artifact: "noke-inc/noke-core-api-documentation", url: "https://github.com/noke-inc/noke-core-api-documentation", description: "Server values, battery scale, lock setup/sync, firmware, REST endpoints."}
+    - {type: "documentation", artifact: "noke-inc/noke-mobile-library-android", url: "https://github.com/noke-inc/noke-mobile-library-android", description: "Official SDK README and ION-2 Phone Key integration guide."}
+  open_questions: >
+    The exact AES mode/IV and how a cloud-minted key maps into the unlock frame; whether a
+    cached offline key is replayable on current firmware; the fob's separate flow.
+
+remaining_unknowns:
+  - "Whether an orphaned consumer lock can be opened at all without cached offline keys."
+  - "The AES block mode/IV and the cloud key-to-frame mapping."
+  - "The key-fob accessory's protocol."
+
+helpful_urls:
+  - {title: "Nokē Core API documentation", url: "https://github.com/noke-inc/noke-core-api-documentation", kind: "protocol_writeup", description: "Official server-side flow: unlock, offline keys, battery scale, firmware."}
+  - {title: "Nokē Mobile Library for Android", url: "https://github.com/noke-inc/noke-mobile-library-android", kind: "implementation", description: "Official BLE SDK; ION-2 Phone Key (ECDSA P-256) guide."}

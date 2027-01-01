@@ -1,0 +1,267 @@
+# FOBO tire pressure sensors — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - FOBO Android app 1.9.3
+
+device:
+  name: FOBO Tire and FOBO Bike pressure sensors
+  manufacturer: Salutica (FOBO)
+  manufacturer_status: active
+  protocol: ble
+  transport: ble-gatt
+  category: vehicle
+  testing:
+    status: untested
+    notes: From the FOBO app 1.9.3. This project used no device.
+  notes: |
+    Valve-cap tire sensors. They put pressure and temperature in their Bluetooth advertisements, so no connection is needed to read them. Cars also have a display unit, which the app calls the in-car unit.
+
+    An owner is locked to a sensor by keys. This spec leaves out the writes that change them.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: tire-pressure-sensor
+  companion_apps:
+    - {name: FOBO, platform: android, role: primary, package: my.com.salutica.fobotpms, notes: Version
+        1.9.3 was read.}
+  safety_advisory:
+    severity: warning
+    summary: Do not rely on this for safe driving
+    detail: Check the tire pressure with a gauge. A wrong decode can show a good value for a flat tire.
+    acknowledge_required: true
+  identification:
+    service_uuids: ["0000eefe-0000-1000-8000-00805f9b34fb", "0000ee00-0000-1000-8000-00805f9b34fb", "0000faf0-0000-1000-8000-00805f9b34fb"]
+    notes: eefe is a bike sensor, ee00 a car sensor, faf0 a newer one or a new sensor before setup. These
+      are short numbers without a registration for FOBO, so check the length and the values too.
+  discovery:
+    methods:
+      - type: ble_scan
+        ble:
+          service_uuids: ["0000eefe-0000-1000-8000-00805f9b34fb", "0000ee00-0000-1000-8000-00805f9b34fb",
+            "0000faf0-0000-1000-8000-00805f9b34fb"]
+        notes: Any one of the three.
+    identity:
+      stable_keys: [ble_address]
+      display: local_name
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: low
+    notes: This only reads. To take ownership, use the vendor app.
+    methods:
+      - type: ble_direct
+        name: Connect over Bluetooth
+        role: primary
+        description: Connect directly over Bluetooth.
+        verified: false
+        steps:
+          - {action: 'Mount the sensor, or turn the wheel, to wake it up.', actor: user}
+          - {action: Scan for the three services and read the bytes in protocol_details.advertisement., actor: client,
+            expect: A pressure between 30 and 701 kPa.}
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: Not known.
+      description: No reset steps were found.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Nothing ties the device to one phone as far as we know.
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+  pairing:
+    required: unknown
+    confidence: low
+    security_mode: "none"
+    bonding: unknown
+    notes: Reading advertisements needs no pairing. A connection probably needs the keys of the owner.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: unknown
+services:
+  - uuid: "0000fbe0-0000-1000-8000-00805f9b34fb"
+    name: Ownership
+    characteristics:
+      - uuid: "0000fbe1-0000-1000-8000-00805f9b34fb"
+        name: Id
+        properties: [read]
+        verification: reported
+      - uuid: "0000fbe2-0000-1000-8000-00805f9b34fb"
+        name: State
+        properties: [read, notify]
+        verification: reported
+      - uuid: "0000fbe3-0000-1000-8000-00805f9b34fb"
+        name: User id
+        properties: [read, write]
+        notes: Do not write. It can lock you out.
+        verification: reported
+      - uuid: "0000fbe4-0000-1000-8000-00805f9b34fb"
+        name: Key
+        properties: [write]
+        notes: Do not write. It can lock you out.
+        verification: reported
+      - uuid: "0000fbe5-0000-1000-8000-00805f9b34fb"
+        name: Release key
+        properties: [write]
+        notes: Do not write.
+        verification: reported
+      - uuid: "0000fbe7-0000-1000-8000-00805f9b34fb"
+        name: Action
+        properties: [write]
+        notes: Do not write.
+        verification: reported
+  - uuid: "0000ee00-0000-1000-8000-00805f9b34fb"
+    name: Car sensor
+    notes: Read and write are taken from what the app does with each one.
+    characteristics:
+      - uuid: "0000ee03-0000-1000-8000-00805f9b34fb"
+        name: System id
+        properties: [read]
+        verification: reported
+      - uuid: "0000ee04-0000-1000-8000-00805f9b34fb"
+        name: Sensor id
+        properties: [read, write]
+        notes: One byte, the wheel number.
+        verification: reported
+      - uuid: "0000ee0f-0000-1000-8000-00805f9b34fb"
+        name: Advertising interval in slow mode
+        properties: [read, write]
+        notes: Some sensors do not have it.
+        verification: reported
+  - uuid: "0000eefe-0000-1000-8000-00805f9b34fb"
+    name: Bike sensor
+    notes: Cycle and car sensors of this generation use it too.
+    characteristics:
+      - uuid: "0000ee04-0000-1000-8000-00805f9b34fb"
+        name: Sensor id
+        properties: [read, write]
+        notes: One byte, the wheel number. Written when the sensor is installed.
+        verification: reported
+      - uuid: "0000ee05-0000-1000-8000-00805f9b34fb"
+        name: Pressure limits
+        properties: [write]
+        verification: reported
+      - uuid: "0000ee07-0000-1000-8000-00805f9b34fb"
+        name: Battery and temperature limit
+        properties: [write]
+        verification: reported
+      - uuid: "0000ee0b-0000-1000-8000-00805f9b34fb"
+        name: Power mode
+        properties: [write]
+        verification: reported
+      - uuid: "0000ee0f-0000-1000-8000-00805f9b34fb"
+        name: Advertising interval in slow mode
+        properties: [read, write]
+        notes: Some sensors do not have it.
+        verification: reported
+  - uuid: "0000eeff-0000-1000-8000-00805f9b34fb"
+    name: In-car unit
+    notes: This is the display unit in the car, not a tire sensor.
+    characteristics:
+      - uuid: "0000ee02-0000-1000-8000-00805f9b34fb"
+        name: Tire data
+        properties: [read]
+        notes: Layout not known.
+        verification: reported
+      - uuid: "0000ee05-0000-1000-8000-00805f9b34fb"
+        name: Front pressure limit
+        properties: [read, write]
+        verification: reported
+      - uuid: "0000ee06-0000-1000-8000-00805f9b34fb"
+        name: Rear pressure limit
+        properties: [read, write]
+        verification: reported
+      - uuid: "0000ee07-0000-1000-8000-00805f9b34fb"
+        name: Battery and temperature limit
+        properties: [read, write]
+        verification: reported
+      - uuid: "0000ee08-0000-1000-8000-00805f9b34fb"
+        name: Front tire id
+        properties: [read, write]
+        verification: reported
+      - uuid: "0000ee09-0000-1000-8000-00805f9b34fb"
+        name: Rear tire id
+        properties: [read, write]
+        verification: reported
+      - uuid: "0000ee0c-0000-1000-8000-00805f9b34fb"
+        name: Sensitivity
+        properties: [read, write]
+        verification: reported
+  - uuid: "0000fba0-0000-1000-8000-00805f9b34fb"
+    name: Signal strength
+    characteristics:
+      - uuid: "0000fba1-0000-1000-8000-00805f9b34fb"
+        name: Signal strength
+        properties: [read, notify]
+        verification: reported
+  - uuid: "0000fbb0-0000-1000-8000-00805f9b34fb"
+    name: Movement
+    characteristics:
+      - uuid: "0000fbb1-0000-1000-8000-00805f9b34fb"
+        name: Movement state
+        properties: [read, notify]
+        verification: reported
+      - uuid: "0000fbb2-0000-1000-8000-00805f9b34fb"
+        name: First movement
+        properties: [read]
+        verification: reported
+      - uuid: "0000fbb3-0000-1000-8000-00805f9b34fb"
+        name: Last movement
+        properties: [read]
+        verification: reported
+      - uuid: "0000fbb4-0000-1000-8000-00805f9b34fb"
+        name: Reset movement
+        properties: [write]
+        verification: reported
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: Battery
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: Battery level
+        properties: [read]
+        verification: reported
+        format:
+          - {offset: 0, length: 1, name: battery, type: uint8, unit: '%'}
+entities:
+  - platform: sensor
+    name: Battery
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: battery
+    unit: '%'
+    device_class: battery
+protocol_details:
+  advertisement:
+    where: Positions count from 0 at the start of the raw advertisement, with its length and type bytes.
+    bike_or_car_sensor (bytes 5-6 are fe ee or 00 ee):
+      - {offset: 17, length: 1, name: wheel, type: uint8, mask: '0xf0', notes: Upper 4 bits. The wheel number.}
+      - {offset: 18, length: 1, name: temperature, type: uint8, value_offset: -50, unit: "C"}
+      - {offset: 19, length: 2, name: pressure, type: uint16, endianness: big, mask: '0x03ff', unit: kPa,
+        notes: Low 10 bits. The app shows 0 unless it is above 30 and below 701. Probably pressure above
+          air pressure.}
+      - {offset: 19, length: 1, name: battery_raw, type: uint8, mask: '0xfc', notes: 'Upper 6 bits of
+          the 16-bit number, times 100. Probably millivolts.'}
+    newer_sensor (bytes 5-6 are f0 fa):
+      - {offset: 9, length: 2, name: kind, notes: '2a 01 is a cycle or caravan sensor, 26 01 a wheel or bike sensor, 4a 01 a FOBO Link.'}
+      - {offset: 17, length: 2, name: temperature, type: uint16, endianness: big, mask: '0x007f', value_offset: -40, unit: "C", notes: Low 7 bits. Not for a FOBO Link.}
+      - {offset: 17, length: 2, name: battery, type: uint16, endianness: big, mask: '0x3f80', notes: 'The 7 bits above the temperature, times 10, plus 2000. Probably millivolts.'}
+      - {offset: 19, length: 2, name: pressure, type: uint16, endianness: big, mask: '0x07ff', unit: kPa, notes: Low 11 bits. The app shows 0 when it is 30 or less.}
+      - {offset: 19, length: 1, name: rotating, type: uint8, mask: '0x80', notes: The wheel turns when it is 1.}
+    fobo_link: >-
+      A Link repeats one or two sensors. Each takes 7 bytes, from byte 15 and from byte 22. Three bytes are the end
+      of the sensor address. Then come the same four bytes as 17-20 of a newer sensor.
+    test_vector: {bytes_18_to_20: "46 78 dc", meaning: 'Bike or car sensor. 20 C, 220 kPa, battery 3000. Made up for checking'}
+    test_vector_newer: {bytes_17_to_20: "32 3c 80 dc", meaning: 'Newer sensor. 20 C, 220 kPa, battery 3000, turning. Made up for checking'}
+evidence:
+  artifacts:
+    - {type: app_static_analysis, artifact: FOBO 1.9.3, description: 'The vendor''s Android app, read
+        for interoperability.'}
+  open_questions:
+    - Does the newer sensor use exactly these positions on every model?
+remaining_unknowns: [The layout of tire data in the in-car unit., The unit of the battery number., Whether
+    the pressure is above air pressure.]

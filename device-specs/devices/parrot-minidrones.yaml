@@ -1,0 +1,478 @@
+# Parrot Minidrones over Bluetooth LE — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: pyparrot (MIT) with Parrot's own command files, node-rolling-spider
+# (MIT), and Parrot's Rolling Spider guide. No drone was connected or flown.
+
+device:
+  name: "Parrot Minidrones (Bluetooth LE)"
+  manufacturer: "Parrot SA"
+  manufacturer_status: "abandoned"
+  aliases: ["Parrot Rolling Spider", "Parrot Airborne", "Parrot Hydrofoil", "Parrot Swing", "Parrot Mambo"]
+  openness:
+    status: "open_by_design"
+    reverse_engineered: false
+    source_code: "https://github.com/amymcgovern/pyparrot"
+    license: "MIT"
+    notes: "Parrot released its SDK and command files. Our copies come through pyparrot. Two open clients use them."
+  testing:
+    status: untested
+    notes: >
+      Command numbers and value types are from Parrot's own command file. The
+      link layer is from two open clients that people have flown with. Nothing
+      was sent to a drone here. The two clients differ in small ways, noted
+      where it matters.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "vehicle"
+  type: "mini-drone"
+  safety_advisory:
+    severity: "warning"
+    summary: "Flying drone with open propellers."
+    detail: "Keep people, pets, hair and loose items away. Know how to land and how to cut the motors before you take off. A lost Bluetooth link does not make this spec safe to use without line of sight."
+    acknowledge_required: true
+  notes: >
+    Covers the small Parrot drones that use Bluetooth LE: Rolling Spider, the
+    Airborne and Hydrofoil series, Swing and Mambo. Not every model has every
+    command. Parrot's Wi-Fi drones are in the parrot-arsdk-drone spec. The
+    commands look alike, but the numbers differ.
+
+    A frame is: type, counter, project, class, command (two bytes, low byte
+    first), then the values. Project 2 is Minidrone and 0 is common. Type 1
+    is an acknowledgement, 2 is data with no acknowledgement, 3 is low delay,
+    4 is data that wants an acknowledgement. Every value is little-endian.
+  identification:
+    local_name_prefixes: ["RS_", "Mars_", "Travis_", "Maclan_", "Mambo_", "Blaze_", "Swat_", "NewZ_"]
+    manufacturer_data:
+      company_id: 67
+      company_id_hex: "0x0043"
+      description: "Parrot. The data starts 43 00 cf 19, then a model byte (00, 07, 09 or 0a are known), 09 01 00. Other Parrot products use the same company number."
+    notes: "The owner can rename the drone. The factory names are from the JavaScript client."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            values: ["RS_", "Mars_", "Travis_", "Maclan_", "Mambo_", "Blaze_", "Swat_", "NewZ_"]
+        verification: "reported"
+        notes: "Check for service 9a66fa00-0800-9191-11e4-012d1540cb8e after connecting."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "From the two clients and Parrot's guide. Not run here."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Fit the battery, connect, turn on notifications, send the date. Nothing here starts the motors."
+        ble: {pairing_required: false}
+        steps:
+          - action: "Put the drone on a flat floor. Fit the battery or press the power button."
+            actor: "user"
+            expect: "The lights turn green."
+          - action: "Connect and turn on notifications on fb0f, fb0e, fb1b, fb1c, fd22, fd23, fd24, fd52, fd53 and fd54."
+            actor: "client"
+            notes: "Clients turn on all of them. The drone may not answer without this."
+          - action: "Wait 100 ms, then send set_date."
+            actor: "client"
+            expect: "State messages arrive, battery among them."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known. The common command file has a settings reset and a factory reset, with their numbers in protocol_details.advanced_commands."
+      description: "No button reset was found in the Rolling Spider guide."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "None for Bluetooth."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    exclusivity:
+      single_connection: true
+      single_bond: false
+      recovery: "Close the Parrot app on other phones. It connects to the nearest drone by itself."
+    enter_pairing_mode: {required: false, notes: "No pairing mode. The drone must be on."}
+    notes: "Parrot's guide says the drone does not show in the phone's Bluetooth list; the app connects directly."
+  variants:
+    - {model: "Rolling Spider", notes: "Names start RS_. Both open clients grew from this model or cover it."}
+    - {model: "Airborne and Hydrofoil series", notes: "Names Mars_, Travis_, Maclan_, Blaze_, Swat_ and NewZ_. Which name belongs to which model is not fully recorded."}
+    - {model: "Swing", notes: "Has plane flight."}
+    - {model: "Mambo", notes: "Takes the claw, the cannon and a Wi-Fi camera. Video uses Wi-Fi and is not covered."}
+
+initialization:
+  - {characteristic: "9a66fb0f-0800-9191-11e4-012d1540cb8e", subscribe: true, when: "connect"}
+  - {characteristic: "9a66fb0e-0800-9191-11e4-012d1540cb8e", subscribe: true, when: "connect"}
+  - {characteristic: "9a66fb1b-0800-9191-11e4-012d1540cb8e", subscribe: true, when: "connect"}
+  - {characteristic: "9a66fb1c-0800-9191-11e4-012d1540cb8e", subscribe: true, when: "connect"}
+
+services:
+  - uuid: "9a66fa00-0800-9191-11e4-012d1540cb8e"
+    name: "Commands to the drone"
+    characteristics:
+      - uuid: "9a66fa0a-0800-9191-11e4-012d1540cb8e"
+        name: "Steering"
+        properties: ["write_without_response", "write"]
+        role: "stream"
+        commands:
+          fly:
+            description: "Steer. Send every 50 ms while flying. If you stop sending, the drone goes back to hovering."
+            verification: "reported"
+            template: [0x02, "{seq}", 0x02, 0x00, 0x02, 0x00, "{active}", "{roll}", "{pitch}", "{yaw}", "{climb}", "{time}"]
+            parameters:
+              seq: {type: "uint8", auto: "sequence", description: "Counter for this characteristic. Add 1 each time; it wraps at 255."}
+              active: {type: "uint8", min: 0, max: 1, description: "1 uses roll and pitch. 0 ignores them and hovers."}
+              roll: {type: "int8", min: -100, max: 100, default: 0, description: "Right is positive. Percent of the limit set on the drone."}
+              pitch: {type: "int8", min: -100, max: 100, default: 0, description: "Forward is positive. Percent of the limit set on the drone."}
+              yaw: {type: "int8", min: -100, max: 100, default: 0, description: "Turn right is positive. Percent of the limit set on the drone."}
+              climb: {type: "int8", min: -100, max: 100, default: 0, description: "Up is positive. Percent of the limit set on the drone."}
+              time: {type: "uint32", min: 0, max: 4294967295, endianness: "little", default: 0, description: "Clients send 0."}
+            advanced: true
+            advanced_reason: "Starts or moves spinning propellers. Fly in clear space, away from people and pets, and have land and emergency ready."
+          hover:
+            description: "Steer with every value at 0. It does not take off or land."
+            verification: "reported"
+            template: [0x02, "{seq}", 0x02, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            parameters:
+              seq: {type: "uint8", auto: "sequence", description: "Counter for this characteristic. Add 1 each time; it wraps at 255."}
+      - uuid: "9a66fa0b-0800-9191-11e4-012d1540cb8e"
+        name: "Commands"
+        properties: ["write_without_response", "write"]
+        role: "command"
+        notes: "The drone acknowledges each one on fb1b. Clients retry up to three times. The JavaScript client sends type 2 here and the Python client type 4. Both are said to work."
+        commands:
+          set_date:
+            description: "Give the drone today's date. Clients send it right after connecting."
+            verification: "reported"
+            template: [0x04, "{seq}", 0x00, 0x04, 0x01, 0x00, "{date}"]
+            parameters:
+              seq: {type: "uint8", auto: "sequence", description: "Counter for this characteristic. Add 1 each time; it wraps at 255."}
+              date: {type: "string", min_length: 11, max_length: 11, description: "YYYY-MM-DD, then one zero byte."}
+          request_all_states:
+            description: "Ask the drone to send every state value."
+            verification: "reported"
+            template: [0x04, "{seq}", 0x00, 0x04, 0x00, 0x00]
+            parameters:
+              seq: {type: "uint8", auto: "sequence", description: "Counter for this characteristic. Add 1 each time; it wraps at 255."}
+          flat_trim:
+            description: "Set the level position. Only on a flat floor, before take-off."
+            verification: "reported"
+            template: [0x04, "{seq}", 0x02, 0x00, 0x00, 0x00]
+            parameters:
+              seq: {type: "uint8", auto: "sequence", description: "Counter for this characteristic. Add 1 each time; it wraps at 255."}
+            advanced: true
+            advanced_reason: "A trim on a slope makes the drone drift in flight."
+          take_off:
+            description: "Take off and hover."
+            verification: "reported"
+            template: [0x04, "{seq}", 0x02, 0x00, 0x01, 0x00]
+            parameters:
+              seq: {type: "uint8", auto: "sequence", description: "Counter for this characteristic. Add 1 each time; it wraps at 255."}
+            advanced: true
+            advanced_reason: "Starts or moves spinning propellers. Fly in clear space, away from people and pets, and have land and emergency ready."
+          land:
+            description: "Land now."
+            verification: "reported"
+            template: [0x04, "{seq}", 0x02, 0x00, 0x03, 0x00]
+            parameters:
+              seq: {type: "uint8", auto: "sequence", description: "Counter for this characteristic. Add 1 each time; it wraps at 255."}
+            advanced: true
+            advanced_reason: "Propellers keep turning until it is down. Check what is below."
+          set_auto_take_off:
+            description: "Throw-to-start mode. The motors start when the drone is thrown or dropped."
+            verification: "reported"
+            template: [0x04, "{seq}", 0x02, 0x00, 0x05, 0x00, "{enabled}"]
+            parameters:
+              seq: {type: "uint8", auto: "sequence", description: "Counter for this characteristic. Add 1 each time; it wraps at 255."}
+              enabled: {type: "uint8", min: 0, max: 1, description: "1 on, 0 off."}
+            advanced: true
+            advanced_reason: "Starts or moves spinning propellers. Fly in clear space, away from people and pets, and have land and emergency ready. The motors start by themselves."
+          flip:
+            description: "Do a flip."
+            verification: "reported"
+            template: [0x04, "{seq}", 0x02, 0x04, 0x00, 0x00, "{direction}"]
+            parameters:
+              seq: {type: "uint8", auto: "sequence", description: "Counter for this characteristic. Add 1 each time; it wraps at 255."}
+              direction: {type: "uint32", min: 0, max: 3, endianness: "little", labels: ["Front", "Back", "Right", "Left"], description: "Flip direction."}
+            advanced: true
+            advanced_reason: "Starts or moves spinning propellers. Fly in clear space, away from people and pets, and have land and emergency ready."
+          turn_by_angle:
+            description: "Turn by an angle."
+            verification: "reported"
+            template: [0x04, "{seq}", 0x02, 0x04, 0x01, 0x00, "{angle}"]
+            parameters:
+              seq: {type: "uint8", auto: "sequence", description: "Counter for this characteristic. Add 1 each time; it wraps at 255."}
+              angle: {type: "int16", min: -180, max: 180, endianness: "little", description: "Degrees."}
+            advanced: true
+            advanced_reason: "Starts or moves spinning propellers. Fly in clear space, away from people and pets, and have land and emergency ready."
+          take_picture:
+            description: "Take a photo. Newer command."
+            verification: "reported"
+            template: [0x04, "{seq}", 0x02, 0x06, 0x01, 0x00]
+            parameters:
+              seq: {type: "uint8", auto: "sequence", description: "Counter for this characteristic. Add 1 each time; it wraps at 255."}
+          take_picture_old:
+            description: "Take a photo. Older command, used for Rolling Spider. The last byte is the storage number."
+            verification: "reported"
+            template: [0x04, "{seq}", 0x02, 0x06, 0x00, 0x00, 0x00]
+            parameters:
+              seq: {type: "uint8", auto: "sequence", description: "Counter for this characteristic. Add 1 each time; it wraps at 255."}
+          set_wheels_fitted:
+            description: "Tell the drone whether its wheels are fitted."
+            verification: "reported"
+            template: [0x04, "{seq}", 0x02, 0x01, 0x02, 0x00, "{fitted}"]
+            parameters:
+              seq: {type: "uint8", auto: "sequence", description: "Counter for this characteristic. Add 1 each time; it wraps at 255."}
+              fitted: {type: "uint8", min: 0, max: 1, description: "1 if the wheels or hull are on."}
+            notes: "It changes how the drone flies. Set it to match what is fitted."
+          set_cut_out:
+            description: "Stop the motors when a propeller hits something."
+            verification: "reported"
+            template: [0x04, "{seq}", 0x02, 0x0a, 0x00, 0x00, "{enabled}"]
+            parameters:
+              seq: {type: "uint8", auto: "sequence", description: "Counter for this characteristic. Add 1 each time; it wraps at 255."}
+              enabled: {type: "uint8", min: 0, max: 1, description: "1 on, 0 off."}
+            advanced: true
+            advanced_reason: "With this off, the motors keep running after a hit."
+          set_max_altitude:
+            description: "Height limit, metres. Kept by the drone."
+            verification: "reported"
+            template: [0x04, "{seq}", 0x02, 0x08, 0x00, 0x00, "{limit}"]
+            parameters:
+              seq: {type: "uint8", auto: "sequence", description: "Counter for this characteristic. Add 1 each time; it wraps at 255."}
+              limit: {type: "float32", endianness: "little", description: "Height limit, metres. The drone reports the range it allows."}
+            advanced: true
+            advanced_reason: "A higher limit makes the drone faster or lets it go further."
+          set_max_tilt:
+            description: "Tilt limit, degrees. Kept by the drone."
+            verification: "reported"
+            template: [0x04, "{seq}", 0x02, 0x08, 0x01, 0x00, "{limit}"]
+            parameters:
+              seq: {type: "uint8", auto: "sequence", description: "Counter for this characteristic. Add 1 each time; it wraps at 255."}
+              limit: {type: "float32", endianness: "little", description: "Tilt limit, degrees. The drone reports the range it allows."}
+            advanced: true
+            advanced_reason: "A higher limit makes the drone faster or lets it go further."
+          set_max_vertical_speed:
+            description: "Climb limit, m/s. Kept by the drone."
+            verification: "reported"
+            template: [0x04, "{seq}", 0x02, 0x01, 0x00, 0x00, "{limit}"]
+            parameters:
+              seq: {type: "uint8", auto: "sequence", description: "Counter for this characteristic. Add 1 each time; it wraps at 255."}
+              limit: {type: "float32", endianness: "little", description: "Climb limit, m/s. The drone reports the range it allows."}
+            advanced: true
+            advanced_reason: "A higher limit makes the drone faster or lets it go further."
+          set_max_rotation_speed:
+            description: "Turn limit, degrees per second. Kept by the drone."
+            verification: "reported"
+            template: [0x04, "{seq}", 0x02, 0x01, 0x01, 0x00, "{limit}"]
+            parameters:
+              seq: {type: "uint8", auto: "sequence", description: "Counter for this characteristic. Add 1 each time; it wraps at 255."}
+              limit: {type: "float32", endianness: "little", description: "Turn limit, degrees per second. The drone reports the range it allows."}
+            advanced: true
+            advanced_reason: "A higher limit makes the drone faster or lets it go further."
+          set_max_horizontal_speed:
+            description: "Speed limit, m/s. Kept by the drone."
+            verification: "reported"
+            template: [0x04, "{seq}", 0x02, 0x01, 0x03, 0x00, "{limit}"]
+            parameters:
+              seq: {type: "uint8", auto: "sequence", description: "Counter for this characteristic. Add 1 each time; it wraps at 255."}
+              limit: {type: "float32", endianness: "little", description: "Speed limit, m/s. The drone reports the range it allows."}
+            advanced: true
+            advanced_reason: "A higher limit makes the drone faster or lets it go further."
+          set_piloting_mode:
+            description: "Set how much the drone steadies itself. Newer models."
+            verification: "reported"
+            template: [0x04, "{seq}", 0x02, 0x08, 0x04, 0x00, "{mode}"]
+            parameters:
+              seq: {type: "uint8", auto: "sequence", description: "Counter for this characteristic. Add 1 each time; it wraps at 255."}
+              mode: {type: "uint32", min: 0, max: 2, endianness: "little", labels: ["Easy", "Medium", "Difficult"], description: "Level of help."}
+            advanced: true
+            advanced_reason: "The harder modes do not hold position."
+          set_flying_mode:
+            description: "Two sources disagree on the size: the command file says one byte, the Python client sends four. Swing only. Switches between hovering and plane flight."
+            verification: "hypothesis"
+            template: [0x04, "{seq}", 0x02, 0x00, 0x06, 0x00, "{mode}"]
+            parameters:
+              seq: {type: "uint8", auto: "sequence", description: "Counter for this characteristic. Add 1 each time; it wraps at 255."}
+              mode: {type: "uint32", min: 0, max: 2, endianness: "little", labels: ["Quadcopter", "Plane forward", "Plane backward"], description: "Flying mode."}
+            advanced: true
+            advanced_reason: "Starts or moves spinning propellers. Fly in clear space, away from people and pets, and have land and emergency ready."
+          set_plane_gear:
+            description: "Swing only. Speed step in plane mode."
+            verification: "reported"
+            template: [0x04, "{seq}", 0x02, 0x00, 0x07, 0x00, "{gear}"]
+            parameters:
+              seq: {type: "uint8", auto: "sequence", description: "Counter for this characteristic. Add 1 each time; it wraps at 255."}
+              gear: {type: "uint32", min: 0, max: 2, endianness: "little", labels: ["1", "2", "3"], description: "Speed step."}
+            advanced: true
+            advanced_reason: "Starts or moves spinning propellers. Fly in clear space, away from people and pets, and have land and emergency ready."
+          claw:
+            description: "Mambo only. Open or close the claw."
+            verification: "reported"
+            template: [0x04, "{seq}", 0x02, 0x10, 0x01, 0x00, "{accessory_id}", "{action}"]
+            parameters:
+              seq: {type: "uint8", auto: "sequence", description: "Counter for this characteristic. Add 1 each time; it wraps at 255."}
+              accessory_id: {type: "uint8", min: 0, max: 255, description: "Accessory number from the claw state message."}
+              action: {type: "uint32", min: 0, max: 1, endianness: "little", labels: ["Open", "Close"], description: "Action."}
+            advanced: true
+            advanced_reason: "May drop what the claw holds, or pinch a finger."
+          fire_cannon:
+            description: "Mambo only. Fire the ball cannon once."
+            verification: "reported"
+            template: [0x04, "{seq}", 0x02, 0x10, 0x02, 0x00, "{accessory_id}", 0x00, 0x00, 0x00, 0x00]
+            parameters:
+              seq: {type: "uint8", auto: "sequence", description: "Counter for this characteristic. Add 1 each time; it wraps at 255."}
+              accessory_id: {type: "uint8", min: 0, max: 255, description: "Accessory number from the cannon state message."}
+            advanced: true
+            advanced_reason: "Fires a plastic ball. Keep it away from faces."
+          accessory_light:
+            description: "Probably sets an accessory light. No client in our sources sends it."
+            verification: "hypothesis"
+            template: [0x04, "{seq}", 0x02, 0x10, 0x00, 0x00, "{accessory_id}", "{mode}", "{intensity}"]
+            parameters:
+              seq: {type: "uint8", auto: "sequence", description: "Counter for this characteristic. Add 1 each time; it wraps at 255."}
+              accessory_id: {type: "uint8", min: 0, max: 255, description: "Accessory number."}
+              mode: {type: "uint32", min: 0, max: 2, endianness: "little", labels: ["Fixed", "Blink", "Oscillate"], description: "Mode."}
+              intensity: {type: "uint8", min: 0, max: 100, description: "Probably percent."}
+      - uuid: "9a66fa0c-0800-9191-11e4-012d1540cb8e"
+        name: "Emergency"
+        properties: ["write_without_response", "write"]
+        commands:
+          emergency_stop:
+            description: "Two sources disagree on the path. Cuts the motors at once. The JavaScript client and the command file use this channel; the Python client uses the normal command channel."
+            verification: "hypothesis"
+            template: [0x04, "{seq}", 0x02, 0x00, 0x04, 0x00]
+            parameters:
+              seq: {type: "uint8", auto: "sequence", description: "Counter for this characteristic. Add 1 each time; it wraps at 255."}
+            advanced: true
+            advanced_reason: "The drone drops from wherever it is. Use it only to prevent harm."
+            notes: "The JavaScript client sends type 2 as the first byte and not 4."
+      - uuid: "9a66fa1e-0800-9191-11e4-012d1540cb8e"
+        name: "Acknowledge drone data"
+        properties: ["write_without_response", "write"]
+        commands:
+          acknowledge:
+            description: "Answer a message that came on fb0e."
+            verification: "reported"
+            template: [0x01, "{seq}", "{packet}"]
+            parameters:
+              seq: {type: "uint8", auto: "sequence", description: "Counter for this characteristic. Add 1 each time; it wraps at 255."}
+              packet: {type: "uint8", min: 0, max: 255, description: "Counter of the fb0e message you got."}
+  - uuid: "9a66fb00-0800-9191-11e4-012d1540cb8e"
+    name: "Data from the drone"
+    characteristics:
+      - uuid: "9a66fb0e-0800-9191-11e4-012d1540cb8e"
+        name: "Data that wants an answer"
+        properties: ["notify"]
+        notes: "Flying state, settings and accessories. Answer each on fa1e. See payload_formats.Message."
+      - uuid: "9a66fb0f-0800-9191-11e4-012d1540cb8e"
+        name: "Data with no answer"
+        properties: ["notify"]
+        notes: "Battery and position. Read the class and command before using the value."
+        format_match: {offset: 3, value: 5, notes: "Class 5 in project 0 carries the battery. Check that byte 2 is 0 and byte 4 is 1 too."}
+        format:
+          - {offset: 6, length: 1, name: "battery", type: "uint8", unit: "%", device_class: "battery"}
+      - uuid: "9a66fb1b-0800-9191-11e4-012d1540cb8e"
+        name: "Answer to commands"
+        properties: ["notify"]
+      - uuid: "9a66fb1c-0800-9191-11e4-012d1540cb8e"
+        name: "Answer to emergency"
+        properties: ["notify"]
+  - uuid: "9a66fc00-0800-9191-11e4-012d1540cb8e"
+    name: "Performance counters"
+    notes: "Only the service number is known."
+  - uuid: "9a66fd21-0800-9191-11e4-012d1540cb8e"
+    name: "File transfer"
+    notes: "fd22, fd23 and fd24. Used to fetch photos. The file protocol is not described here."
+  - uuid: "9a66fd51-0800-9191-11e4-012d1540cb8e"
+    name: "Update file transfer"
+    notes: "fd52, fd53 and fd54. Used for firmware updates. Do not write to it."
+  - uuid: "9a66fe00-0800-9191-11e4-012d1540cb8e"
+    name: "Update serial link"
+    notes: "Used for firmware updates. Do not write to it."
+
+entities:
+  - platform: "button"
+    name: "Land"
+    command_characteristic: "9a66fa0b-0800-9191-11e4-012d1540cb8e"
+    commands: {press: "land"}
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    state_characteristic: "9a66fb0f-0800-9191-11e4-012d1540cb8e"
+
+payload_formats:
+  Message:
+    description: "A message from the drone, after the type and counter bytes."
+    fields:
+      - {name: "battery", description: "Project 0, class 5, command 1. One byte, percent."}
+      - {name: "flying state", description: "Project 2, class 3, command 1. uint32: 0 landed, 1 taking off, 2 hovering, 3 flying, 4 landing, 5 emergency, 6 rolling, 7 starting."}
+      - {name: "alert", description: "Project 2, class 3, command 2. uint32: 0 none, 1 user, 2 motors cut, 3 battery critical, 4 battery low."}
+      - {name: "claw state", description: "Project 2, class 15, command 1. Accessory ID uint8, then uint32: 0 open, 1 opening, 2 closed, 3 closing, then flags uint8."}
+      - {name: "cannon state", description: "Project 2, class 15, command 2. Accessory ID uint8, then uint32: 0 ready, 1 busy, then flags uint8."}
+      - {name: "altitude", description: "Project 2, class 18, command 2. Height float32, then time uint16. Metres."}
+      - {name: "speed", description: "Project 2, class 18, command 1. X, Y and Z float32, then time uint16. The command file gives no unit."}
+      - {name: "position", description: "Project 2, class 18, command 0. X and Y float32, Z int16, heading int16 in degrees, time int16. Measured from take-off. X, Y and Z are in cm."}
+      - {name: "attitude", description: "Project 2, class 18, command 4. Quaternion W, X, Y and Z float32, then time uint16."}
+      - {name: "maximum altitude", description: "Project 2, class 9, command 0. Now, lowest and highest as three float32. Maximum tilt is command 1 in the same form."}
+      - {name: "speed limits", description: "Project 2, class 5. Commands 0 vertical, 1 rotation, 3 horizontal. Three float32 as above."}
+    parse_rules:
+      - "Byte 0 type, byte 1 counter, byte 2 project, byte 3 class, bytes 4-5 command, little-endian. Values start at byte 6."
+      - "An unknown class or command is not an error. Skip it."
+      - "The JavaScript client reads only the first byte of the flying state. Byte 5 is the high byte of the command number, always 0 so far."
+    example: "02 01 00 05 01 00 50"
+
+protocol_details:
+  sources_of_numbers: "Class and command numbers are from Parrot's minidrone and common command files in pyparrot."
+  examples:
+    battery: {message: "02 01 00 05 01 00 50", meaning: "80 %"}
+    flying_state: {message: "04 07 02 03 01 00 02 00 00 00", meaning: "hovering"}
+    take_off: "04 01 02 00 01 00"
+    fly_forward: {frame: "02 01 02 00 02 00 01 00 32 00 00 00 00 00 00", meaning: "pitch 50 %, all else 0"}
+  examples_origin: "Made from the rules, not captured."
+  fly_size: "The Python client sends 15 bytes. The JavaScript client sends 19. Parrot's command file gives 15, which is used here."
+  counters: "Each characteristic has its own counter."
+  advanced_commands: >
+    The common command file also holds a settings reset (resets all settings)
+    and a factory reset (which reboots the product immediately after the
+    command), plus firmware-update, remote-pairing and raw-stick-mode commands.
+    They are documented here as advanced and are not offered or bound to an
+    entity: a factory reset reboots the drone and firmware writes can brick it.
+    Numbers as project, class, command: settings reset 0, 2, 0. Factory reset
+    0, 31, 0. Reboot 0, 4, 3. Raw stick mode 2, 17, 1 with one byte, 1 or 0.
+    Remote pairing 2, 17, 0. The framing is the same as for the other
+    commands. Whether a minidrone accepts the factory reset is not known.
+
+evidence:
+  command_file: "Parrot's minidrone command file gives every class, command and value type."
+  clients: "pyparrot and node-rolling-spider agree on the services, the frame and the battery and flying-state messages."
+  disagreements: "Type byte on fa0b (4 or 2), size of the steering frame (15 or 19), emergency channel (fa0b or fa0c), and size of the Swing mode value (1 or 4)."
+  corrected: "Our older notes said the drone needs a handshake on fa21 and sends data on fa0c. Neither client does that."
+  open_questions: "Which form does each firmware accept?"
+  artifacts:
+    - {type: "public_implementation", artifact: "amymcgovern/pyparrot at bf4775ec1199b282e4edde1e4a8e018dcc8725e0", url: "https://github.com/amymcgovern/pyparrot", description: "Python client and Parrot's command files."}
+    - {type: "public_implementation", artifact: "voodootikigod/node-rolling-spider at 89990f1c16e30ddcd677c05bbd16e0acc60b276e", url: "https://github.com/voodootikigod/node-rolling-spider", description: "JavaScript client for Rolling Spider."}
+
+remaining_unknowns:
+  - "Which commands each model and firmware accepts."
+  - "The right emergency channel for each model."
+  - "What the drone does when the link drops in flight."
+  - "The file protocol for photos."
+  - "Which factory name belongs to which Airborne model."
+
+helpful_urls:
+  - {title: "pyparrot", url: "https://github.com/amymcgovern/pyparrot", kind: "implementation", description: "Python client for Mambo, Swing and Bebop."}
+  - {title: "node-rolling-spider", url: "https://github.com/voodootikigod/node-rolling-spider", kind: "implementation", description: "JavaScript client."}
+  - {title: "Rolling Spider user guide", url: "https://www.parrot.com/assets/s3fs-public/2021-09/rolling-spider_user-guide_uk.pdf", kind: "manual", description: "Parrot Rolling Spider: battery, lights, wheels and safety."}
+  - {title: "FreeFlight Mini for iOS", url: "https://apps.apple.com/us/app/freeflight-mini/id1137022728", kind: "other", description: "Parrot's app for these drones."}

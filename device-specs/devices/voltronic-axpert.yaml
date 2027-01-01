@@ -1,0 +1,242 @@
+# Voltronic Axpert and SmartESS inverters — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Axpert MAX communication protocol, by the maker.
+#   - groove-max/ha-eybond-local at ae60cc14.
+#   - WatchPower for Android, static analysis.
+
+device:
+  name: "Voltronic Axpert and SmartESS inverters"
+  manufacturer: "Voltronic Power"
+  manufacturer_status: "active"
+  aliases: ["Axpert MAX", "Axpert KS", "Axpert MKS", "Axpert VM", "EASUN inverters", "MPP Solar inverters",
+    "EyeBond Wi-Fi Plug Pro", "SmartESS datalogger"]
+  integration: "identify_only"
+  testing:
+    status: "untested"
+    notes: >-
+      The serial part comes from the maker. The Wi-Fi plug part comes from an open client and the
+      vendor app. Nothing was tried here.
+  protocol: "uart"
+  transport: "tcp"
+  category: "energy"
+  type: "hybrid-solar-inverter"
+  companion_apps:
+    - {name: "WatchPower", package: "wifiapp.volfw.watchpower", role: "primary", platform: "android"}
+  notes: >-
+    Solar and battery inverters sold under many brands. The inverter itself has a serial port with
+    a text protocol that the maker has described. The Wi-Fi plug, made by EyeBond, normally reports
+    to a cloud server, but a local message can point it at a server of your own, which then reaches
+    the inverter through it.
+  safety_advisory:
+    severity: "danger"
+    summary: "Wrong settings can damage the battery, start a fire or switch off the house."
+    detail: "Only reading is offered here. The maker's document lists the setting commands."
+  openness:
+    status: "documented_api"
+    reverse_engineered: true
+    upstream_docs:
+      - url: >-
+          https://www.smartphoton.ch/wp-content/uploads/2022/10/MAX-Communication-Protocol-for-HV7.2k-LV5k-V00-20200717.pdf
+        title: "Axpert MAX communication protocol"
+        covers: "Serial commands and answers."
+      - {url: "https://github.com/groove-max/ha-eybond-local", title: "ha-eybond-local", covers: "Local\
+          \ use of the Wi-Fi plug."}
+  identification:
+    service_uuids: ["53300000-0023-4bd4-bbd5-a6920e4c5653"]
+    notes: >-
+      The Bluetooth service is on the Wi-Fi plug and is used for set-up. The plug's advertised name
+      is its own number, a letter and 13 or 17 digits, so treat it as private.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["53300000-0023-4bd4-bbd5-a6920e4c5653"]}
+        verification: "hypothesis"
+        notes: "Probably advertised. The app goes by the name instead. Only newer plugs have Bluetooth."
+    static_ip_required: false
+  setup:
+    confidence: "medium"
+    notes: "Two separate ways. The serial cable needs no set-up."
+    methods:
+      - type: "wired"
+        name: "Serial cable"
+        role: "primary"
+        description: "Ask the inverter over its serial port."
+        verified: false
+        basis: "Axpert MAX communication protocol, by the maker."
+        steps:
+          - {action: "Connect the inverter's RS232 socket to a computer with the supplied cable.",
+            actor: "user"}
+          - {action: "Open the port at 2400 baud, 8 data bits, no parity, 1 stop bit, and send QPIGS.",
+            actor: "client"}
+      - type: "ble_provisioning"
+        name: "Wi-Fi plug over Bluetooth"
+        role: "alternative"
+        verified: false
+        basis: "WatchPower app."
+        description: "Join the plug to Wi-Fi without the vendor's app."
+        steps:
+          - {action: "Write the network name and password as in protocol_details.plug_bluetooth.",
+            actor: "client"}
+          - {action: "The plug answers W000 when it accepted them.", actor: "device"}
+      - type: "softap_http"
+        name: "Wi-Fi plug through its hotspot"
+        role: "alternative"
+        verified: false
+        basis: "EyeBond Wi-Fi Plug Pro and Wi-Fi Kit user manuals."
+        description: "Older plugs. The vendor's app does this; its requests were not worked out."
+        softap: {ssid_pattern: "The plug's number, as printed on its label"}
+        steps:
+          - {action: "Join the plug's own network with the password 12345678.", actor: "user"}
+          - {action: "Open network settings in the vendor's app and choose your Wi-Fi.", actor: "user"}
+    credentials: {wifi_passphrase_protection: "plaintext", stored_on_device: ["Wi-Fi details"], issued_to_client: []}
+    required: false
+    factory_reset: {applicable: "unknown", confidence: "low", effect: "Not recorded."}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Nothing to rejoin: there\
+        \ is no network setup."}
+  pairing:
+    enter_pairing_mode: {required: false}
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    notes: >-
+      Neither the serial port nor the plug asks for a password. Anyone on the network can point the
+      plug at another server.
+
+bus:
+  link: {type: "uart", baud: 2400, framing: "8N1"}
+  style: "request_response"
+  checksum: {algorithm: "crc16"}
+  messages:
+    - name: "status"
+      direction: "to_device"
+      request: "51 50 49 47 53 B7 A9 0D"
+      verification: "reported"
+      notes: "QPIGS. Fields are in protocol_details.status."
+    - name: "mode"
+      direction: "to_device"
+      request: "51 4D 4F 44 49 C1 0D"
+      verification: "reported"
+      notes: "QMOD. Answer (X: P power on, S standby, L grid, B battery, F fault, D shutdown."
+    - {name: "protocol", direction: "to_device", request: "51 50 49 BE AC 0D", verification: "reported",
+      notes: "QPI. Answer (PI30."}
+
+services:
+  - uuid: "53300000-0023-4bd4-bbd5-a6920e4c5653"
+    name: "Plug set-up"
+    notes: >-
+      On the Wi-Fi plug, not the inverter. Some plugs use the Bluetooth mesh services 1827 or 1828
+      for the same text.
+    characteristics:
+      - uuid: "53300001-0023-4bd4-bbd5-a6920e4c5653"
+        name: "Text commands"
+        properties: ["write"]
+        role: "command"
+        notes: "See protocol_details.plug_bluetooth."
+      - {uuid: "53300005-0023-4bd4-bbd5-a6920e4c5653", name: "Text answers", properties: ["notify"],
+        role: "notify"}
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: >-
+    The serial port is always local. The Wi-Fi plug can be pointed at a server on your own network,
+    but the vendor's app then loses it.
+
+cloud: {required: false, notes: "From the factory the plug reports to EyeBond's server."}
+
+protocol_details:
+  serial_frame:
+    verification: "reported"
+    layout: "command in ASCII | CRC, 2 bytes, high byte first | 0d. An answer starts with an opening\
+      \ bracket."
+    crc: >-
+      CRC-16/XMODEM over everything before it, the bracket included. If a CRC byte comes out as 28,
+      0d or 0a, add 1 to it.
+  status:
+    verification: "reported"
+    example: "(BBB.B CC.C DDD.D EE.E FFFF GGGG HHH III JJ.JJ KKK OOO TTTT EE.E UUU.U WW.WW PPPPP bbbbbbbb\
+      \ ..."
+    fields:
+      - "grid voltage, V"
+      - "grid frequency, Hz"
+      - "output voltage, V"
+      - "output frequency, Hz"
+      - "apparent power, VA"
+      - "active power, W"
+      - "load, %"
+      - "bus voltage, V"
+      - "battery voltage, V"
+      - "charging current, A"
+      - "battery level, %"
+      - "heat sink temperature, °C"
+      - "solar current, A"
+      - "solar voltage, V"
+      - "battery voltage at the charger, V"
+      - "discharge current, A"
+      - "status bits b7 to b0"
+      - "fan offset, 10 mV"
+      - "EEPROM version"
+      - "solar power, W"
+      - "status bits b10 to b8"
+    bits: "b4 load on, b2 charging, b1 charging from solar, b0 charging from the grid."
+    notes: "Separated by spaces. On 1 to 3 kW models the temperature is a raw sensor number."
+  more_questions: {QPIRI: "ratings and settings", QPIWS: "warnings, a row of 0 and 1", QID: "serial\
+      \ number", QVFW: "firmware version"}
+  setting_commands: >-
+    POP output priority, PCP charger priority, MUCHGC and MNCHGC charging current, PBFT and PCVV charging
+    voltage, PF factory values. They answer (ACK or (NAK. Read the maker's document first.
+  plug_redirect:
+    verification: "reported"
+    step_1: >-
+      Send the text set>server=<your address>:<port>; to UDP port 58899 of the plug. The open client
+      listens on 8899.
+    step_2: "The plug opens a TCP connection to that address."
+    frame: >-
+      number, 2 | device code, 2 | length, 2 | device address, 1 | function, 1 | data. High byte first.
+      The length counts from the device address on.
+    functions: {"1": "heartbeat", "2": "ask the plug", "3": "set the plug", "4": "pass the data on\
+        \ to the inverter, such as a serial frame"}
+    warning: "The plug leaves its cloud server when you do this."
+  plug_bluetooth:
+    verification: "reported"
+    join: "AT+WFLKAP=<network>,AES,WPA2_PSK,<password>"
+    answers: {'AT+WFLKAP:W000': "accepted", 'AT+WFLKAP:W003': "failed, the app tries again"}
+    other: {'AT+INTPARA48?': "connection state", 'AT+INTPARA49?': "list of networks", 'AT+INTPARA=29,1': "restart"}
+    warning: "The password is sent in the clear."
+  test_vectors:
+    notes: "Built from the rule and equal to what open clients send."
+    frames: {QPIGS: "5150494753b7a90d", QMOD: "514d4f4449c10d", QPI: "515049beac0d"}
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "Axpert MAX communication protocol"
+      url: >-
+        https://www.smartphoton.ch/wp-content/uploads/2022/10/MAX-Communication-Protocol-for-HV7.2k-LV5k-V00-20200717.pdf
+      description: "Serial settings, commands and fields."
+    - type: "public_implementation"
+      artifact: "groove-max/ha-eybond-local at ae60cc14"
+      url: "https://github.com/groove-max/ha-eybond-local"
+      description: "Redirecting the plug, its frames and its Bluetooth service."
+    - {type: "android_app", artifact: "wifiapp.volfw.watchpower", description: "Bluetooth set-up text."}
+  open_questions: ["Which plugs accept the redirect."]
+
+helpful_urls:
+  - title: "Axpert MAX communication protocol"
+    url: >-
+      https://www.smartphoton.ch/wp-content/uploads/2022/10/MAX-Communication-Protocol-for-HV7.2k-LV5k-V00-20200717.pdf
+    kind: "vendor_support"
+    description: "The maker's description of the serial protocol."
+  - title: "ha-eybond-local"
+    url: "https://github.com/groove-max/ha-eybond-local"
+    kind: "implementation"
+    description: "Home Assistant integration that uses the Wi-Fi plug locally."
+
+remaining_unknowns:
+  - "Which plugs accept the redirect."
+  - "Which brands use another protocol. Newer models speak PI18 or Modbus instead."
+  - "Any factory reset of the plug."

@@ -1,0 +1,374 @@
+# NEEO Brain smart-home hub and IR controller — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+
+device:
+  name: "NEEO Brain smart-home hub and IR controller"
+  model: "RM633601"
+  manufacturer: "NEEO (bought by Control4)"
+  manufacturer_status: "shutdown"
+  testing:
+    status: untested
+    notes: >
+      Not run against hardware by this project. The API comes from the source
+      code of the openHAB NEEO binding, which people used with real Brains.
+  protocol: "wifi"
+  category: "hub"
+  transport: "http"
+  integration: "identify_only"
+  aliases: ["NEEO Brain"]
+  notes: >
+    The Brain is the hub behind the NEEO remote. It sends infrared, and talks
+    to Wi-Fi and Z-Wave devices. It has a local HTTP API on port 3000 with no
+    password, which keeps working for anyone on the same network. You can read
+    rooms, devices and recipes, start or stop a recipe, and press any button
+    (the API calls a button a macro). Every control is a GET request, so do
+    not let a browser or crawler follow these links.
+    Marked identify-only because rooms hold recipes that hold keys, and a
+    generic client cannot walk two levels of maps. A dedicated client can use
+    all of the commands.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/openhab/openhab-addons"
+    license: "EPL-2.0"
+
+  identification:
+    default_port: 3000
+    default_scheme: "http"
+    mdns_service_type: "_neeo._tcp.local."
+    mdns_txt_match:
+      - key: "hon"
+        match: "prefix"
+        value: "NEEO"
+        description: "Brain name, NEEO-xxxxxxxx. The part after NEEO- is the Brain id. Match without regard to case."
+    notes: "If mDNS fails, the host name NEEO-xxxxxxxx.local may still resolve."
+
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_neeo._tcp.local."
+          port: 3000
+          txt_record_keys: ["hon"]
+          txt_match:
+            - key: "hon"
+              match: "prefix"
+              value: "NEEO"
+          identity_mapping:
+            stable_keys:
+              - source: "txt:hon"
+                key: "brain_id"
+            display:
+              source: "http:/v1/projects/home#name"
+        notes: "A Brain can take up to five minutes to show up. The binding also accepts the name from the host name when the TXT key is missing."
+    identity:
+      stable_keys: ["brain_id"]
+      display: "name"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: >
+      First setup used the NEEO app or the remote. The vendor cloud closed
+      around early 2021 and we do not know whether a wiped Brain can still be
+      set up. A Brain that is already set up keeps its rooms and recipes. Do
+      not reset it to find out.
+    methods:
+      - type: "cloud_account"
+        name: "NEEO app or remote"
+        role: "historical"
+        verified: false
+        description: "The vendor's own setup. Probably no longer possible from scratch."
+        cloud:
+          provider: "NEEO"
+          local_alternative: "Keep an already configured Brain. Its local API needs no account."
+        steps:
+          - action: "Follow the NEEO app or remote."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "Removes all rooms, devices and recipes. They may be impossible to recreate now."
+      procedures:
+        - name: "Remove all data"
+          verified: false
+          basis: "NEEO Z-Wave user documentation, final V4."
+          power_state: "on"
+          steps:
+            - action: "In the NEEO app open Settings, NEEO Brain, and choose the option that removes all data."
+              actor: "user"
+    rejoin:
+      in_place_supported: false
+      requires_factory_reset: false
+      notes: "Not known. Giving a new router the old network name and password avoids the question."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi credentials", "Rooms, devices and recipes"]
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "The known client sends no credential."
+
+commands:
+  get_project:
+    description: "Read the whole setup: name, firmware and every room."
+    transport: "http"
+    method: "GET"
+    path: "/v1/projects/home"
+    returns:
+      - {name: "name", type: "string"}
+      - {name: "version", type: "string", description: "Firmware version."}
+      - {name: "label", type: "string"}
+      - {name: "configured", type: "boolean"}
+      - {name: "key", type: "string"}
+      - {name: "airkey", type: "string"}
+      - {name: "lastchange", type: "integer", unit: "ms", description: "Time of the last setup change."}
+      - {name: "rooms", type: "object", description: "Map from room key to room, not a list."}
+    verification: "reported"
+  get_room:
+    description: "Read one room with its devices, scenarios and recipes."
+    transport: "http"
+    method: "GET"
+    path: "/v1/projects/home/rooms/{room_key}"
+    parameters:
+      room_key: {type: "string", required: true, description: "Key from get_project, URL-encoded."}
+    verification: "reported"
+  get_active_scenarios:
+    description: "List the keys of the scenarios that are running. An empty list means everything is off."
+    transport: "http"
+    method: "GET"
+    path: "/v1/projects/home/activescenariokeys"
+    verification: "reported"
+  run_recipe:
+    description: "Start a recipe, such as Watch TV. Recipes of type poweroff switch things off."
+    transport: "http"
+    method: "GET"
+    path: "/v1/projects/home/rooms/{room_key}/recipes/{recipe_key}/execute"
+    parameters:
+      room_key: {type: "string", required: true}
+      recipe_key: {type: "string", required: true}
+    returns: &steps
+      - {name: "estimatedDuration", type: "integer", description: "Unit not stated. Probably milliseconds."}
+      - {name: "name", type: "string"}
+      - {name: "startTime", type: "integer"}
+      - {name: "steps", type: "array"}
+      - {name: "type", type: "string"}
+    notes: "Progress events go only to the client that started the recipe."
+    verification: "reported"
+  power_off_scenario:
+    description: "Turn off a running scenario."
+    transport: "http"
+    method: "GET"
+    path: "/v1/projects/home/rooms/{room_key}/scenarios/{scenario_key}/poweroff"
+    parameters:
+      room_key: {type: "string", required: true}
+      scenario_key: {type: "string", required: true}
+    returns: *steps
+    verification: "reported"
+  press_button:
+    description: "Press one button of one device, such as VOLUME UP on the amplifier."
+    transport: "http"
+    method: "GET"
+    path: "/v1/projects/home/rooms/{room_key}/devices/{device_key}/macros/{macro_key}/trigger"
+    parameters:
+      room_key: {type: "string", required: true}
+      device_key: {type: "string", required: true}
+      macro_key: {type: "string", required: true}
+    notes: "What happens depends on the device behind it. A button could drive a blind or a screen."
+    verification: "reported"
+  set_event_target:
+    description: "Ask the Brain to send its events to you as HTTP POST."
+    transport: "http"
+    method: "POST"
+    path: "/v1/forwardactions"
+    headers: {Content-Type: "application/json"}
+    body: '{"host":"{callback_host}","port":{callback_port},"path":"{callback_path}"}'
+    parameters:
+      callback_host: {type: "string", required: true}
+      callback_port: {type: "integer", default: 8080, min: 1, max: 65535}
+      callback_path: {type: "string", required: true}
+    example_body: '{"host":"192.168.1.50","port":8080,"path":"/neeo"}'
+    advanced: true
+    advanced_reason: "The Brain keeps one target only, so this cuts off whoever was there before."
+    verification: "reported"
+  clear_event_target:
+    description: "Stop the events. Send an empty body, with no characters in it."
+    transport: "http"
+    method: "POST"
+    path: "/v1/forwardactions"
+    headers: {Content-Type: "application/json"}
+    advanced: true
+    advanced_reason: "Also removes a target that another client set."
+    verification: "reported"
+  get_systeminfo:
+    description: "Read the Brain's network and firmware identity. Two paths exist; they overlap."
+    transport: "http"
+    method: "GET"
+    path: "/systeminfo"
+    returns:
+      - {name: "hostname", type: "string"}
+      - {name: "ip", type: "string"}
+      - {name: "lanip", type: "string"}
+      - {name: "wlanip", type: "string"}
+      - {name: "firmwareVersion", type: "string"}
+    notes: "GET /v1/systeminfo returns the same shape. Useful to confirm a Brain found by an IP scan before trusting it."
+    verification: "reported"
+  get_configured:
+    description: "Whether the Brain has been set up at all."
+    transport: "http"
+    method: "GET"
+    path: "/v1/projects/home/configured"
+    returns:
+      - {name: "configured", type: "boolean"}
+    verification: "reported"
+  get_controller_room_name:
+    description: "The room the physical remote is bound to."
+    transport: "http"
+    method: "GET"
+    path: "/v1/projects/home/controllerRoomName"
+    verification: "reported"
+  get_last_change:
+    description: "Timestamp of the last setup change; poll to detect edits without reading the whole project."
+    transport: "http"
+    method: "GET"
+    path: "/v1/projects/home/lastchange"
+    verification: "reported"
+  get_secure_pubkey:
+    description: "Fetch the Brain's OpenPGP public key. Secrets (Wi-Fi join, account) are sent back encrypted to it, with the header X-NEEO-Secure: true."
+    transport: "http"
+    method: "GET"
+    path: "/v1/secure/pubkey"
+    notes: "See protocol_details.secure_channel. Used for wifi/connect and account endpoints, not for ordinary control."
+    verification: "reported"
+  send_ir:
+    description: "Emit a raw IR code from the Brain's blaster, in the GlobalCache sendir format."
+    transport: "http"
+    method: "GET"
+    path: "/irblaster/send_ir?code={code}"
+    parameters:
+      code: {type: "string", required: true, description: "A 'sendir,...' GlobalCache-format IR code string."}
+    advanced: true
+    advanced_reason: "Drives real AV hardware (power, inputs) via infrared; effect depends on whatever is in front of the blaster."
+    verification: "reported"
+  register_sdk_adapter:
+    description: "Register an external SDK device adapter so the Brain forwards matching requests to it."
+    transport: "http"
+    method: "POST"
+    path: "/v1/api/registerSdkDeviceAdapter"
+    headers: {Content-Type: "application/json"}
+    body: '{"name":"{adapter_name}","baseUrl":"{adapter_base_url}"}'
+    parameters:
+      adapter_name: {type: "string", required: true}
+      adapter_base_url: {type: "string", required: true, description: "HTTP base URL on the SDK host the Brain will call."}
+    advanced: true
+    advanced_reason: "Points the Brain at an external server for device behaviour; a stale or hostile baseUrl redirects control traffic."
+    verification: "reported"
+  unregister_sdk_adapter:
+    description: "Remove a previously registered SDK device adapter."
+    transport: "http"
+    method: "POST"
+    path: "/v1/api/unregisterSdkDeviceAdapter"
+    headers: {Content-Type: "application/json"}
+    body: '{"name":"{adapter_name}"}'
+    parameters:
+      adapter_name: {type: "string", required: true}
+    verification: "reported"
+
+protocol_details:
+  maps:
+    summary: "rooms, devices, scenarios, recipes and macros are maps from key to object. Use the key inside each object."
+    device: ["name", "key", "roomName", "roomKey", "adapterDeviceId", "details", "macros"]
+    scenario: ["name", "key", "mainDeviceKey", "volumeDeviceKey", "configured", "roomName", "roomKey", "devices"]
+    recipe: ["name", "key", "type (launch or poweroff)", "enabled", "dirty", "roomName", "roomKey", "scenarioKey", "isHiddenRecipe", "isCustom"]
+    macro: ["name", "key", "label", "componentType", "deviceName", "roomName"]
+  events:
+    summary: "JSON posted to the event target. Any field can be missing."
+    fields: ["action", "actionparameter", "recipe", "device", "room"]
+    example: '{"action":"launch","actionparameter":null,"recipe":"Watch TV","device":"Television","room":"Living Room"}'
+  errors: "Treat anything other than HTTP 200 as a failure."
+  hardware:
+    summary: "Community notes say the Brain uses an Allwinner A20 and the remote an STM32F429, and that the Brain can be rooted."
+    verification: "hypothesis"
+  brand:
+    summary: >
+      NEEO was an independent Swiss company. Control4 bought it in 2019. It has no link to Logitech.
+    verification: "reported"
+  txt_keys:
+    summary: "mDNS _neeo._tcp TXT keys seen in the wild, beyond the 'hon' hostname key already matched."
+    keys: {"hon": "host name", "rel": "firmware release", "reg": "region, EU or US", "upd": "date of the last update"}
+    verification: "reported"
+  discovery_fallbacks:
+    summary: "Ways the app finds a Brain when mDNS does not resolve."
+    ip_scan: "Sweep the local /24 and GET /systeminfo on each host; a Brain answers with hostname/ip/firmwareVersion."
+    port_3200: "The Brain serves its own web pages on port 3200: /eui/index.html to use it, /iui/index.html for setup and settings."
+    rescue_port_80: "A rescue/recovery HTTP service is reachable on port 80 (the main API is on 3000)."
+    verification: "reported"
+  secure_channel:
+    summary: >
+      Sensitive onboarding data is not sent in clear. GET /v1/secure/pubkey returns the Brain's
+      OpenPGP public key in the field publickey. The client encrypts the JSON body to that key and
+      posts {"data": "<armoured message>"} with the header X-NEEO-Secure: true. This is used for
+      POST /v1/wifi/connect, /v1/account and /v1/deviceadapter/register. Other requests are plain HTTP.
+    verification: "reported"
+  firmware_update_signals:
+    summary: >
+      The Brain reports firmware-update progress over Socket.IO events 'fw:updating' and
+      'fw:updateFailed'; while updating, the HTTP API answers 503. Treat a 503 as 'busy
+      updating', not a hard failure.
+    verification: "reported"
+  remote_link:
+    summary: "The handheld remote talks to the Brain over 6LoWPAN, not Wi-Fi; it is not an IP endpoint on the LAN."
+    verification: "hypothesis"
+  sdk_endpoints:
+    summary: "Other SDK/automation endpoints observed."
+    endpoints: ["GET /v1/api/recipes", "GET /v1/api/activeRecipes", "POST /v1/notifications (type and data, from an adapter to the Brain)", "GET /projects/home/tr2/gui_xml (the remote's screens)", "GET /projects/home/tr2/overrideBrainHost/<ip> (sends the remote to another host; do not use by accident)", "GET /shorturl/<id> (a button on the remote)"]
+    verification: "reported"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "The local API needs no account. Blocking the internet should be safe, because the vendor cloud is gone anyway."
+  covers: ["Reading the setup", "Recipes", "Scenarios", "Single buttons", "Events"]
+  not_covered: ["First setup", "Adding devices", "Firmware"]
+  software:
+    - name: "openHAB NEEO binding"
+      role: "controller"
+      url: "https://www.openhab.org/addons/bindings/neeo/"
+      language: "Java"
+      license: "EPL-2.0"
+      verification: "reported"
+cloud:
+  required: false
+  vendor_service: "NEEO cloud, for setup, the device database and updates. It closed around early 2021; the exact date is not certain."
+  failure_mode: "A configured Brain keeps working. New devices can no longer be looked up."
+
+evidence:
+  artifacts:
+    - type: "source_code"
+      artifact: "openHAB NEEO binding, commit 9994e93874ae3560c914d845410c51877952376f"
+      url: "https://github.com/openhab/openhab-addons"
+      description: "Discovery, paths, field names and events."
+    - type: "vendor_documentation"
+      artifact: "NEEO Z-Wave user documentation, final V4"
+      description: "The reset step."
+  open_questions: >
+    How a wiped Brain behaves without the cloud, the exact closing date, and
+    whether keys are matched without regard to case.
+
+helpful_urls:
+  - {title: "openHAB NEEO binding", url: "https://www.openhab.org/addons/bindings/neeo/", kind: "implementation", description: "A working local client, with notes on discovery and event forwarding."}
+  - {title: "NEEO SDK", url: "https://neeoinc.github.io/neeo-sdk/", kind: "implementation", description: "The vendor's own SDK for adding devices to a Brain."}
+  - {title: "NEEO Z-Wave user documentation", url: "https://products.z-wavealliance.org/wp-content/uploads/products/50946/NEEO_ZWave-User-Documentation_final_V4.pdf", kind: "manual", description: "NEEO Brain manual for Z-Wave use, including how to remove all data."}
+
+remaining_unknowns:
+  - "Whether a reset Brain can be set up again without the vendor cloud."
+  - "Unit of estimatedDuration and the full list of macro component types."
+  - "Whether firmware versions differ in these paths."

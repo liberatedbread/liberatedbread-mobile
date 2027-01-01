@@ -1,0 +1,206 @@
+# Denon and Marantz HEOS players — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - HEOS CLI Protocol Specification 1.17 (Denon)
+#   - HEOS Android app (static analysis)
+
+device:
+  name: "Denon and Marantz HEOS players"
+  manufacturer: "Denon / Marantz (Sound United)"
+  manufacturer_status: "active"
+  aliases: ["HEOS 1", "HEOS 3", "HEOS 5", "HEOS 7", "HEOS Link", "Denon Home 150", "Denon DHT-S218", "Marantz\
+      \ HEOS"]
+  testing:
+    status: "untested"
+    notes: "Not tried by this project. The control part is the vendor's published document. The Bluetooth\
+      \ setup part comes only from the app."
+  companion_apps:
+    - name: "HEOS"
+      package: "com.dnm.heos.phone"
+      role: "primary"
+      platform: "android"
+  protocol: "wifi"
+  transport: "tcp"
+  category: "speaker"
+  notes: "Speakers, sound bars and amplifiers with HEOS built in. One of them answers for all of them\
+    \ over a text protocol on TCP port 1255. Denon publishes it."
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - title: "HEOS CLI Protocol Specification 1.17"
+        url: "https://rn.dmglobal.com/usmodel/HEOS_CLI_ProtocolSpecification-Version-1.17.pdf"
+  identification:
+    ssdp_search_targets: ["urn:schemas-denon-com:device:ACT-Denon:1"]
+    default_port: 1255
+  discovery:
+    methods:
+      - type: "ssdp"
+        ssdp:
+          search_targets: ["urn:schemas-denon-com:device:ACT-Denon:1"]
+          response_mapping:
+            location:
+              url: "LOCATION"
+              action: "fetch_xml"
+              parse:
+                device_identity:
+                  stable_keys:
+                    - source: "xml://root/device/UDN"
+                      key: "udn"
+                  display:
+                    source: "xml://root/device/friendlyName"
+                  variant:
+                    source: "xml://root/device/modelName"
+        verification: "reported"
+    identity:
+      stable_keys: ["udn"]
+      display: "name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "high"
+    notes: "Put the player on the network first. Control then needs no account."
+    methods:
+      - type: "cloud_account"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        basis: "HEOS CLI Protocol Specification 1.17 (Denon)"
+        description: "Add the player in the HEOS app."
+        cloud:
+          local_alternative: "None known."
+        steps:
+          - action: "Add the player in the HEOS app."
+            actor: "user"
+          - action: "Open TCP port 1255 on any one player."
+            actor: "client"
+          - action: "Send heos://player/get_players."
+            actor: "client"
+            expect: "JSON with a pid for each player"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably. Nothing in the sources says a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi passphrase", "HEOS account"]
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "Any client on the network can control the players."
+
+helpful_urls:
+  - title: "HEOS CLI Protocol Specification"
+    url: "https://rn.dmglobal.com/usmodel/HEOS_CLI_ProtocolSpecification-Version-1.17.pdf"
+
+services:
+  - uuid: "00000000-62d1-11e7-8270-0005cd4610c1"
+    name: "Wi-Fi setup"
+    notes: "Used once, for setup. From the app only. Some phones see this UUID with its bytes reversed."
+    characteristics:
+      - uuid: "00000001-62d1-11e7-8270-0005cd4610c1"
+        name: "Wi-Fi state"
+        properties: ["read", "notify"]
+      - uuid: "00000002-62d1-11e7-8270-0005cd4610c1"
+        name: "Apply"
+        properties: ["write"]
+      - uuid: "00000003-62d1-11e7-8270-0005cd4610c1"
+        name: "Network name"
+        properties: ["write"]
+      - uuid: "00000004-62d1-11e7-8270-0005cd4610c1"
+        name: "Access point address"
+        properties: ["write"]
+      - uuid: "00000005-62d1-11e7-8270-0005cd4610c1"
+        name: "Security"
+        properties: ["write"]
+      - uuid: "00000006-62d1-11e7-8270-0005cd4610c1"
+        name: "Passphrase"
+        properties: ["write"]
+      - uuid: "00000007-62d1-11e7-8270-0005cd4610c1"
+        name: "Session ID"
+        properties: ["write"]
+      - uuid: "00000008-62d1-11e7-8270-0005cd4610c1"
+        name: "Second notification"
+        properties: ["notify"]
+        notes: "Role not known."
+      - uuid: "000000a1-62d1-11e7-8270-0005cd4610c1"
+        name: "Nonce"
+        properties: ["read"]
+        notes: "For the encrypted passphrase."
+      - uuid: "000000a2-62d1-11e7-8270-0005cd4610c1"
+        name: "Encrypted passphrase"
+        properties: ["write"]
+        notes: "AES. How the key is made was not recorded."
+
+cloud:
+  required: false
+  notes: "Only for streaming services."
+
+protocol_details:
+  text_protocol:
+    port: 1255
+    line_end: "CR LF"
+    reply: "JSON with a heos object (command, result, message) and an optional payload"
+    commands:
+      system:
+        - "register_for_change_events?enable=on"
+        - "heart_beat"
+        - "check_account"
+        - "reboot (restarts the player)"
+      player:
+        - "get_players"
+        - "get_player_info?pid="
+        - "get_play_state?pid="
+        - "set_play_state?pid=&state=play|pause|stop"
+        - "get_now_playing_media?pid="
+        - "get_volume?pid="
+        - "set_volume?pid=&level=0-100"
+        - "volume_up?pid=&step="
+        - "volume_down?pid=&step="
+        - "get_mute?pid="
+        - "set_mute?pid=&state=on|off"
+        - "toggle_mute?pid="
+        - "get_play_mode?pid="
+        - "set_play_mode?pid=&repeat=on_all|on_one|off&shuffle=on|off"
+        - "play_next?pid="
+        - "play_previous?pid="
+        - "get_queue?pid="
+        - "play_queue?pid=&qid="
+        - "get_quickselects?pid="
+        - "play_quickselect?pid=&id="
+      group:
+        - "get_groups"
+        - "set_group?pid=leader,member"
+        - "get_volume?gid="
+        - "set_volume?gid=&level="
+        - "set_mute?gid=&state="
+      browse:
+        - "get_music_sources"
+        - "browse?sid="
+        - "play_preset?pid=&preset="
+        - "play_input?pid=&input=inputs/aux_in_1"
+        - "play_stream?pid=&url="
+    verification: "reported"
+
+remaining_unknowns: ["How the Wi-Fi passphrase is encrypted in the secure Bluetooth setup."]
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "HEOS CLI Protocol Specification 1.17"
+      url: "https://rn.dmglobal.com/usmodel/HEOS_CLI_ProtocolSpecification-Version-1.17.pdf"
+      description: "Every text command."
+    - type: "static_analysis"
+      artifact: "com.dnm.heos.phone"
+      description: "Read from the Android app. No device was contacted."

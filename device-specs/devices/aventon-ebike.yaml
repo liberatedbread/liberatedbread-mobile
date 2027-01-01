@@ -1,0 +1,109 @@
+# Aventon e-bikes — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Aventon app for Android, static analysis: default services.
+
+device:
+  name: "Aventon e-bikes"
+  manufacturer: "Aventon"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: "Written from the vendor's app. Not tried on a bike by this project."
+  protocol: "ble"
+  type: "e-bike"
+  category: "vehicle"
+  integration: "identify_only"
+  notes: "Electric bicycles with Bluetooth in the display. The app reads speed and ride data and changes settings.\
+    \ The services are known, the messages are not."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The maker publishes no protocol."
+  identification: {}
+  discovery:
+    none: "No name or other mark was found. The services are stock ones that many products share, so they must\
+      \ not be used to recognise a bike. Let the rider choose the bike, then check for both services."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "The app gets some Bluetooth settings for each bike from the cloud."
+    methods:
+      - type: "cloud_account"
+        name: "Add the bike in the Aventon app"
+        verified: false
+        basis: "Static analysis of the vendor's app."
+        description: "The app gets some Bluetooth settings for each bike from the cloud."
+        steps:
+          - action: "Switch the bike on and add it in the Aventon app."
+            actor: "user"
+        cloud:
+          local_alternative: "None known."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Use the Aventon app."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: false
+      notes: "Not known."
+
+services:
+  - uuid: "0000ffe0-0000-1000-8000-00805f9b34fb"
+    name: "From the bike (stock service)"
+    characteristics:
+      - uuid: "0000ffe4-0000-1000-8000-00805f9b34fb"
+        name: "Data from the bike"
+        properties: ["notify"]
+        notes: "Frames, see framing. The message contents are not worked out."
+  - uuid: "0000ffe5-0000-1000-8000-00805f9b34fb"
+    name: "To the bike (stock service)"
+    characteristics:
+      - uuid: "0000ffe9-0000-1000-8000-00805f9b34fb"
+        name: "Data to the bike"
+        properties: ["write"]
+        notes: "Frames, see framing. Do not write guesses: the same path changes speed and motor settings."
+
+protocol_details:
+  verification: "reported"
+  framing: "Two kinds. The cloud tells the app which one a bike uses, and can also replace the service numbers.\
+    \ The newer kind, both ways, all 16-bit numbers little-endian: 5a 5a, CRC, command, payload length, payload.\
+    \ The CRC is CRC-16/MODBUS (start ffff, polynomial a001 reflected) over everything after the CRC field. A\
+    \ long frame is split over several notifications, so collect bytes until the length is reached. Commands 1\
+    \ to 5 run first and carry 64-byte values, probably a signed handshake, so a stranger may be refused. The\
+    \ older kind starts with 55 and has the command in the second byte; its layout is not worked out."
+
+remaining_unknowns: ["The advertised name.", "What each command means, and the older 55 frame.",
+  "How the opening handshake is signed.", "Whether the bike checks who is\
+    \ connected."]
+
+helpful_urls:
+  - title: "Aventon app"
+    url: "https://www.aventon.com/pages/aventon-app"
+    kind: "vendor_support"
+    description: "What the app does and which bikes it supports."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Aventon for Android, com.ditai.aventon 1.9.18"
+      sha256: "bf20e9259ef1b88c811b60eab1f95e94e8b4e7d225cfbed56398a910284e4e84"
+      description: "Default services and the frame marker."

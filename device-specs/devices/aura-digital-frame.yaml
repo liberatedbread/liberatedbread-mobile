@@ -1,0 +1,188 @@
+# Aura digital photo frames — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static reading of the Aura Frames Android app 4.7.4523.
+#   - Aura's help pages on Bluetooth and on Show Now.
+# No frame was used by this project, and no traffic was captured.
+
+device:
+  name: "Aura Digital Frame"
+  manufacturer: "Aura Home"
+  manufacturer_status: "active"
+  aliases: ["Aura Carver", "Aura Carver Mat", "Aura Parker", "Aura Aspen", "Aura Walden", "Aura Ink 10", "Aura Ink 13"]
+  companion_apps:
+    - {name: "Aura Frames", package: "com.pushd.client", role: "primary", platform: "android"}
+  type: "photo-frame"
+  integration: "identify_only"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "display"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+    notes: "From the app's code and Aura's help pages. This project used no frame and has no capture."
+  notes: >
+    Photo frames that get their pictures from Aura's cloud. Bluetooth is used for set-up. The
+    Ink models, with electronic paper, also take a single picture straight over Bluetooth, which
+    Aura calls Show Now.
+
+    We know all the characteristics, most of their contents, the name the app looks for, and how
+    it encrypts what it writes. We do not know the service that holds them, or how the 4-digit
+    code fits in.
+
+  variants:
+    - model: "Carver, Carver Mat, Parker, Aspen, Walden"
+      notes: "Normal screens. Bluetooth for set-up only."
+    - model: "Ink 10, Ink 13"
+      notes: "Electronic paper with a battery. Show Now sends photos over Bluetooth, no videos."
+
+  identification:
+    local_name_prefixes: ["Aura-", "aura-", "AURA-"]
+    notes: "The app takes any device whose name starts with aura-, in capitals or not. It has no service filter. After connecting, the characteristic bd984507-f885-4645-befa-d89d032242e0 confirms it."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "regex", value: "^[Aa][Uu][Rr][Aa]-"}
+        verification: "reported"
+        notes: "The app's own rule. What follows aura- is not recorded."
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Needs the Aura app and an account."
+    methods:
+      - type: "cloud_account"
+        name: "Aura app"
+        role: "primary"
+        verified: false
+        basis: "Aura's help pages."
+        description: "The app sends the Wi-Fi password over Bluetooth and links the frame to an account."
+        cloud:
+          provider: "Aura"
+          local_alternative: "None known."
+        steps:
+          - action: "Plug in the frame, and open the Aura app close to it."
+            actor: "user"
+            expect: "The frame and the phone show the same 4-digit code."
+          - action: "Confirm the code, then choose your Wi-Fi network."
+            actor: "user"
+            expect: "The frame goes online. Bluetooth is not needed after that, except for Show Now on the Ink models."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known. The Bluetooth command probably clears the Wi-Fi settings and the link to the account."
+      description: "There is a Bluetooth command called reset. Probably it clears the frame. How a user does it is not in our sources."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Probably: through the Aura app, by Bluetooth again, without a reset."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Name and password of the home network"]
+      issued_to_client: []
+      notes: "The app encrypts the settings with the frame's own public key. See encryption under protocol_details."
+
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    enter_pairing_mode: {required: "unknown"}
+    pin:
+      source: "device_screen"
+      length: 4
+      notes: "The frame and the phone show it, and the user compares. How it is tied to the encryption is not known."
+
+protocol_details:
+  bluetooth:
+    verification: "reported"
+    service: "Not known."
+    values: "Text in UTF-8, if nothing else is said."
+    characteristics:
+      - {uuid: "bd984507-f885-4645-befa-d89d032242e0", name: "public key", notes: "An X.509 certificate that holds an RSA key. The app reads it before it sends a command or the Wi-Fi settings."}
+      - {uuid: "bd984507-f885-4645-befa-d89d032242e1", name: "Wi-Fi settings", notes: "Encrypted JSON: SSID, pass, connectionId (a random UUID), force (true or false), and for company networks eapIdent."}
+      - {uuid: "bd984507-f885-4645-befa-d89d032242e2", name: "registration code"}
+      - {uuid: "bd984507-f885-4645-befa-d89d032242e3", name: "frame id"}
+      - {uuid: "bd984507-f885-4645-befa-d89d032242e4", name: "upright or not"}
+      - {uuid: "bd984507-f885-4645-befa-d89d032242e5", name: "online or not"}
+      - {uuid: "bd984507-f885-4645-befa-d89d032242e7", name: "serial number"}
+      - {uuid: "bd984507-f885-4645-befa-d89d032242e8", name: "Wi-Fi test"}
+      - {uuid: "a4f6c175-b537-4561-bd94-d72acedda663", name: "colour of the mat"}
+      - {uuid: "bdc15c5f-e29c-4f6e-b9d8-e5a5109d4ae4", name: "colour of the trim"}
+      - {uuid: "ab874150-ad31-4da6-baf6-3407007b23ed", name: "networks in range", notes: "JSON. Each key is a network name, with strength (number) and security (text)."}
+      - {uuid: "d118ae0c-262d-4e7a-9635-4b18c3901384", name: "command", notes: "See commands."}
+      - {uuid: "612ab986-ad03-451b-9af3-be65ada65f1f", name: "fast command", notes: "Use not known."}
+      - {uuid: "ff79ded7-a8f8-47b8-b35d-9b397bb6d17d", name: "software version"}
+      - {uuid: "4237f058-018d-4dd3-a689-dd026917374f", name: "registered or not"}
+      - {uuid: "cd36887c-d595-40b6-b436-936a4fe132f1", name: "MAC address"}
+      - {uuid: "3ff4cca2-94d8-11e8-9eb6-529269fb1459", name: "command to the app", notes: "Use not known."}
+      - {uuid: "829de08c-1a9d-4912-ad15-caa1482d58f3", name: "set-up state"}
+      - {uuid: "cb07ccab-304a-4df4-9711-c8f7c5e71831", name: "language", notes: "A language tag such as en-US. Written as plain text, not encrypted."}
+      - {uuid: "7f6c19a8-68d2-4c8a-a1a6-a828fe6d08e1", name: "file transfer", notes: "See file_transfer."}
+      - {uuid: "8120bda5-3066-42ed-8c4a-6771793eec81", name: "file transfer signal", notes: "See file_transfer."}
+    other_uuids:
+      verification: "hypothesis"
+      text: "c1a87309-d44a-4e1a-a265-8db78f95700d and ab4d8e2f-e0ef-40f2-bfd6-d984d49b6563 are next to these in the app. One of them may be the missing service."
+  encryption:
+    verification: "reported"
+    applies_to: "The Wi-Fi settings and the commands."
+    steps:
+      - "Read the public key characteristic and take the RSA key from the certificate."
+      - "Cut the UTF-8 text into blocks of 100 bytes. If the text is shorter than 100 bytes, fill it up to 100 with zeros. A later, last block is not filled."
+      - "Encrypt each block with RSA and join the results."
+      - "Write the result as Base64 text. The app's Base64 has a line break after every 76 characters and at the end."
+    padding: "Probably raw RSA without padding: the app asks for RSA without naming a padding, and the crypto library it puts first uses none."
+    key_size: "Probably 1024 bits, as the app's matching decryption works in blocks of 128 bytes."
+  commands:
+    verification: "reported"
+    form: "The word as text, encrypted as above, written to the command characteristic."
+    words:
+      calibrate: "probably sets the screen or the tilt sensor"
+      navigate_captivity: "opens the sign-in page of a hotel network, it seems"
+      end_navigate_captivity: "closes it"
+      ble_wake_eink: "wakes an Ink frame"
+    dangerous:
+      reset: "probably clears the frame"
+      reconfigure: "probably starts the set-up again"
+  file_transfer:
+    verification: "reported"
+    signals: {0: "idle; from the app, an error", 1: "the frame has a file, followed by its size", 2: "the app is ready, followed by the size", 3: "the app has it all, followed by the size"}
+    size: "4 bytes, high byte first."
+    start: "Turn on indications on the file transfer characteristic. Its settings descriptor is 00002902-0000-1000-8000-00805f9b34fa, ending in fa and not the usual fb."
+    text: "Each piece starts with 3 bytes. The place in the file is the low 4 bits of the first byte, then the second and third byte: a 20-bit number, high byte first."
+    unsure: "The app reads files from the frame this way, such as its log. Whether Show Now sends a photo the same way is a guess. The use of the high 4 bits is not known."
+
+cloud:
+  required: true
+  vendor_service: "Aura"
+  failure_mode: "No new photos and no set-up. Show Now on the Ink models goes over Bluetooth; whether it works without the cloud is not known."
+
+local_access:
+  status: "none_known"
+  summary: "No local control from another program yet."
+  covers: []
+  not_covered: ["photos", "settings", "set-up"]
+  notes: "Show Now on the Ink models is the best place to start. One recording of its Bluetooth traffic would answer most questions."
+
+evidence:
+  artifacts:
+    - {type: "app", artifact: "com.pushd.client 4.7.4523", obtained_via: "APK mirror"}
+  open_questions:
+    - "Which service does a frame advertise, and what follows aura- in its name?"
+    - "Is the RSA really without padding?"
+    - "How does Show Now send a photo?"
+
+remaining_unknowns:
+  - "The service."
+  - "How the 4-digit code is checked."
+  - "The photo format for the Ink models."
+
+helpful_urls:
+  - {title: "Issues with Bluetooth", url: "https://help.auraframes.com/hc/en-us/articles/360049412494-Issues-with-Bluetooth", kind: "vendor_support", description: "Set-up and the 4-digit code."}
+  - {title: "Show Now", url: "https://help.auraframes.com/hc/en-us/articles/360004046533-Instantly-Displaying-Photos-Via-Show-Now-Video", kind: "vendor_support", description: "Which frames use Bluetooth."}
+  - {title: "Technical requirements", url: "https://help.auraframes.com/hc/en-us/articles/218822247-Technical-Requirements", kind: "vendor_support", description: "Wi-Fi bands."}

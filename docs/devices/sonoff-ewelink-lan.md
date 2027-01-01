@@ -90,6 +90,27 @@ Relay, startup, and pulse writes switch a real load. Startup
 widths from 500 through 36,000,000 ms in multiples of 500; stock UIID limits can
 be narrower and must be checked.
 
+### More paths in the vendor app
+
+The eWeLink app has more than 60 `/zeroconf/` paths. The spec lists them all under
+`protocol_details.app_paths`. The paths are sure. Which models take them, and
+most of the fields inside, are **not**.
+
+| Group | Examples |
+|---|---|
+| Lights | `dimmable`, `brightness`, `colorSet`, `whiteSet`, `rhythmMode` |
+| Power meters | `statistics`, `getHoursKwh`, `monitor`, `uiActive` |
+| Fans and covers | `fan`, `percentageControl`, `motorTurn` |
+| Radio and infrared | `capture`, `transmit`, `learn` |
+| Timers | `timerV2/query`, `timerV2/update`, `time/sync` |
+
+Do not send `encrypt`, `password`, `localKeyPass` or `wifi`: they can lock you
+out, and the app's names for the first two look swapped. `transmit` can open a
+garage door or gate.
+
+On a bridge, the TXT `id` can differ from the device ID in the service name.
+Requests for a device behind it carry `subDevId`.
+
 ## Official DIY is a separate envelope
 
 On the three documented models, DIY requests contain only:

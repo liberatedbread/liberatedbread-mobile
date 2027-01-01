@@ -1,0 +1,126 @@
+# Shark robot vacuum (BLE setup) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static analysis of the vendor SharkClean app's BLE configuration provider (the service and
+#     characteristic UUIDs used during Wi-Fi setup, and the name of its setup network).
+# Nothing here was run on a Shark robot by this project.
+
+device:
+  name: "Shark robot vacuum (SharkNinja)"
+  manufacturer: "SharkNinja"
+  manufacturer_status: "active"
+  aliases: ["Shark", "SharkClean", "Shark ION", "Shark AI", "Shark Matrix"]
+  protocol: "ble"
+  integration: "identify_only"
+  category: "robot"
+  type: "robot-vacuum"
+  companion_apps:
+    - name: "SharkClean"
+      package: "com.sharkninja.shark"
+      role: "primary"
+      platform: "android"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: >
+      SharkNinja publishes no protocol. An open project, sharklocal, controls
+      compatible robots locally. The vendor app works through the cloud (Ayla).
+  testing:
+    status: untested
+    notes: "Identifiers read from the app. The local API is from the code and notes of sharklocal. No robot used."
+  notes: >
+    Identifies a Shark robot in Wi-Fi setup mode. Some models also take commands on the home
+    network; protocol_details.local_api says which and how.
+  identification:
+    notes: >
+      No safe Bluetooth match is known. The app looks for service fcbb, with b002 and b004, but
+      fcbb is a short registered number that other products of the maker may share, and the
+      Bluetooth name is not recorded. In Wi-Fi setup the robot has its own network whose name
+      starts with "Shark" or "Shark_".
+  discovery:
+    none: "Nothing that names one robot is known. In setup mode look for a Wi-Fi network that starts with Shark_."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Added with the vendor app; this spec recognises the device and does not reimplement setup."
+    methods:
+      - type: "cloud_account"
+        name: "Vendor app"
+        role: "primary"
+        verified: false
+        basis: "PowerDetect RV2800 owner guide."
+        description: "The device is added in the vendor app, which uses the vendor's cloud; the onboarding messages were not decoded."
+        cloud:
+          provider: "SharkNinja (Ayla)"
+          local_alternative: "None known for setup. Once online, compatible robots can be controlled locally with sharklocal."
+        steps:
+          - action: "Put the robot on its powered base."
+            actor: "user"
+          - action: "In the SharkClean app, add the robot and follow the Wi-Fi setup. Use a 2.4 GHz network."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded; see the product's own instructions."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Not recorded; reconnect or re-add with the app."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    notes: "This spec only recognises the device; the pairing/handshake details were not decoded."
+    enter_pairing_mode:
+      required: false
+
+cloud:
+  required: true
+  vendor_service: "SharkNinja cloud (Ayla)"
+  failure_mode: "The vendor app needs the cloud. Compatible robots also answer on the home network; see protocol_details.local_api."
+
+protocol_details:
+  setup_bluetooth:
+    verification: "reported"
+    service: "0000fcbb-0000-1000-8000-00805f9b34fb"
+    characteristics: ["0000b002-0000-1000-8000-00805f9b34fb", "0000b004-0000-1000-8000-00805f9b34fb"]
+    written: "b002"
+    notifies: "b004"
+    wifi_join: "06 02, token length, network name length, password length, then the three texts"
+    other_messages: {"0": "authentication", "3": "scan for networks", "5": "scan result", "7": "join status", "8": "device status", "10": "command", "11": "device information"}
+    notes: "The numbers are the first byte. All of it is encrypted with a key made from the robot's address, in native code that was not traced."
+  local_api:
+    verification: "reported"
+    mqtt_port: 1883
+    payload: "base64 text holding protobuf messages"
+    mqtt_topics: {commands: "/qfeel/PbInput", status: "/qfeel/PbOutput"}
+    mqtt_examples: {stop_or_dock: "OgQKAhAygAER", ask_status: "QgIIAw=="}
+    mqtt_status: "Field 4 is the mode: 6 cleaning, 7 returning, 13 docking, 14 docked. Field 9.8 is the battery in percent."
+    mqtt_models: ["AV251WAXUS", "RV1100ARUS", "RV2310CGUS", "RV2500S0EU", "RV2600LKEU", "RV2610BFCA", "UR1100SRUS", "UR2500SR"]
+    rest_ports: {https: 443, http: 8080}
+    rest_actions: ["/set/clean_all", "/set/stop", "/set/go_home", "/set/explore"]
+    rest_reads: ["/get/status", "/get/event_log", "/get/robot_id", "/get/wifi_status"]
+    rest_status: "JSON with mode (ready, cleaning, go_home, exploring), charging (connected, unconnected) and battery_level"
+    rest_notes: "All are GET requests, even the ones that move the robot. HTTPS uses a certificate the robot signed itself."
+    rest_models: ["RV2001DRUS"]
+    models_without_it: ["RV1001AEC", "RV2820VEUK", "RV2820VEUS", "UR2360EEUS"]
+    warning: "Cleaning and going home start the motors. No login was found in the code, so anyone on the network can send them."
+    source: "sharkiqlibs/sharklocal, commit 4e3e47c: mappings/, mqtt_client.py and docs/compatibility"
+
+helpful_urls:
+  - title: "sharklocal"
+    url: "https://github.com/sharkiqlibs/sharklocal"
+    kind: "implementation"
+    description: "Local control over REST and MQTT."

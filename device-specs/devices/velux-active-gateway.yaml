@@ -1,0 +1,124 @@
+# VELUX ACTIVE gateway — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - VELUX ACTIVE for Android, static analysis.
+#   - VELUX ACTIVE quick guide.
+
+device:
+  name: "VELUX ACTIVE gateway"
+  manufacturer: "VELUX (made by Netatmo)"
+  manufacturer_status: "active"
+  aliases: ["KIX 300", "NXD01S"]
+  integration: "identify_only"
+  testing: {status: "untested", notes: "The vendor's app and quick guide. Nothing was tried."}
+  protocol: "wifi"
+  transport: "homekit"
+  category: "hub"
+  type: "window-gateway"
+  model: "NXG01S"
+  companion_apps:
+    - {name: "VELUX ACTIVE", package: "com.velux.active", role: "primary", platform: "android"}
+  notes: >-
+    A gateway for VELUX roof windows, blinds and shutters. The only local control is Apple HomeKit,
+    which needs the set-up code of the gateway. Everything else goes through the maker's cloud. The
+    windows use VELUX's own radio.
+  safety_advisory: {severity: "warning", summary: "Windows and shutters move by motor. Make sure nobody\
+      \ has hands or head in the way."}
+  openness: {status: "undocumented", reverse_engineered: false}
+  identification:
+    mdns_service_type: "_netcom._tcp.local."
+    ssid_prefix: "VELUX Gateway-"
+    mac_prefixes:
+      - {prefix: "70:EE:50", confidence: "high", notes: "Netatmo's prefix. The app asks for it, but other Netatmo products have it too."}
+    notes: >-
+      Netatmo cameras and thermostats announce _netcom too, and every HomeKit device announces _hap.
+      Neither one proves that it is this gateway. Read the HomeKit name and model. The set-up network is
+      the best sign: its name is Velux Gateway- and six hex digits. The app takes any case for Velux.
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_netcom._tcp.local."
+          identity_mapping:
+            stable_keys:
+              - {source: "instance_name", key: "instance_name"}
+            display: {source: "instance_name"}
+        verification: "reported"
+        notes: "The app looks for this. Netatmo products share it. The app takes the address of the gateway from the text field mac_address or discriminator."
+      - type: "mdns"
+        mdns:
+          service_type: "_hap._tcp.local."
+          identity_mapping:
+            stable_keys:
+              - {source: "instance_name", key: "instance_name"}
+            display: {source: "instance_name"}
+        verification: "reported"
+        notes: "HomeKit. Many other products use it. The app takes only announcements that have a text field na_cfg."
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "HomeKit set-up works without the cloud in principle. Nobody checked this here."
+    methods:
+      - type: "cloud_account"
+        description: "Set up in the vendor's app, or in Apple Home."
+        cloud: {local_alternative: "Apple Home, with the HomeKit code. Not checked."}
+        verified: false
+        basis: "VELUX ACTIVE quick guide and app."
+        steps:
+          - {action: "Plug the gateway in and follow the VELUX ACTIVE app or the Apple Home app.",
+            actor: "user"}
+          - {action: "Enter the HomeKit code of the gateway when asked.", actor: "user"}
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi name and password", "Account link", "HomeKit pairings"]
+      issued_to_client: ["HomeKit keys"]
+    factory_reset: {applicable: "unknown", confidence: "low", effect: "Not recorded."}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not recorded. Probably\
+        \ by running the setup again."}
+  pairing:
+    enter_pairing_mode: {required: "unknown"}
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    notes: "HomeKit pairing with the code of the gateway."
+
+cloud:
+  required: false
+  vendor_service: "Netatmo and VELUX"
+  failure_mode: "HomeKit should go on. The VELUX app, its schedules and its air sensors probably stop."
+
+local_access: {status: "native", internet_block_safe: false, summary: "HomeKit on the local network.\
+    \ The maker's app needs the cloud."}
+
+protocol_details:
+  setup_network: "Velux Gateway-XXXXXX, with six hex digits. The app joins it with Apple's accessory set-up, which is not described here."
+  setup_search: >-
+    For set-up the app also looks for _mfi-config._tcp, Apple's accessory set-up. A text field na_ver
+    with the value 2 tells it to go on with HomeKit.
+  related: "See netatmo-homekit-devices for other Netatmo products with the same announcement."
+
+evidence:
+  artifacts:
+    - {type: "android_app", artifact: "com.velux.active", description: "The announcements it looks\
+        \ for."}
+    - type: "vendor_documentation"
+      artifact: "VELUX ACTIVE starter pack quick guide"
+      url: >-
+        https://www.veluxusa.com/-/media/marketing/us/docs/active/2018-01-qsg-velux-active-starter-pack-us-v5-bat.pdf
+      description: "HomeKit support and model numbers."
+  open_questions: ["Whether newer firmware still announces both names.", "Which windows and sensors\
+      \ appear in HomeKit."]
+
+helpful_urls:
+  - title: "VELUX ACTIVE quick guide"
+    url: >-
+      https://www.veluxusa.com/-/media/marketing/us/docs/active/2018-01-qsg-velux-active-starter-pack-us-v5-bat.pdf
+    kind: "manual"
+    description: "Quick guide of the KIX 300 starter pack."
+
+remaining_unknowns: ["Whether newer firmware still announces both names.", "Which windows and sensors\
+    \ appear in HomeKit.", "Factory reset."]

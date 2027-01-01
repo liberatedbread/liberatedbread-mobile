@@ -1,0 +1,193 @@
+# Sennheiser MOMENTUM and ACCENTUM headphones — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - Sennheiser Smart Control Plus Android app (static analysis)
+#   - Sennheiser manuals for MOMENTUM 4, ACCENTUM, ACCENTUM Plus and HDB 630
+#   - Open-source MOMENTUM 4 clients, as described in their own pages
+
+device:
+  name: Sennheiser MOMENTUM and ACCENTUM headphones
+  manufacturer: Sennheiser (Sonova)
+  manufacturer_status: active
+  aliases:
+  - MOMENTUM 4 Wireless
+  - MOMENTUM True Wireless 4
+  - MOMENTUM Sport
+  - ACCENTUM Wireless
+  - ACCENTUM Plus Wireless
+  - HDB 630
+  testing:
+    status: untested
+    notes: Only names and numbers were read in the vendor's Android app. Not tried on headphones by this project.
+  companion_apps:
+  - name: Sennheiser Smart Control Plus
+    package: com.sonova.chb.control
+    role: primary
+    platform: android
+  protocol: bluetooth_classic
+  transport: rfcomm
+  type: wireless-headphones
+  category: earbuds
+  integration: identify_only
+  notes: Headphones and earbuds for the Smart Control Plus app. The app speaks Qualcomm GAIA version 3 and also
+    has parts for Airoha chips, so the models do not all use the same protocol. This spec helps to recognise them.
+    It has no commands.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+    notes: No vendor protocol document was found.
+  identification:
+    local_name_prefixes:
+    - MOMENTUM
+    - ACCENTUM
+    service_uuids:
+    - e290de85-f841-401b-a329-ed4e7dadb000
+    notes: The service number is probably the Bluetooth LE control service. Its role was not confirmed.
+  discovery:
+    methods:
+    - type: bt_classic_inquiry
+      bt_classic:
+        name:
+          match: prefix
+          values:
+          - MOMENTUM
+          - ACCENTUM
+      verification: hypothesis
+      notes: Probably. The names are the product names.
+    identity:
+      stable_keys:
+      - address
+      display: local_name
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: low
+    notes: Pair once in the phone's Bluetooth settings.
+    methods:
+    - type: bt_classic_pairing
+      name: Connect
+      verified: false
+      basis: The product type. The manuals were not compared.
+      description: Ordinary Bluetooth pairing.
+      steps:
+      - action: Put the headphones in pairing mode as the manual says.
+        actor: user
+      - action: Pair in the Bluetooth settings.
+        actor: user
+    factory_reset:
+      applicable: true
+      confidence: medium
+      effect: Puts the settings back and clears the list of paired devices.
+      description: The app also has a factory reset for the other models, and for MOMENTUM 4, ACCENTUM Wireless and
+        HDB 630 the manual gives only that way. Holding the main button for 20 seconds on those only restarts them.
+      procedures:
+      - name: Main button on ACCENTUM Plus
+        verified: false
+        basis: The ACCENTUM Plus manual.
+        applies_to:
+        - ACCENTUM Plus Wireless
+        hold_seconds: 25
+        steps:
+        - action: Hold the multi-function button for 25 seconds.
+          actor: user
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Probably. Nothing in the sources says a reset is needed.
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: low
+    security_mode: just_works
+    bonding: required
+    enter_pairing_mode:
+      required: true
+      procedures:
+      - name: Pairing button on the headphones
+        verified: false
+        basis: The manuals of these models.
+        applies_to:
+        - MOMENTUM 4 Wireless
+        - ACCENTUM Wireless
+        - ACCENTUM Plus Wireless
+        hold_seconds: 5
+        steps:
+        - action: Hold the pairing button for 5 seconds.
+          actor: user
+    notes: Ordinary Bluetooth pairing.
+  host_compatibility:
+  - stack: corebluetooth
+    link: br_edr
+    status: incompatible
+    symptom: no_transport
+    cause:
+      missing_api: rfcomm
+    workaround: none_known
+    verification: hypothesis
+    basis: CoreBluetooth has no RFCOMM.
+bluetooth_classic:
+  profiles:
+  - profile: vendor
+    uuid: 00000000-0000-0000-0099-aabbccddeeff
+    role: control
+    secure: true
+    verification: hypothesis
+protocol_details:
+  verification: hypothesis
+  gaia: Open projects for the MOMENTUM 4 say that it uses GAIA version 3 over RFCOMM with company number 0x0495
+    and frames that start with FF 03. The app has GAIA 3 parts for battery, equaliser, codec, automatic power-off,
+    two phones at once and factory reset.
+  gatt_numbers:
+  - e290de85-f841-401b-a329-ed4e7dadb000
+  - e290de85-f841-401b-a329-ed4e7dadb100
+  - e290de85-f841-401b-a329-ed4e7dadb101
+  - e290de85-f841-401b-a329-ed4e7dadb102
+  - e290de85-f841-401b-a329-ed4e7dadb103
+  - e290de85-f841-401b-a329-ed4e7dadb104
+  - e290de85-f841-401b-a329-ed4e7dadb120
+  - e290de85-f841-401b-a329-ed4e7dadb121
+  - e290de85-f841-401b-a329-ed4e7dadb122
+  - e290de85-f841-401b-a329-ed4e7dadb123
+  - e290de85-f841-401b-a329-ed4e7dad1100
+  - e290de85-f841-401b-a329-ed4e7dad1104
+  - e290de85-f841-401b-a329-ed4e7dad1123
+  - e290de85-f841-401b-a329-ed4e7dad0100
+  - e290de85-f841-401b-a329-ed4e7dad0104
+  - e290de85-f841-401b-a329-ed4e7dad0123
+  gatt_note: Probably Sennheiser's own service and characteristics. Which is which could not be read.
+  airoha:
+    service: 5052494d-2dab-0341-6972-6f6861424c45
+    characteristics:
+    - 43484152-2dab-3241-6972-6f6861424c45
+    - 43484152-2dab-3141-6972-6f6861424c45
+    serial: 00000000-0000-0000-0099-aabbccddeeff
+    note: Part of the Airoha library in the app. Any product with an Airoha chip can have these.
+  soundbar: The app also has the network name _sennheiser._tcp, probably for AMBEO soundbars.
+remaining_unknowns:
+- The role of each number.
+- Which models use GAIA and which use Airoha.
+- All commands.
+helpful_urls:
+- title: omarchy-momentum4
+  url: https://github.com/DanSmith888/omarchy-momentum4
+  kind: protocol_writeup
+  description: MOMENTUM 4 tools with a description of the commands.
+- title: momentum4-control for Linux
+  url: https://github.com/f3Y0/momentum4-control
+  kind: implementation
+  description: Tray program for the MOMENTUM 4.
+- title: momentum4-control for Windows
+  url: https://github.com/Ariazonaa/momentum4-control
+  kind: implementation
+  description: Local Windows program for the MOMENTUM 4.
+evidence:
+  artifacts:
+  - type: static_analysis
+    artifact: Sennheiser Smart Control Plus for Android, com.sonova.chb.control
+    sha256: e3ff1b103498d86804d3d59813e22509cd16c855cb6309c84c670f88850980b8
+    description: Names and numbers in a Flutter app. The code itself was not decompiled.

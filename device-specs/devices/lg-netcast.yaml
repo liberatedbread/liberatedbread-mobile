@@ -1,0 +1,540 @@
+# LG NetCast Smart TV (2012-2014) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only, no vendor app code):
+#   - LG UDAP 2.0 Protocol Specifications and Service Profiles (vendor PDF)
+#   - LG LA6200 owner's manual (RS-232C appendix)
+#   - Drafteed/python-lgnetcast, used by Home Assistant
+#   - Static analysis of the LG TV Remote Android app 5.4
+#
+# NEVER COMMIT a real pairing key, session number, UUID or MAC.
+
+device:
+  name: "LG NetCast Smart TV"
+  manufacturer: "LG"
+  manufacturer_status: "unsupported"
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. The commands use UDAP,
+      which LG published. An older dialect, ROAP, is proven by Home Assistant
+      and is described too. Key codes agree in all three sources.
+  protocol: "wifi"
+  transport: "http"
+  category: "tv"
+  aliases: ["LG NetCast 3.0", "LG NetCast 4.0", "LG LM series 2012", "LG LA and LN series 2013", "LG PM, PN and PH plasma"]
+  companion_apps:
+    - name: "LG TV Remote"
+      package: "com.lge.tv.remoteapps"
+      role: "historical"
+      platform: "android"
+      notes: "Removed from Google Play."
+  notes: >
+    LG smart TVs from before webOS. 2012 sets have NetCast 3.0, 2013 sets 4.0.
+    Some 2014 sets without webOS (LB, UB, PB) are in LG's app list too, and
+    were not confirmed. webOS sets have their own spec, lg-webos.
+
+    The TV can be turned off over the network but not on. Use HDMI-CEC,
+    infrared or the serial port for that.
+  openness:
+    status: "documented_api"
+    reverse_engineered: true
+    notes: "LG published UDAP. ROAP, discovery on UDP 9740 and the fast pointer are not published."
+
+  identification:
+    default_port: 8080
+    default_scheme: "http"
+    ssdp_search_targets: ["urn:schemas-udap:service:netrcu:1"]
+    notes: >
+      GET /udap/api/data?target=rootservice.xml with User-Agent UDAP/2.0 gives
+      uuid, modelName and friendlyName. No pairing needed.
+  discovery:
+    methods:
+      - type: "ssdp"
+        ssdp:
+          search_targets: ["urn:schemas-udap:service:netrcu:1"]
+          query_path: "/udap/api/data?target=rootservice.xml"
+          response_mapping:
+            location:
+              url: "LOCATION"
+              action: "fetch_xml"
+              parse:
+                device_identity:
+                  stable_keys:
+                    - {source: "xml://device/uuid", key: "uuid"}
+                  display: {source: "xml://device/friendlyName"}
+        notes: >
+          Normal SSDP on UDP 1900, with UDAP/2.0 in the User-Agent header. LG
+          says some routers drop it. Then send the same text with the method
+          B-SEARCH to 255.255.255.255 port 1990.
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Only network setup on the TV is needed. No LG account."
+    methods:
+      - type: "device_ui"
+        name: "TV menu"
+        role: "primary"
+        verified: false
+        description: "Connect the TV by cable or Wi-Fi in its network menu."
+        steps:
+          - action: "On the TV, open Settings, then Network, and connect."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Returns the TV to its first setup. Channels, network and pairing are lost."
+      procedures:
+        - name: "TV menu"
+          verified: false
+          basis: "LG NetCast 4.0 user guide"
+          steps:
+            - action: "Open Settings, OPTION, Initial Setting."
+              actor: "user"
+    rejoin:
+      requires_factory_reset: false
+      in_place_supported: true
+      notes: "Change the network in the TV's menu."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      issued_to_client: ["Six digit pairing key"]
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    pin:
+      source: "device_screen"
+      notes: "Six digits. Send show_key, read them on the TV, send pair. The same key works again later."
+    exclusivity:
+      single_connection: false
+      single_bond: false
+      notes: "The TV takes a limited number of clients. HTTP 503 means it is full."
+    enter_pairing_mode: {required: false}
+    unpair:
+      supported: true
+      notes: "unpair ends the session. The key stays good."
+
+protocol_handler: "http"
+
+protocol_details:
+  key_codes:
+    source: "LG UDAP 2.0, Annex A"
+    codes: {1: "power", 2: "0", 3: "1", 4: "2", 5: "3", 6: "4", 7: "5", 8: "6", 9: "7", 10: "8", 11: "9", 12: "up", 13: "down", 14: "left", 15: "right", 20: "ok", 21: "home", 22: "menu", 23: "back", 24: "volume up", 25: "volume down", 26: "mute", 27: "channel up", 28: "channel down", 29: "blue", 30: "green", 31: "red", 32: "yellow", 33: "play", 34: "pause", 35: "stop", 36: "fast forward", 37: "rewind", 38: "skip forward", 39: "skip back", 40: "record", 41: "recordings", 42: "repeat", 43: "live tv", 44: "guide", 45: "info", 46: "aspect ratio", 47: "input", 48: "picture in picture", 49: "subtitles", 50: "programme list", 51: "teletext", 52: "mark", 400: "3d", 401: "3d left right", 402: "dash", 403: "previous channel", 404: "favourite", 405: "quick menu", 406: "text option", 407: "audio description", 408: "netcast", 409: "energy saving", 410: "a/v mode", 411: "simplink", 412: "exit", 413: "scheduled recordings", 414: "picture in picture channel up", 415: "picture in picture channel down", 416: "swap main and small picture", 417: "my apps"}
+  udap_other:
+    queries: ["cur_channel", "channel_list", "context_ui", "is_3d", "volume_info", "screen_image", "applist_get (type, index, number)", "appnum_get (type)", "appicon_get (auid, appname)"]
+    commands: ["HandleTouchWheel (value up or down)", "HandleChannelChange (major, minor, sourceIndex, physicalNum)", "AppExecute and AppTerminate (auid, appname)", "3DMode"]
+    events_to_tv: ["CursorVisible", "DragMode", "TextEdited (state, value)"]
+    events_from_tv: ["KeyboardVisible", "TextEdited", "ChannelChanged", "3DMode", "byebye", "update (the address changed)"]
+    event_note: "The TV posts events to the client at the port given when pairing. Answer HTTP 200. Send CursorVisible before moving the pointer."
+  roap:
+    description: "The older form on the same port. Home Assistant uses it. LG never published it."
+    content_type: "application/atom+xml"
+    show_key: "POST /roap/api/auth with <auth><type>AuthKeyReq</type></auth>"
+    pair: "POST /roap/api/auth with <auth><type>AuthReq</type><value>KEY</value></auth>. The reply has a session number."
+    key: "POST /roap/api/command with <command><session>N</session><type>HandleKeyInput</type><value>CODE</value></command>"
+    query: "GET /roap/api/data?target=volume_info"
+    reply: "<envelope><ROAPError>200</ROAPError>...</envelope>. 401 is not paired, 474 is terms not accepted on the TV."
+    conflict: "LG's app writes <name> where python-lgnetcast writes <type>, and sends no session. Both are said to work."
+    older_sets: "python-lgnetcast has an hdcp mode for sets before 2012. Commands go to /hdcp/api/command, the rest to /hdcp/api/dtv_wifirc."
+    verification: "reported"
+  app_discovery:
+    description: "How LG's own app finds the TV. Broadcast to UDP 9740. Numbers are big-endian. Seen in the app only."
+    port: 9740
+    verification: "reported"
+    request:
+      - {offset: 0, length: 4, name: "CRC-32 of everything from offset 9"}
+      - {offset: 4, length: 1, name: "version, 1"}
+      - {offset: 5, length: 4, name: "length of everything from offset 9"}
+      - {offset: 9, length: 17, name: "client MAC address as text"}
+      - {offset: 26, length: 4, name: "length of the next text"}
+      - {offset: 30, length: 8, name: "_lg_roap"}
+      - {offset: 38, length: 4, name: "length of the next text"}
+      - {offset: 42, name: "client model, for example Android"}
+    reply: "Same first 9 bytes. Then TV MAC as text (17), TV id (12), protocol name and model name, each after a 4-byte length, two type bytes, a count of ports, and for each port a type byte (0 UDP, 1 TCP, 2 HTTP) and a 4-byte number."
+    example_request: "e85d0f5d010000002830303a30303a35653a30303a35333a3031000000085f6c675f726f617000000007416e64726f6964"
+  fast_pointer:
+    description: "Pointer moves over UDP 7070. Numbers are little-endian, unlike discovery. Seen in the app only. Needs the session number from ROAP."
+    port: 7070
+    verification: "reported"
+    layout:
+      - {offset: 0, length: 4, name: "CRC-32 of the whole packet with these four bytes zero"}
+      - {offset: 4, length: 4, name: "session"}
+      - {offset: 8, length: 2, name: "type, 2 is a move"}
+      - {offset: 10, length: 4, name: "length of the rest"}
+      - {offset: 14, length: 4, name: "x, signed"}
+      - {offset: 18, length: 4, name: "y, signed"}
+    example: {session: 123456, x: 10, y: -5, packet: "1f45e28640e201000200080000000a000000fbffffff"}
+  screen_stream:
+    description: "The app can show the TV picture from http://<tv>:8060/index.m3u8. It is encrypted, and the key step is not described here."
+    verification: "hypothesis"
+  serial_port:
+    description: "RS-232C on sets that have the port. 9600 baud, 8 data bits, no parity, 1 stop bit, crossed cable."
+    source: "LG LA6200 owner's manual"
+    request: "[command 1][command 2] [set id] [data] then a carriage return. Set id and data are two hex digits. Set id 00 is every TV. Data FF asks for the present value."
+    reply: "[command 2] [set id] OK[data]x, or NG."
+    commands: {ka: "power, 00 off", kc: "aspect ratio", kd: "screen mute", ke: "volume mute, 00 to 01", kf: "volume, 00 to 64 hex", kg: "contrast", kh: "brightness", ki: "colour", kj: "tint", kk: "sharpness, 00 to 32 hex", kl: "on-screen display", km: "remote control lock", kt: "balance", jq: "energy saving", ma: "tune a channel", mc: "send a key", mg: "backlight, 00 to 64 hex", xb: "choose an input", xt: "3d", xu: "colour temperature"}
+    verification: "reported"
+
+http_endpoints:
+  - method: "GET"
+    path: "/udap/api/data?target=rootservice.xml"
+    name: "Device Description"
+    description: "uuid, modelName, friendlyName. Send User-Agent UDAP/2.0."
+    response_body: {content_type: "text/xml"}
+
+commands:
+  show_key:
+    description: "Show the six digit pairing key on the TV."
+    transport: "http"
+    method: "POST"
+    path: "/udap/api/pairing"
+    headers: {Content-Type: "text/xml; charset=utf-8", User-Agent: "UDAP/2.0"}
+    body: "<?xml version=\"1.0\" encoding=\"utf-8\"?><envelope><api type=\"pairing\"><name>showKey</name></api></envelope>"
+    verification: "reported"
+  pair:
+    description: "Send the key. Needed again each time the client starts. HTTP 401 means a wrong key, 503 too many clients."
+    transport: "http"
+    method: "POST"
+    path: "/udap/api/pairing"
+    headers: {Content-Type: "text/xml; charset=utf-8", User-Agent: "UDAP/2.0"}
+    body: "<?xml version=\"1.0\" encoding=\"utf-8\"?><envelope><api type=\"pairing\"><name>hello</name><value>{pairing_key}</value><port>8080</port></api></envelope>"
+    parameters:
+      pairing_key: {type: "string", source: "credential:pairing_key", description: "Six digits the TV shows after show_key. Keep them."}
+    notes: "port is where the TV sends its events. A client that does not listen may still send 8080."
+    verification: "reported"
+  unpair:
+    description: "Say goodbye when the client closes."
+    transport: "http"
+    method: "POST"
+    path: "/udap/api/pairing"
+    headers: {Content-Type: "text/xml; charset=utf-8", User-Agent: "UDAP/2.0"}
+    body: "<?xml version=\"1.0\" encoding=\"utf-8\"?><envelope><api type=\"pairing\"><name>byebye</name><port>8080</port></api></envelope>"
+    verification: "reported"
+  key_power_off:
+    description: "Turn the TV off. The code is called Power, but the TV cannot hear the network when it is off."
+    transport: "http"
+    method: "POST"
+    path: "/udap/api/command"
+    headers: {Content-Type: "text/xml; charset=utf-8", User-Agent: "UDAP/2.0"}
+    body: "<?xml version=\"1.0\" encoding=\"utf-8\"?><envelope><api type=\"command\"><name>HandleKeyInput</name><value>1</value></api></envelope>"
+    verification: "reported"
+  key_home:
+    description: "Home menu."
+    transport: "http"
+    method: "POST"
+    path: "/udap/api/command"
+    headers: {Content-Type: "text/xml; charset=utf-8", User-Agent: "UDAP/2.0"}
+    body: "<?xml version=\"1.0\" encoding=\"utf-8\"?><envelope><api type=\"command\"><name>HandleKeyInput</name><value>21</value></api></envelope>"
+    verification: "reported"
+  key_back:
+    description: "Back."
+    transport: "http"
+    method: "POST"
+    path: "/udap/api/command"
+    headers: {Content-Type: "text/xml; charset=utf-8", User-Agent: "UDAP/2.0"}
+    body: "<?xml version=\"1.0\" encoding=\"utf-8\"?><envelope><api type=\"command\"><name>HandleKeyInput</name><value>23</value></api></envelope>"
+    verification: "reported"
+  key_up:
+    description: "Up."
+    transport: "http"
+    method: "POST"
+    path: "/udap/api/command"
+    headers: {Content-Type: "text/xml; charset=utf-8", User-Agent: "UDAP/2.0"}
+    body: "<?xml version=\"1.0\" encoding=\"utf-8\"?><envelope><api type=\"command\"><name>HandleKeyInput</name><value>12</value></api></envelope>"
+    verification: "reported"
+  key_down:
+    description: "Down."
+    transport: "http"
+    method: "POST"
+    path: "/udap/api/command"
+    headers: {Content-Type: "text/xml; charset=utf-8", User-Agent: "UDAP/2.0"}
+    body: "<?xml version=\"1.0\" encoding=\"utf-8\"?><envelope><api type=\"command\"><name>HandleKeyInput</name><value>13</value></api></envelope>"
+    verification: "reported"
+  key_left:
+    description: "Left."
+    transport: "http"
+    method: "POST"
+    path: "/udap/api/command"
+    headers: {Content-Type: "text/xml; charset=utf-8", User-Agent: "UDAP/2.0"}
+    body: "<?xml version=\"1.0\" encoding=\"utf-8\"?><envelope><api type=\"command\"><name>HandleKeyInput</name><value>14</value></api></envelope>"
+    verification: "reported"
+  key_right:
+    description: "Right."
+    transport: "http"
+    method: "POST"
+    path: "/udap/api/command"
+    headers: {Content-Type: "text/xml; charset=utf-8", User-Agent: "UDAP/2.0"}
+    body: "<?xml version=\"1.0\" encoding=\"utf-8\"?><envelope><api type=\"command\"><name>HandleKeyInput</name><value>15</value></api></envelope>"
+    verification: "reported"
+  key_ok:
+    description: "OK."
+    transport: "http"
+    method: "POST"
+    path: "/udap/api/command"
+    headers: {Content-Type: "text/xml; charset=utf-8", User-Agent: "UDAP/2.0"}
+    body: "<?xml version=\"1.0\" encoding=\"utf-8\"?><envelope><api type=\"command\"><name>HandleKeyInput</name><value>20</value></api></envelope>"
+    verification: "reported"
+  key_volume_up:
+    description: "Volume up one step."
+    transport: "http"
+    method: "POST"
+    path: "/udap/api/command"
+    headers: {Content-Type: "text/xml; charset=utf-8", User-Agent: "UDAP/2.0"}
+    body: "<?xml version=\"1.0\" encoding=\"utf-8\"?><envelope><api type=\"command\"><name>HandleKeyInput</name><value>24</value></api></envelope>"
+    verification: "reported"
+  key_volume_down:
+    description: "Volume down one step."
+    transport: "http"
+    method: "POST"
+    path: "/udap/api/command"
+    headers: {Content-Type: "text/xml; charset=utf-8", User-Agent: "UDAP/2.0"}
+    body: "<?xml version=\"1.0\" encoding=\"utf-8\"?><envelope><api type=\"command\"><name>HandleKeyInput</name><value>25</value></api></envelope>"
+    verification: "reported"
+  key_mute:
+    description: "Mute or unmute."
+    transport: "http"
+    method: "POST"
+    path: "/udap/api/command"
+    headers: {Content-Type: "text/xml; charset=utf-8", User-Agent: "UDAP/2.0"}
+    body: "<?xml version=\"1.0\" encoding=\"utf-8\"?><envelope><api type=\"command\"><name>HandleKeyInput</name><value>26</value></api></envelope>"
+    verification: "reported"
+  key_channel_up:
+    description: "Next channel."
+    transport: "http"
+    method: "POST"
+    path: "/udap/api/command"
+    headers: {Content-Type: "text/xml; charset=utf-8", User-Agent: "UDAP/2.0"}
+    body: "<?xml version=\"1.0\" encoding=\"utf-8\"?><envelope><api type=\"command\"><name>HandleKeyInput</name><value>27</value></api></envelope>"
+    verification: "reported"
+  key_channel_down:
+    description: "Previous channel in the list."
+    transport: "http"
+    method: "POST"
+    path: "/udap/api/command"
+    headers: {Content-Type: "text/xml; charset=utf-8", User-Agent: "UDAP/2.0"}
+    body: "<?xml version=\"1.0\" encoding=\"utf-8\"?><envelope><api type=\"command\"><name>HandleKeyInput</name><value>28</value></api></envelope>"
+    verification: "reported"
+  key_play:
+    description: "Play."
+    transport: "http"
+    method: "POST"
+    path: "/udap/api/command"
+    headers: {Content-Type: "text/xml; charset=utf-8", User-Agent: "UDAP/2.0"}
+    body: "<?xml version=\"1.0\" encoding=\"utf-8\"?><envelope><api type=\"command\"><name>HandleKeyInput</name><value>33</value></api></envelope>"
+    verification: "reported"
+  key_pause:
+    description: "Pause."
+    transport: "http"
+    method: "POST"
+    path: "/udap/api/command"
+    headers: {Content-Type: "text/xml; charset=utf-8", User-Agent: "UDAP/2.0"}
+    body: "<?xml version=\"1.0\" encoding=\"utf-8\"?><envelope><api type=\"command\"><name>HandleKeyInput</name><value>34</value></api></envelope>"
+    verification: "reported"
+  key_stop:
+    description: "Stop."
+    transport: "http"
+    method: "POST"
+    path: "/udap/api/command"
+    headers: {Content-Type: "text/xml; charset=utf-8", User-Agent: "UDAP/2.0"}
+    body: "<?xml version=\"1.0\" encoding=\"utf-8\"?><envelope><api type=\"command\"><name>HandleKeyInput</name><value>35</value></api></envelope>"
+    verification: "reported"
+  key_input:
+    description: "Open the input list."
+    transport: "http"
+    method: "POST"
+    path: "/udap/api/command"
+    headers: {Content-Type: "text/xml; charset=utf-8", User-Agent: "UDAP/2.0"}
+    body: "<?xml version=\"1.0\" encoding=\"utf-8\"?><envelope><api type=\"command\"><name>HandleKeyInput</name><value>47</value></api></envelope>"
+    verification: "reported"
+  send_key:
+    description: "Any key from protocol_details.key_codes."
+    transport: "http"
+    method: "POST"
+    path: "/udap/api/command"
+    headers: {Content-Type: "text/xml; charset=utf-8", User-Agent: "UDAP/2.0"}
+    body: "<?xml version=\"1.0\" encoding=\"utf-8\"?><envelope><api type=\"command\"><name>HandleKeyInput</name><value>{code}</value></api></envelope>"
+    parameters:
+      code: {type: "integer", required: true, min: 1, max: 472}
+    verification: "reported"
+  move_pointer:
+    description: "Move the pointer by x and y from where it is."
+    transport: "http"
+    method: "POST"
+    path: "/udap/api/command"
+    headers: {Content-Type: "text/xml; charset=utf-8", User-Agent: "UDAP/2.0"}
+    body: "<?xml version=\"1.0\" encoding=\"utf-8\"?><envelope><api type=\"command\"><name>HandleTouchMove</name><x>{x}</x><y>{y}</y></api></envelope>"
+    parameters:
+      x: {type: "integer", required: true, description: "Right is positive."}
+      y: {type: "integer", required: true, description: "Down is positive."}
+    verification: "reported"
+  click_pointer:
+    description: "Click where the pointer is."
+    transport: "http"
+    method: "POST"
+    path: "/udap/api/command"
+    headers: {Content-Type: "text/xml; charset=utf-8", User-Agent: "UDAP/2.0"}
+    body: "<?xml version=\"1.0\" encoding=\"utf-8\"?><envelope><api type=\"command\"><name>HandleTouchClick</name></api></envelope>"
+    verification: "reported"
+  get_volume:
+    description: "Volume and mute. XML: mute, minLevel, maxLevel, level."
+    transport: "http"
+    method: "GET"
+    path: "/udap/api/data?target=volume_info"
+    headers: {User-Agent: "UDAP/2.0"}
+    verification: "reported"
+  get_channel:
+    description: "Channel, programme and input. XML: chname, progName, major, minor, inputSourceName, labelName."
+    transport: "http"
+    method: "GET"
+    path: "/udap/api/data?target=cur_channel"
+    headers: {User-Agent: "UDAP/2.0"}
+    verification: "reported"
+  get_channels:
+    description: "The channel list. XML."
+    transport: "http"
+    method: "GET"
+    path: "/udap/api/data?target=channel_list"
+    headers: {User-Agent: "UDAP/2.0"}
+    verification: "reported"
+  get_screen:
+    description: "A JPEG picture of the screen."
+    transport: "http"
+    method: "GET"
+    path: "/udap/api/data?target=screen_image"
+    headers: {User-Agent: "UDAP/2.0"}
+    verification: "reported"
+
+entities:
+  - platform: "button"
+    name: "Power Off"
+    key: "power_off"
+    icon: "mdi:power"
+    commands: {press: "key_power_off"}
+  - platform: "button"
+    name: "Home"
+    key: "home"
+    icon: "mdi:home"
+    commands: {press: "key_home"}
+  - platform: "button"
+    name: "Back"
+    key: "back"
+    icon: "mdi:arrow-left"
+    commands: {press: "key_back"}
+  - platform: "button"
+    name: "Up"
+    key: "up"
+    icon: "mdi:chevron-up"
+    commands: {press: "key_up"}
+  - platform: "button"
+    name: "Down"
+    key: "down"
+    icon: "mdi:chevron-down"
+    commands: {press: "key_down"}
+  - platform: "button"
+    name: "Left"
+    key: "left"
+    icon: "mdi:chevron-left"
+    commands: {press: "key_left"}
+  - platform: "button"
+    name: "Right"
+    key: "right"
+    icon: "mdi:chevron-right"
+    commands: {press: "key_right"}
+  - platform: "button"
+    name: "OK"
+    key: "ok"
+    icon: "mdi:check"
+    commands: {press: "key_ok"}
+  - platform: "button"
+    name: "Volume Up"
+    key: "volume_up"
+    icon: "mdi:volume-plus"
+    commands: {press: "key_volume_up"}
+  - platform: "button"
+    name: "Volume Down"
+    key: "volume_down"
+    icon: "mdi:volume-minus"
+    commands: {press: "key_volume_down"}
+  - platform: "button"
+    name: "Mute"
+    key: "mute"
+    icon: "mdi:volume-mute"
+    commands: {press: "key_mute"}
+  - platform: "button"
+    name: "Channel Up"
+    key: "channel_up"
+    icon: "mdi:chevron-double-up"
+    commands: {press: "key_channel_up"}
+  - platform: "button"
+    name: "Channel Down"
+    key: "channel_down"
+    icon: "mdi:chevron-double-down"
+    commands: {press: "key_channel_down"}
+  - platform: "button"
+    name: "Play"
+    key: "play"
+    icon: "mdi:play"
+    commands: {press: "key_play"}
+  - platform: "button"
+    name: "Pause"
+    key: "pause"
+    icon: "mdi:pause"
+    commands: {press: "key_pause"}
+  - platform: "button"
+    name: "Stop"
+    key: "stop"
+    icon: "mdi:stop"
+    commands: {press: "key_stop"}
+  - platform: "button"
+    name: "Input"
+    icon: "mdi:import"
+    commands: {press: "key_input"}
+
+cloud:
+  required: false
+  vendor_service: "LG Smart TV services"
+  failure_mode: "Remote control is local and keeps working. Apps and search on the TV may already be gone."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Full remote control on the LAN after one pairing. No power on."
+  covers: ["Keys", "Volume and channel state", "Pointer", "Apps", "Screen picture"]
+  not_covered: ["Power on"]
+  software:
+    - name: "python-lgnetcast"
+      url: "https://github.com/Drafteed/python-lgnetcast"
+      role: "reference_implementation"
+      language: "Python"
+      verification: "reported"
+
+helpful_urls:
+  - title: "LG UDAP 2.0 specification (PDF)"
+    url: "https://webostv.developer.lge.com/assets/netcast/NetCast-UDAP.pdf"
+    kind: "protocol_writeup"
+  - title: "LG 2013 owner's manual with RS-232C (PDF)"
+    url: "https://gscs-b2c.lge.com/downloadFile?fileId=KROWM000571210.pdf"
+    kind: "manual"
+    description: "LA6200 and LA6205 series."
+  - title: "LG 2012 owner's manual (PDF)"
+    url: "https://gscs-b2c.lge.com/downloadFile?fileId=KROWM000420916.pdf"
+    kind: "manual"
+    description: "LM6200, LM6400, LM6700, LM7200 and LM7600 series."
+
+evidence:
+  sources:
+    - "LG UDAP 2.0 specification"
+    - "python-lgnetcast pylgnetcast.py"
+    - "LG TV Remote 5.4, static analysis"
+  conflicts:
+    - "ROAP: name or type, with or without a session."
+  open_questions:
+    - "Do 2014 sets without webOS answer?"
+    - "Does the TV answer queries before pairing?"
+remaining_unknowns:
+  - "Wake-on-LAN. The app has an unused attempt at it."
+  - "What the two type bytes in the UDP 9740 reply mean."

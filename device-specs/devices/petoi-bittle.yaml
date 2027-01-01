@@ -1,0 +1,263 @@
+# Petoi Bittle, Nybble and Cub robots — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - PetoiCamp/OpenCatEsp32-Quadruped-Robot (MIT), commit 6f7c226
+#   - Petoi developer documentation
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "Petoi Bittle, Nybble and Cub robots"
+  aliases: ["Bittle", "Bittle X", "Nybble", "Nybble Q", "Petoi Cub", "OpenCat"]
+  manufacturer: "Petoi"
+  manufacturer_status: "active"
+  companion_apps:
+  - {name: "Petoi", package: "com.petoi.petoiapp", platform: "android", role: "primary"}
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+  testing:
+    status: "untested"
+    notes: "The commands are published by the maker. We have not run them on a robot."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "robot"
+  type: "quadruped-robot"
+  notes: >-
+    Small walking robots with open firmware. They take short text commands over Bluetooth, USB or Wi-Fi.
+    The maker publishes both the commands and the firmware. The facts here are for the BiBoard (ESP32)
+    generation.
+  safety_advisory:
+    severity: "caution"
+    summary: "The robot jumps and walks when told to."
+    detail: "Keep fingers away from the legs and do not run it near the edge of a table."
+    acknowledge_required: false
+  identification:
+    local_name_prefixes: ["Bittle", "Nybble", "Cub"]
+  discovery:
+    methods:
+    - type: "ble_scan"
+      ble:
+        local_name:
+          match: "prefix"
+          values: ["Bittle", "Nybble", "Cub"]
+      verification: "reported"
+      notes: "The full name is the model, two hex digits and _BLE. A name set by the owner breaks this\
+        \ match."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "ble_direct"
+      name: "Connect directly"
+      verified: false
+      description: "Connect over Bluetooth LE. No network or account step is known to be needed."
+      ble:
+        pairing_required: false
+      steps:
+      - action: "Wake the device and bring it close."
+        actor: "user"
+      - action: "Connect and discover services."
+        actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Clears the name, sound and module settings. The robot sets itself up again at the next start."
+      description: "Send the one-letter command ! over Bluetooth or USB. See the reset command. Read from the firmware."
+      procedures:
+        - name: "Reset command"
+          verified: false
+          basis: "Read from the firmware's command table."
+          description: "Send the one-letter command ! on the command characteristic (or over USB). The robot clears its name, sound and module settings and sets itself up again at the next start."
+          steps:
+            - action: "Send the single byte for ! (0x21) on the command characteristic, or type ! over the USB serial link."
+              actor: "client"
+            - action: "Let the robot restart; it re-runs its own setup on the next start."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The sources do not show whether the device asks for a bond."
+
+services:
+- uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+  name: "Serial port"
+  notes: "A common serial service, so never match on it alone."
+  characteristics:
+  - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "Command in"
+    properties: ["write", "write_without_response"]
+    commands:
+      rest:
+        description: "Sit down and switch the motors off."
+        encoding: "bytes"
+        value: [0x64]
+        verification: "reported"
+      stand:
+        description: "Stand in balance."
+        encoding: "bytes"
+        value: [0x6b, 0x62, 0x61, 0x6c, 0x61, 0x6e, 0x63, 0x65]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the robot. Put it on the floor first."
+      sit:
+        description: "Sit."
+        encoding: "bytes"
+        value: [0x6b, 0x73, 0x69, 0x74]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the robot. Put it on the floor first."
+      walk_forward:
+        description: "Walk forward."
+        encoding: "bytes"
+        value: [0x6b, 0x77, 0x6b, 0x46]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the robot. Put it on the floor first."
+      pause:
+        description: "Pause or resume the motion. Pausing switches the motors off, so the robot sinks down."
+        encoding: "bytes"
+        value: [0x70]
+        verification: "reported"
+      battery:
+        description: "Ask for the battery voltage. The answer is text."
+        encoding: "bytes"
+        value: [0x50]
+        verification: "reported"
+      balance_off:
+        description: "Switch the gyro balancing off. The plain letter g does something else over Bluetooth."
+        encoding: "bytes"
+        value: [0x67, 0x62]
+        verification: "reported"
+      balance_on:
+        description: "Switch the gyro balancing on."
+        encoding: "bytes"
+        value: [0x67, 0x42]
+        verification: "reported"
+      joint_angles:
+        description: "List all joint angles."
+        encoding: "bytes"
+        value: [0x6a]
+        verification: "reported"
+      info:
+        description: "Ask for the firmware information."
+        encoding: "bytes"
+        value: [0x3f]
+        verification: "reported"
+      meow:
+        description: "Make a sound."
+        encoding: "bytes"
+        value: [0x75]
+        verification: "reported"
+      random:
+        description: "Switch random behaviour on or off."
+        encoding: "bytes"
+        value: [0x7a]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the robot. Put it on the floor first."
+      calibrate:
+        description: "Start joint calibration."
+        encoding: "bytes"
+        value: [0x63]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Changes the joint offsets. Wrong values make the robot fall."
+      save_calibration:
+        description: "Save the calibration."
+        encoding: "bytes"
+        value: [0x73]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Overwrites the stored joint offsets."
+      reset:
+        description: "Mark the board as new and restart. It sets itself up again from nothing."
+        encoding: "bytes"
+        value: [0x21]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "This is a factory reset. The name, sound and module settings are lost."
+    notes: >-
+      Plain text. A line end is not needed: the robot waits about 10 ms for more, then runs the command. With a 0a
+      at the end it runs at once.
+  - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "Answer out"
+    properties: ["notify"]
+    notes: "Plain text."
+
+entities:
+- platform: "button"
+  name: "Rest"
+  commands: {press: "rest"}
+- platform: "button"
+  name: "Sit"
+  commands: {press: "sit"}
+- platform: "button"
+  name: "Stand"
+  commands: {press: "stand"}
+
+protocol_details:
+  text_commands:
+  - "k and a skill name runs a skill: ksit, kbalance, kwkF and many more."
+  - "m and pairs of joint number and angle move joints one after another. i moves them at the same time."
+  - >-
+    j and a number reads one joint. b plays notes. w joins a Wi-Fi network: w%name%password, sent in the clear. n and a name sets a new Bluetooth
+    name.
+  - "Capital letters I, M, L, B and K use binary data and end with a tilde."
+  classic_bluetooth: "The same robot also offers a Bluetooth Classic serial port. Its name ends in _SSP."
+  wifi: "If Wi-Fi is not set up, the robot can open its own network. The name is the robot name, a space and WifiConfig."
+  web_socket:
+  - "Port 81 on the Wi-Fi address of the robot."
+  - >-
+    Send {"type":"command","taskId":"any text","commands":["ksit"]}. The answer has type response and
+    a status: running, completed or error.
+  - "Send {\"type\":\"heartbeat\"} now and then to keep the link open."
+  older_boards: "Robots with the NyBoard use a plug-in Bluetooth module. Its services are not recorded\
+    \ here."
+
+evidence:
+  artifacts:
+  - type: "public_repository"
+    artifact: "PetoiCamp/OpenCatEsp32-Quadruped-Robot"
+    url: "https://github.com/PetoiCamp/OpenCatEsp32-Quadruped-Robot"
+    description: "Firmware by the maker."
+
+remaining_unknowns:
+- "The services of the older plug-in Bluetooth module."
+- "Whether the web socket is on in every firmware."
+
+helpful_urls:
+- title: "Serial protocol"
+  url: "https://docs.petoi.com/apis/serial-protocol"
+  kind: "protocol_writeup"
+  description: "Maker documentation."
+- title: "Serial commands"
+  url: "https://docs.petoi.com/arduino-ide/serial-commands"
+  kind: "protocol_writeup"
+  description: "Maker list of commands."
+- title: "OpenCatEsp32 firmware"
+  url: "https://github.com/PetoiCamp/OpenCatEsp32-Quadruped-Robot"
+  kind: "implementation"
+  description: "Firmware for BiBoard robots."
+- title: "App guide"
+  url: "https://docs.petoi.com/app-guide"
+  kind: "manual"
+  description: "Maker guide to the phone app, for all models."

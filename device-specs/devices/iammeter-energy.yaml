@@ -1,0 +1,541 @@
+# IAMMETER Wi-Fi energy meters and WPC3700 controller — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: the maker's own API pages. The admin paths are from the vendor app.
+
+device:
+  name: "IAMMETER Wi-Fi Energy Meter"
+  manufacturer: "IAMMETER"
+  manufacturer_status: "active"
+  aliases: ["WEM3080", "WEM3080T", "WEM3046T", "WEM3050T", "WPC3700", "iMeter"]
+  type: "energy-meter"
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - title: "Local APIs and Open Interfaces"
+        url: "https://www.iammeter.com/newsshow/blog-fw-features"
+        covers: "HTTP, MQTT, TCP and run modes"
+      - title: "Modbus TCP energy meter"
+        url: "https://www.iammeter.com/newsshow/news-modbus-tcp-energy-meter"
+        covers: "Modbus TCP registers"
+      - title: "Modbus RTU"
+        url: "https://www.iammeter.com/newsshow/blog-modbus-rtu-20240617"
+        covers: "RS-485 registers and energy reset"
+      - title: "APIs of WPC3700"
+        url: "https://www.iammeter.com/newsshow/api-wpc3700"
+        covers: "Power controller"
+  testing:
+    status: "untested"
+    notes: >-
+      Nothing here was run on hardware by this project. Everything is from the maker's own pages, except the admin
+      paths, which come from the vendor app.
+  protocol: "wifi"
+  transport: "http"
+  category: "energy"
+  pictogram: "power-meter"
+  notes: >-
+    Clamp meters for the fuse box, and a power controller for water heaters. The maker documents a local HTTP API,
+    MQTT and Modbus TCP. Any of them works without the IAMMETER cloud.
+  variants:
+    - model: "Single phase (WEM3080)"
+    - model: "Three phase (WEM3080T, WEM3046T, WEM3050T)"
+    - model: "WPC3700 power controller"
+  safety_advisory:
+    severity: "warning"
+    summary: "The WPC3700 drives a heater of up to 3.7 kW."
+    detail: >-
+      The meters only measure. They are wired at mains voltage inside the fuse box, which is work for an electrician.
+  security_advisory:
+    severity: "reported"
+    summary: "The local API has no login as shipped."
+    detail: >-
+      Anyone on the home network can read the meter and change its settings. Newer firmware has an optional login.
+      The web page has the printed login admin / admin.
+  identification:
+    ssid_prefix: "iMeter_"
+    default_port: 80
+    default_scheme: "http"
+    notes: >-
+      The hotspot is iMeter_ and the serial number. On the network, GET /api/monitorjson answers with a SN and a
+      Data or Datas array.
+  discovery:
+    methods:
+      - type: "ssdp"
+        ssdp:
+          search_targets: ["urn:lewei50.com:iot"]
+          response_mapping:
+            location:
+              url: "LOCATION"
+              action: "fetch_xml"
+              parse:
+                device_identity:
+                  stable_keys:
+                    - {source: "xml://device/UDN", key: "udn"}
+        verification: "reported"
+        notes: "The vendor app searches for this. The address is the host in LOCATION. Newer firmware can turn the answer off. Then look in the router's device list. We have not seen the XML file. UDN is a field that every UPnP device must have."
+    identity:
+      stable_keys: ["SN"]
+      display: "SN"
+      notes: "Field SN of /api/monitorjson."
+    static_ip_required: true
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From the maker's quick start and data sheet. Not replayed."
+    methods:
+      - type: "softap_http"
+        name: "The meter's own web page"
+        role: "primary"
+        verified: false
+        description: "Works without an app or account."
+        steps:
+          - action: "Join the open Wi-Fi network named iMeter_ and the serial number."
+            actor: "user"
+          - action: "Open http://11.11.11.1 and sign in with admin and admin."
+            actor: "user"
+            expect: "The meter's settings page."
+          - action: "Choose the home Wi-Fi, 2.4 GHz only, and save."
+            actor: "user"
+            expect: "The WIFI light stays on."
+      - type: "softap_http"
+        name: "IAMMETER app"
+        role: "alternative"
+        verified: false
+        description: "Same hotspot, through the vendor app."
+        steps:
+          - action: "Join the meter's hotspot."
+            actor: "user"
+          - action: "In the app, find the iMeter, choose the home Wi-Fi and enter its password."
+            actor: "user"
+            expect: "The app shows the meter's new address."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Erases the settings. The energy counters can only be cleared over RS-485."
+      procedures:
+        - name: "Over HTTP"
+          verified: false
+          basis: "The vendor app's reset button."
+          steps:
+            - action: "Send GET /api/restart?reset=true to the meter."
+              actor: "client"
+              expect: "The meter restarts in about 20 seconds."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "POST /api/setwifiadv changes the Wi-Fi over the network."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device:
+        - "Wi-Fi password"
+        - "MQTT user name and password"
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "Newer firmware can ask for a user name and password. It then answers 401 without them."
+  companion_apps:
+    - name: "IAMMETER"
+      role: "primary"
+      platform: "android"
+      package: "com.lewei.pm"
+
+http_endpoints:
+  - method: "GET"
+    path: "/api/monitorjson"
+    name: "Live values"
+    description: >-
+      Data for one phase, Datas for three. Each row is voltage (V), current (A), power (W), forward energy (kWh),
+      reverse energy (kWh), frequency (Hz) and power factor. EA.Reactive is added when reactive measuring is on.
+  - method: "GET"
+    path: "/api/monitor"
+    name: "Live values with Wi-Fi"
+    description: "Same, with ssid and sig (signal)."
+  - method: "GET"
+    path: "/api/wifidata"
+    name: "Wi-Fi state"
+    description: "Network settings of the meter."
+  - method: "GET"
+    path: "/api/energyhistory"
+    name: "Last 48 hours"
+    description: >-
+      Energy counters at each half hour, newest first. channels names the values. Kept in memory, so a restart empties
+      it. From firmware i.91.063TS8.
+  - method: "GET"
+    path: "/api/getbrand"
+    name: "Brand text"
+    description: "The maker calls it local brand."
+  - method: "POST"
+    path: "/api/setbrand"
+    name: "Set brand text"
+    description: "brandText (up to 20 bytes) and apSsid, the hotspot name."
+    advanced: true
+    advanced_reason: "Renames the hotspot used for setup."
+  - method: "POST"
+    path: "/api/setwifiadv"
+    name: "Wi-Fi and upload"
+    description: "ssid, pwd, ip, netmask, gw, dns, dhcp, runMode (cloud, tcp or http), uploadAddress."
+    advanced: true
+    advanced_reason: "A wrong value takes the meter off the network."
+  - method: "GET"
+    path: "/api/wifiaplist"
+    name: "Wi-Fi scan"
+    description: "From the vendor app."
+    status: "unverified"
+  - method: "GET"
+    path: "/api/restart?reset=false"
+    name: "Restart"
+    description: "From the vendor app. reset=true resets the meter to factory settings instead."
+    status: "unverified"
+    advanced: true
+    advanced_reason: "Restarts the meter and empties the 48-hour history. With reset=true it erases the settings."
+  - method: "GET"
+    path: "/api/admin/status"
+    name: "Login state"
+    description: "From the vendor app. enabled, hasPassword, recoverySupported, modbusTcpEnabled and ssdpEnabled, each 0 or 1. Old firmware answers 404."
+    status: "unverified"
+  - method: "GET"
+    path: "/api/admin/check"
+    name: "Check a login"
+    description: "From the vendor app. Send the login the HTTP Basic way. The answer has successful, 1 when it is right."
+    status: "unverified"
+  - method: "POST"
+    path: "/api/admin/enable"
+    name: "Turn the login on or off"
+    description: "From the vendor app. JSON with enable (1 or 0), username, password, modbusTcpEnabled and ssdpEnabled."
+    status: "unverified"
+    advanced: true
+    advanced_reason: "Locks out clients that do not know the login, and can turn off Modbus TCP and discovery."
+  - method: "POST"
+    path: "/api/admin/password"
+    name: "Change the login"
+    description: "From the vendor app: username and password."
+    status: "unverified"
+    advanced: true
+    advanced_reason: "Changes the password."
+  - method: "GET"
+    path: "/api/uploadinterval?x={seconds}"
+    name: "Upload interval (old firmware)"
+    description: "Sets how often the meter sends data."
+  - method: "GET"
+    path: "/api/getadv"
+    name: "Controller settings"
+    description: "WPC3700 only."
+  - method: "POST"
+    path: "/api/setadv"
+    name: "Change controller settings"
+    description: "WPC3700 only. Send only the fields to change. See protocol_details.power_controller."
+    advanced: true
+    advanced_reason: "Can switch a heater to automatic control."
+  - method: "GET"
+    path: "/api/setpower?x={watts}"
+    name: "Set heater power"
+    description: "WPC3700 only."
+    advanced: true
+    advanced_reason: "Turns a heater on."
+
+mqtt:
+  transport_security: "plaintext"
+  auth:
+    credentials:
+      - name: "username"
+        description: "Login of your own broker, if it has one."
+      - name: "password"
+        description: "Login of your own broker, if it has one."
+    client_id: "generated"
+
+mqtt_topics:
+  - topic: "device/{serial}/realtime"
+    name: "Live values"
+    direction: "subscribe"
+    description: "Sent to the broker you set in MQTT run mode. Same Data or Datas rows as /api/monitorjson."
+    payload_format:
+      encoding: "json"
+      fields:
+        - {name: "SN", type: "string", description: "Serial number."}
+        - {name: "version", type: "string", description: "Firmware version."}
+        - {name: "Data", type: "array", description: "One phase: V, A, W, kWh forward, kWh reverse, Hz, power factor."}
+        - {name: "Datas", type: "array", description: "Three phases, one such row each."}
+        - {name: "EA.Reactive", type: "array", description: "Per phase: reactive power, then kvarh inductive, then\
+            \ kvarh capacitive. The maker prints kVar for the first. Its sample values only make sense as var."}
+  - topic: "device/{serial}/config"
+    name: "Change the interval"
+    direction: "publish"
+    description: "Send {\"uploadInterval\": 10} for 10 seconds. At least 2."
+    payload_format:
+      encoding: "json"
+      fields:
+        - {name: "uploadInterval", type: "integer", description: "Seconds."}
+
+commands:
+  read_meter:
+    description: "Live values of the meter."
+    transport: "http"
+    method: "GET"
+    path: "/api/monitorjson"
+    verification: "reported"
+  read_history:
+    description: "Energy counters of the last 48 hours."
+    transport: "http"
+    method: "GET"
+    path: "/api/energyhistory"
+    verification: "reported"
+  set_heater_power:
+    description: "Power of the WPC3700's heater in watts. 0 turns it off."
+    transport: "http"
+    method: "GET"
+    path: "/api/setpower?x={watts}"
+    parameters:
+      watts: {type: "integer", required: true, unit: "W", min: 0, max: 3699, description: "Stay within maxPower."}
+    advanced: true
+    advanced_reason: "Turns a heater on. Make sure the load is a water heater that is filled."
+    verification: "reported"
+
+entities:
+  - platform: "sensor"
+    name: "Voltage"
+    device_class: "voltage"
+    unit: "V"
+    state_command: "read_meter"
+    state_path: "Data[0]"
+    variants: ["Single phase (WEM3080)"]
+  - platform: "sensor"
+    name: "Current"
+    device_class: "current"
+    unit: "A"
+    state_command: "read_meter"
+    state_path: "Data[1]"
+    variants: ["Single phase (WEM3080)"]
+  - platform: "sensor"
+    name: "Power"
+    device_class: "power"
+    unit: "W"
+    state_command: "read_meter"
+    state_path: "Data[2]"
+    variants: ["Single phase (WEM3080)"]
+  - platform: "sensor"
+    name: "Imported Energy"
+    device_class: "energy"
+    unit: "kWh"
+    state_command: "read_meter"
+    notes: "Forward energy. Import or export depends on which way the clamp faces."
+    state_path: "Data[3]"
+    variants: ["Single phase (WEM3080)"]
+  - platform: "sensor"
+    name: "Exported Energy"
+    device_class: "energy"
+    unit: "kWh"
+    state_command: "read_meter"
+    notes: "Reverse energy."
+    state_path: "Data[4]"
+    variants: ["Single phase (WEM3080)"]
+  - platform: "sensor"
+    name: "Frequency"
+    device_class: "frequency"
+    unit: "Hz"
+    state_command: "read_meter"
+    state_path: "Data[5]"
+    variants: ["Single phase (WEM3080)"]
+  - platform: "sensor"
+    name: "Phase A Voltage"
+    device_class: "voltage"
+    unit: "V"
+    state_command: "read_meter"
+    state_path: "Datas[0][0]"
+    variants: ["Three phase (WEM3080T, WEM3046T, WEM3050T)"]
+  - platform: "sensor"
+    name: "Phase A Current"
+    device_class: "current"
+    unit: "A"
+    state_command: "read_meter"
+    state_path: "Datas[0][1]"
+    variants: ["Three phase (WEM3080T, WEM3046T, WEM3050T)"]
+  - platform: "sensor"
+    name: "Phase A Power"
+    device_class: "power"
+    unit: "W"
+    state_command: "read_meter"
+    state_path: "Datas[0][2]"
+    variants: ["Three phase (WEM3080T, WEM3046T, WEM3050T)"]
+  - platform: "sensor"
+    name: "Phase A Imported Energy"
+    device_class: "energy"
+    unit: "kWh"
+    state_command: "read_meter"
+    state_path: "Datas[0][3]"
+    variants: ["Three phase (WEM3080T, WEM3046T, WEM3050T)"]
+  - platform: "sensor"
+    name: "Phase A Exported Energy"
+    device_class: "energy"
+    unit: "kWh"
+    state_command: "read_meter"
+    state_path: "Datas[0][4]"
+    variants: ["Three phase (WEM3080T, WEM3046T, WEM3050T)"]
+  - platform: "sensor"
+    name: "Phase B Voltage"
+    device_class: "voltage"
+    unit: "V"
+    state_command: "read_meter"
+    state_path: "Datas[1][0]"
+    variants: ["Three phase (WEM3080T, WEM3046T, WEM3050T)"]
+  - platform: "sensor"
+    name: "Phase B Current"
+    device_class: "current"
+    unit: "A"
+    state_command: "read_meter"
+    state_path: "Datas[1][1]"
+    variants: ["Three phase (WEM3080T, WEM3046T, WEM3050T)"]
+  - platform: "sensor"
+    name: "Phase B Power"
+    device_class: "power"
+    unit: "W"
+    state_command: "read_meter"
+    state_path: "Datas[1][2]"
+    variants: ["Three phase (WEM3080T, WEM3046T, WEM3050T)"]
+  - platform: "sensor"
+    name: "Phase B Imported Energy"
+    device_class: "energy"
+    unit: "kWh"
+    state_command: "read_meter"
+    state_path: "Datas[1][3]"
+    variants: ["Three phase (WEM3080T, WEM3046T, WEM3050T)"]
+  - platform: "sensor"
+    name: "Phase B Exported Energy"
+    device_class: "energy"
+    unit: "kWh"
+    state_command: "read_meter"
+    state_path: "Datas[1][4]"
+    variants: ["Three phase (WEM3080T, WEM3046T, WEM3050T)"]
+  - platform: "sensor"
+    name: "Phase C Voltage"
+    device_class: "voltage"
+    unit: "V"
+    state_command: "read_meter"
+    state_path: "Datas[2][0]"
+    variants: ["Three phase (WEM3080T, WEM3046T, WEM3050T)"]
+  - platform: "sensor"
+    name: "Phase C Current"
+    device_class: "current"
+    unit: "A"
+    state_command: "read_meter"
+    state_path: "Datas[2][1]"
+    variants: ["Three phase (WEM3080T, WEM3046T, WEM3050T)"]
+  - platform: "sensor"
+    name: "Phase C Power"
+    device_class: "power"
+    unit: "W"
+    state_command: "read_meter"
+    state_path: "Datas[2][2]"
+    variants: ["Three phase (WEM3080T, WEM3046T, WEM3050T)"]
+  - platform: "sensor"
+    name: "Phase C Imported Energy"
+    device_class: "energy"
+    unit: "kWh"
+    state_command: "read_meter"
+    state_path: "Datas[2][3]"
+    variants: ["Three phase (WEM3080T, WEM3046T, WEM3050T)"]
+  - platform: "sensor"
+    name: "Phase C Exported Energy"
+    device_class: "energy"
+    unit: "kWh"
+    state_command: "read_meter"
+    state_path: "Datas[2][4]"
+    variants: ["Three phase (WEM3080T, WEM3046T, WEM3050T)"]
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "HTTP, MQTT and Modbus TCP on the home network. Choose the run mode Stand-Alone to stop all uploads."
+
+protocol_details:
+  modbus_tcp:
+    port: 502
+    unit_id: 1
+    function: "0x03"
+    byte_order: "Big-endian, high word first."
+    request_example: "000100000006010300000041"
+    request_meaning: "65 registers from 0, which is the whole table."
+    registers:
+      - {offset: 0, words: 1, type: "u16", name: "phase A voltage", unit: "V", scale: 0.01, notes: "Phase B starts\
+          \ at 10, phase C at 20, same order"}
+      - {offset: 1, words: 1, type: "u16", name: "phase A current", unit: "A", scale: 0.01}
+      - {offset: 2, words: 2, type: "s32", name: "phase A power", unit: "W", scale: 1}
+      - {offset: 4, words: 2, type: "u32", name: "phase A energy, forward", unit: "kWh", scale: 0.00125, notes: "The\
+          \ raw number is pulses, 800 to a kWh"}
+      - {offset: 6, words: 2, type: "u32", name: "phase A energy, reverse", unit: "kWh", scale: 0.00125}
+      - {offset: 8, words: 1, type: "u16", name: "phase A power factor", scale: 0.001}
+      - {offset: 9, words: 1, type: "u16", name: "model number", notes: "Phase A only. Reserved in B and C"}
+      - {offset: 30, words: 1, type: "u16", name: "frequency", unit: "Hz", scale: 0.01}
+      - {offset: 32, words: 2, type: "s32", name: "total power", unit: "W", scale: 1}
+      - {offset: 34, words: 2, type: "u32", name: "total energy, forward", unit: "kWh", scale: 0.00125}
+      - {offset: 36, words: 2, type: "u32", name: "total energy, reverse", unit: "kWh", scale: 0.00125}
+      - {offset: 38, words: 2, type: "s32", name: "phase A reactive power", unit: "var", scale: 1, notes: "Only when\
+          \ reactive measuring is on. Phase B starts at 44, phase C at 50, same order"}
+      - {offset: 40, words: 2, type: "u32", name: "phase A inductive energy", unit: "kvarh", scale: 0.001}
+      - {offset: 42, words: 2, type: "u32", name: "phase A capacitive energy", unit: "kvarh", scale: 0.001}
+      - {offset: 56, words: 8, type: "text", name: "serial number"}
+      - {offset: 64, words: 1, type: "u16", name: "time since start", unit: "s", scale: 1}
+    current_transformers: >-
+      WEM3046T and WEM3046TE measure through external transformers. Multiply current, power and energy by their
+      ratio.
+  modbus_rtu:
+    link: "RS-485. Not on the WEM3050T."
+    registers: "A separate table from 0x48 to 0x91, in the maker's RTU page."
+    energy_reset:
+      advanced: true
+      advanced_reason: "Erases the energy counters for good."
+      only_over: "RS-485"
+      frames:
+        - {model: "WEM3080", clears: "forward and reverse", frame: "0110000C00020400000000F3FA"}
+        - {model: "WEM3080T", clears: "forward", frame: "0110006300020400000000B592"}
+        - {model: "WEM3080T", clears: "reverse", frame: "011000660002040000000075AD"}
+      checksum: "CRC-16/MODBUS over all bytes before it, low byte first."
+  run_modes: "Cloud, TCP or TLS, HTTP or HTTPS, MQTT or MQTTS, and Stand-Alone. MQTTS does not check the broker's\
+    \ host name."
+  power_controller:
+    model: "WPC3700"
+    fields:
+      - {name: "maxPower", unit: "W", meaning: "Power of the connected load, below 3700"}
+      - {name: "setPower", unit: "W", meaning: "Output now, in manual mode"}
+      - {name: "restorePower", unit: "W", meaning: "Output after automatic mode ends"}
+      - {name: "setPowerMode", meaning: "0 manual, 1 automatic"}
+      - {name: "meterAddress", meaning: "Meter that automatic mode follows"}
+      - {name: "meterType", meaning: "0 iMeter, 1 virtual TCP"}
+      - {name: "threshold", unit: "W", meaning: "Grid power that automatic mode aims at"}
+      - {name: "hysteresis", unit: "W", meaning: "Slack around it"}
+      - {name: "startHour", unit: "h", meaning: "Automatic mode starts"}
+      - {name: "stopHour", unit: "h", meaning: "Automatic mode ends"}
+      - {name: "haDiscovery", meaning: "1 announces it to Home Assistant over MQTT"}
+  login:
+    verification: "hypothesis"
+    notes: "The app sends the user name and password the HTTP Basic way. Only firmware with the admin paths has\
+      \ it."
+
+evidence:
+  documentation_review: "The reset frames were checked: all three carry a correct CRC-16/MODBUS."
+  open_questions:
+    - "Which firmware added the login?"
+
+remaining_unknowns:
+  - "Which way is import. It depends on how the clamp is fitted."
+  - "Whether a button on the meter resets it."
+
+helpful_urls:
+  - title: "Quick start WEM3080T"
+    url: "https://www.iammeter.com/docs/monitoring-quickstart-wem3080t"
+    kind: "manual"
+    description: "Setup with the app or browser."
+  - title: "Local energy history"
+    url: "https://www.iammeter.com/blog/local-energy-history-api-kwh-readings"
+    kind: "vendor_support"
+    description: "The 48-hour history request."
+  - title: "Real-time data over MQTT"
+    url: "https://www.iammeter.com/blog/subscribe-real-time-energy-data-mqtt"
+    kind: "vendor_support"
+    description: "Topic and message."

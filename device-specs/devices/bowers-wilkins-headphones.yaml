@@ -1,0 +1,171 @@
+# Bowers & Wilkins headphones — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - tamashi095/px8ctl, docs/protocol.md and docs/control-surface.md
+#   - Bowers & Wilkins Music Android app (static analysis)
+
+device:
+  name: "Bowers & Wilkins headphones"
+  manufacturer: "Bowers & Wilkins"
+  manufacturer_status: "active"
+  aliases: ["Px7 S3", "Px8 S2"]
+  testing:
+    status: "untested"
+    notes: "Not tried by this project. The protocol comes from the open px8ctl project. Its author checked\
+      \ the sound settings on a Px8 S2. The rest was worked out on a Px7 S3 by another project."
+  companion_apps:
+    - name: "Music | Bowers & Wilkins"
+      package: "com.bowerswilkins.splice"
+      role: "primary"
+      platform: "android"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "speaker"
+  integration: "identify_only"
+  notes: "The Px7 S3 and Px8 S2 headphones, and probably others of the same family. They take short messages\
+    \ over Bluetooth LE for noise cancelling, sound and battery."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No vendor protocol document was found."
+  identification:
+    manufacturer_data:
+      company_id: 335
+      company_id_hex: "0x014F"
+      description: "The vendor app scans for this company id. It is shared by the maker's other Bluetooth products."
+    local_name_prefixes: ["Px7", "Px8"]
+    notes: "The service UUID differs between models. Look for characteristic ada50ce9-67b8-4a97-9d8e-37e1d083156c\
+      \ after you connect."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 335
+        verification: "reported"
+        notes: "The app's own scan filter. It does not tell the models apart."
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "Px7"
+        verification: "hypothesis"
+        notes: "Probably. The name starts with the model."
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "Px8"
+        verification: "hypothesis"
+        notes: "Probably. The name starts with the model."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Pair with the phone first, and close the vendor app."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        basis: "tamashi095/px8ctl, docs/protocol.md and docs/control-surface.md"
+        description: "Pair the headphones with the phone."
+        ble:
+          pairing_required: true
+        steps:
+          - action: "Pair the headphones with the phone."
+            actor: "user"
+          - action: "Connect and subscribe to cb909093 and df55d475."
+            actor: "client"
+          - action: "Write 04 0b 12 0c 08 to read the battery."
+            actor: "client"
+            expect: "A reply that starts 0c 92 0c 08 00"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably. Nothing in the sources says a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "just_works"
+    bonding: "required"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "Pair with the phone first, as for music."
+
+helpful_urls:
+  - title: "Px8 manual"
+    url: "https://www.bowerswilkins.com/-/media/files/documentmaster/bowerswilkins/pdp-documentation/headphones/px8_manual_19122022.pdf"
+
+protocol_details:
+  characteristics:
+    request: "ada50ce9-67b8-4a97-9d8e-37e1d083156c"
+    response: "cb909093-3559-4b0c-9a7f-3f1773122fdc"
+    event: "df55d475-9a32-457a-9e20-38cf14e853fb"
+    other_request: "b4a53e25-6ec8-42d7-a7ab-63bf9a3ef8ba"
+    other_notify: "b99b5002-2914-4d48-bde0-56deba8a3bd9"
+    other_note: "In the app. A second request queue on the same connection. What the app sends on it was not worked out."
+  values:
+    noise_control:
+      '0': "off"
+      '1': "noise cancelling"
+      '2': "pass-through"
+    wear_sensitivity:
+      '1': "low"
+      '2': "medium"
+      '3': "high"
+    quick_button:
+      '0': "noise control"
+      '1': "voice assistant"
+    note: "Experimental in px8ctl. Turn the fixed sound mode off before you set the sound bands, or error\
+      \ 6 comes back."
+  requests:
+    battery: "04 0b 12 0c 08"
+    charging: "04 0b 12 0b 08"
+    noise_control: "04 0b 12 01 03"
+    sound_bands: "04 0b 12 2a 04"
+    firmware: "04 0b 12 01 02"
+    name: "04 0b 12 01 05"
+    codec: "04 0b 12 06 05"
+  reply:
+    layout: "0c 92, command, group, error (0 is ok), data length (2, low byte first), MessagePack data"
+    without_data: "0c 12, command, group, error"
+    event: "0d 92, command, group, data length (2), MessagePack data"
+  settings:
+    03:02: "noise control"
+    04:29: "five sound bands, -60 to 60 (the app shows a tenth of this). Unit not known"
+    04:2b: "fixed sound mode"
+    0a:02: "wear sensor"
+    0a:04: "wear sensitivity"
+    04:2d: "spatial audio on or off"
+    04:2f: "spatial audio preset: 0 focused, 1 balanced, 2 expanded"
+    02:05: "automatic off, minutes: 0, 5, 10, 15, 30, 60 or 120"
+    08:2a: "quick button"
+    04:08: "voice prompts"
+    05:02: "name"
+  verification: "reported"
+
+remaining_unknowns:
+  - "The service UUID of each model."
+  - "What the second pair of characteristics in the app carries."
+  - "Which other models use this."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "tamashi095/px8ctl"
+      url: "https://github.com/tamashi095/px8ctl"
+      description: "Client and protocol notes for Px8 headphones."

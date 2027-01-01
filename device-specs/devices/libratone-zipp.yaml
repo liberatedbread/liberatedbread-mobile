@@ -1,0 +1,358 @@
+# Libratone Zipp and Zipp Mini speakers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Chouffy/python_libratone_zipp, an open-source client.
+#   - abustany/libratone-rs, a second open-source client.
+#   - Libratone's Zipp and Zipp Mini manuals.
+
+device:
+  name: "Libratone Zipp and Zipp Mini"
+  manufacturer: "Libratone"
+  manufacturer_status: "active"
+  aliases: ["Libratone Zipp", "Libratone Zipp Mini", "LTH200"]
+  testing:
+    status: untested
+    notes: >
+      Not tried by this project. Two open-source clients agree on the message format and
+      most commands. They were used with a first-generation Zipp (firmware 809 and 879)
+      and a Zipp Mini. Nobody has reported a Zipp 2 or Zipp Mini 2.
+  protocol: "wifi"
+  transport: "udp"
+  category: "speaker"
+  integration: "identify_only"
+  type: "wifi-speaker"
+  companion_apps:
+    - name: "Libratone"
+      package: "com.libratone.libratone"
+      role: "primary"
+      platform: "ios"
+      url: "https://apps.apple.com/us/app/id461374277"
+      notes: "The Android app is no longer on Google Play."
+  notes: >
+    Battery speakers with Wi-Fi and Bluetooth. On the network they take small UDP
+    messages with no login, so anyone on the network can control them.
+
+    The client must listen on fixed ports: 7778 for answers and 3333 for changes. Only
+    one program on a computer can do that at a time. That is why this spec is
+    identify_only even though its commands are known.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - url: "https://github.com/Chouffy/python_libratone_zipp"
+        title: "Chouffy/python_libratone_zipp"
+        covers: "Message format, command numbers and what the answers mean."
+      - url: "https://github.com/abustany/libratone-rs"
+        title: "abustany/libratone-rs"
+        covers: "Discovery, message format and a second reading of several commands."
+    notes: "Libratone published manuals and an app, but no protocol."
+
+  identification:
+    default_port: 7777
+    lan_protocols: ["libratone-udp"]
+    notes: "The sure sign is an answer to the discovery request that names port 7777 and gives a DeviceName."
+
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 1800
+          multicast_group: "239.255.255.250"
+          listen_port: 1800
+          probe_hex: "4d2d534541524348202a20485454502f312e31"
+          response_format: "http"
+          passive_ok: false
+          response_match:
+            - source: "header:PORT"
+              match: "exact"
+              value: "7777"
+          identity_mapping:
+            stable_keys:
+              - source: "header:DeviceID"
+            display:
+              source: "header:DeviceName"
+        verification: "reported"
+        notes: >
+          Like SSDP, but on port 1800. The request is only the text
+          M-SEARCH * HTTP/1.1, with no headers and no line break. The speaker answers
+          with a NOTIFY message; see protocol_details.discovery. The Rust client
+          listens on port 1800 for it.
+    identity:
+      stable_keys: ["serial"]
+      display: "name"
+      notes: "The DeviceID header."
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From Libratone's manuals. Not tried."
+    methods:
+      - type: "softap_http"
+        name: "Zipp: join the speaker's own network"
+        role: "primary"
+        verified: false
+        basis: "Libratone's Zipp manual."
+        description: "First-generation Zipp. Give it the home Wi-Fi through its own setup page."
+        steps:
+          - action: "Hold the PlayDirect button until the speaker is in setup mode."
+            actor: "user"
+          - action: "Join the open Wi-Fi network called Libratone."
+            actor: "user"
+          - action: "Open the setup page in a browser, as the manual describes, choose the home network and enter its password."
+            actor: "user"
+            expect: "The speaker leaves its own network and joins the home one."
+      - type: "device_ui"
+        name: "Zipp Mini: app or AirPlay setup"
+        role: "alternative"
+        verified: false
+        basis: "Libratone's Zipp Mini guide."
+        description: "Zipp Mini. Libratone's app or an iPhone's speaker setup hands over the Wi-Fi."
+        steps:
+          - action: "Hold the nightingale button for 2 seconds."
+            actor: "user"
+            expect: "The speaker is in setup mode."
+          - action: "Finish in Libratone's app, or in the iPhone's Wi-Fi settings under Set up new AirPlay speaker."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Erases the Wi-Fi settings and returns to factory settings."
+      procedures:
+        - name: "Zipp, three buttons"
+          verified: false
+          basis: "Libratone's Zipp manual."
+          steps:
+            - action: "Hold PlayDirect, AirPlay and the Libratone logo together until the light pulses yellow, then let go."
+              actor: "user"
+              expect: "The light pulses white when the reset is done."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Setup mode can be started again at any time."
+    credentials:
+      wifi_passphrase_protection: unknown
+      stored_on_device: ["Wi-Fi name and password"]
+      issued_to_client: []
+      notes: "The Zipp's setup network is open, so the password may cross it unprotected."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "For control over Wi-Fi there is no pairing and no login. Pairing for Bluetooth music is separate and was not studied."
+
+# Each body is a whole datagram. Bytes 6 and 7 may be anything except zero.
+commands:
+  play:
+    description: "Play."
+    transport: "udp"
+    body: "aa aa 02 00 28 00 12 34 00 04 50 4c 41 59"
+    body_encoding: "hex"
+    verification: "reported"
+  pause:
+    description: "Pause."
+    transport: "udp"
+    body: "aa aa 02 00 28 00 12 34 00 05 50 41 55 53 45"
+    body_encoding: "hex"
+    verification: "reported"
+  stop:
+    description: "Stop."
+    transport: "udp"
+    body: "aa aa 02 00 28 00 12 34 00 04 53 54 4f 50"
+    body_encoding: "hex"
+    verification: "reported"
+  next_track:
+    description: "Next track."
+    transport: "udp"
+    body: "aa aa 02 00 28 00 12 34 00 04 4e 45 58 54"
+    body_encoding: "hex"
+    verification: "reported"
+  previous_track:
+    description: "Previous track."
+    transport: "udp"
+    body: "aa aa 02 00 28 00 12 34 00 04 50 52 45 56"
+    body_encoding: "hex"
+    verification: "reported"
+  play_pause:
+    description: "Switch between playing and paused."
+    transport: "udp"
+    body: "aa aa 02 00 28 00 12 34 00 05 54 4f 47 47 4c"
+    body_encoding: "hex"
+    verification: "reported"
+  mute:
+    description: "Mute."
+    transport: "udp"
+    body: "aa aa 02 00 28 00 12 34 00 04 4d 55 54 45"
+    body_encoding: "hex"
+    verification: "reported"
+  unmute:
+    description: "Unmute."
+    transport: "udp"
+    body: "aa aa 02 00 28 00 12 34 00 06 55 4e 4d 55 54 45"
+    body_encoding: "hex"
+    verification: "reported"
+  wake:
+    description: "Wake the speaker."
+    transport: "udp"
+    body: "aa aa 02 00 0f 00 12 34 00 02 30 30"
+    body_encoding: "hex"
+    verification: "reported"
+  sleep:
+    description: "Two sources disagree: the Rust client sends 02 to sleep, the Python client sends 20. This is 02."
+    transport: "udp"
+    body: "aa aa 02 00 0f 00 12 34 00 02 30 32"
+    body_encoding: "hex"
+    verification: "hypothesis"
+  sleep_python:
+    description: "Two sources disagree: this is the Python client's form, 20, a sleep timer of zero seconds."
+    transport: "udp"
+    body: "aa aa 02 00 0f 00 12 34 00 02 32 30"
+    body_encoding: "hex"
+    verification: "hypothesis"
+  cancel_sleep_timer:
+    description: "Cancel the sleep timer. From the Python client only."
+    transport: "udp"
+    body: "aa aa 02 00 0f 00 12 34 00 02 46 30"
+    body_encoding: "hex"
+    verification: "reported"
+  read_volume:
+    description: "Ask for the volume. The answer goes to port 7778 as text, 0 to 100."
+    transport: "udp"
+    body: "aa aa 01 00 40 00 12 34 00 00"
+    body_encoding: "hex"
+    verification: "reported"
+  read_play_state:
+    description: "Ask what it is doing. The answer goes to port 7778; see protocol_details.play_states."
+    transport: "udp"
+    body: "aa aa 01 00 33 00 12 34 00 00"
+    body_encoding: "hex"
+    verification: "reported"
+  read_battery:
+    description: "Ask for the battery level. The answer comes as command 257, text, percent."
+    transport: "udp"
+    body: "aa aa 01 01 00 00 12 34 00 00"
+    body_encoding: "hex"
+    verification: "reported"
+  read_name:
+    description: "Ask for the speaker's name."
+    transport: "udp"
+    body: "aa aa 01 00 5a 00 12 34 00 00"
+    body_encoding: "hex"
+    verification: "reported"
+  read_version:
+    description: "Ask for the firmware version."
+    transport: "udp"
+    body: "aa aa 01 00 05 00 12 34 00 00"
+    body_encoding: "hex"
+    verification: "reported"
+
+protocol_details:
+  ports:
+    commands: "UDP 7777 on the speaker."
+    answers: "UDP 7778 on the client. Always this port, whatever port the request came from."
+    changes: "UDP 3333 on the client, after registering."
+    acknowledgements: "UDP 3334 on the speaker."
+  message:
+    - "aa aa"
+    - "1 byte: 1 read, 2 set. Answers use 2."
+    - "2 bytes, high byte first: command number"
+    - "1 byte: status, 00"
+    - "2 bytes: any value except zero"
+    - "2 bytes, high byte first: length of the text"
+    - "the text, ASCII"
+  register_for_changes: "Set command 3 to <client address>,3333. The speaker then sends changes to port 3333."
+  acknowledge_changes: "Two sources disagree. The Python client answers each change on port 3334 with a set of command 0. The Rust client uses command 2."
+  discovery:
+    request: "M-SEARCH * HTTP/1.1 and nothing else, to 239.255.255.250 port 1800."
+    answer_headers: [DeviceName, DeviceID, DeviceState, PORT, ZoneID, Creator, IPAddr, ColorCode, FWVersion, StereoPairID]
+    notes: "There is a stray space after HTTP/1.1 in the answer. PORT is 7777."
+  play_states: {"0": "playing", "1": "stopped", "2": "paused", "3": "next", "4": "previous", "5": "toggle", "6": "muted", "7": "unmuted"}
+  power_states: {"0": "awake", "2": "asleep"}
+  charging_states: {"0": "on battery", "1": "charging", "2": "charged", "3": "plugged in, not charging"}
+  volume: "Set command 64 to the number as text, 0 to 100. Because the length of the text changes, it is described here and not offered as a command."
+  command_numbers:
+    notes: "Reads have no text unless stated. Numbers over 255 use both bytes."
+    5: "Firmware version, read"
+    14: "Power state, read. The first character of the answer is in power_states."
+    15: "Power, set: 00 wake, 02 or 20 sleep, 2 and seconds for a sleep timer, F0 cancel"
+    40: "Playback, set: PLAY STOP PAUSE NEXT PREV TOGGL MUTE UNMUTE"
+    51: "Play state, read and change"
+    64: "Volume, read, set and change"
+    90: "Name, read and set"
+    103: "Group, change: MASTER,LINK <id>, SLAVE,LINK <id> or GROUPED"
+    256: "Battery, read. The answer is 257 and the change is 258."
+    275: "Favourite channels, read, JSON"
+    276: "Favourite channels, set, JSON"
+    277: "Play something, set, JSON"
+    278: "What is playing, read, JSON"
+    281: "Capabilities, read"
+    502: "Join a group, set: LINK <id>"
+    503: "Leave a group, set: LINK <id>"
+    516: "Sound profile, read. 518 sets it, 524 lists them as JSON. IDs look like V100."
+    517: "Room setting, read. 519 sets it, 525 lists them as JSON. One ID is neutral."
+    520: "Mute state, read: MUTE or UNMUTE"
+    529: "Wi-Fi signal, read, such as -86,-42,5/5"
+    769: "Serial number, read"
+    770: "Colour code, read, such as 1001 black or 2005 sangria. 771 is also about the colour."
+    1284: "Charging state, read and change; see charging_states"
+  play_favourite: '{"isFromChannel":false,"play_identity":"1","play_subtitle":"1","play_title":"channel","play_type":"channel","token":""} on command 277. play_identity is the favourite, 1 to 5.'
+  uncertain_command_numbers:
+    notes: "Probably. Known only as names from the vendor's app, never tried. Do not set them."
+    10: "Source information"
+    65: "Related to FM, or to a firmware update. Both open-source clients list it and neither knows what it does."
+    152: "Source"
+    304: "Not known"
+    530: "State of automatic firmware downloads"
+    537: "Line in over Wi-Fi"
+    1285: "Private mode"
+    1536: "USB playback, with 1537 and 1538"
+  vectors:
+    read_volume: "aa aa 01 00 40 00 12 34 00 00"
+    play: "aa aa 02 00 28 00 12 34 00 04 50 4c 41 59"
+    set_volume_35: "aa aa 02 00 40 00 12 34 00 02 33 35"
+    register_192_168_1_50: "aa aa 02 00 03 00 12 34 00 11 31 39 32 2e 31 36 38 2e 31 2e 35 30 2c 33 33 33 33"
+
+entities:
+  - {platform: "button", name: "Play", key: "play", commands: {press: "play"}}
+  - {platform: "button", name: "Pause", key: "pause", commands: {press: "pause"}}
+  - {platform: "button", name: "Play or Pause", key: "play_pause", commands: {press: "play_pause"}}
+  - {platform: "button", name: "Stop", key: "stop", commands: {press: "stop"}}
+  - {platform: "button", name: "Next", key: "next", commands: {press: "next_track"}}
+  - {platform: "button", name: "Previous", key: "previous", commands: {press: "previous_track"}}
+  - {platform: "button", name: "Mute", key: "mute", commands: {press: "mute"}}
+  - {platform: "button", name: "Unmute", commands: {press: "unmute"}}
+  - {platform: "button", name: "Wake", key: "power_on", commands: {press: "wake"}}
+
+remaining_unknowns:
+  - "Which form of the sleep command is right, or whether both are."
+  - "Which command acknowledges a change, and what happens if nobody does."
+  - "What command 65 does."
+  - "Whether the Zipp 2 and Zipp Mini 2 speak this at all."
+
+helpful_urls:
+  - title: "Chouffy/python_libratone_zipp"
+    url: "https://github.com/Chouffy/python_libratone_zipp"
+    description: "Open-source client in Python."
+  - title: "abustany/libratone-rs"
+    url: "https://github.com/abustany/libratone-rs"
+    description: "Open-source client in Rust."
+  - title: "Zipp manual"
+    url: "http://assets.libratone.com/wp-content/uploads/download/libratone_zipp_manual_us_rev_1_3_full.pdf"
+    kind: "manual"
+    description: "Manual for the first Libratone Zipp."
+  - title: "Zipp Mini guide"
+    url: "http://assets.libratone.com/support/guides/en/zipp-mini/"
+    kind: "manual"
+    description: "Guide for the Libratone Zipp Mini."
+
+evidence:
+  documentation_review: "Read from two open-source clients and Libratone's manuals."
+  open_questions:
+    - "No capture of our own."

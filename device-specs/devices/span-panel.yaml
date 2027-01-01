@@ -1,0 +1,707 @@
+# SPAN Panel MAIN 32, local MQTT and REST — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: the maker's public SPAN-API-Client-Docs, release r202633, and its change log up to r202645.
+
+device:
+  name: "SPAN Panel (MAIN 32)"
+  manufacturer: "SPAN"
+  manufacturer_status: "active"
+  aliases: ["SPAN Smart Panel", "SPAN Panel Gen 3", "eBus"]
+  type: "electrical-panel"
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - title: "SPAN API Client Docs"
+        url: "https://github.com/spanio/SPAN-API-Client-Docs"
+        covers: "MQTT topics, REST calls, certificates and mDNS, release r202633"
+  testing:
+    status: "untested"
+    notes: >-
+      Nothing here was run on hardware by this project. Everything is from the maker's public documents for firmware
+      r202633.
+  protocol: "wifi"
+  transport: "mqtts"
+  category: "energy"
+  pictogram: "power-meter"
+  notes: |-
+    A breaker panel that measures and switches every circuit. The maker has a local interface, in public beta: a few REST calls to get a login, then MQTT on the panel itself. No cloud is used.
+
+    This spec describes the MAIN 32, whose serial number starts with NJ- or NT-. From firmware r202639 the MAIN 40, MLO 48, MAIN 16 and MLO 24 have the interface too, with some differences. See protocol_details.newer_firmware.
+  safety_advisory:
+    severity: "warning"
+    summary: "Switching a circuit cuts or restores mains power."
+    detail: >-
+      A circuit may feed a fridge, a medical device or a tool that starts by itself. Turning a circuit off here
+      does not make it safe to work on.
+  security_advisory:
+    severity: "reported"
+    summary: "The panel makes its own certificate authority. Fetch it once, on a network you trust, and keep it."
+    detail: "One login can read and switch everything. There are no read-only logins in the documents."
+  identification:
+    default_port: 8883
+    mdns_service_type: "_ebus._tcp.local."
+    mdns_txt_match:
+      - key: "homie_domain"
+        match: "exact"
+        value: "ebus"
+    tls:
+      self_signed: true
+      verification: "trust_on_first_use"
+      notes: >-
+        GET /api/v2/certificate/ca over HTTP gives the authority to trust. The host name is span-, the serial number
+        and .local.
+    notes: >-
+      Text of _ebus._tcp: homie_domain=ebus, homie_version=5, homie_roles=device, and mqtt_broker. _device-info._tcp
+      has manufacturer=SPAN.io.
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_ebus._tcp.local."
+          txt_match:
+            - key: "homie_domain"
+              match: "exact"
+              value: "ebus"
+          identity_mapping:
+            stable_keys:
+              - source: "http:/api/v2/status#serialNumber"
+                key: "serialNumber"
+            display:
+              source: "http:/api/v2/status#serialNumber"
+    identity:
+      stable_keys: ["serialNumber"]
+      display: "name"
+      notes: "GET /api/v2/status."
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From the maker's documents. For a panel an electrician has installed and that is on the home network."
+    methods:
+      - type: "button_pairing"
+        name: "Door switch"
+        role: "primary"
+        verified: false
+        issues_credentials:
+          accessToken:
+            command: "register"
+            reply_path: "accessToken"
+          username:
+            command: "register"
+            reply_path: "ebusBrokerUsername"
+          password:
+            command: "register"
+            reply_path: "ebusBrokerPassword"
+        description: "Press the panel's door switch to allow one new login."
+        steps:
+          - action: "Open the panel door and press the door switch three times quickly. Opening the door counts\
+              \ as the first press."
+            actor: "user"
+            expect: "The light strip flashes twice. The panel accepts one registration for about 15 minutes."
+          - action: "POST /api/v2/auth/register with a name."
+            actor: "client"
+            expect: "A broker user name and password, and an access token."
+          - action: "Connect to MQTT on port 8883 with them."
+            actor: "client"
+            expect: "The panel's $state is ready."
+      - type: "device_ui"
+        name: "Passphrase"
+        role: "alternative"
+        verified: false
+        issues_credentials:
+          accessToken:
+            command: "register_with_passphrase"
+            reply_path: "accessToken"
+          username:
+            command: "register_with_passphrase"
+            reply_path: "ebusBrokerUsername"
+          password:
+            command: "register_with_passphrase"
+            reply_path: "ebusBrokerPassword"
+        description: "No need to go to the panel."
+        steps:
+          - action: "In the SPAN Home app, open Settings, All Settings, On-premise settings, and copy the passphrase."
+            actor: "user"
+          - action: "POST /api/v2/auth/register with a name and hopPassphrase."
+            actor: "client"
+            expect: "The same answer."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded. Changing the passphrase (PUT /api/v2/auth/passphrase) also changes the broker password."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "The login stays valid when the address changes."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+        - "Wi-Fi password"
+        - "Registered clients"
+      issued_to_client:
+        - "Broker user name and password"
+        - "Access token"
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: true
+      notes: >-
+        Press the door switch three times quickly. Opening the door counts as the first press. The light strip flashes
+        twice, and the panel waits about 15 minutes. The passphrase from the app works too.
+    notes: "A registration, not a Bluetooth pairing. Each press sequence allows one."
+  companion_apps:
+    - name: "SPAN Home"
+      role: "primary"
+      platform: "cross_platform"
+
+protocol_handler: "homie5"
+
+auth_schemes:
+  bearer:
+    type: "header"
+    credential: "accessToken"
+    headers: {Authorization: "Bearer {accessToken}"}
+    description: "accessToken from the registration."
+
+http_endpoints:
+  - method: "GET"
+    path: "/api/v2/status"
+    name: "Serial number and firmware"
+    description: "serialNumber, firmwareVersion, proximityProven, and hardwareVersion from r202639. No login."
+  - method: "GET"
+    path: "/api/v2/certificate/ca"
+    name: "Certificate authority"
+    description: "PEM file. No login."
+  - method: "POST"
+    path: "/api/v2/auth/register"
+    name: "Register a client"
+    description: >-
+      JSON with name, and optionally description and hopPassphrase. The answer has accessToken, ebusBrokerUsername
+      (the serial number), ebusBrokerPassword, ebusBrokerHost, and the ports ebusBrokerMqttsPort, ebusBrokerWsPort
+      and ebusBrokerWssPort.
+  - method: "GET"
+    path: "/api/v2/auth/clients"
+    name: "List clients"
+    description: "With the token."
+  - method: "DELETE"
+    path: "/api/v2/auth/clients/{name}"
+    name: "Remove a client"
+    description: "With the token."
+    advanced: true
+    advanced_reason: "Revokes another client's login."
+  - method: "PUT"
+    path: "/api/v2/auth/passphrase"
+    name: "New passphrase"
+    description: "Gives a new hopPassphrase and broker password."
+    advanced: true
+    advanced_reason: "Changes the password for every client."
+  - method: "GET"
+    path: "/api/v2/dns/fqdn"
+    name: "Own host name"
+    description: "The extra name in the certificate. POST sets ebusTlsFqdn, DELETE removes it."
+  - method: "GET"
+    path: "/api/v2/homie/schema"
+    name: "All properties"
+    description: "JSON list of every device type and property of this firmware."
+  - method: "GET"
+    path: "/api/v1/circuits"
+    name: "Old circuit list"
+    description: "Version 1, MAIN 32 only. The maker announced its end for 2026-12-31."
+    status: "sunset"
+
+mqtt:
+  transport_security: "tls"
+  auth:
+    credentials:
+      - name: "username"
+        description: "ebusBrokerUsername, the serial number."
+      - name: "password"
+        description: "ebusBrokerPassword."
+    client_id: "generated"
+
+mqtt_topics:
+  - topic: "ebus/5/{device_id}/$state"
+    name: "State of a device"
+    direction: "subscribe"
+    description: "init, ready, disconnected, sleeping or lost. lost on the panel means all its children are lost."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{device_id}/$description"
+    name: "Description of a device"
+    direction: "subscribe"
+    description: >-
+      JSON: type, properties and children. Start with the panel and follow children down. A battery has the grid
+      switch (mid) as its own child.
+    payload_format:
+      encoding: "json"
+      fields:
+        - {name: "type", type: "string", description: "energy.ebus.device. and distribution-enclosure, lugs, circuit,\
+            \ bess, pv, evse or mid"}
+        - {name: "children", type: "array", description: "ids of child devices"}
+  - topic: "ebus/5/{panel_id}/info/firmware-version"
+    name: "Firmware"
+    direction: "subscribe"
+    description: "Firmware version."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{panel_id}/info/model"
+    name: "Model"
+    direction: "subscribe"
+    description: "MAIN_16, MLO_24, MAIN_32, MAIN_40 or MLO_48."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{panel_id}/door/state"
+    name: "Door"
+    direction: "subscribe"
+    description: "UNKNOWN, OPEN or CLOSED."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{panel_id}/status/relay"
+    name: "Main relay"
+    direction: "subscribe"
+    description: "UNKNOWN, OPEN or CLOSED. Read only."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{panel_id}/status/cloud-connection"
+    name: "Cloud link"
+    direction: "subscribe"
+    description: "UNKNOWN, UNCONNECTED or CONNECTED."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{panel_id}/meter/voltage-a"
+    name: "Voltage A"
+    direction: "subscribe"
+    description: "V, leg A."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{panel_id}/meter/voltage-b"
+    name: "Voltage B"
+    direction: "subscribe"
+    description: "V, leg B."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{panel_id}/power-flows/grid"
+    name: "Grid flow"
+    direction: "subscribe"
+    description: "W. Above 0 exporting, below 0 importing. This is the opposite of most meters."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{panel_id}/power-flows/pv"
+    name: "Solar flow"
+    direction: "subscribe"
+    description: "W. Below 0 when producing."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{panel_id}/power-flows/battery"
+    name: "Battery flow"
+    direction: "subscribe"
+    description: "W. Above 0 charging."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{panel_id}/power-flows/site"
+    name: "House flow"
+    direction: "subscribe"
+    description: "W. Above 0 using."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{panel_id}/shed-forecast/total-time-remaining"
+    name: "Backup time left"
+    direction: "subscribe"
+    description: "Minutes."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{panel_id}/shed/asserted-islanding-state"
+    name: "Assumed grid state"
+    direction: "subscribe"
+    description: "NONE, ON_GRID or OFF_GRID."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{panel_id}/shed/asserted-islanding-state/set"
+    name: "Assume a grid state"
+    direction: "publish"
+    description: "ON_GRID or OFF_GRID. Only accepted while the panel has lost contact with the battery or grid switch."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{lugs_id}/info/direction"
+    name: "Which lugs"
+    direction: "subscribe"
+    description: "UPSTREAM or DOWNSTREAM."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{lugs_id}/meter/active-power"
+    name: "Lug power"
+    direction: "subscribe"
+    description: "W. Above 0 into the panel on the upstream lugs. On the downstream lugs above 0 is going out."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{lugs_id}/meter/imported-energy"
+    name: "Lug energy in"
+    direction: "subscribe"
+    description: "Wh."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{lugs_id}/meter/exported-energy"
+    name: "Lug energy out"
+    direction: "subscribe"
+    description: "Wh."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{circuit_id}/info/name"
+    name: "Circuit name"
+    direction: "subscribe"
+    description: "Name the owner gave it."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{circuit_id}/info/spaces"
+    name: "Breaker spaces"
+    direction: "subscribe"
+    description: "Text."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{circuit_id}/switch/relay"
+    name: "Circuit relay"
+    direction: "subscribe"
+    description: "UNKNOWN, OPEN or CLOSED. OPEN is off."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{circuit_id}/switch/relay/set"
+    name: "Switch a circuit"
+    direction: "publish"
+    description: "OPEN or CLOSED."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{circuit_id}/switch/relay-requester"
+    name: "Who set the relay"
+    direction: "subscribe"
+    description: "UNKNOWN, NONE, LOAD_SHED, USER, PCS, CONFIGURATION or FAULT."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{circuit_id}/switch/relay-controllable"
+    name: "Can be switched"
+    direction: "subscribe"
+    description: "true or false."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{circuit_id}/breaker/rating"
+    name: "Breaker size"
+    direction: "subscribe"
+    description: "A."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{circuit_id}/meter/current"
+    name: "Circuit current"
+    direction: "subscribe"
+    description: "A."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{circuit_id}/meter/active-power"
+    name: "Circuit power"
+    direction: "subscribe"
+    description: "W. Below 0 for a load: power leaves the panel."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{circuit_id}/meter/exported-energy"
+    name: "Energy used by the circuit"
+    direction: "subscribe"
+    description: "Wh, out of the panel. This is the one that counts a load."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{circuit_id}/meter/imported-energy"
+    name: "Energy from the circuit"
+    direction: "subscribe"
+    description: "Wh, into the panel, for example solar."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{circuit_id}/load-shed/priority"
+    name: "Backup priority"
+    direction: "subscribe"
+    description: "UNKNOWN, OFF_GRID, SOC_THRESHOLD or NEVER."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{circuit_id}/load-shed/priority/set"
+    name: "Set backup priority"
+    direction: "publish"
+    description: "OFF_GRID sheds when the grid is gone, SOC_THRESHOLD sheds at a low battery, NEVER keeps it on."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{bess_id}/soc/soc"
+    name: "Battery charge"
+    direction: "subscribe"
+    description: "%."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{bess_id}/soc/soe"
+    name: "Battery energy"
+    direction: "subscribe"
+    description: "kWh."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{bess_id}/meter/active-power"
+    name: "Battery power"
+    direction: "subscribe"
+    description: "W. On r202633 above 0 is charging. From r202639 the sign is turned around: above 0 is discharging. power-flows/battery did not change."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{bess_id}/status/communication-state"
+    name: "Battery link"
+    direction: "subscribe"
+    description: "OK, DEGRADED, LOST or UNKNOWN."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{pv_id}/info/nominal-power"
+    name: "Solar size"
+    direction: "subscribe"
+    description: "W."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{evse_id}/status/status"
+    name: "Charger state"
+    direction: "subscribe"
+    description: "AVAILABLE, PREPARING, CHARGING or UNAVAILABLE."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{evse_id}/switch/lock-state"
+    name: "Charger lock"
+    direction: "subscribe"
+    description: "UNLOCKED or LOCKED."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{evse_id}/meter/advertised-current"
+    name: "Current offered to the car"
+    direction: "subscribe"
+    description: "A."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{evse_id}/config/max-charge-current"
+    name: "Charger limit"
+    direction: "subscribe"
+    description: "A."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{evse_id}/config/user-max-charge-current"
+    name: "Limit set by the owner"
+    direction: "subscribe"
+    description: "A."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{evse_id}/config/user-max-charge-current/set"
+    name: "Set the charging limit"
+    direction: "publish"
+    description: "Whole amperes, 6 up to config/max-charge-current."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{mid_id}/grid/islanding-state"
+    name: "On or off grid"
+    direction: "subscribe"
+    description: "ON_GRID, OFF_GRID or UNKNOWN."
+    payload_format:
+      encoding: "string"
+  - topic: "ebus/5/{mid_id}/grid/grid-state"
+    name: "Grid health"
+    direction: "subscribe"
+    description: "The maker says it is always UNKNOWN for now."
+    payload_format:
+      encoding: "string"
+
+commands:
+  get_status:
+    description: "Serial number and firmware."
+    transport: "http"
+    method: "GET"
+    path: "/api/v2/status"
+    verification: "reported"
+  register:
+    description: "Get a login, after the door switch was pressed."
+    transport: "http"
+    method: "POST"
+    path: "/api/v2/auth/register"
+    headers: {Content-Type: "application/json"}
+    body: "{\"name\":\"{client_name}\"}"
+    parameters:
+      client_name: {type: "string", required: true, description: "Name of this client. It shows in the client list."}
+    verification: "reported"
+  register_with_passphrase:
+    description: "Get a login with the passphrase from the app."
+    transport: "http"
+    method: "POST"
+    path: "/api/v2/auth/register"
+    headers: {Content-Type: "application/json"}
+    body: "{\"name\":\"{client_name}\",\"hopPassphrase\":\"{passphrase}\"}"
+    parameters:
+      client_name: {type: "string", required: true, description: "Name of this client."}
+      passphrase: {type: "string", required: true, description: "From the SPAN Home app: Settings, All Settings,\
+          \ On-premise settings."}
+    verification: "reported"
+  circuit_on:
+    description: "Close a circuit's relay."
+    transport: "mqtt"
+    path: "ebus/5/{circuit_id}/switch/relay/set"
+    body: "CLOSED"
+    advanced: true
+    advanced_reason: "Powers whatever is on that circuit."
+    verification: "reported"
+    parameters:
+      circuit_id: {type: "string", required: true, description: "Id of the circuit from the panel's children."}
+  circuit_off:
+    description: "Open a circuit's relay."
+    transport: "mqtt"
+    path: "ebus/5/{circuit_id}/switch/relay/set"
+    body: "OPEN"
+    advanced: true
+    advanced_reason: "Cuts power to whatever is on that circuit."
+    verification: "reported"
+    parameters:
+      circuit_id: {type: "string", required: true, description: "Id of the circuit from the panel's children."}
+  list_clients:
+    description: "Names of the registered clients."
+    transport: "http"
+    method: "GET"
+    path: "/api/v2/auth/clients"
+    auth: ["bearer"]
+    verification: "reported"
+  set_shed_priority:
+    description: "When a circuit is dropped in an outage."
+    transport: "mqtt"
+    path: "ebus/5/{circuit_id}/load-shed/priority/set"
+    body: "{priority}"
+    advanced: true
+    advanced_reason: "Decides what stays on in an outage."
+    verification: "reported"
+    parameters:
+      circuit_id: {type: "string", required: true, description: "Id of the circuit from the panel's children."}
+      priority: {type: "string", required: true, enum: ["OFF_GRID", "SOC_THRESHOLD", "NEVER"], description: "See\
+          \ the topic."}
+  set_charge_limit:
+    description: "Highest charging current for the car."
+    transport: "mqtt"
+    path: "ebus/5/{evse_id}/config/user-max-charge-current/set"
+    body: "{amps}"
+    advanced: true
+    advanced_reason: "Changes the load of a car charger."
+    verification: "reported"
+    parameters:
+      evse_id: {type: "string", required: true, description: "Id of the charger."}
+      amps: {type: "integer", required: true, min: 6, unit: "A", description: "Up to config/max-charge-current."}
+  assert_islanding:
+    description: "Tell the panel whether the grid is there."
+    transport: "mqtt"
+    path: "ebus/5/{panel_id}/shed/asserted-islanding-state/set"
+    body: "{state}"
+    advanced: true
+    advanced_reason: "Starts or stops load shedding."
+    verification: "reported"
+    parameters:
+      panel_id: {type: "string", required: true, description: "Id of the panel."}
+      state: {type: "string", required: true, enum: ["ON_GRID", "OFF_GRID"], description: "Only accepted while the\
+          \ battery link is lost."}
+
+entities:
+  - platform: "sensor"
+    name: "Voltage A"
+    device_class: "voltage"
+    unit: "V"
+    state_topic: "ebus/5/{panel_id}/meter/voltage-a"
+  - platform: "sensor"
+    name: "Voltage B"
+    device_class: "voltage"
+    unit: "V"
+    state_topic: "ebus/5/{panel_id}/meter/voltage-b"
+  - platform: "sensor"
+    name: "Grid Flow"
+    device_class: "power"
+    unit: "W"
+    state_topic: "ebus/5/{panel_id}/power-flows/grid"
+    notes: "Above 0 exporting."
+  - platform: "sensor"
+    name: "Solar Flow"
+    device_class: "power"
+    unit: "W"
+    state_topic: "ebus/5/{panel_id}/power-flows/pv"
+    notes: "Below 0 when producing."
+  - platform: "sensor"
+    name: "Battery Flow"
+    device_class: "power"
+    unit: "W"
+    state_topic: "ebus/5/{panel_id}/power-flows/battery"
+    notes: "Above 0 charging."
+  - platform: "sensor"
+    name: "House Flow"
+    device_class: "power"
+    unit: "W"
+    state_topic: "ebus/5/{panel_id}/power-flows/site"
+  - platform: "switch"
+    name: "Circuit"
+    state_topic: "ebus/5/{circuit_id}/switch/relay"
+    commands:
+      turn_on: "circuit_on"
+      turn_off: "circuit_off"
+    notes: "One for each circuit. Only where relay-controllable is true. CLOSED is on."
+  - platform: "sensor"
+    name: "Circuit Power"
+    device_class: "power"
+    unit: "W"
+    state_topic: "ebus/5/{circuit_id}/meter/active-power"
+    notes: "One for each circuit. Below 0 for a load."
+  - platform: "sensor"
+    name: "Circuit Energy"
+    device_class: "energy"
+    unit: "Wh"
+    state_topic: "ebus/5/{circuit_id}/meter/exported-energy"
+    notes: "One for each circuit. Energy used by a load."
+  - platform: "sensor"
+    name: "Battery Level"
+    device_class: "battery"
+    unit: "%"
+    state_topic: "ebus/5/{bess_id}/soc/soc"
+  - platform: "sensor"
+    name: "Charger State"
+    state_topic: "ebus/5/{evse_id}/status/status"
+
+local_access:
+  status: "native"
+  summary: "MQTT and REST on the panel. The maker documents them as local only."
+
+protocol_details:
+  services_announced:
+    - {service: "_http._tcp", port: 80}
+    - {service: "_https._tcp", port: 443}
+    - {service: "_secure-mqtt._tcp", port: 8883}
+    - {service: "_mqtt-ws._tcp", port: 9001}
+    - {service: "_mqtt-wss._tcp", port: 9002}
+  finding_devices:
+    - "Subscribe to ebus/5/+/$description, or start with the panel."
+    - "Read type to see what a device is, and children to find more."
+    - "Ids in the topics contain the panel's serial number. Keep them out of public logs."
+  signs: >-
+    Meter values are positive into the panel. So a load is negative and counts up exported-energy. power-flows has
+    its own signs, see each topic.
+  losing_the_panel: "$state lost comes from the MQTT last will after a sudden loss. A clean stop gives disconnected."
+  writing: "Send /set messages without the retain flag. From r202645 a retained one is ignored, and a value must match the listed one exactly, in capitals."
+  newer_firmware:
+    other_sizes: "MAIN 40, MLO 48, MAIN 16 and MLO 24 from r202639. Only the passphrase gives a login; the door switch does not. There is no version 1 and no solar device. hardwareVersion is 3.0."
+    ids: "On the other sizes the ids of circuits and lugs changed in r202645. Read them from children and do not store their form."
+    charging_limit: "From r202639 the owner's limit is empty until somebody sets it. From r202645 a value out of range is dropped."
+  older_firmware: "Before r202633 the panel published one flat device. Topics differ, so read $description first."
+
+remaining_unknowns:
+  - "How to reset the panel's network settings."
+
+helpful_urls:
+  - title: "span-hass"
+    url: "https://github.com/electrification-bus/span-hass"
+    kind: "implementation"
+    description: "Home Assistant integration over the same MQTT interface."
+  - title: "SpanPanel/span"
+    url: "https://github.com/SpanPanel/span"
+    kind: "implementation"
+    description: "Community Home Assistant integration."
+  - title: "SpanPanel/span-panel-api"
+    url: "https://github.com/SpanPanel/span-panel-api"
+    kind: "implementation"
+    description: "Python library."

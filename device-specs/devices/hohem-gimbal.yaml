@@ -1,0 +1,245 @@
+# Hohem iSteady gimbals — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - robots/hohem_gimbal_v3, open notes tested on an iSteady V3
+#   - Hohem Pro Android app 1.09.96, static reading (services)
+
+device:
+  name: "Hohem iSteady gimbals"
+  manufacturer: "Hohem"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: >-
+      The commands come from an open project that tested an iSteady V3. The service was also found in
+      the Hohem Pro app. We have not tried a gimbal.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "camera"
+  type: "camera-gimbal"
+  notes: >-
+    Hand-held gimbals for phones and cameras. They take short framed commands over Bluetooth and report
+    battery, angles and mode. Another developer worked the commands out and tried them on an iSteady V3.
+    The Hohem app uses the same service.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/robots/hohem_gimbal_v3"
+  identification:
+    local_name_prefixes: ["iSQ-", "iSX-", "SX2-", "SV2-", "iSE-", "Hi-iSE-", "V2S-", "Hi-V2S-", "SX3-",
+      "SX3S-", "X3SP-", "SV3-", "SV3U-", "SV3E-", "SQ1-", "iM5-", "M5S-", "iM6-", "M6S-", "iM7-", "M6G-",
+      "MT2-", "MT3-", "MT3P-"]
+    notes: >-
+      The name is a model code, a dash and the unit number. The service is shared by many products, so
+      the name must match. Short codes such as MT2- could match other products.
+  companion_apps:
+    - {name: "Hohem Pro", package: "com.hohemtech.hohempro", platform: "android"}
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: >-
+              ^(iSQ|iSX|SX2|SV2|iSE|Hi-iSE|V2S|Hi-V2S|SX3|SX3S|X3SP|SV3|SV3U|SV3E|SQ1|iM5|M5S|iM6|M6S|iM7|M6G|MT2|MT3|MT3P)-
+        verification: "hypothesis"
+        notes: "Probably right: the open project tested one such name."
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        description: "Connect and subscribe."
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Subscribe to ffe2.", actor: "client"}
+          - action: "Write get_bluetooth_version to ffe1 without asking for a response."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded in our research. Follow the manual."
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode: {required: false}
+    notes: >-
+      The open client connects without an extra step. The gimbal also acts as a keyboard device, which
+      a phone may pair with.
+
+services:
+  - uuid: "0000ffe0-0000-1000-8000-00805f9b34fb"
+    name: "Gimbal"
+    notes: "Shared by many products."
+    characteristics:
+      - uuid: "0000ffe1-0000-1000-8000-00805f9b34fb"
+        name: "Send"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        commands:
+          get_bluetooth_version:
+            description: "Read the Bluetooth firmware version."
+            encoding: "bytes"
+            value: [0xaa, 0x55, 0x06, 0x00, 0x00, 0x34, 0x3a, 0xff]
+            verification: "reported"
+          get_firmware:
+            description: "Read the gimbal firmware version."
+            encoding: "bytes"
+            value: [0xaa, 0x55, 0x06, 0x00, 0x00, 0x35, 0x3b, 0xff]
+            verification: "reported"
+          get_status:
+            description: "Read battery, charging, sleep and overload."
+            encoding: "bytes"
+            value: [0xaa, 0x55, 0x06, 0x00, 0x00, 0x49, 0x4f, 0xff]
+            verification: "reported"
+          get_running_state:
+            description: "Read angles, mode and voltage."
+            encoding: "bytes"
+            value: [0xaa, 0x55, 0x06, 0x00, 0x00, 0x84, 0x8a, 0xff]
+            verification: "reported"
+          center:
+            description: "Centre all axes."
+            encoding: "bytes"
+            value: [0xaa, 0x55, 0x06, 0x00, 0x00, 0x47, 0x4d, 0xff]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves the gimbal. Keep fingers and cables away."
+          follow:
+            description: "Follow pan and tilt."
+            encoding: "bytes"
+            value: [0xaa, 0x55, 0x0a, 0x00, 0x00, 0x7c, 0x00, 0x03, 0x00, 0x00, 0x89, 0xff]
+            verification: "hypothesis"
+            advanced: true
+            advanced_reason: "Moves the gimbal. Keep fingers and cables away."
+            notes: "Probably right: built from the description, not captured."
+          lock:
+            description: "Lock all axes."
+            encoding: "bytes"
+            value: [0xaa, 0x55, 0x0a, 0x00, 0x00, 0x7c, 0x00, 0x00, 0x01, 0x00, 0x87, 0xff]
+            verification: "hypothesis"
+            advanced: true
+            advanced_reason: "Moves the gimbal. Keep fingers and cables away."
+            notes: "Probably right: built from the description, not captured."
+          turn_off:
+            description: "Turn the gimbal off."
+            encoding: "bytes"
+            value: [0xaa, 0x55, 0x06, 0x00, 0x00, 0x02, 0x08, 0xff]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "The camera or phone drops when the motors let go."
+      - uuid: "0000ffe2-0000-1000-8000-00805f9b34fb"
+        name: "Receive"
+        properties: ["notify"]
+        role: "notify"
+        notes: "Same frame as the commands. The layout is for the reply to get_status."
+        format:
+          - offset: 7
+            length: 1
+            name: "battery"
+            type: "uint8"
+            notes: "Battery level. The scale is not known."
+          - {offset: 8, length: 1, name: "charging", type: "uint8", mask: 0x01}
+          - {offset: 9, length: 1, name: "asleep", type: "uint8", mask: 0x01}
+          - {offset: 10, length: 1, name: "overload", type: "uint8", mask: 0x01}
+        format_match: {offset: 5, value: 0x49}
+
+payload_formats:
+  RunningState:
+    description: "Data of reply 84, from byte 6 of the frame. Big-endian."
+    fields:
+      - {name: "gyro_pan", offset: 0, type: "int16", endianness: "big", scale: 0.1}
+      - {name: "gyro_tilt", offset: 2, type: "int16", endianness: "big", scale: 0.1}
+      - {name: "gyro_roll", offset: 4, type: "int16", endianness: "big", scale: 0.1}
+      - name: "angle_pan"
+        offset: 6
+        type: "int16"
+        endianness: "big"
+        unit: "deg"
+        scale: 0.1
+        description: "Unit inferred."
+      - name: "angle_tilt"
+        offset: 8
+        type: "int16"
+        endianness: "big"
+        unit: "deg"
+        scale: 0.1
+        description: "Unit inferred."
+      - name: "angle_roll"
+        offset: 10
+        type: "int16"
+        endianness: "big"
+        unit: "deg"
+        scale: 0.1
+        description: "Unit inferred."
+      - name: "mode"
+        offset: 16
+        type: "uint8"
+        endianness: "big"
+        description: "0 follow, 1 lock, 2 all axes follow, 3 sleep."
+      - name: "voltage"
+        offset: 17
+        type: "uint16"
+        endianness: "big"
+        unit: "V"
+        scale: 0.001
+
+protocol_details:
+  frame: >-
+    aa 55, length u16 little-endian (data plus 6), 00, command, data, sum, ff.
+  check: "Sum of all bytes after aa 55, low 8 bits."
+  mode: >-
+    Command 7c: 00, axes (bit 0 pan, bit 1 tilt, bit 2 roll), mode, follow speed.
+  move:
+    speed: >-
+      Command 64: pan, tilt and roll speed, three i16 with the high byte first. Scale not known.
+    angle: >-
+      Command 6c: pan angle i16, pan speed u24, tilt angle i16, tilt speed u24, use pan, use tilt. An
+      angle is degrees times 91.02. High byte first.
+  events:
+    "57": "state flags, sent often"
+    "84": "running state, 1 to 10 times a second while tracking"
+    "98": "follow speed changed"
+  second_service: >-
+    ae00 with ae01 (write) and ae02 (notify) is for firmware from the chip maker JieLi. Not described.
+  captured_replies:
+    source: "robots/hohem_gimbal_v3"
+    bluetooth_version: "aa550c00003401000101030147ff"
+    center: "aa55060000474dff"
+
+evidence:
+  artifacts:
+    - type: "apk"
+      artifact: "com.hohemtech.hohempro 1.09.96"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. Not redistributed."
+  open_questions: ["Do all models use the same commands?"]
+
+remaining_unknowns: ["Battery scale.", "Speed scale."]
+
+helpful_urls:
+  - title: "robots/hohem_gimbal_v3"
+    url: "https://github.com/robots/hohem_gimbal_v3"
+    kind: "protocol_writeup"
+    description: "Protocol notes and a Python client, tested on an iSteady V3."
+  - title: "oscgre21/hohem-gimbal"
+    url: "https://github.com/oscgre21/hohem-gimbal"
+    kind: "implementation"
+    description: "Notes on the iSteady X3 SE."
+  - title: "arremessador/stick_hohem"
+    url: "https://github.com/arremessador/stick_hohem"
+    kind: "implementation"
+    description: "Python telemetry reader."

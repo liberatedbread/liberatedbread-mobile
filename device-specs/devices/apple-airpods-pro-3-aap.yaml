@@ -667,6 +667,60 @@ protocol_details:
     - "Identity-message parsing and automatic model-number selection"
     - "Every other settings write"
 
+  less_certain_surface:
+    note: >
+      More of the protocol, from the same open clients. None of it is a declared
+      command, because nobody has shown it on Pro 3 in a capture we could read.
+      It is here so that a careful developer can use it. Each entry says how
+      sure it is.
+    control_frame: "04 00 04 00 09 00, control number, value, 00 00 00. The earbuds send the same form back."
+    controls:
+      "0x0A": {name: "Automatic ear detection", values: "1 on, 2 off", verification: "reported"}
+      "0x1A": {name: "Modes that a long press steps through", values: "Bit mask: 1 off, 2 noise cancelling, 4 transparency, 8 adaptive", verification: "hypothesis", note: "The order of the bits is documented for Pro 2. Probably the same here."}
+      "0x1B": {name: "Noise cancelling with one earbud", values: "1 on, 2 off", verification: "reported"}
+      "0x26": {name: "Personalized Volume", values: "1 on, 2 off", verification: "reported"}
+      "0x28": {name: "Conversation Awareness", values: "1 on, 2 off", verification: "reported"}
+      "0x2E": {name: "Adaptive Audio noise level", values: "0 to 100", verification: "hypothesis", note: "Two sources disagree on the direction. LibrePods: 0 lets in more noise and 100 filters more. CAPod sends 100 minus the value it shows."}
+      "0x35": {name: "Pause when you fall asleep", values: "1 on, 2 off", verification: "reported"}
+      "0x39": {name: "Stem presses that the host handles", values: "Low four bits, one for each kind of press", verification: "hypothesis", note: "Which bit is which press is a claim of one client."}
+      "0x3B": {name: "Dynamic End of Charge (charge limit)", values: "Probably 1 on, 2 off", verification: "hypothesis", observed: "04 00 04 00 09 00 3b 01 00 00 00", note: "The value 1 was seen. That it means on is a guess. CAPod has this only for Pro 3."}
+      "0x30": {name: "Heart rate", values: "Not known", verification: "hypothesis", note: "Only the name is known."}
+    conversation_event:
+      message: "0x004B"
+      layout: "One byte, or 02 00 01 and one byte."
+      values: "1 and 2 speech starts, 5 volume comes back, 6, 8 and 9 speech ends. Keep the last state for other values."
+      verification: "reported"
+    case_information:
+      request: "04 00 04 00 22 00"
+      reply_message: "0x0023"
+      note: "CAPod asks this only from Pro 3, after the Connect Response. The meaning of the reply is not known."
+      verification: "reported"
+    charge_message:
+      message: "0x0059"
+      note: "Probably sent when the charge limit of control 0x3B starts or stops holding the charge. CAPod describes it so. The content is not known."
+      verification: "hypothesis"
+    heart_rate:
+      message: "0x0017"
+      wrapper: "After the message header: 00 00 10 00 (a 32-bit little-endian 0x00100000), the length as 2 bytes little-endian, then a protocol buffer."
+      sample: "Field 7 holds field 1, the service (19 or 20), and field 3, 18 bytes of data. Byte 1 is beats per minute. The last byte must be 0."
+      start: "Field 8 holds field 1, the service, field 2 with 2, and field 3: 01 and the interval in microseconds as 4 bytes little-endian. An interval of 0 stops it."
+      service_for_start: "84 on newer firmware, 19 on older. LibrePods chooses 84 when the third version text starts with 9 or more."
+      example_start: "04 00 04 00 17 00 00 00 10 00 0d 00 42 0b 08 54 10 02 1a 05 01 40 42 0f 00"
+      example_note: "Service 84 and one second. Made from the rules, not captured."
+      source: "Only an experimental branch of LibrePods."
+      verification: "hypothesis"
+    bluetooth_advert:
+      model_code: "0x2720 in Apple's proximity advert. AirPods Pro 2 with USB-C has 0x2420."
+      note: "CAPod's examples for Pro 3 are made up, so the battery bytes are not proven. Do not select the model with this alone."
+      verification: "hypothesis"
+    live_translation:
+      message: "0x0060"
+      note: "Only the name is known."
+      verification: "hypothesis"
+    older_session_frames:
+      note: "Older clients sent the filter ff ff fe ff and an InitExt with ff in place of d7. Do not mix them with the current frames."
+      verification: "reported"
+
 evidence:
   source_review: >
     CAPod and LibrePods independently establish raw L2CAP PSM 0x1001, the little-

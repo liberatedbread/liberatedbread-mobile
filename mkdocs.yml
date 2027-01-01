@@ -349,6 +349,335 @@ nav:
           - "Earin M-2 Earbuds": devices/earin-m2.md
           - "Cerevo XON SNOW-1 Snowboard Bindings": devices/cerevo-xon-snow-1.md
           - "BlueSmart mia 2 Baby Bottle Sleeve": devices/bluesmart-mia-2.md
+          - "Ampler e-bike": devices/ampler-ebike.md
+          - "Boogey Lights GEN1 LED Controllers": devices/boogey-lights-gen1.md
+          - "Boogey Lights GEN2 LED Controllers": devices/boogey-lights-gen2.md
+          - "BowFlex C6 / Schwinn IC4": devices/bowflex-c6-schwinn-ic4.md
+          - "BRmesh Lights": devices/brmesh.md
+          - "Daly Smart BMS": devices/daly-bms.md
+          - "Danfoss Eco Bluetooth Radiator Thermostat": devices/danfoss-eco-ble.md
+          - "Decent Espresso DE1": devices/decent-espresso-de1.md
+          - "De'Longhi Coffee Link": devices/delonghi-coffee-link.md
+          - "DiFluid Microbalance (BLE)": devices/difluid-microbalance.md
+          - "DiFluid R2 Extract refractometer (BLE)": devices/difluid-r2-extract.md
+          - "Dreem 2 EEG Headband": devices/dreem-2-headband.md
+          - "EPEVER Solar Charge Controller": devices/epever.md
+          - "Fellow Stagg EKG+ kettle (BLE)": devices/fellow-stagg-ekg.md
+          - "Gardena Bluetooth Watering Devices": devices/gardena-bluetooth.md
+          - "Garmin Varia rear radar": devices/garmin-varia.md
+          - "Goal Zero Alta Portable Fridge (BLE)": devices/goal-zero-alta-fridge.md
+          - "Hatch Rest (1st Generation)": devices/hatch-rest.md
+          - "Horizon Fitness": devices/horizon-fitness-equipment.md
+          - "JK-BMS (Jikong Smart BMS)": devices/jk-bms.md
+          - "JURA Smart Connect (BLE)": devices/jura-smart-connect.md
+          - "Kano Motion Sensor Kit": devices/kano-4sb.md
+          - "Kinetic inRide / Smart Control": devices/kinetic-inride.md
+          - "OneTouch Select Plus Flex Glucose Meter": devices/lifescan-onetouch-select-plus-flex.md
+          - "IKEA IDÅSEN and LINAK Bluetooth Desks": devices/linak-idasen.md
+          - "LiTime Bluetooth Battery": devices/litime-bluetooth-battery.md
+          - "MEATER 2 Plus / Pro": devices/meater-2-plus.md
+          - "MEATER Probe": devices/meater-probe.md
+          - "Melnor and Eden Bluetooth Water Timers": devices/melnor-bluetooth.md
+          - "Motionblinds Bluetooth Blind Motors": devices/motionblinds.md
+          - "Motiv Ring": devices/motiv-ring.md
+          - "myCOOLMAN MCMR Fridge": devices/mycoolman-mcmr-fridge.md
+          - "Nest Protect (2nd generation)": devices/nest-protect.md
+          - "NeuroMetrix Quell / Quell 2.0": devices/neurometrix-quell.md
+          - "Owlet Smart Sock 2": devices/owlet-smart-sock-2.md
+          - "Parrot Flower Power": devices/parrot-flower-power.md
+          - "Parrot Minidrones (Bluetooth LE)": devices/parrot-minidrones.md
+          - "PETKIT Eversweet Fountains": devices/petkit-eversweet.md
+          - "Philips Sonicare Toothbrushes": devices/philips-sonicare.md
+          - "pHin Smart Water Monitor": devices/phin-pool-monitor.md
+          - "Pit Boss Grills": devices/pit-boss-grills.md
+          - "MIPOW PLAYBULB": devices/playbulb.md
+          - "Polaroid Instant Cameras (OneStep+, Now+, I-2, Flip)": devices/polaroid-instant-cameras.md
+          - "Ray-Ban Meta Gen 2": devices/ray-ban-meta-gen2.md
+          - "Renpho and QN-Scale Body Scales": devices/renpho-qn-scale.md
+          - "Roca In-Wash Shower Toilet": devices/roca-inwash-toilet.md
+          - "ROLI Blocks": devices/roli-blocks.md
+          - "Schlage Sense Pro": devices/schlage-sense-pro.md
+          - "Seplos BMS V2": devices/seplos-bms-v2.md
+          - "Seplos BMS 3.0 (V3)": devices/seplos-bms-v3.md
+          - "Sleep Number Smart Bed (SleepIQ)": devices/sleep-number-sleepiq.md
+          - "Suunto Watches (Ambit, Traverse, Spartan and newer)": devices/suunto-watch.md
+          - "Swimmo Swimming Watch": devices/swimmo-watch.md
+          - "Trace Snow and Surf Tracker": devices/trace-snow-tracker.md
+          - "TrackR bravo and pixel": devices/trackr-bravo-pixel.md
+          - "Tractive MOTION Pet Activity Tracker": devices/tractive-motion.md
+          - "Wahoo KICKR Headwind": devices/wahoo-kickr-headwind.md
+          - "Wallbox Pulsar Plus and Pulsar MAX (BLE)": devices/wallbox-pulsar.md
+          - "Withings Steel HR": devices/withings-steel-hr.md
+          - "WowWee MiP": devices/wowwee-mip.md
+          - "Zwift Click / Play / Ride": devices/zwift-controllers.md
+          - "Aiper pool robot": devices/aiper-pool-robot.md
+          - "ATC_BLE_OEPL E-Paper Tag Firmware": devices/atc-ble-oepl.md
+          - "Atmotube PRO 2": devices/atmotube-pro-2.md
+          - "Atmotube PRO and PLUS": devices/atmotube-pro.md
+          - "Aura Digital Frame": devices/aura-digital-frame.md
+          - "AwoX SmartLIGHT / EGLO connect": devices/awox-eglo-connect.md
+          - "Beyond Power VOLTRA I": devices/beyond-power-voltra.md
+          - "Brivo Mobile Pass": devices/brivo-mobile-key.md
+          - "BWT pool robot (Tuya)": devices/bwt-pool-robot.md
+          - "Canary Camera": devices/canary-camera.md
+          - "Casio Watches": devices/casio-watches.md
+          - "Cielo / MRCOOL SmartHVAC": devices/cielo-mrcool-smarthvac.md
+          - "Colmi / Yawell Rings": devices/colmi-yawell-rings.md
+          - "COROS PACE 3": devices/coros-pace-3.md
+          - "De'Longhi Pinguino Remote": devices/delonghi-pinguino-ble-remote.md
+          - "Dexcom G7": devices/dexcom-g7.md
+          - "DJI Osmo Action / Osmo 360": devices/dji-osmo.md
+          - "eufy Smart Scale T9140": devices/eufy-t9140-scale.md
+          - "eufy Ear Thermometer T9170": devices/eufy-t9170-thermometer.md
+          - "eufy Blood Pressure Monitor T9201": devices/eufy-t9201-blood-pressure.md
+          - "Fermob Connected Lamps (Linkio)": devices/fermob-linkio-lamps.md
+          - "Flywheel Home Bike": devices/flywheel-home-bike.md
+          - "Furrion Chill Thermostat": devices/furrion-rv.md
+          - "Futurehome Charge": devices/futurehome-charge.md
+          - "Garmin Watches": devices/garmin-wearables.md
+          - "Gicisky E-Paper Tag": devices/gicisky-esl.md
+          - "homerunPET Wi-Fi Appliances": devices/homerunpet-appliances.md
+          - "iFit / FitPro cardio equipment": devices/ifit-fitpro.md
+          - "Lenovo Watch 9 / Watch X": devices/lenovo-hybrid-watches.md
+          - "Loops Lab Loopstage": devices/loops-lab.md
+          - "Lume Cube Lume Control Lights": devices/lume-control-mesh-lights.md
+          - "Lume Cube RGB Panel Pro": devices/lume-cube-panel-pro.md
+          - "Lume Cube 1.0 / 2.0 / Air": devices/lume-cube.md
+          - "Kuri Home Robot": devices/mayfield-kuri.md
+          - "Muse Headbands": devices/muse-headband.md
+          - "Nokē Padlock": devices/noke-padlock.md
+          - "PETKIT Bluetooth Accessories": devices/petkit-ble-accessories.md
+          - "PETKIT Wi-Fi Feeders and Litter Boxes": devices/petkit-wifi-appliances.md
+          - "Poshiji PSJ E-Paper Tag": devices/poshiji-esl.md
+          - "PowerUp 3.0 Paper Airplane": devices/powerup-3-paper-airplane.md
+          - "Pure Electric scooter": devices/pure-electric-scooter.md
+          - "Ring Doorbell, Camera and Chime": devices/ring-doorbell.md
+          - "Rokid Glasses": devices/rokid-glasses.md
+          - "Somfy BLE motor": devices/somfy-ble-motor.md
+          - "Super73 e-bike (Comodule)": devices/super73-ebike.md
+          - "Tapplock": devices/tapplock.md
+          - "Tesla vehicle (BLE)": devices/tesla-vehicle-ble.md
+          - "Therabody Theragun and Recovery Devices": devices/therabody-theragun.md
+          - "Typhur Sync Gold": devices/typhur-sync-gold.md
+          - "Uplift / Jiecang standing desk": devices/uplift-desk-ble.md
+          - "Upright GO": devices/upright-go.md
+          - "Urtopia smart e-bike": devices/urtopia-ebike.md
+          - "Viatom / Wellue O2Ring Oximeters": devices/viatom-o2ring.md
+          - "xBloom Coffee Machine": devices/xbloom-ble.md
+          - "Zendure SolarFlow": devices/zendure-solarflow.md
+          - "Zhsunyco easyTag E-Paper Tag": devices/zhsunyco-easytag-esl.md
+          - "Zhsunyco WOLINK E-Paper Tag": devices/zhsunyco-wolink-esl.md
+          - "Abode Cam 3": devices/abode-cam-3.md
+          - "Abode Lock": devices/abode-lock.md
+          - "AiCare iTPMS Sensors": devices/aicare-ble-tpms.md
+          - "AliveCor KardiaMobile 6L and KardiaMobile Card": devices/alivecor-kardia.md
+          - "Alpicool and Flex car fridges": devices/alpicool-car-fridge.md
+          - "eero Mesh Routers": devices/amazon-eero.md
+          - "Amazon Halo bands": devices/amazon-halo.md
+          - "Anker SOLIX (Bluetooth)": devices/anker-solix-ble.md
+          - "A. O. Smith iCOMM water heaters": devices/aosmith-icomm.md
+          - "Apera ZenTest Testers": devices/apera-zentest.md
+          - "Aventon e-bikes": devices/aventon-ebike.md
+          - "Basis Peak": devices/basis-peak.md
+          - "Beats headphones and speakers": devices/beats-headphones.md
+          - "BedJet 3 and V2": devices/bedjet.md
+          - "Beha Bluetooth Heaters": devices/beha-ble-heater.md
+          - "Birdfy bird feeder cameras": devices/birdfy-feeder.md
+          - "Blackstar BEAM": devices/blackstar-beam.md
+          - "BMW Motorrad ConnectedRide cradle and heated jacket": devices/bmw-motorrad-connectedride.md
+          - "Bold Smart Cylinder": devices/bold-smart-lock.md
+          - "Bosch Levelling Remote lasers": devices/bosch-leveling-lasers.md
+          - "BOSS Katana Gen 3 amplifier": devices/boss-katana-gen3.md
+          - "Bowers & Wilkins headphones": devices/bowers-wilkins-headphones.md
+          - "BR and KY BLE TPMS": devices/br-ky-ble-tpms.md
+          - "Bryton Gardia R300L radar": devices/bryton-gardia-radar.md
+          - "Canon EOS and PowerShot cameras (Bluetooth)": devices/canon-eos-ble.md
+          - "Cardo Packtalk and Freecom intercoms": devices/cardo-intercom.md
+          - "Catlink litter boxes, feeders and fountains": devices/catlink-pet-devices.md
+          - "ChargePoint Home Flex charger": devices/chargepoint-home-flex.md
+          - "Circular Ring": devices/circular-ring.md
+          - "CORE body temperature sensor": devices/core-body-temperature-sensor.md
+          - "Cosmo Connected helmet and bike lights": devices/cosmo-connected-lights.md
+          - "Cowboy electric bike": devices/cowboy-ebike.md
+          - "Cricut cutters and heat presses (Bluetooth)": devices/cricut-bluetooth-cutters.md
+          - "DJI drones (Bluetooth)": devices/dji-drones-ble.md
+          - "Domyos bikes and ellipticals": devices/domyos-bikes-ellipticals.md
+          - "dormakaba Bluetooth lock": devices/dormakaba-bluetooth-lock.md
+          - "Dreo Wi-Fi setup": devices/dreo-wifi-setup.md
+          - "ecobee setup over Bluetooth": devices/ecobee-ble-setup.md
+          - "EcoWater and Ayla Wi-Fi setup": devices/ecowater-ayla-wifi-setup.md
+          - "Edifier headphones and speakers": devices/edifier-connect-audio.md
+          - "Eight Sleep Pod": devices/eight-sleep-pod.md
+          - "Elite smart trainers": devices/elite-smart-trainers.md
+          - "Elvie Pump": devices/elvie-pump.md
+          - "eQ-3 eqiva Bluetooth Smart Lock": devices/eqiva-bluetooth-smart-lock.md
+          - "Eufy Clean robot vacuums": devices/eufy-clean-robots.md
+          - "Evolve electric skateboards": devices/evolve-skateboards.md
+          - "FABA+ story player": devices/faba-story-player.md
+          - "FanLamp / LampSmart Pro": devices/fanlamp-ble-adv.md
+          - "Fender Mustang GT, GTX and Rumble amplifiers": devices/fender-mustang-gt-amps.md
+          - "FireBoard thermometers": devices/fireboard-thermometers.md
+          - "Firewalla setup over Bluetooth": devices/firewalla-ble-setup.md
+          - "FIXD car sensor": devices/fixd-car-sensor.md
+          - "Flipr pool analyser": devices/flipr-pool-analyser.md
+          - "Fluval lights (FluvalConnect app)": devices/fluval-connect-lights.md
+          - "Fluval lights (FluvalSmart app)": devices/fluval-smart-lights.md
+          - "FOBO tire pressure sensors": devices/fobo-tire-pressure-sensors.md
+          - "Foresight Mach 2 speed radar": devices/foresight-mach-2-radar.md
+          - "Fujifilm X and GFX cameras": devices/fujifilm-x-gfx-cameras.md
+          - "Galcon GL6100BT": devices/galcon-gl6100bt.md
+          - "Genie Aladdin Connect garage door controller": devices/genie-aladdin-connect.md
+          - "Giant and Liv e-bikes with RideControl": devices/giant-ridecontrol.md
+          - "Gigaset Elements base and cameras": devices/gigaset-elements.md
+          - "GloryFit Watches": devices/gloryfit-band.md
+          - "GoPro HERO and MAX cameras": devices/gopro-camera.md
+          - "Growatt inverters (Modbus and ShineWiFi stick)": devices/growatt-inverter.md
+          - "Happiest Baby SNOO and baby scale": devices/happiest-baby-snoo.md
+          - "Hayward pool heat pumps with EyesPool": devices/hayward-eyespool.md
+          - "HOBOT window cleaning robots": devices/hobot-window-robot.md
+          - "Hohem iSteady gimbals": devices/hohem-gimbal.md
+          - "Honeywell Home and Resideo thermostats (setup over Bluetooth)": devices/honeywell-resideo-thermostat.md
+          - "Hotone Ampero Control": devices/hotone-ampero-control.md
+          - "HP Sprocket photo printers": devices/hp-sprocket.md
+          - "HPE Networking Instant On access points and switches": devices/hpe-instant-on.md
+          - "Hunter Douglas PowerView Gen 3 shades (Bluetooth)": devices/hunter-douglas-powerview.md
+          - "Tuiss SmartView and Bliss motorised blinds": devices/hunter-douglas-tuiss.md
+          - "Husqvarna Automower (Bluetooth)": devices/husqvarna-automower.md
+          - "iConsole+ fitness machines": devices/iconsole-fitness-equipment.md
+          - "igloohome smart locks": devices/igloohome-smart-lock.md
+          - "haveltec ILOCKIT bike lock": devices/ilockit-bike-lock.md
+          - "instax Link printers": devices/instax-link.md
+          - "ISEO Argo locks": devices/iseo-argo-ble.md
+          - "Jackery Explorer": devices/jackery-power-station.md
+          - "Jacuzzi SmartTub": devices/jacuzzi-smarttub.md
+          - "Jawbone UP": devices/jawbone-up.md
+          - "JBL headphones": devices/jbl-headphones.md
+          - "JBL PartyBox": devices/jbl-partybox.md
+          - "Kärcher Smart Control": devices/karcher-smart-control-washers.md
+          - "Keurig Remote Brew": devices/keurig-remote-brew.md
+          - "Kosmos Smart Machines": devices/kosmos-robotics.md
+          - "Kwikset Halo / Aura": devices/kwikset-halo-aura.md
+          - "La Marzocco espresso machines": devices/la-marzocco-espresso.md
+          - "LaserPecker engravers": devices/laserpecker-engravers.md
+          - "Lattis Ellipse": devices/lattis-ellipse.md
+          - "Ledlenser Connect": devices/ledlenser-connect.md
+          - "Leggett & Platt beds": devices/leggett-platt-bed.md
+          - "LEGO Powered Up": devices/lego-powered-up.md
+          - "Level Lock": devices/level-lock.md
+          - "LevelMatePRO": devices/levelmatepro-rv.md
+          - "LifeSpan treadmills and bikes": devices/lifespan-fitness-equipment.md
+          - "LightMode helmet kit": devices/lightmode-helmet.md
+          - "LINAK beds": devices/linak-bed-control.md
+          - "LINKA bike locks": devices/linka-bike-lock.md
+          - "LIVALL helmets": devices/livall-helmet.md
+          - "Living.AI AIBI": devices/living-ai-aibi.md
+          - "Lockly": devices/lockly-smart-lock.md
+          - "Logi Circle cameras": devices/logitech-circle.md
+          - "Love Spouse and MuSE Toys": devices/love-spouse-toys.md
+          - "Lovense Toys": devices/lovense-toys.md
+          - "Lumos Bike Helmets and Remote": devices/lumos-helmet.md
+          - "V380 Wi-Fi Cameras": devices/macrovideo-v380-camera.md
+          - "Magicshine Bike Lights (older Bluetooth models)": devices/magicshine-legacy-lights.md
+          - "Magicshine SeeMee Radar Tail Lights": devices/magicshine-seemee.md
+          - "Magicshine Velo Link Bike Lights": devices/magicshine-velo-link.md
+          - "Mahle ebikemotion X35 and X20 E-bike Drives": devices/mahle-ebikemotion.md
+          - "Makeblock mBot and Bluetooth Module": devices/makeblock-mbot.md
+          - "Mammotion Luba and Yuka Robot Mowers": devices/mammotion-luba.md
+          - "Masterbuilt Bluetooth Smokers": devices/masterbuilt-smoker.md
+          - "Master Lock Bluetooth Locks": devices/masterlock-vault.md
+          - "Maytronics Dolphin Pool Robots (first MyDolphin app)": devices/maytronics-dolphin-legacy.md
+          - "Maytronics Dolphin Pool Robots (MyDolphin Plus)": devices/maytronics-dolphin-plus.md
+          - "The MeatStick Wireless Thermometers": devices/meatstick-thermometer.md
+          - "Melitta Barista T and TS Smart Coffee Machines": devices/melitta-barista-smart.md
+          - "Mevo Live Streaming Cameras": devices/mevo-live-cameras.md
+          - "Micro-Air EasyTouch RV Thermostats": devices/microair-easytouch.md
+          - "MicroBot Push": devices/microbot-push.md
+          - "Miku Pro Baby Monitor": devices/miku-baby-monitor.md
+          - "Misfit Shine, Flash, Ray and Phase": devices/misfit-wearables.md
+          - "Mitsubishi MA Touch Thermostat (PAR-CT01MAU)": devices/mitsubishi-ma-touch-ble.md
+          - "Mobvoi TicWatch Pairing Service": devices/mobvoi-ticwatch.md
+          - "Moen Flo and Smart Water Devices (Bluetooth setup)": devices/moen-flo.md
+          - "Molekule Air Purifiers": devices/molekule-air.md
+          - "Motorline Gate Controllers": devices/motorline-gate.md
+          - "myQ Garage Hubs and Openers (Bluetooth)": devices/myq-chamberlain.md
+          - "Mysa Smart Thermostats (Bluetooth setup)": devices/mysa-thermostat.md
+          - "MySmartBlinds Blind Motors": devices/mysmartblinds.md
+          - "Napoleon eFIRE Fireplaces": devices/napoleon-efire.md
+          - "Anker Nebula Projectors": devices/nebula-projectors.md
+          - "Neo Smart Blinds Blue": devices/neo-smart-blinds-blue.md
+          - "Nespresso Smart Machines": devices/nespresso-smart.md
+          - "Netatmo (HomeKit devices)": devices/netatmo-homekit-devices.md
+          - "Nike Adapt": devices/nike-adapt.md
+          - "Nikon SnapBridge Cameras": devices/nikon-snapbridge-cameras.md
+          - "Ninja Woodfire Grill": devices/ninja-woodfire-grill.md
+          - "NUX Mighty Amps": devices/nux-mighty-amps.md
+          - "OKIN / DewertOkin Beds": devices/okin-smart-bed.md
+          - "Owl Labs Meeting Owl": devices/owl-labs-meeting-owl.md
+          - "Panasonic Comfort Cloud Adaptor": devices/panasonic-comfort-cloud-adapter.md
+          - "Perfect Company Scales": devices/perfect-company-scales.md
+          - "Petcube Cameras": devices/petcube-cameras.md
+          - "Petnet SmartFeeder 2": devices/petnet-smartfeeder-v2.md
+          - "Petoi Bittle and Nybble": devices/petoi-bittle.md
+          - "Philips SmartSleep Headband": devices/philips-smartsleep-headband.md
+          - "PIN Genie Smart Locks": devices/pin-genie-smart-lock.md
+          - "Plejd Mesh": devices/plejd-mesh.md
+          - "Plume Labs Flow": devices/plume-labs-flow.md
+          - "Polar Heart Rate Sensors": devices/polar-heart-rate-sensors.md
+          - "Positive Grid Spark": devices/positive-grid-spark.md
+          - "QiCYCLE Electric Bikes": devices/qicycle-electric-bikes.md
+          - "REDARC RedVision": devices/redarc-redvision.md
+          - "Richmat HJ Bed": devices/richmat-bed.md
+          - "Ricoh Theta": devices/ricoh-theta.md
+          - "RingConn Ring": devices/ringconn-ring.md
+          - "Automate ARC": devices/rollease-acmeda-automate.md
+          - "Sense Energy Monitor": devices/sense-energy-monitor.md
+          - "Shark Robot Vacuum": devices/sharkclean-robot.md
+          - "Shimano E-Tube": devices/shimano-etube.md
+          - "Silvercrest SSG500A1": devices/silvercrest-ssg500a1.md
+          - "Sole fitness machines": devices/sole-fitness-equipment.md
+          - "Solem Bluetooth irrigation": devices/solem-bluetooth-watering.md
+          - "Soundbrenner metronomes": devices/soundbrenner-pulse.md
+          - "Sub-Zero, Wolf and Cove appliances": devices/subzero-wolf-cove-ble.md
+          - "Sysgration BLE TPMS": devices/sysgration-ble-tpms.md
+          - "Tacx smart trainers": devices/tacx-smart-trainers.md
+          - "Technics EAH earbuds and headphones": devices/technics-audio.md
+          - "tedee smart lock": devices/tedee-smart-lock.md
+          - "Tineco floor washers and vacuums": devices/tineco-life.md
+          - "Trane and American Standard thermostats": devices/trane-american-standard.md
+          - "Turn Touch remote": devices/turn-touch-remote.md
+          - "UAFX guitar pedals": devices/uafx-pedals.md
+          - "AmpliFi mesh routers": devices/ubiquiti-amplifi.md
+          - "UBTECH uKit and Jimu": devices/ubtech-ukit.md
+          - "Ultimate Ears BOOM": devices/ue-boom-speaker.md
+          - "ULTRALOQ locks": devices/ultraloq-xthings.md
+          - "Unit 1 helmets": devices/unit1-smart-helmets.md
+          - "Vaultek safes": devices/vaultek-smart-safe.md
+          - "Vitruvian V-Form / Trainer+": devices/vitruvian-cable-trainers.md
+          - "VOX Adio amps": devices/vox-adio-amps.md
+          - "Wahoo KICKR": devices/wahoo-kickr.md
+          - "WARN HUB Winch Receiver": devices/warn-winch-hub.md
+          - "Whalen electric fireplace": devices/whalen-fireplace-ble.md
+          - "Whistle pet trackers": devices/whistle-gps.md
+          - "WHOOP strap": devices/whoop-band.md
+          - "Wilson X Basketball": devices/wilson-x-basketball.md
+          - "Wonder Workshop Dash": devices/wonder-workshop-robots.md
+          - "WYBOT pool robots": devices/wybotics-pool-robot.md
+          - "Xiaomi bands (Mi Fitness)": devices/xiaomi-wear-bands.md
+          - "Yamaha pianos (Smart Pianist)": devices/yamaha-smart-pianist-pianos.md
+          - "YESOUL bikes": devices/yesoul-fitness-bikes.md
+          - "Zepp sports sensors": devices/zepp-play-sensors.md
+          - "Zero motorcycles": devices/zero-motorcycles.md
+          - "ZHIYUN gimbals": devices/zhiyun-gimbal.md
+          - "Dimplex Flame Connect": devices/dimplex-flame-connect.md
+          - "Instant Pot Wi-Fi setup": devices/instant-pot-wifi-setup.md
+          - "LiTime solar chargers": devices/litime-solar-mppt.md
+          - "Robo Wunderkind": devices/robo-wunderkind.md
+          - "Sena Cycling Helmets": devices/sena-cycling-helmet.md
+          - "SIG Sauer smart targets": devices/sig-sauer-smart-targets.md
+          - "SimpliSafe Camera": devices/simplisafe.md
+          - "SofaBaton U remotes": devices/sofabaton-u-remotes.md
+          - "SolarLife solar chargers": devices/solarlife-mppt.md
+          - "Toniebox 2": devices/toniebox-2.md
       - Bluetooth Classic Devices:
           - "Nuheara IQbuds": devices/nuheara-iqbuds.md
           - Zephyr BioHarness 3 and HxM BT: devices/zephyr-bioharness.md
@@ -373,6 +702,41 @@ nav:
           - "Nura Nuraphone (original over-ear)": devices/nura-nuraphone.md
           - "Parrot Zik / Zik 2.0 / Zik 3": devices/parrot-zik.md
           - "Martian Notifier (MN200)": devices/martian-notifier.md
+          - "BeeWi Bluetooth Toys": devices/beewi-bt-toys.md
+          - "BRAVEN Ready Speakers": devices/braven-ready-speakers.md
+          - "Gametel Bluetooth Gamepad": devices/gametel-gamepad.md
+          - "GoPoint BT1 OBD-II Adapter": devices/gopoint-bt1.md
+          - "Green Throttle Atlas Controller": devices/green-throttle-atlas.md
+          - "ION iCade Controllers": devices/icade-controllers.md
+          - "Kestrel 4500 BT": devices/kestrel-4500bt.md
+          - "Lascar EL-BT-2": devices/lascar-el-bt-2.md
+          - "MetaWatch Strata and Frame (SW12)": devices/metawatch-sw12.md
+          - "Microsoft Band and Band 2": devices/microsoft-band.md
+          - "MOGA Controllers": devices/moga-controllers.md
+          - "OUYA Game Controller": devices/ouya-controller.md
+          - "Polaroid Zip": devices/polaroid-zip.md
+          - "Qstarz BT-Q1000X": devices/qstarz-bt-q1000x.md
+          - "Recon Instruments Snow2": devices/recon-snow2-hud.md
+          - "Sony Ericsson LiveView (MN800)": devices/sony-ericsson-liveview.md
+          - "Sony SmartWatch 2 (SW2)": devices/sony-smartwatch-sw2.md
+          - "Sphero (original, Bluetooth Classic)": devices/sphero-classic.md
+          - "GE iTwinkle Lights (Bluetooth)": devices/ge-itwinkle.md
+          - "Huawei Watch Fit 4": devices/huawei-watch-fit-4.md
+          - "iFreqTech WM500 Speaker Microphone": devices/ifreqtech-wm500.md
+          - "CMF Buds 2a": devices/nothing-cmf-buds.md
+          - "Phomemo Label Printers": devices/phomemo-label-printers.md
+          - "Sony 1000X headphones": devices/sony-headphones-mdr.md
+          - "SteelSeries Free": devices/steelseries-free.md
+          - "Zeemote JS1": devices/zeemote-js1.md
+          - "Zeo Sleep Manager Pro": devices/zeo-sleep-manager.md
+          - "Bose headphones and SoundLink speakers": devices/bose-bmap-headphones.md
+          - "Jabra Elite 10": devices/jabra-elite-10.md
+          - "Minn Kota i-Pilot Link Trolling Motors": devices/minn-kota-ipilot.md
+          - "Polaroid Hi-Print 2x3": devices/polaroid-hi-print-gen2.md
+          - "Sengled Pulse": devices/sengled-pulse.md
+          - "Sony LED bulb speaker LSPX-102E26": devices/sony-lspx-102e26.md
+          - "Samsung Galaxy Buds": devices/samsung-galaxy-buds.md
+          - "Sennheiser MOMENTUM": devices/sennheiser-momentum.md
       - WiFi Devices:
           - Anova Precision Oven: devices/anova-precision-oven.md
           - NETGEAR Nighthawk and Orbi Routers: devices/netgear-soap-routers.md
@@ -519,6 +883,191 @@ nav:
           - "Flame Boss Controllers": devices/flame-boss-controllers.md
           - "Tank Utility / Generac Propane Monitor": devices/tank-utility-monitor.md
           - "ActronConnect Module (readings)": devices/actronconnect-module.md
+          - "Ankuoo NEO": devices/ankuoo-neo.md
+          - "APsystems ECU Solar Gateway (local TCP)": devices/apsystems-ecu.md
+          - "ASUS Routers": devices/asus-router.md
+          - "Balboa bwa Wi-Fi Spa Module": devices/balboa-spa.md
+          - "BlackVue Dashcams": devices/blackvue-dashcam.md
+          - "Home Connect (Bosch / Siemens)": devices/bosch-home-connect.md
+          - "Davis AirLink 7210": devices/davis-airlink.md
+          - "Davis WeatherLink Live 6100": devices/davis-weatherlink-live.md
+          - "Drayton Wiser Heating Hub": devices/drayton-wiser.md
+          - "Ecowitt Weather Gateways": devices/ecowitt-gateways.md
+          - "eufy Security": devices/eufy-security.md
+          - "Fellow Stagg EKG Pro kettle (Wi-Fi)": devices/fellow-stagg-ekg-pro.md
+          - "FlightScope Mevo Gen2": devices/flightscope-mevo-gen2.md
+          - "GE Cync Wi-Fi": devices/ge-cync-xlink-wifi.md
+          - "Gecko in.touch 2 Spa Controller": devices/gecko-spa.md
+          - "Goal Zero Yeti Power Station (HTTP and BLE)": devices/goal-zero-yeti.md
+          - "GoodWe Inverter (local UDP and Modbus)": devices/goodwe-inverter.md
+          - "Hoymiles DTU and HMS-W Microinverter (local TCP)": devices/hoymiles-dtu.md
+          - "Imou Cameras": devices/imou-camera.md
+          - "Intex PureSpa Wi-Fi Hot Tub": devices/intex-spa.md
+          - "IQAir AirVisual Pro": devices/iqair-airvisual-pro.md
+          - "LaMetric TIME": devices/lametric-time.md
+          - "Lennox iComfort S30, E30 and S40 Thermostat": devices/lennox-icomfort.md
+          - "Libratone Zipp and Zipp Mini": devices/libratone-zipp.md
+          - "Mitsubishi Electric kumo cloud Wi-Fi Adapter": devices/mitsubishi-kumo.md
+          - "NEEO Brain": devices/neeo-brain.md
+          - "Rain Bird Wi-Fi Irrigation Controllers (LNK, LNK2)": devices/rain-bird.md
+          - "Rainforest EAGLE-200 (local HTTP)": devices/rainforest-eagle-200.md
+          - "Shelly": devices/shelly.md
+          - "SMA Inverter (WebConnect, local HTTPS)": devices/sma-webconnect.md
+          - "Somfy myLink": devices/somfy-mylink.md
+          - "Sonos": devices/sonos.md
+          - "Tesla Wall Connector (read-only local HTTP)": devices/tesla-wall-connector.md
+          - "Vestaboard": devices/vestaboard.md
+          - "Wink Hub": devices/wink-hub.md
+          - "Amazon Echo Dot": devices/amazon-echo-dot.md
+          - "AirPlay receivers (RAOP)": devices/apple-airplay-raop.md
+          - "AVM FRITZ!Box": devices/avm-fritzbox.md
+          - "Baseus Security X1 Pro": devices/baseus-x1-pro.md
+          - "Broadlink RM4": devices/broadlink-rm4.md
+          - "Cambridge Audio StreamMagic": devices/cambridge-audio-streammagic.md
+          - "DYMO LabelWriter 550 and 5XL": devices/dymo-labelwriter-550.md
+          - "ECHONET Lite": devices/echonet-lite.md
+          - "Elegoo 3D Printer (SDCP)": devices/elegoo-sdcp-printer.md
+          - "eQ-3 MAX! Cube": devices/eq3-max-cube.md
+          - "Escea Network Gas Fireplace": devices/escea-fireplace.md
+          - "EyezOn EnvisaLink": devices/eyezon-envisalink.md
+          - "EZVIZ Camera": devices/ezviz-camera.md
+          - "GE iTwinkle Lights (Wi-Fi)": devices/ge-itwinkle-wifi.md
+          - "Glowforge with ForgeFIRM": devices/glowforge-forgefirm.md
+          - "Google Wifi and OnHub": devices/google-wifi-onhub.md
+          - "IAMMETER Energy Meter": devices/iammeter-energy.md
+          - "IKEA DIRIGERA Hub": devices/ikea-dirigera.md
+          - "Jibo Social Robot": devices/jibo-robot.md
+          - "LG NetCast TV": devices/lg-netcast.md
+          - "LG soundbars": devices/lg-soundbar.md
+          - "LG ThinQ Appliances": devices/lg-thinq.md
+          - "Linksys Velop": devices/linksys-velop.md
+          - "Mellow Sous Vide": devices/mellow-sous-vide.md
+          - "Melnor RainCloud Hub": devices/melnor-raincloud.md
+          - "Microsoft Xbox SmartGlass": devices/microsoft-xbox-smartglass.md
+          - "Mill Gen 3 Heaters": devices/mill-heat.md
+          - "Nixplay Photo Frame": devices/nixplay-frame.md
+          - "Novatek Dashcam": devices/novatek-dashcam.md
+          - "OpenEPaperLink Access Point": devices/openepaperlink-ap.md
+          - "Paradox IP module": devices/paradox-ip-module.md
+          - "PPPP / P2P Camera": devices/pppp-p2p-camera.md
+          - "Qingping on a Private MQTT Broker": devices/qingping-private-mqtt.md
+          - "Rademacher HomePilot": devices/rademacher-homepilot.md
+          - "Ryze Tello": devices/ryze-tello.md
+          - "Salus iT600 Gateway": devices/salus-it600.md
+          - "SENEC.Home V2.1 / V3": devices/senec-home-v3.md
+          - "SkyBell Chime": devices/skybell-chime.md
+          - "SkyBell Video Doorbell": devices/skybell-doorbell.md
+          - "Sony PS4 Second Screen": devices/sony-ps4-second-screen.md
+          - "SPAN Panel": devices/span-panel.md
+          - "Starlink Dish and Router": devices/starlink-dish.md
+          - "TP-Link Archer Routers": devices/tplink-archer-routers.md
+          - "TP-Link Deco": devices/tplink-deco.md
+          - "WD My Cloud NAS": devices/wd-mycloud.md
+          - "Worx Landroid": devices/worx-landroid.md
+          - "Yamaha MusicCast": devices/yamaha-musiccast.md
+          - "Yamaha AV receivers (YNCA)": devices/yamaha-ynca.md
+          - "YI Home Camera": devices/yi-home-camera.md
+          - "Eve Matter": devices/eve-matter.md
+          - "Homematic IP": devices/homematic-ip.md
+          - "Ambient Weather consoles": devices/ambient-weather-console.md
+          - "Anker SOLIX (Modbus)": devices/anker-solix-modbus.md
+          - "Anycubic Kobra (LAN)": devices/anycubic-kobra-lan.md
+          - "Audio Pro multiroom speakers": devices/audio-pro-linkplay.md
+          - "Bestway Lay-Z-Spa and SaluSpa hot tubs": devices/bestway-layz-spa.md
+          - "Blink Cameras": devices/blink-camera.md
+          - "Bluesound / BluOS": devices/bluesound-bluos.md
+          - "Bond Bridge and Smart by Bond devices": devices/bond-bridge.md
+          - "Celestron Origin observatory": devices/celestron-origin.md
+          - "Control4 controllers (Director)": devices/control4-director.md
+          - "Creality Wi-Fi Box and cloud printers": devices/creality-wifi-box.md
+          - "Deeper castable sonar": devices/deeper-sonar.md
+          - "Delta Dore Tydom gateway": devices/deltadore-tydom.md
+          - "Denon and Marantz HEOS players": devices/denon-heos.md
+          - "D-Link DCS-930L and DCS-935L cameras": devices/dlink-dcs-cameras.md
+          - "D-Link mydlink Home plug, sensors and hub": devices/dlink-mydlink-home.md
+          - "Dometic CFX3 coolers": devices/dometic-cfx3-cooler.md
+          - "Dreame and MOVA robots": devices/dreame-mova-robots.md
+          - "Dremel DigiLab 3D printers": devices/dremel-digilab-3d-printers.md
+          - "Ecovacs Deebot setup": devices/ecovacs-deebot-setup.md
+          - "Edimax IC-3115W camera": devices/edimax-ic-3115w-camera.md
+          - "Edimax SP-1101W and SP-2101W smart plugs": devices/edimax-smart-plug.md
+          - "ednet cube move camera (87240)": devices/ednet-cube-move-camera.md
+          - "ednet.power gateway (84290)": devices/ednet-power-gateway.md
+          - "Ezlo hubs": devices/ezlo-hub.md
+          - "FlashForge 3D printers": devices/flashforge-3d-printers.md
+          - "GARDENA smart Gateway": devices/gardena-smart-gateway.md
+          - "Generac Mobile Link generators": devices/generac-mobile-link.md
+          - "GL.iNet routers": devices/glinet-routers.md
+          - "Harvia Xenio WiFi sauna control": devices/harvia-xenio-wifi.md
+          - "Hollyland Mars and Pyro wireless video": devices/hollyland-wireless-video.md
+          - "Holy Stone camera drones": devices/holystone-drone.md
+          - "Huawei HiLink routers and modems": devices/huawei-hilink-router.md
+          - "Motorola and Hubble Wi-Fi baby monitors": devices/hubble-motorola-monitor.md
+          - "Hubitat Elevation hub": devices/hubitat-hub.md
+          - "Humane Ai Pin with PenumbraOS": devices/humane-ai-pin.md
+          - "Hunter Douglas PowerView Hub and Gateway (local HTTP)": devices/hunter-douglas-powerview-hub.md
+          - "INNOVV motorcycle dashcams": devices/innovv-dashcam.md
+          - "iSmartGate": devices/ismartgate.md
+          - "Jooki": devices/jooki-speaker.md
+          - "KEF LS50 Wireless / LSX": devices/kef-ls50-wireless-lsx.md
+          - "Leviton Decora Smart Wi-Fi": devices/leviton-decora-smart-wifi.md
+          - "LOQED smart lock": devices/loqed-smart-lock.md
+          - "Lunii FLAM": devices/lunii-flam.md
+          - "Lutron RadioRA 2 Main Repeater": devices/lutron-radiora2.md
+          - "Mertik Maxitrol Wi-Fi Fireplace Modules": devices/mertik-maxitrol-fireplace.md
+          - "Miele@home Appliances": devices/miele-home.md
+          - "Misty II Robot": devices/misty-robotics-misty-ii.md
+          - "Nanit Baby Cameras": devices/nanit-camera.md
+          - "Nanoleaf Panels, Lines and Wi-Fi Essentials": devices/nanoleaf.md
+          - "Narwal Flow and Freo Robot Vacuums": devices/narwal-robot.md
+          - "Nello One Door Opener": devices/nello-one.md
+          - "Neo Smart Controller": devices/neo-smart-blinds-controller.md
+          - "Nextbase Dash Cams": devices/nextbase-dashcam.md
+          - "Nice IT4WIFI": devices/nice-it4wifi.md
+          - "Norman ShadeAuto Hub": devices/norman-shadeauto-hub.md
+          - "OASE FM-Master EGC": devices/oase-fm-master-egc.md
+          - "Onkyo and Integra Receivers": devices/onkyo-eiscp-receivers.md
+          - "OpenIPC Cameras": devices/openipc-cameras.md
+          - "OSIM Massagers": devices/osim-massage-devices.md
+          - "Panasonic LUMIX Cameras": devices/panasonic-lumix-cameras.md
+          - "Pentair / Erie Water Softener": devices/pentair-erie-softener.md
+          - "PETLIBRO Lite Feeders": devices/petlibro-lite-feeders.md
+          - "Potensic Drone Cameras": devices/potensic-atom-drones.md
+          - "Qolsys IQ Panel": devices/qolsys-iq-panel.md
+          - "Revolv Hub": devices/revolv.md
+          - "Rheem EcoNet": devices/rheem-econet.md
+          - "Sengled Zigbee Gateway": devices/sengled-g4.md
+          - "Solarman inverter loggers": devices/solarman-logger.md
+          - "Sony Alpha and Cyber-shot cameras": devices/sony-alpha-camera.md
+          - "SpaNET SmartLINK V3 spa": devices/spanet-spa.md
+          - "SunPower PVS5 / PVS6": devices/sunpower-pvs.md
+          - "Tablo DVR (legacy)": devices/tablo-dvr.md
+          - "tedee Bridge": devices/tedee-bridge.md
+          - "TEMPUR-Ergo Wi-Fi bed base": devices/tempur-ergo-bed.md
+          - "Tesla Powerwall": devices/tesla-powerwall.md
+          - "Thermacell LIV hub": devices/thermacell-liv.md
+          - "Thingino cameras": devices/thingino-cameras.md
+          - "Tidbyt LED display": devices/tidbyt-display.md
+          - "VELUX ACTIVE": devices/velux-active-gateway.md
+          - "Vera controllers": devices/vera-controller.md
+          - "Voltronic Axpert inverters": devices/voltronic-axpert.md
+          - "Whirlpool appliances": devices/whirlpool-appliances.md
+          - "WiFi UAV toy drones": devices/wifi-uav-drones.md
+          - "WiiM and LinkPlay streamers": devices/wiim-linkplay.md
+          - "Winix air purifiers": devices/winix-air-purifiers.md
+          - "Xiongmai cameras (XMEye)": devices/xiongmai-dvrip-cameras.md
+          - "xTool lasers": devices/xtool-lasers.md
+          - "YoLink Local Hub": devices/yolink-local-hub.md
+          - "Yoto players": devices/yoto-players.md
+          - "Zooz Z-Box Hub": devices/zooz-zbox-hub.md
+          - "ZWO Seestar": devices/zwo-seestar.md
+          - "Fibaro Home Center": devices/fibaro-home-center.md
+          - "Hunter SIMPLEconnect fans": devices/hunter-simpleconnect-fan.md
+          - "Raymarine Wi-Fish": devices/raymarine-wifish.md
+          - "Risco alarm panels": devices/risco-panel.md
+          - "Sensibo Wi-Fi setup": devices/sensibo-wifi-setup.md
+          - "SofaBaton X hubs": devices/sofabaton-x-hub.md
+          - "Sure Petcare Wi-Fi setup": devices/sure-petcare-wifi-setup.md
       - Zigbee Devices:
           - Zigbee Soil Tester (TS0601 family): devices/zigbee-soil-tester.md
           - LeakSmart Zigbee Water Valve: devices/leaksmart-valve-zigbee.md
@@ -541,6 +1090,19 @@ nav:
           - Radtel RT-950 Pro: devices/radtel-rt-950-pro.md
           - DENALI CANsmart / HEX ezCAN (USB): devices/denali-cansmart.md
           - Sensel Morph (USB): devices/sensel-morph.md
+          - "Brother ScanNCut": devices/brother-scanncut.md
+          - "Blipblox": devices/blipblox.md
+          - "Carrier Infinity": devices/carrier-infinity.md
+          - "Fender Tone Master Pro": devices/fender-tone-master-pro.md
+          - "Huawei SUN2000": devices/huawei-sun2000.md
+          - "Hubspace (Afero) Fans, Lights and Plugs": devices/hubspace-afero.md
+          - "Sungrow WiNet": devices/sungrow-winet.md
+          - "Futurehome Smarthub": devices/futurehome-smarthub.md
+          - "Chatillon DF II force gauge": devices/chatillon-dfii-force-gauge.md
+          - "GE Appliances service port (GEA)": devices/ge-appliances-gea-serial.md
+          - "Hive heating receivers and sensors": devices/hive-home.md
+          - "HUUM UKU WiFi sauna controller": devices/huum-sauna.md
+          - "Votol EM controllers": devices/votol-controller.md
   - Reverse Engineering Workspace:
       - Executive Summary: EXEC_SUMMARY.md
       - Candidate Devices & Hardware Sourcing: research/device-candidates.md

@@ -1,0 +1,475 @@
+# APsystems ECU gateways (ECU-R, ECU-R-Pro, ECU-B, ECU-C) — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: two open Home Assistant integrations (ksheumaker/homeassistant-apsystems_ecur,
+# HAEdwin/homeassistant-apsystems_ecu_reader), our own notes on how the maker's two
+# phone apps talk to the gateway, and APsystems' manuals and SunSpec Modbus document.
+# Nothing here was run by this project against a gateway.
+# Example frames are ours, with invented readings (tests/test_apsystems_ecu_spec.py).
+
+device:
+  name: "APsystems ECU Solar Gateway"
+  manufacturer: "APsystems"
+  manufacturer_status: "active"
+  aliases: ["ECU-R", "ECU-R-Pro", "ECU-B", "ECU-C"]
+  type: "solar-gateway"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+    notes: >
+      The three read commands are used by two open integrations and by the maker's
+      own apps, and the three agree on the layouts. The other commands come from
+      the apps only. This project has not sent any of them.
+  protocol: "wifi"
+  transport: "tcp"
+  category: "energy"
+  pictogram: "power-station"
+  notes: >
+    The box that collects readings from APsystems microinverters over Zigbee. It
+    answers short text commands on TCP port 8899 with no sign-in.
+
+    Some models also have a web page with controls (ECU-R-Pro and ECU-C), and
+    SunSpec Modbus that must be turned on first (ECU-R, ECU-R-Pro and ECU-C).
+
+    The first digits of the 12-digit ECU ID give the model: 2160 ECU-R, 2162
+    ECU-R-Pro, 2163 ECU-B, 215 ECU-C, 2030 ECU-3. ECU-3 is not covered, and
+    neither is an ECU-C inside an APsystems storage system.
+
+  safety_advisory:
+    severity: "caution"
+    summary: "Some commands stop inverters or limit their output."
+    detail: "Reading is harmless. The switch, limit and zero-export commands change how the solar system runs until they are set back. Limits may be a condition of the grid connection."
+
+  security_advisory:
+    severity: "reported"
+    summary: "Port 8899 and the web controls have no sign-in, and the setup hotspot has one well-known password."
+    detail: "Anyone on the same network can read the gateway and change its settings. The hotspot opens for an hour after the AP button is pressed."
+
+  identification:
+    default_port: 8899
+    dhcp_hostnames: ["ecu-r*"]
+    lan_protocols: ["aps-ecu-8899"]
+    ssid_prefix: "ECU_"
+    notes: >
+      Confirm by sending read_gateway and checking that the reply starts with APS
+      and has 0001 at byte 9. The network chip of some models shows up as
+      Espressif, which many other products share. The host name pattern is a guess
+      from the product name.
+
+  discovery:
+    none: >
+      No announcement on the home network is known. Ask the user for the address,
+      or look for a device with TCP port 8899 open and send read_gateway.
+    identity:
+      stable_keys: ["ecu_id"]
+      display: "ecu_id"
+      notes: "12 digits at byte 13 of the read_gateway reply. Other commands need it."
+    static_ip_required: true
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Reading needs no setup on a gateway that is already on the network."
+    methods:
+      - type: "wired"
+        name: "Ethernet"
+        role: "primary"
+        verified: false
+        description: "ECU-R, ECU-R-Pro and ECU-C have a network socket. ECU-B has none."
+        steps:
+          - action: "Connect the gateway to the router and reserve an address for it."
+            actor: "user"
+          - action: "Open TCP port 8899 and send read_gateway."
+            actor: "client"
+            expect: "A reply that starts with APS."
+      - type: "softap_http"
+        name: "Wi-Fi through the gateway's hotspot"
+        role: "alternative"
+        verified: false
+        description: "The maker's app sends the home Wi-Fi details over the hotspot. The exact sequence differs by model and was not tried."
+        softap:
+          ssid_prefix: "ECU_"
+          ssid_examples: ["ECU_R_2160XXXXXXXX", "ECU_B_2163XXXX"]
+          open_network: false
+          passphrase_source: "88888888 by default. The ECU-C manual says that model has no password."
+          gateway_ip: "172.30.1.1"
+        steps:
+          - action: "Hold the AP button for a few seconds. The hotspot stays on for one hour."
+            actor: "user"
+          - action: "Join the ECU hotspot."
+            actor: "user"
+          - action: "Give the gateway the home Wi-Fi name and password in EMA Manager, under ECU APP. No account is needed there."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "high"
+      effect: "Returns the gateway to its default settings. The Wi-Fi details and hotspot password go back to default. Whether the inverter list goes too is not stated."
+      procedures:
+        - name: "Reset button"
+          verified: false
+          basis: "manufacturer manuals"
+          steps:
+            - action: "Hold the Reset button for three seconds or longer."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Press the AP button and set the new Wi-Fi."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Home Wi-Fi password", "Hotspot password"]
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "No sign-in. The ECU ID that other commands carry is given out by the first command."
+
+protocol_handler: "aps_ecu_tcp"
+
+http_endpoints:
+  - method: "GET"
+    path: "/"
+    name: "The gateway's web page"
+    description: "ECU-R-Pro and ECU-C only. Its forms are the HTTP commands below."
+
+payload_formats:
+  GatewayReply01:
+    description: >
+      Reply to read_gateway when bytes 25 and 26 are the text 01 (ECU-R and most
+      others). Numbers are big-endian. The firmware version starts at byte 55 and
+      its length is the text at 52; what follows it is in protocol_details.gateway_reply.
+    endianness: "big"
+    fields:
+      - {name: "ecu_id", offset: 13, length: 12, type: "string"}
+      - {name: "layout", offset: 25, length: 2, type: "string", description: "01"}
+      - {name: "energy_lifetime", offset: 27, type: "uint32", unit: "kWh", scale: 0.1}
+      - {name: "power_now", offset: 31, type: "uint32", unit: "W"}
+      - {name: "energy_today", offset: 35, type: "uint32", unit: "kWh", scale: 0.01}
+      - {name: "last_cloud_contact", offset: 39, length: 7, type: "bytes", description: "Date and time as decimal digits in hex: YYYY MM DD hh mm ss."}
+      - {name: "inverter_count", offset: 46, type: "uint16"}
+      - {name: "inverters_online", offset: 48, type: "uint16"}
+      - {name: "zigbee_channel", offset: 50, length: 2, type: "string"}
+      - {name: "version_length", offset: 52, length: 3, type: "string", description: "Three decimal digits."}
+    example: "41505331313030393430303031323136303030303030303031303100003039000001c800000315202606011205000002000131303031324543555f525f312e322e32323030394574632f474d542d38020000000001020000000002454e440a"
+  GatewayReply02:
+    description: "Reply to read_gateway when bytes 25 and 26 are the text 02. Which models send it is not recorded."
+    endianness: "big"
+    fields:
+      - {name: "ecu_id", offset: 13, length: 12, type: "string"}
+      - {name: "layout", offset: 25, length: 2, type: "string", description: "02"}
+      - {name: "energy_lifetime", offset: 27, type: "uint32", unit: "kWh", scale: 0.1}
+      - {name: "power_now", offset: 31, type: "uint32", unit: "W"}
+      - {name: "energy_today", offset: 35, type: "uint32", unit: "kWh", scale: 0.01}
+      - {name: "inverter_count", offset: 39, type: "uint16"}
+      - {name: "inverters_online", offset: 41, type: "uint16"}
+      - {name: "signal_level", offset: 43, type: "bytes", length: 3, description: "Big-endian number of 3 bytes. Read by the maker's app only. Scale not known."}
+      - {name: "zigbee_channel", offset: 46, length: 2, type: "string"}
+      - {name: "equipment_status", offset: 48, type: "uint8", description: "Meaning not known."}
+      - {name: "version_length", offset: 49, length: 3, type: "string", description: "Three decimal digits. The version follows at byte 52."}
+    example: "41505331313030363730303031323136303030303030303031303200003039000001c800000315000200010000003130013031324543555f525f312e322e3232454e440a"
+  InverterReply:
+    description: "Start of the reply to read_inverters. Records follow from byte 26, see protocol_details.inverter_records."
+    endianness: "big"
+    fields:
+      - {name: "status", offset: 13, length: 2, type: "string", description: "00 is success. 01 and 02 are refusals, most likely a wrong ECU ID."}
+      - {name: "layout", offset: 15, length: 2, type: "string", description: "01 for inverters. 02 is another record type, see protocol_details.records_02."}
+      - {name: "count", offset: 17, type: "uint16"}
+      - {name: "timestamp", offset: 19, length: 7, type: "bytes", description: "Date and time as decimal digits in hex: YYYY MM DD hh mm ss."}
+    example: "415053313130303733303030323030303100022026060112050040000000000101303101f4008700c800e600d200e780000000000201303301f3008c00c900e500ca00cb00cc454e440a"
+  SignalReply:
+    description: "Start of the reply to read_signal. Entries of 7 bytes follow from byte 15: 6-byte inverter ID, then one signal byte."
+    fields:
+      - {name: "status", offset: 13, length: 2, type: "string", description: "00 is success."}
+    example: "4150533131303033323030333030304000000000013380000000000299454e440a"
+
+commands:
+  read_gateway:
+    description: "ECU ID, power, energy, inverter counts and firmware version. Send this first."
+    body: "APS1100160001END\n"
+    body_encoding: "text"
+    returns:
+      - {name: "GatewayReply01", type: "payload_format"}
+      - {name: "GatewayReply02", type: "payload_format"}
+    verification: "reported"
+  read_inverters:
+    description: "Power, voltage, frequency and temperature of each inverter."
+    body: "APS1100280002{ecu_id}END\n"
+    body_encoding: "text"
+    parameters:
+      ecu_id: {type: "string", source: "state:ecu_id", description: "12 digits from read_gateway."}
+    returns:
+      - {name: "InverterReply", type: "payload_format"}
+    example_body: "APS1100280002216000000001END\n"
+    verification: "reported"
+  read_signal:
+    description: "Zigbee signal of each inverter, as a raw byte from 0 to 255."
+    body: "APS1100280030{ecu_id}END\n"
+    body_encoding: "text"
+    parameters:
+      ecu_id: {type: "string", source: "state:ecu_id", description: "12 digits from read_gateway."}
+    returns:
+      - {name: "SignalReply", type: "payload_format"}
+    example_body: "APS1100280030216000000001END\n"
+    verification: "reported"
+  read_power_curve:
+    description: "Power through one day. Entries of 4 bytes from byte 15: hour and minute as decimal digits in hex, then watts as a big-endian uint16. Seen in the maker's app only."
+    body: "APS1100390003{ecu_id}END{date}END\n"
+    body_encoding: "text"
+    parameters:
+      ecu_id: {type: "string", source: "state:ecu_id"}
+      date: {type: "string", description: "YYYYMMDD."}
+    example_body: "APS1100390003216000000001END20260601END\n"
+    verification: "reported"
+  read_energy_history:
+    description: "Energy by day, month or year. Seen in the maker's app only. See protocol_details.history for the reply."
+    body: "APS1100330004{ecu_id}END{period}END\n"
+    body_encoding: "text"
+    parameters:
+      ecu_id: {type: "string", source: "state:ecu_id"}
+      period: {type: "string", allowed: ["00", "01", "02"], labels: ["Week", "Month", "Year"]}
+    example_body: "APS1100330004216000000001END00END\n"
+    verification: "reported"
+  read_alarms:
+    description: "Warning bits of the gateway and of each inverter. The meaning of the bits is not known. Seen in the maker's app only."
+    body: "APS1100280054{ecu_id}END\n"
+    body_encoding: "text"
+    parameters:
+      ecu_id: {type: "string", source: "state:ecu_id"}
+    example_body: "APS1100280054216000000001END\n"
+    verification: "reported"
+  read_inverter_ids:
+    description: "IDs of the inverters the gateway knows: 6 bytes each from byte 15. Seen in the maker's app only."
+    body: "APS1100280011{ecu_id}END\n"
+    body_encoding: "text"
+    parameters:
+      ecu_id: {type: "string", source: "state:ecu_id"}
+    example_body: "APS1100280011216000000001END\n"
+    verification: "reported"
+  read_network:
+    description: "Address settings of the gateway. Seen in the maker's app only. See protocol_details.network_reply."
+    body: "APS1100280014{ecu_id}END\n"
+    body_encoding: "text"
+    parameters:
+      ecu_id: {type: "string", source: "state:ecu_id"}
+    example_body: "APS1100280014216000000001END\n"
+    verification: "reported"
+  set_inverter_switch:
+    description: "Turn one inverter on or off, on the web page of ECU-R-Pro and ECU-C. It takes up to 5 minutes."
+    transport: "http"
+    method: "POST"
+    path: "/index.php/configuration/set_switch_state"
+    headers: {X-Requested-With: "XMLHttpRequest", Content-Type: "application/x-www-form-urlencoded"}
+    body: "ids%5B%5D={inverter_id}{state}"
+    body_encoding: "text"
+    parameters:
+      inverter_id: {type: "string", description: "12-digit inverter ID."}
+      state: {type: "string", allowed: ["1", "2"], labels: ["On", "Off"]}
+    advanced: true
+    advanced_reason: "Off stops the inverter's production until it is turned on again."
+    verification: "reported"
+  set_panel_power_limit:
+    description: "Limit the power of each panel input of one inverter, on the web page of ECU-R-Pro and ECU-C."
+    transport: "http"
+    method: "POST"
+    path: "/index.php/configuration/set_maxpower"
+    headers: {X-Requested-With: "XMLHttpRequest", Content-Type: "application/x-www-form-urlencoded"}
+    body: "id={inverter_id}&maxpower={watts}"
+    body_encoding: "text"
+    parameters:
+      inverter_id: {type: "string", description: "12-digit inverter ID."}
+      watts: {type: "uint16", min: 20, max: 500, unit: "W", description: "The range is the open integration's, which starts from 500."}
+    advanced: true
+    advanced_reason: "Cuts solar production until a higher limit is set."
+    verification: "reported"
+  set_zero_export:
+    description: "Turn zero export on or off and set the power that may still go to the grid. ECU-C with a meter only."
+    transport: "http"
+    method: "POST"
+    path: "/index.php/meter/set_meter_display_funcs"
+    headers: {X-Requested-With: "XMLHttpRequest", Content-Type: "application/x-www-form-urlencoded"}
+    body: "meter_func={enabled}&this_func=1&power_limit={watts}"
+    body_encoding: "text"
+    parameters:
+      enabled: {type: "string", allowed: ["0", "1"], labels: ["Off", "On"]}
+      watts: {type: "uint16", min: 0, max: 3000, unit: "W", default: 0}
+    advanced: true
+    advanced_reason: "Changes how much solar power goes to the grid. Turning it off may break the terms of the grid connection."
+    verification: "reported"
+  read_meter_graph:
+    description: "Recent readings of the ECU-C current clamps, by phase."
+    transport: "http"
+    method: "GET"
+    path: "/index.php/meter/old_meter_power_graph"
+    headers: {X-Requested-With: "XMLHttpRequest"}
+    verification: "reported"
+  save_hotspot_and_reboot:
+    description: "Save the Wi-Fi page of ECU-R-Pro or ECU-C. The open integration uses this because the gateway restarts afterwards. Success is {\"value\":0}."
+    transport: "http"
+    method: "POST"
+    path: "/index.php/management/set_wlan_ap"
+    headers: {X-Requested-With: "XMLHttpRequest", Content-Type: "application/x-www-form-urlencoded"}
+    body: "SSID={ssid}&channel=0&method=2&psk_wep=&psk_wpa={password}"
+    body_encoding: "text"
+    parameters:
+      ssid: {type: "string"}
+      password: {type: "string"}
+    advanced: true
+    advanced_reason: "It writes Wi-Fi settings and restarts the gateway. Wrong values can take it off the network."
+    verification: "reported"
+  read_sunspec_state:
+    description: "Operating state of one inverter over Modbus TCP, port 502: holding register 40108. 4 is normal running (MPPT)."
+    body: "{transaction_id} 00 00 {length} {unit_id} 03 9C AC 00 01"
+    body_encoding: "hex"
+    parameters:
+      transaction_id: {type: "uint16", endianness: "big", auto: "sequence"}
+      length: {type: "uint16", endianness: "big", auto: "packet_length", description: "6 for a read."}
+      unit_id: {type: "uint8", default: 1, description: "Modbus address given to the inverter in the gateway's settings."}
+    example_body: "00 01 00 00 00 06 01 03 9C AC 00 01"
+    verification: "reported"
+  set_sunspec_connection:
+    description: "Turn one inverter on or off over Modbus TCP, port 502: holding register 40188."
+    body: "{transaction_id} 00 00 {length} {unit_id} 10 9C FC 00 01 02 {state}"
+    body_encoding: "hex"
+    parameters:
+      transaction_id: {type: "uint16", endianness: "big", auto: "sequence"}
+      length: {type: "uint16", endianness: "big", auto: "packet_length", description: "9 for this write."}
+      unit_id: {type: "uint8", default: 1, description: "Modbus address given to the inverter in the gateway's settings."}
+      state: {type: "uint16", endianness: "big", allowed: [0, 1], labels: ["Off", "On"]}
+    advanced: true
+    advanced_reason: "Off stops the inverter's production until it is turned on again."
+    example_body: "00 01 00 00 00 09 01 10 9C FC 00 01 02 00 01"
+    verification: "reported"
+
+entities:
+  - platform: "sensor"
+    name: "Solar Power"
+    device_class: "power"
+    unit: "W"
+    state_command: "read_gateway"
+    notes: "power_now."
+  - platform: "sensor"
+    name: "Energy Today"
+    device_class: "energy"
+    unit: "kWh"
+    state_command: "read_gateway"
+    notes: "energy_today, hundredths."
+  - platform: "sensor"
+    name: "Lifetime Energy"
+    device_class: "energy"
+    unit: "kWh"
+    state_command: "read_gateway"
+    notes: "energy_lifetime, tenths. Ignore a zero: some firmware sends one by mistake."
+  - platform: "sensor"
+    name: "Inverters Online"
+    state_command: "read_gateway"
+    notes: "inverters_online."
+
+local_access:
+  status: "native"
+  summary: "Readings work on the home network with no account. Controls depend on the model."
+
+protocol_details:
+  frame:
+    request: "APS, 11, length, command, ECU ID, END and a line feed, all as text. read_gateway leaves the ECU ID out."
+    length: "Four decimal digits at byte 5: the number of bytes in the frame without the final line feed."
+    reply: "Same start: APS at 0, version at 3, length at 5, command at 9. Data starts at 13 and the frame ends with END and a line feed. There is no checksum; open code calls the length one."
+    version_digits: "Bytes 3 and 4 are normally 11. The maker's app also accepts 12 in replies, which changes read_energy_history and adds a language code to read_gateway."
+    reading: "Replies may arrive in pieces. Read until the length is reached."
+  connection:
+    one_at_a_time: "Use one connection for one query and close it. ECU-R-Pro needs this; it works on the others."
+    interval: "Every 5 minutes is enough. The gateway itself collects at about that rate."
+    hang: "Gateways on Wi-Fi are reported to stop answering at times until they are restarted."
+  gateway_reply:
+    layout_01_tail: "After the version: three digits of length, the time zone text, 6 bytes of Ethernet MAC, 6 bytes of Wi-Fi MAC."
+  inverter_records:
+    common: "Offsets from the start of a record: 0 ID (6 bytes, read as 12 digits), 6 online (bit 0), 7 type (2 text digits), 9 frequency (uint16, tenths of Hz), 11 temperature (uint16, minus 100, degrees C), then pairs of power (uint16, W) and grid voltage (uint16, V)."
+    offline: "Values of an offline inverter are not current. Ignore them."
+    types:
+      "00": {length: 9, models: "No data yet", fields: "ID, online and type only"}
+      "01": {length: 21, models: "YC600, DS3", fields: "power 13, 17; voltage 15, 19"}
+      "02": {length: 27, models: "YC1000, QT2", fields: "power 13, 17, 21, 25; voltage 15, 19, 23"}
+      "03": {length: 23, models: "QS1", fields: "power 13, 17, 19, 21; voltage 15"}
+      "04": {length: 21, models: "DS3-D, DS3-H, two panels on each input", fields: "power 13, 17; voltage 15, 19"}
+      "05": {length: 27, models: "As 02, two panels on each input", fields: "power 13, 17, 21, 25; voltage 15, 19, 23"}
+    type_05_dispute: "Two sources disagree. The newer integration and the maker's app read type 05 as 27 bytes with four inputs. The older integration reads it as 21 bytes with two."
+    split_inputs: "For types 04 and 05 the maker's app shows half of each power value for each of two panels."
+    id_prefixes: {"10": "YC500", "40": "YC600", "50": "YC1000", "70": "DS3", "80": "QS1", "90": "QT2"}
+  signal_scale: "Two sources disagree on the signal byte. One shows byte / 255 * 100 as percent. The other shows byte / 255 * 100 - 100 as dBm. Show it raw or as percent."
+  records_02:
+    confidence: "low"
+    description: "With layout 02, records are 57 bytes from byte 26 and describe panel shutdown units. Only the maker's app reads them."
+    fields: "0 ID, 6 status, 7 bit flags (output closed, rapid shutdown, panel 1, panel 2), 8 heartbeat uint16, 10 off count uint16, 12 shutdown count, 13 and 15 panel voltages, 17 and 19 panel currents, 21 and 23 panel powers, 25 output voltage, 27 output current, 29 output power (all uint16, tenths), 31 signal, 32 and 36 panel energy, 40 output energy (uint32, millionths, probably kWh), 44 switch-off count, 45 version, 47 machine code, 48 temperature plus 100"
+  history:
+    version_11: "6-byte entries from byte 17: date as 8 digits in hex, then uint16 in hundredths of kWh."
+    version_12: "8-byte entries from byte 17: date as 8 digits in hex, then uint32 in hundredths of kWh."
+  network_reply: "From byte 15: 2 digits (probably 01 for automatic address), then address, mask, gateway and two name servers as 4 bytes each, then the MAC as 12 digits."
+  alarms_reply: "From byte 15: gateway ID and 6 bytes of warnings, 3 digits of count, then for each inverter 6 bytes of ID and 6 bytes of warnings."
+  other_command_numbers:
+    confidence: "medium"
+    note: "Numbers and roles seen in the maker's apps. Not offered as commands, because most of them change settings and their replies were not studied."
+    numbers:
+      "0005": "Replace the list of inverters"
+      "0006": "Set the clock, 14 digits"
+      "0007": "Set a fixed or automatic address"
+      "0008": "Read a two-digit setting, probably the Zigbee channel"
+      "0010": "Change the hotspot password, old then new"
+      "0012": "Read 14 digits, probably the clock"
+      "0018": "Progress of joining inverters, with their short addresses"
+      "0020": "Current Wi-Fi network"
+      "0021": "Join a Wi-Fi network"
+      "0022": "List Wi-Fi networks in range"
+      "0023": "State of joining Wi-Fi"
+      "0029": "Grid protection settings of inverters"
+      "0052": "Read (01) or set (02) the time zone"
+      "0059, 0060, 0061, 0062, 0070 to 0075": "Meter, zero-export and energy-plan settings, as JSON. 0060 carries the zero-export settings"
+  hotspot_udp:
+    gateway_ip: "10.10.100.254"
+    confidence: "low"
+    description: "Older ECU-R hotspots use a stock Wi-Fi module. The app sends the text HF-A11ASSISTHREAD to UDP 48899, answers +ok and then uses AT commands. UDP 49000 takes the home Wi-Fi details in a small binary frame."
+  web_controls: "Forms are posted to /index.php/... with no sign-in. Requests carry X-Requested-With: XMLHttpRequest. Not present on ECU-R (2160) and ECU-B. A success message does not prove that the inverter obeyed."
+  meter_graph: "JSON with power1 (production) and power2 (grid). Each is a list; the last entry has powerA, powerB and powerC. Use = production + grid. The unit is probably W."
+  sunspec_modbus:
+    support: "ECU-R from 1.3.7, ECU-R-Pro from 2.0.2, ECU-C from C1.1.3. Not ECU-B."
+    enabling: "EMA Manager, ECU APP, Workspace, Modbus Configuration. Give each inverter a Modbus address there."
+    transport: "TCP port 502, or RS485 with 8 data bits, no parity, 1 stop bit and the chosen baud rate. Function 03 reads, function 10 (hex) writes."
+    registers:
+      "40004": "Manufacturer text"
+      "40072": "AC current: total, phase A, B and C, then scale exponent, as five uint16"
+      "40108": "Operating state, 4 is MPPT"
+      "40110": "Event bits"
+      "40124": "AC current as a 32-bit float"
+      "40188": "1 connected, 0 disconnected"
+      "40246": "DC power of input 1 as a 32-bit float, W"
+    other_registers: "The rest follow the public SunSpec inverter models."
+
+evidence:
+  documentation_review: "Frame rules and the three read layouts agree between two open integrations and the maker's apps. Modbus frames are from the maker's own document."
+  open_questions:
+    - "Does the signal byte mean dBm or percent?"
+    - "Is a type 05 record 21 or 27 bytes long?"
+
+remaining_unknowns:
+  - "Meaning of the alarm bits."
+  - "Which gateways send layout 02 and version 12 replies."
+  - "Whether blocking the gateway's internet access affects local readings."
+  - "The reply length counts the whole frame without the line feed; whether any firmware omits the line feed is not known."
+
+helpful_urls:
+  - title: "APsystems ECU Reader"
+    url: "https://github.com/HAEdwin/homeassistant-apsystems_ecu_reader"
+    kind: "implementation"
+    description: "Maintained Home Assistant integration, with the web controls."
+  - title: "homeassistant-apsystems_ecur"
+    url: "https://github.com/ksheumaker/homeassistant-apsystems_ecur"
+    kind: "implementation"
+    description: "The older integration."
+  - title: "SunSpec Modbus, Rev 3.3"
+    url: "https://global.apsystems.com/wp-content/uploads/2025/01/SunSpec-Modbus.pdf"
+    kind: "manual"
+    description: "The maker's Modbus document with worked frames."

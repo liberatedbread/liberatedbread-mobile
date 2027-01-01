@@ -1,0 +1,337 @@
+# Eight Sleep Pod — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - Eight Sleep Android app 7.57.9
+
+device:
+  name: Eight Sleep Pod
+  manufacturer: Eight Sleep
+  manufacturer_status: active
+  protocol: ble
+  transport: ble-gatt
+  category: other
+  testing:
+    status: untested
+    notes: From the Eight Sleep app 7.57.9. This project used no Pod.
+  notes: |
+    A mattress cover that heats and cools, with an optional moving base. Over Bluetooth the Pod takes short JSON texts, compressed with gzip: Wi-Fi setup, temperature, alarm stop and base position. The control commands are also encrypted, with a key that only the Eight Sleep cloud gives out. Without the account, only setup, product information and the emergency command of the base are open. See message_frames.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: smart-mattress
+  companion_apps:
+    - {name: Eight Sleep, platform: android, role: primary, package: com.eightsleep.eight, notes: Version
+        7.57.9 was read.}
+  safety_advisory:
+    severity: caution
+    summary: It heats a bed and can move it
+    detail: Heat can harm people who cannot feel it or cannot move away. The base can trap hands and pets.
+    acknowledge_required: true
+  identification:
+    service_uuids: ["093b30d3-2d5b-4960-b561-852829ab91b1"]
+    notes: The base advertises ffe0, which many products use. Do not identify the base by that alone.
+  discovery:
+    methods:
+      - type: ble_scan
+        ble:
+          service_uuids: ["093b30d3-2d5b-4960-b561-852829ab91b1"]
+        notes: ''
+    identity:
+      stable_keys: [ble_address]
+      display: local_name
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: medium
+    notes: The control commands need a key from the cloud, so the Pod must be linked to an account first.
+    methods:
+      - type: ble_provisioning
+        name: Over Bluetooth
+        role: primary
+        description: Give the Pod the home Wi-Fi details.
+        verified: false
+        steps:
+          - {action: Plug in the Pod and wait for its light., actor: user}
+          - {action: Connect and read the product information., actor: client, expect: JSON with deviceId
+              and label.}
+          - {action: Write the Wi-Fi name and password to the Wi-Fi setup characteristic., actor: client}
+          - {action: Read the same characteristic until it is connected., actor: client, expect: JSON
+              with connectivity and status.}
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: Not known.
+      description: No reset steps were found.
+    rejoin:
+      requires_factory_reset: false
+      notes: Not checked. We expect that new Wi-Fi details can be given without a reset.
+    credentials:
+      wifi_passphrase_protection: plaintext
+      stored_on_device: [Name and password of the home network]
+  pairing:
+    required: false
+    confidence: low
+    security_mode: "none"
+    bonding: unknown
+    notes: No pairing step was seen in the code we read. It may still happen on a real device.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: unknown
+services:
+  - uuid: "093b30d3-2d5b-4960-b561-852829ab91b1"
+    name: Pod
+    notes: The app uses this service for every characteristic here. Most texts are gzip and some are also encrypted. See message_frames.
+    characteristics:
+      - uuid: "a2804b7e-59ca-42a4-b536-8ca9920ef55a"
+        name: Product information
+        properties: [read]
+        notes: 'JSON: deviceId, label, macAddress. Keep it private. The same number with the end 55b clears
+          it.'
+        verification: reported
+      - uuid: "d1f7efde-777f-4a58-b790-420ca77ac786"
+        name: Wi-Fi networks
+        properties: [read]
+        notes: 'JSON: scanInProgress, morePages, firstPage, and networks with ssid, strength and pass.
+          The end 787 clears it.'
+        verification: reported
+      - uuid: "b52828ba-1af4-4e12-bc17-aeed13c743e5"
+        name: Wi-Fi setup
+        properties: [read, write]
+        notes: Read gives connectivity, status and error.
+        verification: reported
+        commands:
+          set_wifi:
+            description: Give the Wi-Fi details.
+            parameters:
+              ssid: {type: string, description: Name of the home network.}
+              password: {type: string, description: 'Its password. It is compressed, not encrypted.'}
+            advanced: true
+            advanced_reason: A wrong value takes the Pod off the network.
+            notes: 'Compress this JSON with gzip and write the result: {"ssid":"{ssid}","password":"{password}","specialization":"pod"}. Not encrypted in the code that was read.'
+            verification: reported
+            encoding: json
+            payload:
+              key: $
+              value_type: object
+      - uuid: "969d8747-18f2-417b-8a33-476ec02039e2"
+        name: Set temperature
+        properties: [write]
+        notes: Encrypted frame. JSON with name and value. One of leftLevel, rightLevel, soloLevel, leftOff, rightOff, soloOff.
+        verification: reported
+        commands:
+          left_level:
+            description: Set the left side level.
+            parameters:
+              level: {type: int8, min: -100, max: 100, description: 'Step from -100 cold to 100 warm,
+                  not degrees. The range is from the cloud side of the product, not from this code.'}
+            advanced: true
+            advanced_reason: It heats or cools the bed.
+            notes: 'JSON inside the locked frame: {"name":"leftLevel","value":{level}}'
+            verification: hypothesis
+            encoding: json
+            payload:
+              key: $
+              value_type: object
+          right_level:
+            description: Set the right side level.
+            parameters:
+              level: {type: int8, min: -100, max: 100, description: 'Step from -100 cold to 100 warm,
+                  not degrees. The range is from the cloud side of the product, not from this code.'}
+            advanced: true
+            advanced_reason: It heats or cools the bed.
+            notes: 'JSON inside the locked frame: {"name":"rightLevel","value":{level}}'
+            verification: hypothesis
+            encoding: json
+            payload:
+              key: $
+              value_type: object
+          solo_level:
+            description: Set the whole bed level.
+            parameters:
+              level: {type: int8, min: -100, max: 100, description: 'Step from -100 cold to 100 warm,
+                  not degrees. The range is from the cloud side of the product, not from this code.'}
+            advanced: true
+            advanced_reason: It heats or cools the bed.
+            notes: 'JSON inside the locked frame: {"name":"soloLevel","value":{level}}'
+            verification: hypothesis
+            encoding: json
+            payload:
+              key: $
+              value_type: object
+          left_off:
+            description: Turn the left side off.
+            encoding: json
+            payload:
+              key: $
+              value_type: object
+            notes: 'JSON inside the locked frame: {"name":"leftOff","value":0}'
+            verification: reported
+          right_off:
+            description: Turn the right side off.
+            encoding: json
+            payload:
+              key: $
+              value_type: object
+            notes: 'JSON inside the locked frame: {"name":"rightOff","value":0}'
+            verification: reported
+          solo_off:
+            description: Turn the whole bed off.
+            encoding: json
+            payload:
+              key: $
+              value_type: object
+            notes: 'JSON inside the locked frame: {"name":"soloOff","value":0}'
+            verification: reported
+      - uuid: "969d8747-18f2-417b-8a33-476ec02039e3"
+        name: Temperature state
+        properties: [read]
+        notes: 'Encrypted frame. JSON texts: activeL, activeR, heatLevelL, heatLevelR (now), tgHeatLevelL, tgHeatLevelR
+          (target).'
+        verification: reported
+      - uuid: "2d36f58e-dc35-4010-9916-d01a578ed248"
+        name: Move the base
+        properties: [write]
+        verification: reported
+        commands:
+          set_angles:
+            description: Move the base.
+            parameters:
+              torso: {type: uint8, min: 0, max: 45, description: Probably degrees. The top of the range
+                  is our choice.}
+              leg: {type: uint8, min: 0, max: 30, description: Probably degrees. The top of the range
+                  is our choice.}
+              speed: {type: uint8, min: 1, max: 100, description: Unit not known. The app uses 50 by default.}
+            advanced: true
+            advanced_reason: The base moves. Keep people, pets and hands clear.
+            notes: 'JSON inside the locked frame: {"torsoAngle":{torso},"legAngle":{leg},"feedRate":{speed}}'
+            verification: hypothesis
+            encoding: json
+            payload:
+              key: $
+              value_type: object
+      - uuid: "2d36f58e-dc35-4010-9916-d01a578ed249"
+        name: Base state
+        properties: [read]
+        notes: 'Encrypted frame. JSON: for left and right, leg and torso with currentAngle, feedRate, moving, startAngle,
+          targetAngle. Also adjustableBaseStatus.'
+        verification: reported
+      - uuid: "fff48556-44db-4e7f-8b2d-bf061eedeea2"
+        name: Stop the base
+        properties: [write]
+        verification: reported
+        commands:
+          stop_base:
+            description: Stop the base now.
+            encoding: json
+            payload:
+              key: $
+              value_type: object
+            notes: 'JSON inside the locked frame: {}'
+            verification: reported
+      - uuid: "3d0862b7-1c4d-4c0d-bc84-89072a14abd9"
+        name: Stop the alarm
+        properties: [write]
+        verification: reported
+        commands:
+          dismiss_alarm:
+            description: Stop the alarm on one side.
+            parameters:
+              side: {type: string, description: 'left, right or solo.'}
+            notes: 'JSON inside the locked frame: {"side":"{side}"}'
+            verification: reported
+            encoding: json
+            payload:
+              key: side
+              value_type: object
+      - uuid: "572686dd-ca27-41c1-9e70-4723cc9e5f80"
+        name: Snooze
+        properties: [write]
+        verification: reported
+        commands:
+          snooze:
+            description: Snooze the alarm on one side.
+            parameters:
+              side: {type: string, description: 'left, right or solo.'}
+              minutes: {type: uint8, min: 1, max: 60, unit: min}
+            notes: 'JSON inside the locked frame: {"side":"{side}","minutes":{minutes}}'
+            verification: reported
+            encoding: json
+            payload:
+              key: $
+              value_type: object
+      - uuid: "2e863e0b-2a4c-4860-a668-2e0ec1d7808f"
+        name: Stop the sound
+        properties: [write]
+        verification: reported
+        commands:
+          stop_audio:
+            description: Stop the sound.
+            encoding: json
+            payload:
+              key: $
+              value_type: object
+            notes: 'JSON inside the locked frame: {}'
+            verification: reported
+      - uuid: "a50b3a49-0582-4277-8c4d-46e1fa857a6a"
+        name: Device token
+        properties: [read]
+        notes: 'JSON: deviceIdHash and nonce. Plain JSON, the only one without gzip. The app sends the nonce to the cloud to get the key.'
+        verification: reported
+      - uuid: "0b96f4ca-642a-41e1-9b3f-3b2112693bef"
+        name: Sound state
+        properties: [read]
+        notes: 'Encrypted frame. JSON: state, volume, currentTrack, stopCriteria and hardwareInfo.'
+        verification: reported
+      - uuid: "f2642ccf-7b59-40f7-9530-7fdf25124e6d"
+        name: Update progress
+        properties: [read]
+        notes: 'JSON: inProgress, phase, percent.'
+        verification: reported
+      - uuid: "506e9e4a-4d88-4a4a-89e6-160db4539da2"
+        name: Water filling
+        properties: [read]
+        notes: 'Encrypted frame. JSON: version, state, phase (fill, lock, flush or wait_cap), fillL, fillR, flushProgress,
+          elapsed, lockTime, errors.'
+        verification: reported
+  - uuid: "0000ffe0-0000-1000-8000-00805f9b34fb"
+    name: Moving base
+    characteristics:
+      - uuid: "0000ffe1-0000-1000-8000-00805f9b34fb"
+        name: Base command
+        properties: [write_without_response]
+        verification: reported
+        commands:
+          emergency_flat:
+            description: Put the base flat.
+            value: [0xff, 0xff, 0xff, 0xff, 0x05, 0x00, 0x00, 0x00, 0x3b, 0x96, 0xd3]
+            advanced: true
+            advanced_reason: The base moves. Keep people, pets and hands clear.
+            verification: reported
+protocol_details:
+  message_frames:
+    plain_json: "Device token: the JSON text as it is."
+    gzip: "Product information, Wi-Fi networks, Wi-Fi setup and update progress: the JSON text compressed with gzip."
+    locked_write: "01, a random number of 4 bytes (little-endian, 1 or more), a 12-byte nonce, the 16-byte tag, then the ciphertext. The text is gzip JSON, locked with AES-GCM."
+    locked_read: "01, a 12-byte nonce, the 16-byte tag, then the ciphertext. There is no random number here. At least 33 bytes."
+    locked_for: "Temperature, base, alarm, snooze, sound and water filling, both ways."
+    key: "Base64 text from the Eight Sleep cloud, with an end time. The app reads the device token, sends its nonce to the cloud with the account login, and keeps the key for use without internet."
+    not_json: "The emergency command of the base on ffe1 is raw bytes, with no gzip and no key."
+    verification: reported
+evidence:
+  artifacts:
+    - {type: app_static_analysis, artifact: Eight Sleep 7.57.9, description: 'The vendor''s Android app,
+        read for interoperability.'}
+  open_questions:
+    - Does the Pod also take the control commands as gzip without encryption? The app has that code path but does not use it for control.
+    - How long does a key from the cloud last?
+remaining_unknowns: [The range of the level value over Bluetooth., How long the key lasts., How
+    to reset the Pod.]
+helpful_urls:
+  - title: throwaway31265/free-sleep
+    url: https://github.com/throwaway31265/free-sleep
+    kind: implementation
+    description: Local control by changing the software on the Pod. Another way than this spec.

@@ -1,0 +1,342 @@
+# Jibo social robot — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Be a Maker, Jibo's own app for local control, and the Jibo app, read statically.
+#   - rom-control, an open-source client by the Jibo Revival Group.
+
+device:
+  name: "Jibo Social Robot"
+  manufacturer: "Jibo Inc."
+  manufacturer_status: "shutdown"
+  aliases: ["Jibo"]
+  testing:
+    status: untested
+    notes: >
+      Not tried by this project. The messages were read in Jibo's own app. The open port
+      that makes them usable today is known only from a community client.
+  protocol: "wifi"
+  transport: "websocket"
+  type: "social-robot"
+  category: "robot"
+  companion_apps:
+    - {name: "Jibo", package: "com.jibo", role: "historical", platform: "android", notes: "Accounts and Wi-Fi set-up. Needs the closed cloud."}
+    - {name: "Be a Maker", package: "com.everis.jibo.app.beamaker", role: "historical", platform: "android", notes: "Jibo's only app for control over the home network."}
+  notes: >
+    A table robot from 2017. The maker's cloud closed in 2019. Over the home network Jibo
+    takes JSON commands to talk, look around, show things and take photos. The maker's own
+    port needs a certificate that only the cloud could make. A Jibo that the community has
+    put into developer mode has a second port without one.
+
+  openness:
+    status: "hostile"
+    reverse_engineered: true
+    upstream_docs:
+      - {url: "https://github.com/Jibo-Revival-Group/rom-control", title: "rom-control", covers: "The open port and all commands."}
+      - {url: "https://jibo.guide/", title: "Jibo guide", covers: "How the community brings a Jibo back."}
+      - {url: "https://github.com/Paskooter/phoenix", title: "Phoenix", covers: "A replacement for Jibo's cloud."}
+
+  security_advisory:
+    severity: "reported"
+    summary: "In developer mode anyone on the network can use the camera and the microphones."
+    detail: "The port on 8160 asks for no password."
+    mitigation: {summary: "Keep the robot on a network that only trusted devices can reach."}
+
+  identification:
+    default_port: 8160
+    default_scheme: "http"
+    notes: "There is no known way to recognise a Jibo on the network. Its host name is probably four English words with hyphens."
+
+  discovery:
+    none: "Jibo does not announce itself. The maker's app got the address from the cloud. Ask the owner, or look in the router."
+    identity:
+      stable_keys: ["host"]
+      display: "host"
+    static_ip_required: true
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: "A Jibo as sold cannot be set up any more without a replacement cloud."
+    methods:
+      - type: "cloud_account"
+        name: "Community server"
+        role: "alternative"
+        verified: false
+        basis: "The documentation of Phoenix and the Jibo guide."
+        description: "A replacement cloud makes the picture codes that put Jibo on Wi-Fi. Developer mode is a separate step."
+        cloud:
+          provider: "Phoenix (community)"
+          local_alternative: "Phoenix can run on a computer at home."
+        steps:
+          - {action: "Follow the Jibo guide to put the robot into developer mode. It uses the USB port and can go wrong.", actor: "user"}
+          - {action: "Make the Wi-Fi codes with the community server and show them to Jibo.", actor: "user"}
+          - {action: "Find the robot's address in the router.", actor: "user"}
+      - type: "cloud_account"
+        name: "Jibo app"
+        role: "historical"
+        verified: false
+        basis: "The Jibo app."
+        description: "The app showed picture codes that Jibo read with its camera. They held the Wi-Fi details and a token from the cloud."
+        cloud:
+          provider: "Jibo Inc., closed"
+          local_alternative: "The community server."
+        steps:
+          - {action: "Show the codes on the phone to Jibo.", actor: "user", notes: "Impossible since the cloud closed."}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Do not reset a working Jibo. It would need a cloud to be set up again."
+    rejoin:
+      in_place_supported: false
+      requires_factory_reset: false
+      notes: "New Wi-Fi details also came as picture codes with a token from the cloud."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Home Wi-Fi name and password", "Cloud identity"]
+      issued_to_client: ["A session id"]
+      notes: "The codes hide the password only with a fixed phrase from the app. Do not share pictures of them."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    notes: "This is for the open port in developer mode. The maker's port 7160 wants a client certificate from the closed cloud."
+
+websocket:
+  connect: {port: 8160, scheme: "ws", path: "/", heartbeat_seconds: 9}
+  channels:
+    - name: "command"
+      default: true
+      direction: "send"
+      encoding: "json"
+      frame:
+        ClientHeader: {TransactionID: "{transaction_id}", SessionID: "{session_id}", AppID: "ImmaLittleTeapot", Credentials: "", Version: "1.0"}
+        Command: "{command}"
+      description: "ClientHeader and Command. Each command has its whole message in body."
+    - name: "messages"
+      direction: "receive"
+      encoding: "json"
+      description: "A message with ResponseHeader is an answer. One with EventHeader is an event. Both repeat the TransactionID."
+  notes: "First send the request in protocol_details.open_the_port. Then connect and send start_session. Anything sent earlier gets 403."
+
+commands:
+  start_session:
+    description: "Start. The answer has the session id."
+    channel: "command"
+    body_encoding: "json"
+    body: '{"ClientHeader":{"TransactionID":"{transaction_id}","SessionID":"{session_id}","AppID":"ImmaLittleTeapot","Credentials":"","Version":"1.0"},"Command":{"Type":"StartSession"}}'
+    parameters:
+      transaction_id: {type: "string", description: "New for each message: MD5 in hex of the time in milliseconds, as text."}
+      session_id: {type: "string", source: "credential:session_id", description: "From the answer to start_session. Empty in start_session itself."}
+    verification: "reported"
+  keep_alive:
+    description: "Keep the session open. Send it every 9 seconds."
+    channel: "command"
+    body_encoding: "json"
+    body: '{"ClientHeader":{"TransactionID":"{transaction_id}","SessionID":"{session_id}","AppID":"ImmaLittleTeapot","Credentials":"","Version":"1.0"},"Command":{"Type":"GetConfig"}}'
+    parameters:
+      transaction_id: {type: "string", description: "New for each message: MD5 in hex of the time in milliseconds, as text."}
+      session_id: {type: "string", source: "credential:session_id", description: "From the answer to start_session. Empty in start_session itself."}
+    verification: "reported"
+  say:
+    description: "Say something."
+    channel: "command"
+    body_encoding: "json"
+    body: '{"ClientHeader":{"TransactionID":"{transaction_id}","SessionID":"{session_id}","AppID":"ImmaLittleTeapot","Credentials":"","Version":"1.0"},"Command":{"Type":"Say","ESML":"{text}"}}'
+    parameters:
+      transaction_id: {type: "string", description: "New for each message: MD5 in hex of the time in milliseconds, as text."}
+      session_id: {type: "string", source: "credential:session_id", description: "From the answer to start_session. Empty in start_session itself."}
+      text: {type: "string", description: "Plain text, or Jibo's speech markup."}
+    verification: "reported"
+  listen:
+    description: "Listen and write down what is said. Probably needs the cloud."
+    channel: "command"
+    body_encoding: "json"
+    body: '{"ClientHeader":{"TransactionID":"{transaction_id}","SessionID":"{session_id}","AppID":"ImmaLittleTeapot","Credentials":"","Version":"1.0"},"Command":{"Type":"Listen","MaxSpeechTimeout":10000,"MaxNoSpeechTimeout":10000,"LanguageCode":"en"}}'
+    parameters:
+      transaction_id: {type: "string", description: "New for each message: MD5 in hex of the time in milliseconds, as text."}
+      session_id: {type: "string", source: "credential:session_id", description: "From the answer to start_session. Empty in start_session itself."}
+    verification: "reported"
+  take_photo:
+    description: "Take a photo with the left camera."
+    channel: "command"
+    body_encoding: "json"
+    body: '{"ClientHeader":{"TransactionID":"{transaction_id}","SessionID":"{session_id}","AppID":"ImmaLittleTeapot","Credentials":"","Version":"1.0"},"Command":{"Type":"TakePhoto","Camera":"left","Resolution":"medRes","Distortion":false}}'
+    parameters:
+      transaction_id: {type: "string", description: "New for each message: MD5 in hex of the time in milliseconds, as text."}
+      session_id: {type: "string", source: "credential:session_id", description: "From the answer to start_session. Empty in start_session itself."}
+    notes: "The event onTakePhoto has the address. Get it from the same port."
+    verification: "reported"
+  start_video:
+    description: "Start a video stream."
+    channel: "command"
+    body_encoding: "json"
+    body: '{"ClientHeader":{"TransactionID":"{transaction_id}","SessionID":"{session_id}","AppID":"ImmaLittleTeapot","Credentials":"","Version":"1.0"},"Command":{"Type":"Video","VideoType":"NORMAL","Duration":0}}'
+    parameters:
+      transaction_id: {type: "string", description: "New for each message: MD5 in hex of the time in milliseconds, as text."}
+      session_id: {type: "string", source: "credential:session_id", description: "From the answer to start_session. Empty in start_session itself."}
+    notes: "The event onVideoReady has the address. Stop it with cancel."
+    verification: "reported"
+  show_eye:
+    description: "Show the eye."
+    channel: "command"
+    body_encoding: "json"
+    body: '{"ClientHeader":{"TransactionID":"{transaction_id}","SessionID":"{session_id}","AppID":"ImmaLittleTeapot","Credentials":"","Version":"1.0"},"Command":{"Type":"Display","View":{"Type":"Eye","Name":"eye"}}}'
+    parameters:
+      transaction_id: {type: "string", description: "New for each message: MD5 in hex of the time in milliseconds, as text."}
+      session_id: {type: "string", source: "credential:session_id", description: "From the answer to start_session. Empty in start_session itself."}
+    verification: "reported"
+  show_text:
+    description: "Show text on the screen."
+    channel: "command"
+    body_encoding: "json"
+    body: '{"ClientHeader":{"TransactionID":"{transaction_id}","SessionID":"{session_id}","AppID":"ImmaLittleTeapot","Credentials":"","Version":"1.0"},"Command":{"Type":"Display","View":{"Type":"Text","Name":"text","Text":"{text}"}}}'
+    parameters:
+      transaction_id: {type: "string", description: "New for each message: MD5 in hex of the time in milliseconds, as text."}
+      session_id: {type: "string", source: "credential:session_id", description: "From the answer to start_session. Empty in start_session itself."}
+      text: {type: "string"}
+    verification: "reported"
+  set_volume:
+    description: "Set the volume."
+    channel: "command"
+    body_encoding: "json"
+    body: '{"ClientHeader":{"TransactionID":"{transaction_id}","SessionID":"{session_id}","AppID":"ImmaLittleTeapot","Credentials":"","Version":"1.0"},"Command":{"Type":"SetConfig","Options":{"Mixer":{level}}}}'
+    parameters:
+      transaction_id: {type: "string", description: "New for each message: MD5 in hex of the time in milliseconds, as text."}
+      session_id: {type: "string", source: "credential:session_id", description: "From the answer to start_session. Empty in start_session itself."}
+      level: {type: "number", min: 0, max: 1, description: "0 is silent, 1 is loudest."}
+    verification: "reported"
+  watch_head_touch:
+    description: "Get an event when the head is touched."
+    channel: "command"
+    body_encoding: "json"
+    body: '{"ClientHeader":{"TransactionID":"{transaction_id}","SessionID":"{session_id}","AppID":"ImmaLittleTeapot","Credentials":"","Version":"1.0"},"Command":{"Type":"Subscribe","StreamType":"HeadTouch","StreamFilter":null}}'
+    parameters:
+      transaction_id: {type: "string", description: "New for each message: MD5 in hex of the time in milliseconds, as text."}
+      session_id: {type: "string", source: "credential:session_id", description: "From the answer to start_session. Empty in start_session itself."}
+    verification: "reported"
+  watch_people:
+    description: "Get events about people that Jibo sees."
+    channel: "command"
+    body_encoding: "json"
+    body: '{"ClientHeader":{"TransactionID":"{transaction_id}","SessionID":"{session_id}","AppID":"ImmaLittleTeapot","Credentials":"","Version":"1.0"},"Command":{"Type":"Subscribe","StreamType":"Entity","StreamFilter":null}}'
+    parameters:
+      transaction_id: {type: "string", description: "New for each message: MD5 in hex of the time in milliseconds, as text."}
+      session_id: {type: "string", source: "credential:session_id", description: "From the answer to start_session. Empty in start_session itself."}
+    verification: "reported"
+  cancel:
+    description: "Stop a command or a stream."
+    channel: "command"
+    body_encoding: "json"
+    body: '{"ClientHeader":{"TransactionID":"{transaction_id}","SessionID":"{session_id}","AppID":"ImmaLittleTeapot","Credentials":"","Version":"1.0"},"Command":{"Type":"Cancel","ID":"{id}"}}'
+    parameters:
+      transaction_id: {type: "string", description: "New for each message: MD5 in hex of the time in milliseconds, as text."}
+      session_id: {type: "string", source: "credential:session_id", description: "From the answer to start_session. Empty in start_session itself."}
+      id: {type: "string", description: "TransactionID of the command to stop."}
+    verification: "reported"
+  look_at:
+    description: "Turn to a direction."
+    channel: "command"
+    advanced: true
+    advanced_reason: "Turns the body and the head. Make sure that nothing is in the way."
+    body_encoding: "json"
+    body: '{"ClientHeader":{"TransactionID":"{transaction_id}","SessionID":"{session_id}","AppID":"ImmaLittleTeapot","Credentials":"","Version":"1.0"},"Command":{"Type":"LookAt","LookAtTarget":{"Angle":[{theta},{psi}]},"TrackFlag":false}}'
+    parameters:
+      transaction_id: {type: "string", description: "New for each message: MD5 in hex of the time in milliseconds, as text."}
+      session_id: {type: "string", source: "credential:session_id", description: "From the answer to start_session. Empty in start_session itself."}
+      theta: {type: "number", description: "Turn, in radians."}
+      psi: {type: "number", description: "Up or down, in radians."}
+    verification: "reported"
+
+entities:
+  - platform: "text"
+    name: "Say"
+    commands: {submit: "say"}
+  - platform: "button"
+    name: "Show the Eye"
+    commands: {press: "show_eye"}
+  - platform: "button"
+    name: "Take a Photo"
+    commands: {press: "take_photo"}
+
+payload_formats:
+  answer:
+    description: "Answer to a command."
+    fields:
+      - {name: "ResponseHeader.TransactionID", description: "Which command."}
+      - {name: "Response.Value", description: "Success or Error."}
+      - {name: "Response.ResponseCode", description: "As in HTTP: 200 to 202 good, 403 no session, 407 timeout, 409 conflict, 503 busy."}
+      - {name: "Response.ResponseBody.SessionID", description: "Only after start_session."}
+  event:
+    description: "Something happened."
+    fields:
+      - {name: "EventHeader.TransactionID", description: "Which command or stream."}
+      - {name: "EventHeader.Timestamp", role: "timestamp", description: "Time."}
+      - {name: "EventBody.Event", description: "Name of the event. See protocol_details.events."}
+
+protocol_details:
+  verification: "reported"
+  open_the_port:
+    verification: "hypothesis"
+    source: "rom-control only. Jibo's own apps do not have it."
+    applies_to: "Probably only a Jibo in developer mode."
+    request: "POST http://<address>:8160/request with JSON"
+    body: '{"aco":{"version":"1.0","sourceId":"ImmaLittleTeapot","commandSet":["…"],"streamSet":["…"],"keepAliveTimeout":10000,"recoveryTimeout":20000,"remoteConfig":{"hideVisualCue":false,"inactivityTimeout":3600000}}}'
+    notes: "commandSet and streamSet list what the client wants to use, by the names below. Times are in milliseconds."
+  maker_port:
+    address: "wss://<address>:7160"
+    certificate: "Both sides show one. The client's came from the closed cloud, for one robot and one owner."
+    notes: "The messages are the same. A Jibo with its original software cannot be reached this way any more."
+  commands: ["StartSession", "GetConfig", "SetConfig", "Cancel", "SetAttention", "Say", "Listen", "LookAt", "TakePhoto", "Video", "Display", "FetchAsset", "Subscribe"]
+  streams: ["Entity", "Motion", "HeadTouch", "ScreenGesture", "Speech"]
+  more_arguments:
+    LookAt: "LookAtTarget can also be Position [x, y, z], Entity (an id) or ScreenCoords [x, y]. LevelHeadFlag is optional. TrackFlag keeps following."
+    TakePhoto: "Camera left or right. Resolution highRes, medRes, lowRes or microRes."
+    SetAttention: "Mode: OFF, IDLE, DISENGAGE, ENGAGED, SPEAKING, FIXATED, ATTRACTABLE, MENU or COMMAND. Jibo's own app never sends it."
+    Display: "View Type Eye, Text or Image. An image has name, set and src, a web address."
+    FetchAsset: "URI and Name. Jibo downloads it."
+    ScreenGesture: "StreamFilter with Type Tap, SwipeUp, SwipeDown, SwipeLeft or SwipeRight, and an Area."
+  events:
+    general: ["onStart", "onStop", "onError (ErrorCode, ErrorString)"]
+    looking: ["onLookAtAchieved", "onTrackEntityLost", "onEntityGained", "onEntityUpdate", "onEntityLost", "onMotionDetected"]
+    media: ["onTakePhoto (URI)", "onVideoReady (URI)", "onAssetReady", "onAssetFailed"]
+    touch: ["onTap", "onSwipe", "onHeadTouch (six pads: left front, middle, back, then right)"]
+    speech: ["onHotWordHeard", "onListenResult"]
+  media: "Get the URI from the same address and port."
+  close_codes: {4000: "someone touched the head", 4001: "new connection or robot error", 4002: "new connection or robot error", 4003: "nothing was sent for too long"}
+  speech_port:
+    verification: "hypothesis"
+    address: "ws://<address>:8088/simple_port"
+    notes: "Speech recognition on the robot itself. Only in rom-control."
+  usb_recovery: "The USB port on the back shows a Tegra K1 in recovery mode as 0955:7740. The community uses it to change the software. A mistake can break the robot."
+
+remaining_unknowns:
+  - "Which software versions have the open port, and exactly how developer mode is turned on."
+  - "The order of close codes 4001 and 4002."
+  - "Which way a positive angle turns."
+
+helpful_urls:
+  - {title: "Jibo guide", url: "https://jibo.guide/", description: "The community's guide to bringing a Jibo back."}
+  - {title: "Phoenix", url: "https://github.com/Paskooter/phoenix", description: "A replacement for Jibo's cloud."}
+  - {title: "jibo.io", url: "https://jibo.io/", description: "Home of Phoenix."}
+
+cloud:
+  required: true
+  vendor_service: "Jibo Inc., closed in 2019"
+  hosts: ["api.jibo.com", "portal.jibo.com"]
+  failure_mode: "A Jibo with its original software stops while starting when it cannot reach the cloud, says the community."
+
+local_access:
+  status: "firmware_replacement"
+  internet_block_safe: true
+  summary: "Only after the community's changes."
+  covers: ["Speech", "Movement", "Screen", "Camera", "Touch"]
+
+evidence:
+  documentation_review: "Read from Jibo's two apps and from rom-control at commit 4dac6ee."
+  open_questions:
+    - "No robot or capture of our own."

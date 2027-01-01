@@ -1,0 +1,256 @@
+# Cowboy electric bike — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - Cowboy Android app (static analysis)
+#   - cowboy-bike-remote-ble (an open ESP32 remote)
+#   - Imaginous/Cowboy_Untamed documentation
+
+device:
+  name: "Cowboy electric bike"
+  manufacturer: "Cowboy"
+  manufacturer_status: "active"
+  aliases: ["Cowboy C1", "Cowboy 2", "Cowboy 3", "Cowboy 4"]
+  testing:
+    status: "untested"
+    notes: "Not tried by this project. The UUIDs are in the app. The messages come from two open projects\
+      \ that run on real bikes."
+  companion_apps:
+    - name: "Cowboy"
+      package: "bike.cowboy.app"
+      role: "primary"
+      platform: "android"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "vehicle"
+  notes: "A connected electric bike. After pairing with the bike's six-digit code, a client can unlock\
+    \ it and switch the lights."
+  safety_advisory:
+    severity: "warning"
+    summary: "Do not change the motor settings."
+    detail: "Some public guides raise the speed limit. That is illegal on the road in many countries.\
+      \ This spec leaves those messages out."
+    acknowledge_required: true
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No vendor protocol document was found."
+  identification:
+    service_uuids: ["c0b0a000-18eb-499d-b266-2f2910744274"]
+    notes: "Once connected, the service is a sure sign."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["c0b0a000-18eb-499d-b266-2f2910744274"]
+        notes: "Probably. The app is known to look for the saved address. That the bike advertises this service is not shown."
+        verification: "hypothesis"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "You need the six-digit code of your bike."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        basis: "Cowboy Android app (static analysis)"
+        description: "Find the bike's six-digit code."
+        ble:
+          pairing_required: true
+        steps:
+          - action: "Find the bike's six-digit code."
+            actor: "user"
+          - action: "Connect and pair with that code."
+            actor: "client"
+          - action: "Write to c0b0a001 to unlock, or to 6e400002 for the lights."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably. Nothing in the sources says a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Bluetooth bond"]
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "passkey_entry"
+    bonding: "required"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "Six digits, from the owner's account."
+
+helpful_urls:
+  - title: "Cowboy downloads"
+    url: "https://cowboy.com/pages/downloads"
+
+services:
+  - uuid: "c0b0a000-18eb-499d-b266-2f2910744274"
+    name: "Bike"
+    characteristics:
+      - uuid: "c0b0a001-18eb-499d-b266-2f2910744274"
+        name: "Lock"
+        properties: ["write_without_response"]
+        role: "command"
+        commands:
+          unlock:
+            description: "Unlock the bike."
+            value: [1]
+            encoding: "bytes"
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Anyone nearby can then ride off with the bike."
+          lock:
+            description: "Lock the bike."
+            value: [0]
+            encoding: "bytes"
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Locks the bike. Never send it while riding."
+      - uuid: "c0b0a004-18eb-499d-b266-2f2910744274"
+        name: "Unknown 04"
+        properties: ["read", "notify"]
+        notes: "In the app. Role and properties not known."
+      - uuid: "c0b0a005-18eb-499d-b266-2f2910744274"
+        name: "Unknown 05"
+        properties: ["read", "notify"]
+        notes: "In the app. Role and properties not known."
+      - uuid: "c0b0a008-18eb-499d-b266-2f2910744274"
+        name: "Unknown 08"
+        properties: ["read", "notify"]
+        notes: "In the app. Role and properties not known."
+      - uuid: "c0b0a009-18eb-499d-b266-2f2910744274"
+        name: "Unknown 09"
+        properties: ["read", "notify"]
+        notes: "In the app. Role and properties not known."
+      - uuid: "c0b0a00a-18eb-499d-b266-2f2910744274"
+        name: "Unknown 0a"
+        properties: ["read", "notify"]
+        notes: "In the app. Role and properties not known."
+      - uuid: "c0b0a00b-18eb-499d-b266-2f2910744274"
+        name: "Unknown 0b"
+        properties: ["read", "notify"]
+        notes: "In the app. Role and properties not known."
+  - uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "Modbus messages"
+    characteristics:
+      - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Write"
+        properties: ["write_without_response"]
+        role: "command"
+        commands:
+          lights_on:
+            description: "Lights on."
+            value: [10, 16, 0, 1, 0, 1, 2, 0, 1, 21, 113]
+            encoding: "bytes"
+            verification: "reported"
+          lights_off:
+            description: "Lights off."
+            value: [10, 16, 0, 1, 0, 1, 2, 0, 0, 212, 177]
+            encoding: "bytes"
+            verification: "reported"
+          auto_unlock_on:
+            description: "Automatic unlock on."
+            value: [10, 16, 0, 20, 0, 1, 2, 0, 1, 23, 180]
+            encoding: "bytes"
+            verification: "reported"
+            advanced: true
+            advanced_reason: "The bike then unlocks when the phone is near."
+          auto_unlock_off:
+            description: "Automatic unlock off."
+            value: [10, 16, 0, 20, 0, 1, 2, 0, 0, 214, 116]
+            encoding: "bytes"
+            verification: "reported"
+          read_lights:
+            description: "Ask for the light switch. The answer is 0a 03 02 00, then 1 for on or 0 for off, then the checksum."
+            value: [10, 3, 0, 1, 0, 1, 212, 177]
+            encoding: "bytes"
+            verification: "reported"
+          read_battery:
+            description: "Ask for the battery charge. The answer is 0a 03 02, the charge in percent (2 bytes, high byte first), then the checksum."
+            value: [10, 3, 0, 42, 0, 1, 164, 185]
+            encoding: "bytes"
+            verification: "reported"
+          read_speed:
+            description: "Ask the motor controller for the speed. The answer is 01 03 02, the speed in 1/256 km/h (2 bytes, high byte first), then the checksum."
+            value: [1, 3, 1, 4, 0, 1, 196, 55]
+            encoding: "bytes"
+            verification: "reported"
+          restart_electronics:
+            description: "Restart the main circuit board. Settings are kept. A light runs along the top tube. Used to cure a dead headlight on the first model."
+            value: [10, 16, 0, 242, 0, 1, 2, 0, 1, 1, 178]
+            encoding: "bytes"
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Restarts the bike's electronics. Never send it while riding."
+      - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Notify"
+        properties: ["notify"]
+        notes: "Answers to reads: device, 03, byte count, value, checksum. An answer does not say which register it is for, so send one read at a time and wait up to 4 seconds."
+  - uuid: "c0b0c000-18eb-499d-b266-2f2910744274"
+    name: "Unknown second service"
+    notes: "In the app, with one characteristic, c0b0c001. Its use is not known."
+    characteristics:
+      - uuid: "c0b0c001-18eb-499d-b266-2f2910744274"
+        name: "Unknown c001"
+        properties: ["read"]
+        notes: "In the app. Role and properties not known."
+
+entities:
+  - platform: "switch"
+    name: "Lights"
+    command_characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+    commands:
+      turn_on: "lights_on"
+      turn_off: "lights_off"
+    notes: "The state is not read back here. read_lights asks for it."
+
+protocol_details:
+  frame:
+    layout: "To write: device, 10, register (2), count (2), byte count, value (2), checksum (2). To read: device, 03, register (2), count (2), checksum (2). Registers and values are high byte first."
+    devices: "0a main board, 01 motor controller, 02 first battery type, 03 rear light, 04 second battery type, 0c handlebar unit with the phone charger."
+    checksum: "CRC-16 Modbus, low byte first"
+    registers:
+      '0': "switch off by itself after this many minutes, 0 for never"
+      '1': "lights. The vendor's list calls it: turn lights on by itself"
+      '3': "LED brightness, percent"
+      '20': "automatic unlock"
+      '41': "backup battery voltage, 1/100 V"
+      '42': "battery charge, percent"
+      '50': "light status, 1 on"
+      '242': "debug command, 1 restarts the board"
+    motor_controller_registers:
+      '260': "speed, 1/256 km/h"
+      '268': "battery power, W"
+    battery_registers: "Device 02: 2 charge %, 3 temperature 1/10 K, 4 current mA signed, 5 voltage 1/10 V, 6 full capacity mAh, 7 capacity left mAh, 8 charge cycles. Device 04: 16 voltage mV, 18 charge %, 20 capacity left mAh, 21 full capacity mAh, 22 charge cycles, 23 temperature 1/10 K."
+    register_source: "Two lists of registers inside the app. Which model has which battery type is not stated."
+    verification: "reported"
+
+remaining_unknowns:
+  - "Use and properties of c0b0a004 to c0b0a00b. The app lists them but the code that uses them was not found."
+  - "Whether the Cruiser and Cross use the same registers."
+  - "Use of the second service, c0b0c000."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "bike.cowboy.app"
+      description: "UUIDs, frame, checksum, device numbers and register lists, read from the Android app. No device was contacted."
+    - type: "public_implementation"
+      artifact: "Imaginous/Cowboy_Untamed"
+      url: "https://github.com/Imaginous/Cowboy_Untamed"
+      description: "Register writes for automatic unlock and restart."
+    - type: "public_implementation"
+      artifact: "cowboy-bike-remote-ble, nRF52 and ESP32 code"
+      description: "Lock, unlock, lights and the light read, used on a real bike."

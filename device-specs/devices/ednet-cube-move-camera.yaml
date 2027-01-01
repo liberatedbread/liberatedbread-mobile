@@ -1,0 +1,86 @@
+# ednet cube move camera (87240) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - IoT Sentinel dataset recordings
+#   - ednet 87240 user guide
+
+device:
+  name: ednet cube move camera (87240)
+  manufacturer: ednet
+  manufacturer_status: unsupported
+  protocol: wifi
+  transport: udp
+  category: camera
+  testing:
+    status: untested
+    notes: From the user guide and public network recordings of two cameras. This project used no camera.
+  notes: |
+    An indoor camera that turns. It is reached with a camera ID and a password through an app. No local stream address is known. It asks the network for a script when it starts. The recordings show the camera asking one fixed address on the home network for a file called /update.sh over TFTP, which has no protection. Whether it runs an answer is not known. Do not use the address range 192.168.1.x for this camera.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: ip-camera
+  integration: identify_only
+  discovery:
+    "none": The recordings show no announcement that names the camera. It can only be guessed from its
+      MAC prefix.
+  companion_apps:
+    - {name: ednet IP camera, platform: android, role: primary}
+  identification:
+    mac_prefixes: ["3c:49:37"]
+    notes: The prefix is from two cameras. It may belong to the Wi-Fi module maker, so treat it as a hint.
+  setup:
+    required: true
+    confidence: low
+    notes: The guide also describes adding the camera in the "LAN" part of the app.
+    methods:
+      - type: cloud_account
+        name: ednet IP camera app
+        role: primary
+        description: The app finds the camera by its ID.
+        verified: false
+        cloud:
+          required: true
+          local_alternative: None known for the first setup.
+        steps:
+          - {action: Find the camera ID and the access password on the card in the box., actor: user}
+          - {action: Add the camera in the app with both., actor: user}
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: Not known.
+      description: No reset steps were found.
+    rejoin:
+      requires_factory_reset: false
+      notes: Not checked. We expect that new Wi-Fi details can be given without a reset.
+    credentials:
+      wifi_passphrase_protection: unknown
+      stored_on_device: []
+  pairing:
+    required: false
+    confidence: low
+    security_mode: unknown
+    bonding: "none"
+    notes: The camera uses an ID and an access password from a card in the box.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: false
+protocol_details:
+  start_up_server:
+    setup_endpoint: "tftp://192.168.1.13:69/update.sh"
+  start_up_request: TFTP read of /update.sh from the address above, UDP port 69, from source port
+    3072. Repeated up to 12 times, about once a second. The address is the same on both cameras, also on a network
+    with another address range.
+  settings_named_in_the_guide: The app can change a UDP, a TCP and a UPnP port. Their numbers are not
+    in our notes.
+evidence:
+  artifacts:
+    - {type: capture, artifact: 'IoT Sentinel dataset, 2017', description: Public research recordings
+        of two cameras.}
+    - {type: manual, artifact: ednet 87240 user guide, description: Camera ID and password.}
+  open_questions: ['Does the camera run the script it asks for?']
+remaining_unknowns: [The protocol between app and camera., Any local video address.]

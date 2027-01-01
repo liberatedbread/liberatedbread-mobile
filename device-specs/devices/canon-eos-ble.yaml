@@ -1,0 +1,291 @@
+# Canon EOS and PowerShot cameras (Bluetooth) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - Canon Camera Connect Android app (static analysis)
+#   - gkoh/furble, lib/furble/CanonEOSSmart and CanonEOSRemote
+
+device:
+  name: "Canon EOS and PowerShot cameras (Bluetooth)"
+  manufacturer: "Canon"
+  manufacturer_status: "active"
+  aliases: ["Canon EOS R", "Canon EOS Rebel T7i", "Canon PowerShot"]
+  testing:
+    status: "untested"
+    notes: "Not tried by this project. The UUIDs are in the vendor app, except the simple remote service 00050000, which only furble uses. The pairing and shutter bytes\
+      \ come from the open furble project, which uses them on real cameras."
+  companion_apps:
+    - name: "Camera Connect"
+      package: "jp.co.canon.ic.cameraconnect"
+      role: "primary"
+      platform: "android"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "camera"
+  notes: "Canon cameras with Bluetooth. A paired client can press the shutter and send a location. A second,\
+    \ simpler service copies the BR-E1 remote."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No vendor protocol document was found."
+  identification:
+    service_uuids: ["00010000-0000-1000-0000-d8492fffa821", "00050000-0000-1000-0000-d8492fffa821"]
+    manufacturer_data:
+      company_id: 425
+      description: "Canon. Byte 0 is 01, bytes 1-2 a model number, then either a 16-byte camera ID (19\
+        \ bytes in all) or a 2-byte ID and a flags byte (6 in all)."
+    notes: "Either service is a sure sign."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["00010000-0000-1000-0000-d8492fffa821"]
+        verification: "reported"
+        notes: "Camera in phone pairing mode."
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["00050000-0000-1000-0000-d8492fffa821"]
+        verification: "reported"
+        notes: "Camera in remote pairing mode."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Put the camera in its Bluetooth pairing menu. Then confirm on the camera."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        basis: "Canon Camera Connect Android app (static analysis)"
+        description: "Choose pairing with a smartphone in the camera's wireless menu."
+        ble:
+          pairing_required: true
+        steps:
+          - action: "Choose pairing with a smartphone in the camera's wireless menu."
+            actor: "user"
+          - action: "Connect, bond and subscribe to 00010006-0000-1000-0000-d8492fffa821."
+            actor: "client"
+          - action: "Write 01 and your name to 00010006, then 03 and a 16-byte ID, 04 and your name, and\
+              \ 05 02 to 0001000a."
+            actor: "client"
+          - action: "Accept on the camera."
+            actor: "user"
+            expect: "An indication of 02. 03 means refused"
+          - action: "Write 01 to 0001000a to finish, then 02 to 00030010 for shooting mode."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably. Nothing in the sources says a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Bluetooth bond", "client name and ID"]
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "required"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "Bond first, then do the app-level exchange above."
+
+services:
+  - uuid: "00010000-0000-1000-0000-d8492fffa821"
+    name: "Pairing"
+    characteristics:
+      - uuid: "00010006-0000-1000-0000-d8492fffa821"
+        name: "Client name"
+        properties: ["write", "indicate"]
+        role: "command"
+      - uuid: "0001000a-0000-1000-0000-d8492fffa821"
+        name: "Client details"
+        properties: ["write"]
+        role: "command"
+      - uuid: "00010005-0000-1000-0000-d8492fffa821"
+        name: "Pairing state"
+        properties: ["read", "notify"]
+        notes: "Role from the app. First byte 0, 1 or 2. Probably follows the Wi-Fi handover."
+      - uuid: "0001000b-0000-1000-0000-d8492fffa821"
+        name: "Supported features"
+        properties: ["read"]
+        notes: "A 32-bit flag field, high byte first. Most bits are not named."
+  - uuid: "00030000-0000-1000-0000-d8492fffa821"
+    name: "Remote shooting"
+    characteristics:
+      - uuid: "00030010-0000-1000-0000-d8492fffa821"
+        name: "Mode"
+        properties: ["write"]
+        role: "command"
+        commands:
+          mode_playback:
+            description: "Playback mode."
+            value: [1]
+            encoding: "bytes"
+            verification: "reported"
+          mode_shooting:
+            description: "Shooting mode."
+            value: [2]
+            encoding: "bytes"
+            verification: "reported"
+          wake:
+            description: "Wake the camera."
+            value: [3]
+            encoding: "bytes"
+            verification: "reported"
+          mode_end:
+            description: "Leave remote mode. From the vendor app."
+            value: [4]
+            encoding: "bytes"
+            verification: "reported"
+          mode_end_power_off:
+            description: "Leave remote mode and turn the camera off. From the vendor app."
+            value: [5]
+            encoding: "bytes"
+            verification: "reported"
+          mode_shooting_force:
+            description: "Shooting mode, forced. From the vendor app."
+            value: [6]
+            encoding: "bytes"
+            verification: "reported"
+      - uuid: "00030030-0000-1000-0000-d8492fffa821"
+        name: "Shutter"
+        properties: ["write"]
+        role: "command"
+        commands:
+          shutter_press:
+            description: "Press the shutter. Always send shutter_release after it."
+            value: [0, 1]
+            encoding: "bytes"
+            verification: "reported"
+          shutter_release:
+            description: "Let the shutter go."
+            value: [0, 2]
+            encoding: "bytes"
+            verification: "reported"
+      - uuid: "00030031-0000-1000-0000-d8492fffa821"
+        name: "Shooting state"
+        properties: ["notify"]
+        notes: "Not decoded."
+  - uuid: "00040000-0000-1000-0000-d8492fffa821"
+    name: "Location"
+    characteristics:
+      - uuid: "00040002-0000-1000-0000-d8492fffa821"
+        name: "Location data"
+        properties: ["write"]
+        notes: "Takes the Location message once 00040003 has sent 02."
+        commands:
+          enable_location:
+            description: "Turn location on."
+            value: [1]
+            encoding: "bytes"
+            verification: "reported"
+      - uuid: "00040003-0000-1000-0000-d8492fffa821"
+        name: "Location request"
+        properties: ["indicate"]
+        notes: "03 asks for a location. 02 means it worked."
+  - uuid: "00050000-0000-1000-0000-d8492fffa821"
+    name: "Simple remote"
+    characteristics:
+      - uuid: "00050002-0000-1000-0000-d8492fffa821"
+        name: "Pair"
+        properties: ["write"]
+        notes: "03 followed by your name."
+      - uuid: "00050003-0000-1000-0000-d8492fffa821"
+        name: "Buttons"
+        properties: ["write"]
+        role: "command"
+        commands:
+          remote_shutter:
+            description: "Press the shutter. Send remote_release after it."
+            value: [140]
+            encoding: "bytes"
+            verification: "reported"
+          remote_focus:
+            description: "Half press."
+            value: [76]
+            encoding: "bytes"
+            verification: "reported"
+          remote_release:
+            description: "Let go."
+            value: [12]
+            encoding: "bytes"
+            verification: "reported"
+  - uuid: "00020000-0000-1000-0000-d8492fffa821"
+    name: "Wi-Fi handover"
+    characteristics:
+      - uuid: "00020001-0000-1000-0000-d8492fffa821"
+        name: "Handover 1"
+        properties: ["read", "write", "notify"]
+        notes: "Seen in the app. Role and properties not known."
+      - uuid: "00020002-0000-1000-0000-d8492fffa821"
+        name: "Handover 2"
+        properties: ["read", "write", "notify"]
+        notes: "Seen in the app. Role and properties not known."
+      - uuid: "00020003-0000-1000-0000-d8492fffa821"
+        name: "Handover 3"
+        properties: ["read", "write", "notify"]
+        notes: "Seen in the app. Role and properties not known."
+      - uuid: "00020004-0000-1000-0000-d8492fffa821"
+        name: "Handover 4"
+        properties: ["read", "write", "notify"]
+        notes: "Seen in the app. Role and properties not known."
+      - uuid: "00020005-0000-1000-0000-d8492fffa821"
+        name: "Handover 5"
+        properties: ["read", "write", "notify"]
+        notes: "Seen in the app. Role and properties not known."
+      - uuid: "00020006-0000-1000-0000-d8492fffa821"
+        name: "Handover 6"
+        properties: ["read", "write", "notify"]
+        notes: "Seen in the app. Role and properties not known."
+  - uuid: "00080000-0000-1000-0000-d8492fffa821"
+    name: "Live streaming"
+    characteristics:
+      - uuid: "00080001-0000-1000-0000-d8492fffa821"
+        name: "Live stream feature"
+        properties: ["read"]
+        notes: "Role from the app. Content not decoded."
+      - uuid: "00080002-0000-1000-0000-d8492fffa821"
+        name: "Live stream control"
+        properties: ["read", "write", "notify"]
+        notes: "Seen in the app. Role and properties not known."
+      - uuid: "00080003-0000-1000-0000-d8492fffa821"
+        name: "Live stream status"
+        properties: ["read", "notify"]
+        notes: "Role from the app. Content not decoded."
+
+payload_formats:
+  Location:
+    description: "Your position, 20 bytes with no gaps. From furble, which runs on a low-byte-first chip."
+    fields:
+      - {"index": 0, "length": 1, "name": "header", "type": "uint8", "description": "Always 4."}
+      - {"index": 1, "length": 1, "name": "latitude_direction", "type": "string", "description": "N or S."}
+      - {"index": 2, "length": 4, "name": "latitude", "type": "float32", "endianness": "little", "unit": "degrees", "description": "Without a sign."}
+      - {"index": 6, "length": 1, "name": "longitude_direction", "type": "string", "description": "E or W."}
+      - {"index": 7, "length": 4, "name": "longitude", "type": "float32", "endianness": "little", "unit": "degrees", "description": "Without a sign."}
+      - {"index": 11, "length": 1, "name": "elevation_sign", "type": "string", "description": "+ or -."}
+      - {"index": 12, "length": 4, "name": "elevation", "type": "float32", "endianness": "little", "unit": "m", "description": "Without a sign."}
+      - {"index": 16, "length": 4, "name": "timestamp", "type": "uint32", "endianness": "little", "description": "Seconds since 1970."}
+
+remaining_unknowns:
+  - "Which models have which service."
+  - "The Wi-Fi handover in service 00020000."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "jp.co.canon.ic.cameraconnect"
+      description: "Read from the Android app. No device was contacted."
+    - type: "public_implementation"
+      artifact: "gkoh/furble"
+      url: "https://github.com/gkoh/furble"
+      description: "Bluetooth remote for cameras. Pairing and shutter bytes."

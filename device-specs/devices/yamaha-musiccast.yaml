@@ -1,0 +1,567 @@
+# Yamaha MusicCast (Yamaha Extended Control) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: Yamaha's own "Extended Control API Specification" Basic and Advanced
+# (v2.0), our reading of two vendor Android apps, and open-source clients.
+# No unit was used.
+
+device:
+  name: "Yamaha MusicCast device"
+  manufacturer: "Yamaha"
+  manufacturer_status: "active"
+  aliases:
+    - "MusicCast 20 (WX-021)"
+    - "MusicCast 50 (WX-051)"
+    - "WX-010 / WX-030"
+    - "WXA-50 / WXC-50"
+    - "RX-V and RX-A receivers with MusicCast, such as RX-V483 and RX-V685"
+    - "R-N602"
+    - "YXC"
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - url: "https://raw.githubusercontent.com/rsc-dev/pyamaha/master/doc/YXC_API_Spec_Basic_v2.0.pdf"
+        title: "Yamaha Extended Control API Specification (Basic) v2.0"
+        covers: "Every basic path, its parameters, the events and the error codes."
+      - url: "https://raw.githubusercontent.com/rsc-dev/pyamaha/master/doc/YXC_API_Spec_Advanced_v2.0.pdf"
+        title: "Yamaha Extended Control API Specification (Advanced) v2.0"
+        covers: "Linking rooms: distribution server, client and group calls."
+    notes: "Yamaha wrote these documents. The copies are hosted by a third party."
+  testing:
+    status: untested
+    notes: >
+      The paths come from Yamaha's own API document and agree with the vendor
+      apps and with open-source clients. This project sent nothing to a unit.
+  protocol: "wifi"
+  transport: "http"
+  category: "speaker"
+  companion_apps:
+    - {platform: "android", name: "MusicCast Controller", package: "com.yamaha.av.musiccastcontroller"}
+  notes: >
+    Yamaha speakers, amplifiers, sound bars and AV receivers with MusicCast.
+    Each command is an HTTP request to
+    http://<host>/YamahaExtendedControl/v1/<part>/<call>. Replies are JSON
+    with a response_code, and 0 means success. There is no login.
+
+    The functions differ by model. Read system/getFeatures first. It lists
+    the zones, inputs, sound programs and the volume range. A call that the
+    model does not have returns an error code.
+
+    Receivers have up to four zones: main, zone2, zone3 and zone4. The
+    commands here use main. Put another zone name in the path for the others.
+
+    Many of the receivers also answer YNCA on TCP 50000. See the yamaha-ynca
+    spec. Receivers from before MusicCast have only YNCA and the older XML
+    interface.
+  identification:
+    ssdp_search_targets: ["urn:schemas-upnp-org:device:MediaRenderer:1"]
+    ssdp_match:
+      - {field: "manufacturer", match: "regex", value: "^(Yamaha Corporation|YAMAHA CORPORATION)$", description: "The API document shows mixed case. The vendor app compares with capitals."}
+      - {field: "modelDescription", match: "contains", value: "MusicCast", description: "From the example in the API document. Separates MusicCast units from older Yamaha receivers."}
+    default_port: 80
+    default_scheme: "http"
+    notes: "The sure test is a yamaha:X_yxcControlURL element in the UPnP description, or a good reply from system/getDeviceInfo."
+  discovery:
+    methods:
+      - type: "ssdp"
+        ssdp:
+          search_targets: ["urn:schemas-upnp-org:device:MediaRenderer:1"]
+          match:
+            rule: "The description has a yamaha:X_device block with a yamaha:X_yxcControlURL. Use that path on X_URLBase."
+          response_mapping:
+            location:
+              url: "LOCATION"
+              action: "fetch_xml"
+              parse:
+                device_identity:
+                  stable_keys: [{source: "xml://root/device/UDN", key: "udn"}]
+                  display: {source: "xml://root/device/friendlyName"}
+    identity:
+      stable_keys: ["udn", "device_id"]
+      display: "friendlyName"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Ethernet needs no setup. Wi-Fi is set up with the vendor app, AirPlay setup, or WPS."
+    methods:
+      - type: "wired"
+        name: "Ethernet"
+        role: "primary"
+        verified: false
+        description: "For models with a network socket. The unit takes an address by DHCP."
+        steps:
+          - {action: "Connect the unit to the router and turn it on.", actor: "user"}
+          - {action: "Search with SSDP and read system/getDeviceInfo.", actor: "client", expect: "response_code 0 and a model_name."}
+      - type: "wps"
+        name: "CONNECT button or WPS"
+        role: "alternative"
+        verified: false
+        description: "The CONNECT button starts pairing with the vendor app. Many models also take WPS. The manual for each model gives the buttons."
+        steps:
+          - {action: "Start WPS on the router, then start it on the unit.", actor: "user"}
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "All settings go back to the defaults, including the network."
+      procedures:
+        - name: "MusicCast 20 top panel"
+          verified: false
+          applies_to: ["MusicCast 20 (WX-021)"]
+          basis: "Vendor manual for the WX-021."
+          steps:
+            - {action: "Put the unit in standby, then open option setting mode as the manual shows: hold two panel keys for at least five seconds.", actor: "user", notes: "The key names are pictures in the manual, so we could not read which two."}
+            - {action: "Hold the power / CONNECT key for at least three seconds.", actor: "user", expect: "The power light flashes twice."}
+        - name: "RX-V685 ADVANCED SETUP menu"
+          verified: false
+          applies_to: ["RX-V685"]
+          basis: "Vendor manual for the RX-V685."
+          steps:
+            - {action: "Put the receiver in standby. Hold STRAIGHT and press the power key.", actor: "user"}
+            - {action: "Choose INIT in the menu and confirm.", actor: "user"}
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "The Wi-Fi settings can be changed while the unit runs."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Wi-Fi credentials", "Streaming service logins", "Presets"]
+      issued_to_client: []
+      notes: "setWirelessLan sends the Wi-Fi password over HTTP with no encryption."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    exclusivity: {single_connection: false, single_bond: false}
+    notes: "A receiver can hold a MAC address filter. If it is on, only listed devices can connect."
+
+http_endpoints:
+  - {method: "GET", path: "/YamahaExtendedControl/v1/system/getDeviceInfo", name: "device_info", description: "model_name, destination, device_id, system_version, api_version and netmodule_version."}
+  - {method: "GET", path: "/YamahaExtendedControl/v1/system/getFeatures", name: "features", description: "What this unit has: zones, func_list, input_list, sound programs and range_step for volume, tone and EQ."}
+  - {method: "GET", path: "/YamahaExtendedControl/v1/system/getNetworkStatus", name: "network_status", description: "Network name, address and Wi-Fi state."}
+  - {method: "GET", path: "/YamahaExtendedControl/v1/system/getFuncStatus", name: "func_status", description: "Auto standby, IR sensor, speaker A and B, dimmer, zone B volume sync and HDMI outputs."}
+  - {method: "GET", path: "/YamahaExtendedControl/v1/system/getLocationInfo", name: "location_info", description: "The location id and the zones in it."}
+  - {method: "GET", path: "/YamahaExtendedControl/v1/system/getBluetoothInfo", name: "bluetooth_info", description: "Bluetooth standby, transmitter setting and the connected device."}
+  - {method: "GET", path: "/YamahaExtendedControl/v1/system/getNameText?id=main", name: "name_text", description: "The name of a zone or input. Without id it gives all names."}
+  - {method: "GET", path: "/YamahaExtendedControl/v1/main/getStatus", name: "main_status", description: "Zone state."}
+  - {method: "GET", path: "/YamahaExtendedControl/v1/main/getSoundProgramList", name: "sound_programs", description: "The sound program ids this zone accepts."}
+  - {method: "GET", path: "/YamahaExtendedControl/v1/main/getSignalInfo", name: "signal_info", description: "Format and sample rate of the audio in the zone."}
+  - {method: "GET", path: "/YamahaExtendedControl/v1/netusb/getPlayInfo", name: "netusb_play_info", description: "What plays from the network, USB or Bluetooth."}
+  - {method: "GET", path: "/YamahaExtendedControl/v1/netusb/getPresetInfo", name: "netusb_presets", description: "Saved network presets."}
+  - {method: "GET", path: "/YamahaExtendedControl/v1/netusb/getRecentInfo", name: "netusb_recent", description: "Recently played items."}
+  - {method: "GET", path: "/YamahaExtendedControl/v1/netusb/getListInfo?input={input}&index={index}&size=8&lang=en", name: "netusb_list", description: "Browse a source. size is at most 8 and index goes up in steps of 8."}
+  - {method: "GET", path: "/YamahaExtendedControl/v1/netusb/setListControl?list_id=main&type={type}&index={index}", name: "netusb_list_control", description: "type is select, play or return."}
+  - {method: "GET", path: "/YamahaExtendedControl/v1/tuner/getPlayInfo", name: "tuner_play_info", description: "Band, frequency and station."}
+  - {method: "GET", path: "/YamahaExtendedControl/v1/tuner/getPresetInfo?band={band}", name: "tuner_presets", description: "Saved stations. band is common, am, fm or dab, as getFeatures says."}
+  - {method: "GET", path: "/YamahaExtendedControl/v1/cd/getPlayInfo", name: "cd_play_info", description: "CD state, on units with a CD drive."}
+  - {method: "GET", path: "/YamahaExtendedControl/v1/dist/getDistributionInfo", name: "distribution_info", description: "Room link state: group_id, role server, client or none, and the client list."}
+  - {method: "POST", path: "/YamahaExtendedControl/v1/dist/setServerInfo", name: "distribution_server", description: "Make this unit the link master, or add or remove clients.", request_body: {group_id: "32 hex digits, empty to cancel", zone: "main", type: "add or remove", client_list: "list of client addresses, at most 9"}}
+  - {method: "POST", path: "/YamahaExtendedControl/v1/dist/setClientInfo", name: "distribution_client", description: "Make this unit a link client.", request_body: {group_id: "32 hex digits, empty to cancel", zone: "list of zones", server_ip_address: "address of the master"}}
+  - {method: "GET", path: "/YamahaExtendedControl/v1/dist/startDistribution?num={num}", name: "distribution_start", description: "Start the link on the master, after the clients are set. num is the number of links now on the network."}
+  - {method: "GET", path: "/YamahaExtendedControl/v1/dist/stopDistribution", name: "distribution_stop", description: "Stop the link on the master."}
+  - {method: "POST", path: "/YamahaExtendedControl/v1/dist/setGroupName", name: "distribution_group_name", description: "Name the group.", request_body: {name: "at most 128 bytes of UTF-8"}}
+  - {method: "GET", path: "/YamahaExtendedControl/v1/system/setNetworkStandby?standby={standby}", name: "network_standby", description: "on, off or auto.", advanced: true, advanced_reason: "With off, the unit cannot be reached or woken over the network in standby."}
+  - {method: "POST", path: "/YamahaExtendedControl/v1/system/setWirelessLan", name: "wireless_lan", description: "Set the Wi-Fi network.", request_body: {ssid: "network name", type: "security type", key: "Wi-Fi password, sent in the clear"}, advanced: true, advanced_reason: "A wrong value takes the unit off the network."}
+  - {method: "POST", path: "/YamahaExtendedControl/v1/system/setMacAddressFilter", name: "mac_filter", description: "Limit control to listed MAC addresses.", request_body: {filter: "true or false", address_1: "MAC address, up to address_10"}, advanced: true, advanced_reason: "A wrong list locks every controller out."}
+  - {method: "GET", path: "/YamahaExtendedControl/v1/system/requestNetworkReboot", name: "network_reboot", description: "Restart the network part. Needs network_reboot in func_list.", advanced: true, advanced_reason: "The unit drops off the network while it restarts."}
+  - {method: "GET", path: "/YamahaExtendedControl/v1/system/requestSystemReboot", name: "system_reboot", description: "Restart the unit. Needs system_reboot in func_list.", advanced: true, advanced_reason: "Playback stops while the unit restarts."}
+
+commands:
+  get_status:
+    description: "Read the main zone."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/main/getStatus"
+    returns:
+      - {name: "response_code", type: "number", description: "0 is success."}
+      - {name: "power", type: "string", description: "on or standby."}
+      - {name: "volume", type: "number", description: "Raw steps. The range is in getFeatures and max_volume."}
+      - {name: "max_volume", type: "number"}
+      - {name: "mute", type: "boolean"}
+      - {name: "input", type: "string", description: "Input id."}
+      - {name: "sound_program", type: "string"}
+      - {name: "sleep", type: "number", unit: "min"}
+      - {name: "enhancer", type: "boolean"}
+      - {name: "pure_direct", type: "boolean"}
+      - {name: "actual_volume.value", type: "number", description: "Volume as the display shows it. actual_volume.unit gives the unit, such as dB."}
+    notes: "A field is missing if the model does not have the function."
+    verification: "reported"
+  get_play_info:
+    description: "Read what plays from the network, USB or Bluetooth."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/netusb/getPlayInfo"
+    returns:
+      - {name: "response_code", type: "number"}
+      - {name: "input", type: "string"}
+      - {name: "playback", type: "string", description: "play, stop, pause, fast_reverse or fast_forward."}
+      - {name: "repeat", type: "string"}
+      - {name: "shuffle", type: "string"}
+      - {name: "play_time", type: "number", unit: "s"}
+      - {name: "total_time", type: "number", unit: "s"}
+      - {name: "artist", type: "string"}
+      - {name: "album", type: "string"}
+      - {name: "track", type: "string"}
+      - {name: "albumart_url", type: "string", description: "A path on the same host."}
+    verification: "reported"
+  get_device_info:
+    description: "Read the model and versions. Use it to confirm a unit."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/system/getDeviceInfo"
+    returns:
+      - {name: "response_code", type: "number"}
+      - {name: "model_name", type: "string"}
+      - {name: "device_id", type: "string", description: "Twelve hex digits."}
+      - {name: "system_version", type: "number"}
+      - {name: "api_version", type: "number"}
+    verification: "reported"
+  get_features:
+    description: "Read the zones, inputs and ranges. Read this before you send a volume, input or sound program."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/system/getFeatures"
+    verification: "reported"
+  power_on:
+    description: "Turn the main zone on."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/main/setPower?power=on"
+    verification: "reported"
+  power_standby:
+    description: "Put the main zone in standby."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/main/setPower?power=standby"
+    verification: "reported"
+  power_toggle:
+    description: "Switch the main zone between on and standby."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/main/setPower?power=toggle"
+    verification: "reported"
+  set_volume:
+    description: "Set the main zone volume in raw steps."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/main/setVolume?volume={volume}"
+    parameters:
+      volume: {type: "integer", required: true, min: 0, description: "Raw steps. The maximum and step are in getFeatures, range_step, id volume. It differs by model."}
+    notes: "The steps are not percent and not dB. Clamp to the range of the unit, or a percentage from a user interface can be far too loud."
+    verification: "reported"
+  volume_up:
+    description: "One step louder. API version 1.17 or later."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/main/setVolume?volume=up"
+    verification: "reported"
+  volume_down:
+    description: "One step quieter. API version 1.17 or later."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/main/setVolume?volume=down"
+    verification: "reported"
+  mute_on:
+    description: "Mute the main zone."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/main/setMute?enable=true"
+    verification: "reported"
+  mute_off:
+    description: "Unmute the main zone."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/main/setMute?enable=false"
+    verification: "reported"
+  set_input:
+    description: "Choose an input by id."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/main/setInput?input={input}"
+    parameters:
+      input: {type: "string", required: true, description: "An id from input_list in getFeatures, such as hdmi1, tuner, net_radio, spotify, airplay or bluetooth."}
+    notes: "Add &mode=autoplay_disabled to stop the source from starting by itself."
+    verification: "reported"
+  set_sound_program:
+    description: "Choose a sound program by id."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/main/setSoundProgram?program={program}"
+    parameters:
+      program: {type: "string", required: true, description: "An id from getSoundProgramList, such as straight, munich or vienna."}
+    verification: "reported"
+  set_sleep:
+    description: "Set the sleep timer."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/main/setSleep?sleep={minutes}"
+    parameters:
+      minutes: {type: "integer", required: true, enum: [0, 30, 60, 90, 120], description: "Minutes. 0 turns it off."}
+    verification: "reported"
+  recall_scene:
+    description: "Recall a scene. Needs scene in func_list."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/main/recallScene?num={num}"
+    parameters:
+      num: {type: "integer", required: true, min: 1, description: "scene_num in getFeatures gives the count."}
+    verification: "reported"
+  set_enhancer:
+    description: "Turn the compressed music enhancer on or off."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/main/setEnhancer?enable={enabled}"
+    parameters:
+      enabled: {type: "string", required: true, enum: ["true", "false"]}
+    verification: "reported"
+  set_pure_direct:
+    description: "Turn Pure Direct on or off."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/main/setPureDirect?enable={enabled}"
+    parameters:
+      enabled: {type: "string", required: true, enum: ["true", "false"]}
+    verification: "reported"
+  set_tone:
+    description: "Set bass and treble."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/main/setToneControl?mode=manual&bass={bass}&treble={treble}"
+    parameters:
+      bass: {type: "integer", required: true, description: "Raw steps. Range in getFeatures."}
+      treble: {type: "integer", required: true, description: "Raw steps. Range in getFeatures."}
+    verification: "reported"
+  set_subwoofer_volume:
+    description: "Set the subwoofer level."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/main/setSubwooferVolume?volume={volume}"
+    parameters:
+      volume: {type: "integer", required: true, description: "Raw steps. Range in getFeatures."}
+    verification: "reported"
+  play:
+    description: "Play."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/netusb/setPlayback?playback=play"
+    verification: "reported"
+  pause:
+    description: "Pause."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/netusb/setPlayback?playback=pause"
+    verification: "reported"
+  stop:
+    description: "Stop."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/netusb/setPlayback?playback=stop"
+    verification: "reported"
+  play_pause:
+    description: "Play or pause."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/netusb/setPlayback?playback=play_pause"
+    verification: "reported"
+  next_track:
+    description: "Next track."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/netusb/setPlayback?playback=next"
+    verification: "reported"
+  previous_track:
+    description: "Previous track."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/netusb/setPlayback?playback=previous"
+    verification: "reported"
+  toggle_repeat:
+    description: "Step to the next repeat mode."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/netusb/toggleRepeat"
+    verification: "reported"
+  toggle_shuffle:
+    description: "Step to the next shuffle mode."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/netusb/toggleShuffle"
+    verification: "reported"
+  recall_preset:
+    description: "Play a saved network preset."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/netusb/recallPreset?zone=main&num={num}"
+    parameters:
+      num: {type: "integer", required: true, min: 1, description: "preset_num in getFeatures gives the count."}
+    verification: "reported"
+  recall_tuner_preset:
+    description: "Tune to a saved station."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/tuner/recallPreset?zone=main&band={band}&num={num}"
+    parameters:
+      band: {type: "string", required: true, enum: ["common", "am", "fm", "dab"]}
+      num: {type: "integer", required: true, min: 1}
+    verification: "reported"
+  tune_frequency:
+    description: "Tune the radio."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/tuner/setFreq?band={band}&tuning=direct&num={khz}"
+    parameters:
+      band: {type: "string", required: true, enum: ["am", "fm"]}
+      khz: {type: "integer", required: true, min: 0, description: "Frequency in kHz. 87500 is 87.5 MHz."}
+    verification: "reported"
+  set_dimmer:
+    description: "Set the front display brightness."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/system/setDimmer?value={value}"
+    parameters:
+      value: {type: "integer", required: true, description: "-1 is automatic where the unit has it. Range in getFeatures."}
+    verification: "reported"
+  send_ir_code:
+    description: "Act as if the remote sent this code."
+    transport: "http"
+    method: "GET"
+    path: "/YamahaExtendedControl/v1/system/sendIrCode?code={code}"
+    parameters:
+      code: {type: "string", required: true, description: "Eight hex digits, such as 7F016C13."}
+    verification: "reported"
+
+entities:
+  - platform: "switch"
+    name: "Power"
+    key: "power"
+    icon: "mdi:power"
+    commands: {turn_on: "power_on", turn_off: "power_standby", toggle: "power_toggle"}
+    state_command: "get_status"
+    state_mapping: {is_on: "power", on_value: "on"}
+  - platform: "switch"
+    name: "Mute"
+    key: "mute"
+    icon: "mdi:volume-off"
+    commands: {turn_on: "mute_on", turn_off: "mute_off"}
+    state_command: "get_status"
+    state_mapping: {is_on: "mute", on_value: true}
+  - platform: "sensor"
+    name: "Volume"
+    icon: "mdi:volume-high"
+    state_command: "get_status"
+    state_mapping: {value: "volume"}
+    notes: "Raw steps. Not a percentage."
+  - platform: "button"
+    name: "Volume Up"
+    key: "volume_up"
+    icon: "mdi:volume-plus"
+    commands: {press: "volume_up"}
+  - platform: "button"
+    name: "Volume Down"
+    key: "volume_down"
+    icon: "mdi:volume-minus"
+    commands: {press: "volume_down"}
+  - platform: "sensor"
+    name: "Input"
+    icon: "mdi:import"
+    state_command: "get_status"
+    state_mapping: {value: "input"}
+  - platform: "sensor"
+    name: "Sound Program"
+    icon: "mdi:surround-sound"
+    state_command: "get_status"
+    state_mapping: {value: "sound_program"}
+  - platform: "sensor"
+    name: "Playback State"
+    icon: "mdi:play-circle"
+    state_command: "get_play_info"
+    state_mapping: {value: "playback"}
+  - platform: "sensor"
+    name: "Track"
+    icon: "mdi:music"
+    state_command: "get_play_info"
+    state_mapping: {value: "track"}
+  - platform: "sensor"
+    name: "Artist"
+    icon: "mdi:account-music"
+    state_command: "get_play_info"
+    state_mapping: {value: "artist"}
+  - platform: "sensor"
+    name: "Album"
+    icon: "mdi:album"
+    state_command: "get_play_info"
+    state_mapping: {value: "album"}
+  - platform: "button"
+    name: "Play Pause"
+    key: "play_pause"
+    icon: "mdi:play-pause"
+    commands: {press: "play_pause"}
+  - platform: "button"
+    name: "Stop"
+    key: "stop"
+    icon: "mdi:stop"
+    commands: {press: "stop"}
+  - platform: "button"
+    name: "Next Track"
+    key: "next"
+    icon: "mdi:skip-next"
+    commands: {press: "next_track"}
+  - platform: "button"
+    name: "Previous Track"
+    key: "previous"
+    icon: "mdi:skip-previous"
+    commands: {press: "previous_track"}
+  - platform: "sensor"
+    name: "Model"
+    icon: "mdi:information-outline"
+    state_command: "get_device_info"
+    state_mapping: {value: "model_name"}
+
+protocol_details:
+  response_codes:
+    0: "Success"
+    1: "Initializing"
+    2: "Internal error"
+    3: "Invalid request: no such call, or the wrong method"
+    4: "Invalid parameter"
+    5: "Guarded: not possible in the current state"
+    6: "Time out"
+    99: "Firmware is updating"
+    "100 to 111": "Streaming service errors, such as a wrong login or too many accounts"
+  events:
+    transport: "UDP unicast from the unit to the client. The body is JSON."
+    how_to_start: "Send any request with the headers X-AppName: MusicCast/<version>(<system>) and X-AppPort: <your UDP port>. Yamaha's example is MusicCast/1.40(iOS) and port 41100."
+    lifetime: "Events stop ten minutes after the last request that had the headers. Each new request starts the ten minutes again."
+    content: "Only what changed. A zone object can hold power, input, volume and mute. Flags such as status_updated and play_info_updated mean: read that status again."
+    caution: "UDP packets can be lost. Yamaha says to read the status as well."
+  secure_prefix:
+    note: "Yamaha's Advanced document writes some paths as <BaseURL>[/secure]/v1/. What the secure form needs is not explained."
+  room_link:
+    order: "1. setServerInfo on the master with a group id and the clients. 2. setClientInfo on each client with the same group id and the master's address. 3. startDistribution on the master."
+    undo: "Send an empty group_id to the clients and to the master."
+    note: "The order is how open-source clients do it. Yamaha's document gives the calls one by one."
+  description_xml:
+    block: "yamaha:X_device"
+    fields: ["yamaha:X_URLBase", "yamaha:X_specType", "yamaha:X_controlURL", "yamaha:X_unitDescURL", "yamaha:X_yxcControlURL", "yamaha:X_yxcVersion"]
+    note: "X_controlURL is the older XML interface, /YamahaRemoteControl/ctrl. See the yamaha-ynca spec."
+
+evidence:
+  confirmed: []
+  reported:
+    - "All paths, parameters, events and error codes: Yamaha Extended Control API Specification v2.0."
+    - "The discovery rule and the event headers: the API document and the vendor apps agree."
+  open_questions:
+    - "What does the secure path form need, and which calls refuse to work without it?"
+    - "Does every model put MusicCast in modelDescription? The matcher depends on it, and we have only Yamaha's example."
+    - "Which units added volume=up and volume=down? The document says API version 1.17."
+
+helpful_urls:
+  - {title: "Extended Control API Specification (Basic) v2.0", url: "https://raw.githubusercontent.com/rsc-dev/pyamaha/master/doc/YXC_API_Spec_Basic_v2.0.pdf", kind: "standard", description: "Yamaha's own document, hosted with the pyamaha project."}
+  - {title: "aiomusiccast", url: "https://github.com/vigonotion/aiomusiccast", kind: "implementation", description: "The client that Home Assistant uses."}
+  - {title: "Home Assistant MusicCast integration", url: "https://www.home-assistant.io/integrations/yamaha_musiccast/", kind: "implementation", description: "Lists what works for other owners."}
+  - {title: "WX-021 owner's manual", url: "https://usa.yamaha.com/files/download/other_assets/2/1179542/WX-021OMEN_WX-021_owners_manual_En_UCRABGLEFP_F0.pdf", kind: "manual", description: "MusicCast 20 (WX-021) only. Has the reset steps."}
+  - {title: "RX-V685 owner's manual", url: "https://usa.yamaha.com/files/download/other_assets/3/1161703/web_AV17-0164_RX-V685_om_UCRABGLFH_En_D0.pdf", kind: "manual", description: "RX-V685 only. Has the ADVANCED SETUP menu."}

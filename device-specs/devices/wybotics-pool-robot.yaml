@@ -1,0 +1,235 @@
+# WYBOT pool robots — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - bassrock/hass-wybot at 7f4a4adc.
+#   - WYBOT for Android, static analysis.
+
+device:
+  name: "WYBOT pool robots"
+  manufacturer: "Wybotics"
+  manufacturer_status: "active"
+  aliases: ["WYBOT S2 Pro", "WYBOT S1", "WYBOT K1", "WYBOT DS20 solar dock", "WY200", "Steinbach Poolrunner\
+      \ app robots"]
+  testing:
+    status: "untested"
+    notes: >-
+      An open client's author captured these frames and used them on one robot with a dock. The checksum
+      rule was worked out again here and fits all their captures.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "robot"
+  type: "pool-cleaning-robot"
+  companion_apps:
+    - {name: "WYBOT", package: "com.wy.wy200bw", role: "primary", platform: "android"}
+    - {name: "Steinbach", package: "com.cus.steinbachapp", role: "alternative", platform: "android",
+      notes: "A branded copy."}
+  notes: >-
+    Cordless pool cleaners. They take commands over Bluetooth LE while in range, and over Wi-Fi through
+    the vendor's message server. A robot under water is out of Bluetooth range. Some models have a
+    dock that passes commands on.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - {url: "https://github.com/bassrock/hass-wybot", title: "bassrock/hass-wybot", covers: "Bluetooth\
+          \ frames, data points and the cloud link."}
+  identification:
+    local_name_prefixes: ["DS20-"]
+    notes: >-
+      The dock is named DS20- and its address. A robot is named with only its own address, 12 hex
+      digits, so treat the name as private. Service 1000 is not a registered number and may be on
+      other products.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "prefix", value: "DS20-"}
+        notes: >-
+          For a robot without a dock, look for a name of exactly 12 hex digits that equals the address,
+          then check for service 1000.
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    confidence: "medium"
+    notes: "Bluetooth control needs no set-up. Wi-Fi is optional."
+    methods:
+      - type: "ble_direct"
+        name: "Bluetooth only"
+        role: "primary"
+        description: "Use the dock or robot over Bluetooth, without Wi-Fi."
+        verified: false
+        basis: "bassrock/hass-wybot."
+        steps:
+          - {action: "Take the robot out of the water, or put it on its dock.", actor: "user"}
+          - {action: "Connect and subscribe. Connecting also wakes the robot.", actor: "client"}
+      - type: "ble_provisioning"
+        name: "Join Wi-Fi"
+        role: "alternative"
+        verified: false
+        basis: "Frames captured by bassrock/hass-wybot."
+        description: "Send the network name and password over Bluetooth. The layout is in protocol_details.wifi_setup."
+        steps:
+          - {action: "Send the start frame, the network name, the password and the apply frame.",
+            actor: "client"}
+          - {action: "The robot joins the network and connects to the vendor's server.", actor: "device"}
+    credentials: {wifi_passphrase_protection: "plaintext", stored_on_device: ["Wi-Fi name and password"],
+      issued_to_client: []}
+    required: false
+    factory_reset: {applicable: "unknown", confidence: "low", effect: "Not recorded."}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Nothing to rejoin: there\
+        \ is no network setup."}
+  pairing:
+    enter_pairing_mode: {required: false}
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    notes: "The open client does not pair. Anyone in range can start the robot."
+
+services:
+  - uuid: "000000ee-0000-1000-8000-00805f9b34fb"
+    name: "Dock commands"
+    characteristics:
+      - uuid: "0000ee01-0000-1000-8000-00805f9b34fb"
+        name: "Commands"
+        properties: ["read", "write", "notify"]
+        role: "command"
+        notes: "On the DS20 dock. Write here and listen on ff01. Commands written to ff01 are ignored."
+        commands:
+          start:
+            description: "Start cleaning."
+            value: [0xAA, 0x55, 0x00, 0x04, 0x04, 0x00, 0x00, 0x04, 0x01, 0x03, 0x0F]
+            advanced: true
+            advanced_reason: >-
+              The drive and the pump start. Keep hands away, and put the robot in the water first.
+              Send stop to end it. A robot that sits on its dock ignores this.
+            verification: "reported"
+          stop: {description: "Stop cleaning.", value: [0xAA, 0x55, 0x00, 0x04, 0x04, 0x00, 0x00,
+              0x04, 0x01, 0x01, 0x0D], verification: "reported"}
+          return_to_dock: {description: "Drive back to the dock.", value: [0xAA, 0x55, 0x00, 0x04,
+              0x04, 0x00, 0x0B, 0x04, 0x01, 0x01, 0x18], verification: "reported"}
+          set_mode:
+            description: "Choose what to clean."
+            template: [0xAA, 0x55, 0x00, 0x04, 0x04, 0x00, 0x01, 0x04, 0x01, "{mode}", "{checksum}"]
+            parameters:
+              mode: {type: "uint8", min: 0, max: 6, labels: ["Floor", "Wall", "Wall, then floor",
+                  "Whole pool", "Water line", "Floor, turbo", "Floor, eco"]}
+              checksum: {type: "uint8", auto: "checksum", checksum_start: 0}
+            verification: "reported"
+          ask_status: {description: "Ask for the cleaning state.", value: [0xAA, 0x55, 0x00, 0x09,
+              0x01, 0x00, 0x00, 0x09], verification: "reported"}
+          ask_battery: {description: "Ask for the robot's battery.", value: [0xAA, 0x55, 0x00, 0x09,
+              0x01, 0x00, 0x32, 0x3B], verification: "reported"}
+  - uuid: "000000ff-0000-1000-8000-00805f9b34fb"
+    name: "Dock answers"
+    characteristics:
+      - uuid: "0000ff01-0000-1000-8000-00805f9b34fb"
+        name: "Answers"
+        properties: ["read", "write", "notify"]
+        role: "notify"
+        notes: "See protocol_details.frame."
+  - uuid: "00001000-0000-1000-8000-00805f9b34fb"
+    name: "Robot"
+    notes: >-
+      K1, S1 and S2 robots without a dock. Probably the same frames as the dock; nobody has recorded
+      them here.
+    characteristics:
+      - {uuid: "00001001-0000-1000-8000-00805f9b34fb", name: "Commands", properties: ["write"], role: "command"}
+      - {uuid: "00001002-0000-1000-8000-00805f9b34fb", name: "Answers", properties: ["notify"], role: "notify"}
+      - {uuid: "00001004-0000-1000-8000-00805f9b34fb", name: "Status", properties: ["read"]}
+
+entities:
+  - platform: "button"
+    name: "Stop"
+    key: "stop"
+    command_characteristic: "0000ee01-0000-1000-8000-00805f9b34fb"
+    commands: {press: "stop"}
+  - platform: "button"
+    name: "Return to Dock"
+    command_characteristic: "0000ee01-0000-1000-8000-00805f9b34fb"
+    commands: {press: "return_to_dock"}
+  - platform: "select"
+    name: "Cleaning Mode"
+    command_characteristic: "0000ee01-0000-1000-8000-00805f9b34fb"
+    commands: {select_option: "set_mode"}
+
+local_access: {status: "native", internet_block_safe: true, summary: "Bluetooth control works without\
+    \ the server, while the robot or dock is in range."}
+
+cloud: {required: false, notes: "Wi-Fi control goes through the vendor's message server mqtt.wybotpool.com.\
+    \ The same data points travel as JSON there."}
+
+protocol_details:
+  frame:
+    verification: "reported"
+    layout: "aa 55 | command, 2 bytes, high byte first | length, 2 bytes, low byte first | data points\
+      \ | checksum"
+    checksum: "The sum of every byte before it, the aa 55 included."
+    correction: >-
+      The open client's notes give two rules that do not fit its own captures: length high byte first,
+      and a sum without aa 55. The rules here fit every captured frame.
+    data_point: >-
+      number | type | length | value. Type 0 raw, 2 a 32-bit number with the low byte first, 4 a choice,
+      5 text.
+  commands: {"04": "set", "05": "status, the only one that carries data points", "09": "ask", "12": "device\
+      \ information", "1c": "acknowledge, no data"}
+  data_points:
+    verification: "reported"
+    table:
+      "0": "state: 1 stopped, 2 or 4 returning, 3 cleaning, 15 standby, 255 starting"
+      "1": "mode, 0 to 6. The F1 has 14 smart and 15 standard instead"
+      "11": "set 1 to return to the dock. Read the last byte: 0 on the dock or idle, 1 returning"
+      "50": "two bytes: 0 unplugged, 1 charging or 2 charged, then battery in percent. The F1 puts its solar battery in percent between the two"
+      "77": "cleaning log"
+      "79": "schedule"
+      "131": "working time in seconds, 32 bits, low byte first. Older notes called this solar energy"
+      "212": "1 connected, says the open client. The vendor app calls it the in-water state"
+      "213": "1 docked"
+      "214": "dock type: 1 standard, 5 solar"
+      "221": "three bytes. The second is the dock battery in percent"
+      "222": "1 when the sun charges the dock"
+  wifi_setup:
+    verification: "reported"
+    warning: "The password is sent in the clear. Anyone listening nearby can read it."
+    steps:
+      - "Start: aa 55 00 2d 02 00 00 00 2e"
+      - "Name: command 2a, length 22 00, the name filled with zeros to 34 bytes, checksum"
+      - "Password: command 2b, length as needed, the password, checksum"
+      - "Apply: aa 55 00 03 00 00 02"
+  test_vectors:
+    notes: "Captured from the vendor app by the open client's author."
+    frames:
+      - "aa5500040400000401030f"
+      - "aa5500040400000401010d"
+      - "aa55000404000b04010118"
+      - "aa55000404000104010613"
+      - "aa55001c0100001c"
+      - "aa550003000002"
+      - "aa55002d020000002e"
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "bassrock/pywybot at 9d6e98e"
+      url: "https://github.com/bassrock/pywybot"
+      description: "The newer data point table, with the F1."
+    - type: "public_implementation"
+      artifact: "bassrock/hass-wybot at 7f4a4adc"
+      url: "https://github.com/bassrock/hass-wybot"
+      description: "Frames captured from the vendor app and tried on an S2 Pro with a DS20 dock."
+    - {type: "android_app", artifact: "com.wy.wy200bw", description: "Service 1000 and its characteristics."}
+  open_questions: ["Do robots without a dock take the same frames?"]
+
+helpful_urls:
+  - title: "hass-wybot"
+    url: "https://github.com/bassrock/hass-wybot"
+    kind: "implementation"
+    description: "Home Assistant integration with protocol notes."
+  - title: "WY200 user manual"
+    url: "https://fccid.co/api/files/s1/2basi_wy200_usersmanual_6638209_e1029e6959.pdf"
+    kind: "manual"
+    description: "User manual of the WY200 robot."
+
+remaining_unknowns: ["Whether robots without a dock take the same frames.", "The dock battery layout.",
+  "Any factory reset."]

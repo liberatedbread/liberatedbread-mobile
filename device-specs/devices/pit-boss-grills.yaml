@@ -1,0 +1,414 @@
+# Pit Boss smart pellet grills (BLE) device spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - dknowles2/pytboss and dknowles2/ha-pitboss
+#   - Nothing was run on a grill.
+
+device:
+  name: "Pit Boss Smart Pellet Grills"
+  manufacturer: "Dansons (Pit Boss)"
+  manufacturer_status: "active"
+  aliases: ["Pit Boss", "Louisiana Grills"]
+  integration: "identify_only"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "appliance"
+  type: "pellet-grill"
+  companion_apps:
+    - name: "Pit Boss Grills"
+      package: "com.pitbossgrills.app"
+      role: "primary"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.pitbossgrills.app&hl=en_US&gl=US"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/dknowles2/pytboss"
+    license: "Apache-2.0"
+  testing:
+    status: "untested"
+    notes: >-
+      From pytboss, an open library used by a Home Assistant integration. Its authors tried a PBV4PS2, and turning on also on a PB1600PS1.
+      The other boards come from tables in the vendor app. Nothing was run on a grill by this project.
+  safety_advisory:
+    severity: "danger"
+    summary: "A remote client can light the burner and run the pellet feed."
+    detail: >-
+      Lighting a grill from afar can start a fire or fill the pit with unburnt pellets. Follow the manual’s start-up and burn-off steps and
+      stay with the grill. Readings are not a safety cut-out.
+    acknowledge_required: true
+  notes: >-
+    Pellet grills with a Wi-Fi and Bluetooth control board running Mongoose OS. It is marked identify-only because requests are JSON sent
+    in pieces with a length first, which a fixed Bluetooth command cannot express. Everything a client needs is in protocol_details. The
+    same requests work over HTTP on some boards.
+  identification:
+    local_name_prefixes:
+      - "LBL-"
+      - "LFS-"
+      - "PBA-"
+      - "PBB-"
+      - "PBC-"
+      - "PBC2-"
+      - "PBD-"
+      - "PBE-"
+      - "PBG-"
+      - "PBL-"
+      - "PBL2-"
+      - "PBL3-"
+      - "PBM-"
+      - "PBM2-"
+      - "PBP-"
+      - "PBT-"
+      - "PBV-"
+      - "PBV2-"
+      - "PBVA-"
+    notes: >-
+      The name is the control board, a dash and an id. The board decides how status is read, so keep it. Several prefixes are short, so confirm
+      with the two Mongoose OS services after connecting. Other Mongoose OS products have those services too, so they are not matchers.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {local_name: {match: "regex", value: "^(LBL|LFS|PB(A|B|C2?|D|E|G|L[23]?|M2?|P|T|V[2A]?))-"}}
+        verification: "reported"
+        notes: "The names the Home Assistant integration watches for."
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Bluetooth needs no account. Wi-Fi is optional."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect without pairing."
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Power the grill. Its board advertises while it has power.", actor: "user"}
+          - action: "Connect and subscribe to the receive-control and log characteristics before sending anything."
+            actor: "client"
+          - action: "Ask for PB.GetState."
+            actor: "client"
+            expect: "A JSON answer with sc_11 (status) and sc_12 (temperatures)."
+          - action: "Ask for PB.SetMCU_UpdateFrequency with frequency 2 to get log lines every 2 seconds."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not established."
+      description: "No reset procedure is known."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership. A new client just connects."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Optional grill password", "Home Wi-Fi name and passphrase, if set"]
+      issued_to_client: []
+      notes: >-
+        If the owner set a grill password, most PB requests need it. See protocol_details.password. Wi-Fi details can be sent over Bluetooth
+        in the same coding, which is not real encryption.
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    notes: >-
+      The open library connects without a bond. The grill’s own password is checked inside the protocol.
+    enter_pairing_mode: {required: false}
+  variants:
+    - {model: "PBC / PBG / PBL / PBP / PBV boards"}
+    - {model: "PBA / PBB / PBD / PBE / PBT boards"}
+    - {model: "PBM / PBM2 boards"}
+    - {model: "LBL / LFS boards"}
+
+initialization:
+  - {characteristic: "5f6d4f53-5f52-5043-5f72-785f63746c5f", subscribe: true}
+  - {characteristic: "306d4f53-5f44-4247-5f6c-6f675f5f5f30", subscribe: true}
+
+services:
+  - uuid: "5f6d4f53-5f52-5043-5f53-56435f49445f"
+    name: "Mongoose OS requests"
+    characteristics:
+      - uuid: "5f6d4f53-5f52-5043-5f74-785f63746c5f"
+        name: "Send length"
+        properties: ["write"]
+        notes: "Write the length of the JSON text first, as 4 bytes, high byte first."
+      - uuid: "5f6d4f53-5f52-5043-5f64-6174615f5f5f"
+        name: "Request and answer text"
+        properties: ["read", "write"]
+        notes: >-
+          Write the JSON in pieces of 20 bytes. Read the answer from here in pieces until all of it has come.
+      - uuid: "5f6d4f53-5f52-5043-5f72-785f63746c5f"
+        name: "Answer length"
+        properties: ["read", "notify"]
+        role: "notify"
+        notes: "Tells you an answer is waiting, and its length in 4 bytes, high byte first."
+        format:
+          - offset: 0
+            length: 4
+            name: "answer_length"
+            type: "uint32"
+            endianness: "big"
+            role: "framing"
+            notes: "Refuse more than 64 KiB."
+  - uuid: "5f6d4f53-5f44-4247-5f53-56435f49445f"
+    name: "Mongoose OS log"
+    characteristics:
+      - uuid: "306d4f53-5f44-4247-5f6c-6f675f5f5f30"
+        name: "Log lines"
+        properties: ["notify"]
+        role: "stream"
+        notes: >-
+          Plain text. Lines starting <==PB: hold status or temperatures as hex text. See payload_formats.LogLine.
+
+http_endpoints:
+  - method: "POST"
+    path: "/rpc"
+    name: "Requests over HTTP"
+    description: >-
+      The same JSON as over Bluetooth, on port 80. Works only where the grill’s http.enable setting is on. The newer firmware (16.x) on PBC2,
+      PBD, PBE, PBL2 and PBT boards has no HTTP server.
+    status: "unverified"
+    verification: "hypothesis"
+
+payload_formats:
+  LogLine:
+    description: "One line of the log."
+    parse_rules:
+      - >-
+        <==PB: then hex text, then often the number of characters in square brackets. Check the number when it is there. Some boards leave
+        it out.
+      - "Hex text starting FE0B is status. FE0C is temperatures."
+      - "<==PBD: then JSON is data the app stores on the grill. It is not status."
+      - "A frame that is too short is broken. Do not read it as zeros."
+  Values:
+    description: "How values are written in FE0B and FE0C."
+    parse_rules:
+      - "Turn two hex characters into one byte. Byte 0 is fe and byte 1 is 0b or 0c."
+      - "A temperature is three bytes, one decimal digit each: 01 06 01 is 161."
+      - "09 06 00, which reads as 960, means no probe."
+      - "A flag is one byte, 1 for yes."
+      - "The fahrenheit flag gives the unit of every temperature: 1 is °F, 0 is °C."
+      - "which_temperature says what grill_or_target holds: 1 is the target, 2 is the real temperature."
+      - "The recipe clock is three bytes: hours, minutes, seconds left."
+      - "Some boards still send a few values in °F when set to °C. PBA, PBE and PBT are known for it."
+
+helpful_urls:
+  - {url: "https://github.com/dknowles2/pytboss", title: "pytboss: Python library", kind: "implementation"}
+  - url: "https://github.com/dknowles2/ha-pitboss"
+    title: "Home Assistant integration"
+    kind: "implementation"
+
+protocol_details:
+  request:
+    example: "{\"id\": 1, \"method\": \"PB.GetState\", \"params\": {}}"
+    answer: >-
+      Same id, with result or error. Error 401 means a wrong or missing password, 404 an unknown method.
+    uuids: "The UUIDs are 16 ASCII characters, for example _mOS_RPC_SVC_ID_."
+  methods:
+    PB.GetState: >-
+      Latest status (sc_11) and temperatures (sc_12) as hex text. Either can be empty for a moment after a command.
+    PB.SendMCUCommand: "Sends one hex command from the list below as params.command."
+    PB.GetTime: "Seconds since power-on, as time. Needed for the password."
+    PB.GetFirmwareVersion: "Firmware version."
+    PB.SetMCU_UpdateFrequency: "params.frequency: seconds between log lines."
+    PB.SetWiFiUpdateFrequency: "params fast and slow: the same for the cloud link."
+    PB.GetVirtualData and PB.SetVirtualData: "Data the app stores on the grill, such as probe targets."
+    RPC.Ping and RPC.List: "Test the link, and list every method the grill has."
+    Sys.GetInfo and Config.Get: >-
+      Mongoose OS standard information. The answers can hold the Wi-Fi passphrase, so treat them as private.
+    PB.SetDevicePassword: "Advanced. Changes the grill password."
+    PB.RenameDevice: "Advanced. Changes the advertised name."
+    PB.SetWifiCredentials: "Advanced. Changes the Wi-Fi network."
+    Sys.Reboot: "Advanced. Restarts the board."
+  hex_commands:
+    status: "fe0b01ff"
+    temperatures: "fe0c01ff"
+    fahrenheit: "fe0901ff"
+    celsius: "fe0902ff"
+    light_on: "fe0201ff"
+    light_off: "fe0200ff"
+    light_off_on_PBL_PBL2_PBL3_PBP: "fe0202ff"
+    advanced:
+      turn off: "fe0102ff. Starts the shut-down and burn-off. Do not cut the power before it ends."
+      turn on: >-
+        fe0101ff. Lights the grill. The vendor’s table has no such command. The library’s authors found it, and report it working on PB1600PS1
+        and PBV4PS2 only.
+      feed pellets on / off: "fe0801ff / fe0800ff. Runs the auger. Not on PBD, PBE, PBM, PBM2, PBV2 or PBVA."
+      grill target: >-
+        fe0501, three bytes of one decimal digit each, ff. 225 is fe0501020205ff. Use the steps and limits of the model, often 130 to 420
+        °F.
+      probe 1 / 2 target: "fe0502 / fe0503, then the same. Probe 2 only on PBA, PBB, PBD, PBE and PBT."
+    celsius_trap: >-
+      PBA, PBE, PBL3, PBM, PBM2, PBT, PBV, PBV2, PBVA and LFS want the target in °F even when the grill shows °C: convert and round to the
+      nearest 5. The others take the number as shown. From the vendor’s tables.
+  status_offsets:
+    PBC, PBC2, PBG, PBL, PBL2, PBL3, PBP, PBV, PBV2, PBVA:
+      probe_1: 5
+      probe_2: 8
+      probe_3: 11
+      probe_4: 14
+      smoker_actual: 17
+      grill_or_target: 20
+      which_temperature: 23
+      module_on: 24
+      error_1: 25
+      error_2: 26
+      error_3: 27
+      high_temperature_error: 28
+      fan_error: 29
+      igniter_error: 30
+      auger_error: 31
+      no_pellets: 32
+      startup_error: 33
+      fan_running: 34
+      igniter_on: 35
+      auger_running: 36
+      light_on: 37
+      priming: 38
+      fahrenheit: 39
+      recipe_step: 40
+      recipe_hours_minutes_seconds: 41
+    PBA, PBB, PBD, PBE, PBT:
+      probe_1: 8
+      probe_2: 11
+      probe_3: 14
+      probe_4: 17
+      smoker_actual: 20
+      grill_or_target: 23
+      which_temperature: 26
+      module_on: 27
+      error_1: 28
+      error_2: 29
+      error_3: 30
+      high_temperature_error: 31
+      fan_error: 32
+      igniter_error: 33
+      auger_error: 34
+      no_pellets: 35
+      startup_error: 36
+      fan_running: 37
+      igniter_on: 38
+      auger_running: 39
+      light_on: 40
+      priming: 41
+      fahrenheit: 42
+      recipe_step: 43
+      recipe_hours_minutes_seconds: 44
+    PBM, PBM2:
+      probe_1: 5
+      probe_2: 8
+      probe_3: 11
+      grill_or_target: 14
+      which_temperature: 17
+      module_on: 18
+      error_1: 19
+      error_2: 20
+      error_3: 21
+      high_temperature_error: 22
+      fan_error: 23
+      igniter_error: 24
+      auger_error: 25
+      no_pellets: 26
+      fan_running: 27
+      igniter_on: 28
+      auger_running: 29
+      light_on: 30
+      fahrenheit: 31
+      recipe_step: 32
+      recipe_hours_minutes_seconds: 33
+    LBL, LFS:
+      probe_1: 5
+      probe_2: 8
+      probe_3: 11
+      probe_4: 14
+      module_on: 21
+      error_1: 22
+      error_2: 23
+      error_3: 24
+      high_temperature_error: 25
+      fan_error: 26
+      igniter_error: 27
+      auger_error: 28
+      no_pellets: 29
+      startup_error: 30
+      fan_running: 31
+      igniter_on: 32
+      auger_running: 33
+      light_on: 34
+      priming: 35
+      fahrenheit: 36
+      recipe_step: 37
+      recipe_hours_minutes_seconds: 38
+  temperature_offsets:
+    PBC, PBC2, PBG, PBL, PBL2, PBL3, PBP, PBV, PBV2:
+      probe_1_target: 2
+      probe_1: 5
+      probe_2: 8
+      probe_3: 11
+      probe_4: 14
+      smoker_actual: 17
+      grill_target: 20
+      grill: 23
+      fahrenheit: 26
+    PBA, PBB, PBD, PBE, PBT:
+      probe_1_target: 2
+      probe_2_target: 5
+      probe_1: 8
+      probe_2: 11
+      probe_3: 14
+      probe_4: 17
+      smoker_actual: 20
+      grill_target: 23
+      grill: 26
+      fahrenheit: 29
+    PBM, PBM2: {probe_1: 5, probe_2: 8, probe_3: 11, grill_target: 14, grill: 17, fahrenheit: 20}
+    LBL, LFS: {probe_1: 5, probe_2: 8, probe_3: 11, probe_4: 14, grill_target: 17, grill: 20, fahrenheit: 23}
+    PBVA: {probe_1: 5, probe_2: 8, probe_3: 11, grill_target: 14, grill: 17, fahrenheit: 20}
+  offset_notes: >-
+    On every board but PBA, PBB, PBD, PBE and PBT, byte 2 of FE0B is also the target of probe 1. PBE2, PBF, PBH and PBK are newer boards
+    in the library's list, and these tables do not cover them.
+    Offsets count from the fe byte. LBL and LFS put a second meaning on byte 23, so their grill_or_target is left out: use the temperature
+    frame. The PBX1 test board has no table. Probe 4 on PBVA repeats the grill target.
+  password:
+    how: "When a password is set, add psw to the params: the coded password as hex text."
+    key: [143, 128, 25, 207, 119, 108, 254, 183]
+    wifi_key: [143, 128, 39, 207, 65, 108, 69, 183]
+    key_note: >-
+      The same in every grill, so this hides the password but does not protect it. PB.SetWifiCredentials uses wifi_key as it is. PB.SetDevicePassword
+      codes the new password with key as it is.
+    timed_key:
+      - "n = floor(max(uptime - 5, 0) / 10), with uptime from PB.GetTime. Start with a copy of key."
+      - >-
+        While more than one byte is left: take out v at position n modulo the length, append (v xor n) & 255, then n = (n * v + v) & 255.
+      - "Append the last byte."
+    coding:
+      - "Put 16 random bytes and one ff before the password. The random bytes must not be ff."
+      - "For byte i: m = byte xor k[i % 8]. Output m."
+      - "Then with j = (i + 1) % 8: k[j] = ((k[j] xor m) + i) & 255."
+    samples:
+      - {text: "example", filler: "zeros", coded: "8f0f17dab0e0239a1c1b15d974a09018ec62f05a2cd03952"}
+      - text: "example"
+        filler: "zeros"
+        uptime: 1234
+        coded: "631736016a74c578223d141f8000d2b8561e63efef73da1d"
+  sample_frames:
+    board: "PBV4PS2, a PBL board. Made by the library’s test tools, not captured."
+    status: "FE0B010901010601010602010603010604020000020205010100000000000000000000000000000101040C3BFF"
+    temperatures: "FE0C01090101060101060201060301060402010002020502010501FF"
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "dknowles2/pytboss commit 953b9a64a7e98dc7ccc39b81c55f51c20c00c0f4"
+      url: "https://github.com/dknowles2/pytboss"
+      description: "Transport, requests, commands, password coding and the table of every board."
+    - type: "public_implementation"
+      artifact: "dknowles2/ha-pitboss commit e937dfbef982e18534ac83df184d2053560d1841"
+      url: "https://github.com/dknowles2/ha-pitboss"
+      description: "Advertised names."
+  open_questions: ["Do all boards accept the turn-on command?", "Are the offsets right on boards nobody has tried?"]
+
+remaining_unknowns: ["Boards other than PBL, on real hardware.", "Firmware update over Bluetooth.", "Which units serve /rpc."]

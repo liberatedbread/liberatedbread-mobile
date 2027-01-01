@@ -1,0 +1,115 @@
+# Sengled Pulse Bluetooth speaker bulb — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The Sengled Pulse product documentation and the vendor app package identifier.
+# Nothing here was run on a Pulse bulb by this project. The lighting control frames are unknown;
+# only the classic-Bluetooth audio side and the advertised name are recorded.
+
+device:
+  name: "Sengled Pulse speaker bulb"
+  manufacturer: "Sengled"
+  manufacturer_status: "unsupported"
+  aliases: ["Sengled Pulse", "C01-BR30", "C01-BR30EUE27", "C01-BR30EUB22"]
+  protocol: "bluetooth_classic"
+  category: "speaker"
+  type: "speaker-light"
+  companion_apps:
+    - name: "Sengled Pulse"
+      package: "com.sengled.stspeaker"
+      role: "primary"
+      platform: "android"
+  openness:
+    status: "undocumented"
+    reverse_engineered: false
+    notes: >
+      An LED bulb with a JBL speaker. Audio is classic Bluetooth (A2DP/AVRCP); one master bulb
+      links to satellites over a 5 GHz radio link. The app's lighting-control frames are not documented
+      and were not recovered, so only the audio/identify side is specified.
+  testing:
+    status: untested
+    notes: "From product documentation and the app package id. No bulb used."
+  host_compatibility:
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      workaround: "none_known"
+      verification: "reported"
+      basis: >
+        A2DP/AVRCP audio devices are handled by the OS audio stack, not CoreBluetooth's GATT API,
+        so the bulb does not appear to a CoreBluetooth (BLE) client. Pair it as a Bluetooth audio
+        device at the OS level; use the vendor app for lighting.
+  notes: >
+    Identifies the Pulse by its classic-Bluetooth name "C01-BR30" (models C01-BR30EUE27 and
+    C01-BR30EUB22). Lighting control (brightness) goes through the app over an unknown channel and
+    is not specified here.
+  identification:
+    notes: >
+      The master bulb advertises a classic-Bluetooth name beginning "C01-BR30". No service UUID
+      matcher is recorded; the owner pairs the bulb and picks it.
+  discovery:
+    none: "The owner pairs the bulb as a Bluetooth audio device and picks it by its C01-BR30 name."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Pair once as an audio device. The app adds lighting control on top."
+    methods:
+      - type: "bt_classic_pairing"
+        name: "Pair as a Bluetooth audio device"
+        role: "primary"
+        verified: false
+        basis: "Notes on the Pulse manual. The manual itself was not read for this spec."
+        description: "Pair the phone with the Master bulb. The Satellite bulbs link to the Master by themselves over a 5 GHz radio."
+        steps:
+          - action: "Screw in the Master bulb and turn it on."
+            actor: "user"
+          - action: "Pair the phone with the device named C01-BR30."
+            actor: "user"
+          - action: "Open the Sengled Pulse app for light and sound settings."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "It joins no network. Pairing a new phone is probably the same as the first time."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Bluetooth link key"]
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "required"
+    notes: "Standard classic-Bluetooth pairing as an A2DP sink. The app adds lighting control on top."
+    enter_pairing_mode:
+      required: "unknown"
+      notes: "Whether anything must be pressed or switched first is not recorded."
+
+bluetooth_classic:
+  profiles:
+    - profile: "a2dp"
+      role: "audio"
+      verification: "reported"
+    - profile: "avrcp"
+      role: "media_control"
+      verification: "reported"
+    - profile: "spp"
+      role: "undocumented"
+      verification: "hypothesis"
+      notes: "An SPP channel may carry lighting control; its use was not confirmed."
+
+helpful_urls:
+  - title: "Sengled Pulse manual (retail mirror)"
+    url: "https://manuals.coolblue.nl/f4/sengled-pulse-smart-lampen.pdf"
+    kind: "manual"
+    description: "Sengled Pulse smart-bulb manual (pairing and setup)."

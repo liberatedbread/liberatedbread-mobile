@@ -1,0 +1,342 @@
+# PETKIT Eversweet fountains — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only):
+#   - aavdberg/ha-petkit (MIT), commit a55e1622aa84d13335305ac0ec04cb4eef4919bd
+#   - slespersen/PetkitW5BLEMQTT (MIT), commit 22f98a06f25955c77c578bd4617ea0f6342ef012
+#   - phldgmn/ha-petkit-ble (MIT), commit cb9aa0290fef131e5f5487eb9a8fc6d3a2221675
+#   - mr-ransel/petkit-ble-reverse-engineering, W5 protocol notes
+#   - Static read of the vendor app com.petkit.oversea 13.10.0 for
+#     interoperability. No app code or names are reproduced.
+
+device:
+  name: "PETKIT Eversweet Fountain (W4, W5, CTW2, CTW3)"
+  manufacturer: "PETKIT"
+  manufacturer_status: "active"
+  aliases: ["Eversweet Solo", "Eversweet 3", "Eversweet 5", "Eversweet Max"]
+  testing:
+    status: untested
+    notes: "Not driven against hardware by this project. Three open clients and a read of the vendor app agree on the frame and most payloads."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "appliance"
+  type: "pet-water-fountain"
+  notes: >
+    Pet water fountains with a local BLE protocol. Two payload families
+    exist: the CTW3 (battery and motion sensor) and all the others. Read the
+    advertised name to tell them apart, and never decode one with the other's
+    table.
+
+    A client has to log in on every connection. The login needs an eight-byte
+    secret that the vendor app wrote to the fountain when it was first set
+    up. A fountain that was never set up reports a device ID of zero and
+    takes an all-zero secret.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/aavdberg/ha-petkit"
+    license: "MIT"
+  identification:
+    local_name_prefixes: ["Petkit_W4", "Petkit_W5", "Petkit_CTW2", "Petkit_CTW3"]
+    notes: "Names seen: Petkit_W4X, W4XUVC, W5, W5C, W5N, CTW2, CTW3, CTW3_2, CTW3_100, CTW3UV, CTW3UV_100. The service UUID is a short vendor number, so match the name."
+  companion_apps:
+    - name: "PETKIT"
+      package: "com.petkit.oversea"
+      platform: "android"
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "prefix", values: ["Petkit_W4", "Petkit_W5", "Petkit_CTW2", "Petkit_CTW3"]}
+        notes: "Other PETKIT products also use names that start Petkit_. They need their own tables."
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "A fountain already in the vendor app needs its existing secret. A new one works with the zero secret."
+    methods:
+      - type: "ble_direct"
+        name: "Log in"
+        verified: false
+        description: "Needed on every connection. The fountain drops a client that sends other commands first."
+        ble: {pairing_required: false}
+        steps:
+          - action: "Connect, subscribe to 0000aaa1-0000-1000-8000-00805f9b34fb, wait 0.5 s."
+            actor: "client"
+          - action: "Send get_device_id. Keep the eight-byte ID."
+            actor: "client"
+          - action: "Send command 86 with the eight-byte secret, or zeros when the ID is zero."
+            actor: "client"
+            expect: "One byte, 01."
+          - action: "Send command 84 with the time. See protocol_details.login."
+            actor: "client"
+          - action: "Send get_state and get_settings. Leave about 0.3 s between commands."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: low
+      effect: "Probably clears the device ID and secret, so that the fountain takes the zero secret again."
+      description: "Open clients say a physical reset undoes a secret they wrote. The button steps are not in the manuals that were read."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "A client that knows the secret can connect at any time."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Device ID", "Eight-byte secret", "Schedules and settings"]
+      issued_to_client: ["Eight-byte secret, set by whoever initialises the fountain"]
+      notes: "The secret is sent in the clear over BLE. The vendor account also holds it."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    exclusivity:
+      single_connection: true
+      single_bond: false
+      recovery: "Close the PETKIT app. Another PETKIT device can also hold the link as a cloud relay."
+    enter_pairing_mode: {required: false}
+
+services:
+  - uuid: "0000aaa0-0000-1000-8000-00805f9b34fb"
+    name: "PETKIT commands"
+    characteristics:
+      - uuid: "0000aaa1-0000-1000-8000-00805f9b34fb"
+        name: "Replies"
+        properties: ["notify"]
+        role: "notify"
+        notes: "Same frame as commands. Match a reply by command and sequence number. Layouts are in payload_formats."
+      - uuid: "0000aaa2-0000-1000-8000-00805f9b34fb"
+        name: "Commands"
+        properties: ["write_without_response"]
+        role: "command"
+        notes: "The frames below use sequence 0. Count byte 5 up for each command. There is no checksum."
+        commands:
+          get_device_id:
+            description: "Read the device ID and serial. First step of the login."
+            encoding: "bytes"
+            value: [0xfa, 0xfc, 0xfd, 0xd5, 0x01, 0x00, 0x00, 0x00, 0xfb]
+            verification: "reported"
+          get_version:
+            description: "Read hardware and firmware version (two bytes)."
+            encoding: "bytes"
+            value: [0xfa, 0xfc, 0xfd, 0xc8, 0x01, 0x00, 0x00, 0x00, 0xfb]
+            verification: "reported"
+          get_state:
+            description: "Read the running state. The layout depends on the model."
+            encoding: "bytes"
+            value: [0xfa, 0xfc, 0xfd, 0xd2, 0x01, 0x00, 0x00, 0x00, 0xfb]
+            verification: "reported"
+          get_settings:
+            description: "Read the settings. The layout depends on the model."
+            encoding: "bytes"
+            value: [0xfa, 0xfc, 0xfd, 0xd3, 0x01, 0x00, 0x00, 0x00, 0xfb]
+            verification: "reported"
+          get_battery:
+            description: "Read battery voltage and percent: u16, then u8. The app reads the voltage high byte first; one older client reads it low byte first."
+            encoding: "bytes"
+            value: [0xfa, 0xfc, 0xfd, 0x42, 0x01, 0x00, 0x00, 0x00, 0xfb]
+            verification: "reported"
+          power_on_normal:
+            description: "Turn on in normal mode (W4, W5 and CTW2)."
+            encoding: "bytes"
+            value: [0xfa, 0xfc, 0xfd, 0xdc, 0x01, 0x00, 0x02, 0x00, 0x01, 0x01, 0xfb]
+            verification: "reported"
+          power_on_smart:
+            description: "Turn on in smart mode (W4, W5 and CTW2). Two sources disagree: the vendor app sends power then mode (01 02), as here; an open client sends mode then zero (02 00)."
+            encoding: "bytes"
+            value: [0xfa, 0xfc, 0xfd, 0xdc, 0x01, 0x00, 0x02, 0x00, 0x01, 0x02, 0xfb]
+            verification: "reported"
+          power_off:
+            description: "Turn off (W4, W5 and CTW2). The app puts the mode to keep in the second byte; this frame keeps normal. An open client sends 00 00."
+            encoding: "bytes"
+            value: [0xfa, 0xfc, 0xfd, 0xdc, 0x01, 0x00, 0x02, 0x00, 0x00, 0x01, 0xfb]
+            verification: "reported"
+          ctw3_normal:
+            description: "Run in normal mode (CTW3)."
+            encoding: "bytes"
+            value: [0xfa, 0xfc, 0xfd, 0xdc, 0x01, 0x00, 0x03, 0x00, 0x01, 0x01, 0x01, 0xfb]
+            verification: "reported"
+          ctw3_smart:
+            description: "Run in smart mode (CTW3)."
+            encoding: "bytes"
+            value: [0xfa, 0xfc, 0xfd, 0xdc, 0x01, 0x00, 0x03, 0x00, 0x01, 0x01, 0x02, 0xfb]
+            verification: "reported"
+          ctw3_off:
+            description: "Turn off (CTW3). Power 0, pump paused, normal mode kept."
+            encoding: "bytes"
+            value: [0xfa, 0xfc, 0xfd, 0xdc, 0x01, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0xfb]
+            verification: "reported"
+          reset_filter:
+            description: "Reset the filter counter."
+            encoding: "bytes"
+            value: [0xfa, 0xfc, 0xfd, 0xde, 0x01, 0x00, 0x00, 0x00, 0xfb]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Clears the filter life count. It cannot be put back."
+          acknowledge_push:
+            description: "Answer a state push (230)."
+            encoding: "bytes"
+            value: [0xfa, 0xfc, 0xfd, 0xe6, 0x02, 0x00, 0x01, 0x00, 0x01, 0xfb]
+            verification: "reported"
+          start_firmware_mode:
+            description: "Restart into firmware update mode."
+            encoding: "bytes"
+            value: [0xfa, 0xfc, 0xfd, 0x53, 0x01, 0x00, 0x00, 0x00, 0xfb]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Leaves normal operation. The pump stops until the update ends or the unit is restarted."
+  - uuid: "00010203-0405-0607-0809-0a0b0c0d1912"
+    name: "Firmware update (Telink)"
+    notes: "Used after start_firmware_mode. Characteristic 00010203-0405-0607-0809-0a0b0c0d2b12. No image check was seen in the app."
+
+entities:
+  - platform: "button"
+    name: "Turn On (Normal)"
+    variants: ["W4, W5, CTW2"]
+    command_characteristic: "0000aaa2-0000-1000-8000-00805f9b34fb"
+    commands: {press: "power_on_normal"}
+    notes: "Needs the login first."
+  - platform: "button"
+    name: "Turn On (Smart)"
+    variants: ["W4, W5, CTW2"]
+    command_characteristic: "0000aaa2-0000-1000-8000-00805f9b34fb"
+    commands: {press: "power_on_smart"}
+  - platform: "button"
+    name: "Turn Off"
+    variants: ["W4, W5, CTW2"]
+    command_characteristic: "0000aaa2-0000-1000-8000-00805f9b34fb"
+    commands: {press: "power_off"}
+  - platform: "button"
+    name: "Normal Mode"
+    variants: ["CTW3"]
+    command_characteristic: "0000aaa2-0000-1000-8000-00805f9b34fb"
+    commands: {press: "ctw3_normal"}
+  - platform: "button"
+    name: "Smart Mode"
+    variants: ["CTW3"]
+    command_characteristic: "0000aaa2-0000-1000-8000-00805f9b34fb"
+    commands: {press: "ctw3_smart"}
+  - platform: "button"
+    name: "Turn Off (CTW3)"
+    variants: ["CTW3"]
+    command_characteristic: "0000aaa2-0000-1000-8000-00805f9b34fb"
+    commands: {press: "ctw3_off"}
+
+payload_formats:
+  DeviceIdReply:
+    description: "Data of the answer to 213."
+    fields:
+      - {name: "device_id", description: "Bytes 0-7. Two sources disagree: the app and the newest client read it high byte first, older notes low byte first."}
+      - {name: "serial", description: "Bytes 8-21, ASCII."}
+  StateGeneric:
+    description: "Data of the answer to 210 on W4, W5 and CTW2. At least 12 bytes."
+    fields:
+      - {name: "power", description: "Byte 0."}
+      - {name: "mode", description: "Byte 1: 1 normal, 2 smart."}
+      - {name: "night_dnd", description: "Byte 2."}
+      - {name: "breakdown", description: "Byte 3: pump fault."}
+      - {name: "low_water", description: "Byte 4."}
+      - {name: "filter_warning", description: "Byte 5."}
+      - {name: "pump_runtime", description: "Bytes 6-9, u32 big-endian, seconds."}
+      - {name: "filter_left", description: "Byte 10, percent."}
+      - {name: "running", description: "Byte 11."}
+      - {name: "pump_today", description: "Bytes 12-15, u32 big-endian, seconds. Only on newer firmware."}
+      - {name: "smart_times", description: "Bytes 16 and 17, minutes on and off. Only when present."}
+    parse_rules:
+      - "The example is on, normal, no warnings, 3600 s, 85 percent, running, 60 s today."
+    example: "01 01 00 00 00 00 00 00 0e 10 55 01 00 00 00 3c"
+  StateCTW3:
+    description: "Data of the answer to 210 on CTW3. At least 26 bytes. Older notes say the CTW3 puts its state in 211. Both the app and an open client read it from 210."
+    fields:
+      - {name: "power", description: "Byte 0."}
+      - {name: "suspend", description: "Byte 1: 1 pump active, 0 paused, despite the name."}
+      - {name: "mode", description: "Byte 2: 1 normal, 2 smart."}
+      - {name: "supply", description: "Byte 3: power source. 0 battery, 2 mains."}
+      - {name: "night_dnd", description: "Byte 4."}
+      - {name: "breakdown", description: "Byte 5."}
+      - {name: "low_water", description: "Byte 6."}
+      - {name: "low_battery", description: "Byte 7."}
+      - {name: "filter_warning", description: "Byte 8."}
+      - {name: "pump_runtime", description: "Bytes 9-12, u32 big-endian, seconds."}
+      - {name: "filter_left", description: "Byte 13, percent."}
+      - {name: "running", description: "Byte 14."}
+      - {name: "pump_today", description: "Bytes 15-18, u32 big-endian, seconds."}
+      - {name: "pet_detected", description: "Byte 19, not zero when a pet is near."}
+      - {name: "supply_voltage", description: "Bytes 20-21, i16 big-endian, mV."}
+      - {name: "battery_voltage", description: "Bytes 22-23, i16 big-endian, mV."}
+      - {name: "battery", description: "Byte 24, percent."}
+      - {name: "module_state", description: "Byte 25. Meaning unknown."}
+  SettingsGeneric:
+    description: "Data of the answer to 211 and of command 221 on W4, W5 and CTW2."
+    fields:
+      - {name: "smart_on", description: "Byte 0, minutes."}
+      - {name: "smart_off", description: "Byte 1, minutes."}
+      - {name: "light", description: "Byte 2."}
+      - {name: "light_level", description: "Byte 3."}
+      - {name: "light_start", description: "Bytes 4-5, u16 big-endian. Probably minutes after midnight."}
+      - {name: "light_end", description: "Bytes 6-7, same form."}
+      - {name: "dnd", description: "Byte 8."}
+      - {name: "dnd_start", description: "Bytes 9-10."}
+      - {name: "dnd_end", description: "Bytes 11-12."}
+      - {name: "child_lock", description: "Byte 13, only on newer firmware."}
+    example: "1e 3c 01 07 01 e0 05 28 01 05 64 01 a4 01"
+  SettingsCTW3:
+    description: "Data of the answer to 211 and of command 221 on CTW3. 10 or 12 bytes. Firmware 111 is reported not to answer 211."
+    fields:
+      - {name: "smart_on", description: "Byte 0, minutes."}
+      - {name: "smart_off", description: "Byte 1, minutes."}
+      - {name: "battery_on", description: "Bytes 2-3, u16 big-endian. Work time on battery. Unit not stated."}
+      - {name: "battery_off", description: "Bytes 4-5, u16 big-endian. Sleep time on battery."}
+      - {name: "light", description: "Byte 6."}
+      - {name: "light_level", description: "Byte 7."}
+      - {name: "dnd", description: "Byte 8."}
+      - {name: "child_lock", description: "Byte 9, only on newer firmware."}
+      - {name: "smart_sensor", description: "Byte 10: motion sensor in smart mode."}
+      - {name: "battery_sensor", description: "Byte 11: motion sensor on battery."}
+
+protocol_details:
+  frame:
+    layout: "fa fc fd | command | type | sequence | length u16 little-endian | data | fb"
+    types: {1: "request", 2: "answer", 3: "no answer wanted"}
+    numbers_in_data: "High byte first."
+    stream_frame: "History uses fa fc fe | command | type | index | total | length u16 little-endian | data."
+  login:
+    secret: "Command 86, data is the eight-byte secret. Answer 01 is good."
+    time: "Command 84, data is 00, seconds since 2000-01-01 UTC as u32 big-endian, then the UTC offset in hours plus 12. One client always sends 13, which is right only for UTC+1."
+    initialise:
+      status: "reported"
+      warning: "Command 73 writes a new device ID (u64 big-endian) and secret. It takes the fountain away from the vendor app, and only a physical reset is reported to undo it. Use it only on a fountain you own and accept losing the app."
+  write_settings: "Command 221 with the whole settings block. Read 211 first and change one value. Never send a block built from nothing. Answer 00 means it failed."
+  schedules: "215 and 216 read the light and do-not-disturb lists on CTW3; 225 and 226 write them. Data: enable, count, four zero bytes, then five bytes each: start u16, end u16, 00."
+  other_commands:
+    201: "Device information, at least 24 bytes. Not decoded."
+    212: "CTW3: start sending history. Records are six bytes: u32 and u16, high byte first. Probably a start time and a length."
+    230: "State push from the fountain. State bytes first, then settings at byte 30 on CTW3. Answer with acknowledge_push."
+    240_and_244: "Factory serial writes. Do not send them."
+  firmware_update:
+    start: "01 ff on the Telink characteristic"
+    data: "20-byte packets: index u16 LE, 16 bytes padded with ff, CRC-16/MODBUS LE"
+    end: "02 ff | last index u16 LE | its bitwise inverse | CRC"
+    warning: "Described for completeness. A wrong image can leave the fountain dead."
+
+evidence:
+  open_questions:
+    - "Does a W5 accept both forms of the smart-mode command?"
+    - "Which button steps reset the secret?"
+    - "What are bytes 25 to 29 of the CTW3 state?"
+
+remaining_unknowns:
+  - "Which of the two smart-mode forms each model accepts."
+  - "Physical reset steps."
+  - "Byte order of the device ID in older firmware."
+  - "Units of the schedule and battery times."
+
+helpful_urls:
+  - {title: "aavdberg/ha-petkit", url: "https://github.com/aavdberg/ha-petkit", kind: "implementation", description: "Home Assistant integration (MIT) for W4, W5, CTW2 and CTW3."}
+  - {title: "slespersen/PetkitW5BLEMQTT", url: "https://github.com/slespersen/PetkitW5BLEMQTT", kind: "implementation", description: "BLE to MQTT bridge (MIT)."}
+  - {title: "phldgmn/ha-petkit-ble", url: "https://github.com/phldgmn/ha-petkit-ble", kind: "implementation", description: "Another Home Assistant integration (MIT)."}
+  - {title: "PETKIT W5 BLE protocol notes", url: "https://github.com/mr-ransel/petkit-ble-reverse-engineering/blob/main/W5_BLE_PROTOCOL.md", kind: "protocol_writeup", description: "Early protocol notes. Some byte orders differ from newer sources."}
+  - {title: "Eversweet Solo 2 user manual", url: "https://www.manua.ls/petkit/eversweet-solo-2/manual", kind: "manual", description: "User manual for the Eversweet Solo 2 (P4114)."}

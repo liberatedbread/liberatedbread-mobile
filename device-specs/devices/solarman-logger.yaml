@@ -1,0 +1,232 @@
+# Solarman and IGEN inverter loggers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: the open jmccrohan/pysolarmanv5 documentation, and vendor app
+# analysis. Nothing here was run by this project.
+
+device:
+  name: "Solarman and IGEN inverter loggers"
+  manufacturer: "Solarman (IGEN Tech)"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: >-
+      The open pysolarmanv5 library, which many people use, for TCP. The vendor app for
+      UDP, Bluetooth and setup.
+  protocol: "wifi"
+  transport: "tcp"
+  category: "energy"
+  notes: >-
+    Data loggers that connect solar inverters of many brands (Deye, Sofar, Sunsynk and
+    others) to the cloud. They also answer on the home network: TCP port 8899 carries
+    Modbus frames inside the Solarman V5 wrapper, and UDP port 48899 finds them. What
+    each register means depends on the inverter, not on the logger.
+  safety_advisory:
+    severity: "caution"
+    summary: "Writing to inverter registers can change how it feeds the grid. This spec\
+      \ only covers reading."
+  identification:
+    lan_protocols: ["solarman-udp"]
+    ssid_prefix: "AP_"
+    default_port: 8899
+    local_name_prefixes: ["AP_", "RE_"]
+    local_name_advisory: true
+    notes: "Both names are followed by the serial number. They are short, so a match is\
+      \ weak."
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 48899
+          broadcast_address: "255.255.255.255"
+          probe_hex: "574946494b49542d3231343032382d52454144"
+          response_format: "delimited"
+          delimiter: ","
+          identity_mapping:
+            stable_keys:
+              - source: "csv:2"
+                key: "serial"
+            display:
+              source: "csv:2"
+        verification: "reported"
+        notes: >-
+          The answer is probably address, MAC address and serial number with commas between.
+          Older modules answer HF-A11ASSISTHREAD instead.
+    identity:
+      stable_keys: ["serial"]
+      display: "serial"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "The logger starts with its own Wi-Fi. Newer ones also take the setup over\
+      \ Bluetooth."
+    methods:
+      - type: "softap_http"
+        verified: false
+        description: "Join the logger's Wi-Fi and give it the home network."
+        softap:
+          ssid_prefix: "AP_"
+          gateway_ip: "10.10.100.254"
+          passphrase_source: "On the label of the logger."
+        steps:
+          - action: "Join the Wi-Fi AP_ and the serial number."
+            actor: "user"
+          - action: "Open the web page of the logger and enter the home network."
+            actor: "user"
+          - action: "Send the search text to UDP 48899."
+            actor: "client"
+            expect: "A line with the address, MAC address and serial number."
+          - action: "Or set it up by text on UDP 48899: answer the search with +ok, then send the commands in protocol_details.setup_commands."
+            actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Back to the factory settings. The home network has to be entered again."
+      procedures:
+        - name: "Reset button"
+          verified: false
+          basis: "Guides of the LSW-3-C and LSW-4-C stick loggers."
+          hold_seconds: 10
+          steps:
+            - action: "Hold the Reset button for 10 seconds. All lights go out after about 4 seconds. Holding it for only 5 seconds just restarts the logger."
+              actor: "user"
+              expect: "The READY light flashes fast."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Use the logger's own Wi-Fi again."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Home network"]
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: >-
+      A client needs the serial number of the logger. It is on the label and in the search
+      answer. It is not a secret.
+
+commands:
+  accept_search_answer:
+    description: "Send this after the answer to the search text. Only then does the logger take AT commands."
+    transport: "udp"
+    body: "+ok"
+    body_encoding: "text"
+    verification: "reported"
+  read_version:
+    description: "Read the firmware version. Send the search text and +ok first."
+    transport: "udp"
+    body: "AT+VER\r\n"
+    body_encoding: "text"
+    verification: "reported"
+  read_wifi_name:
+    description: "Read the name of the home network."
+    transport: "udp"
+    body: "AT+WSSSID\r\n"
+    body_encoding: "text"
+    verification: "reported"
+  read_address:
+    description: "Read the network settings. The answer holds mode, address, mask and gateway."
+    transport: "udp"
+    body: "AT+WANN\r\n"
+    body_encoding: "text"
+    verification: "reported"
+  read_link:
+    description: "Read the state of the Wi-Fi link. The answer is Disconnected, RF Off, or the network name with the router's MAC address."
+    transport: "udp"
+    body: "AT+WSLK\r\n"
+    body_encoding: "text"
+    verification: "reported"
+  restart:
+    description: "Restart the logger."
+    transport: "udp"
+    advanced: true
+    advanced_reason: "It interrupts logging for a while."
+    body: "AT+Z\r\n"
+    body_encoding: "text"
+    verification: "reported"
+
+services:
+  - uuid: "0000fee7-0000-1000-8000-00805f9b34fb"
+    name: "Setup"
+    verification: "reported"
+    notes: "Shared by many products. It does not identify a logger."
+    characteristics:
+      - uuid: "0000fec7-0000-1000-8000-00805f9b34fb"
+        name: "To the logger"
+        properties: ["write"]
+        verification: "reported"
+        notes: "AT commands as text, each ending in 0d 0a."
+      - uuid: "0000fec8-0000-1000-8000-00805f9b34fb"
+        name: "From the logger"
+        properties: ["notify", "indicate"]
+        verification: "reported"
+        notes: "Answers as text."
+
+local_access:
+  status: "native"
+  summary: "Modbus over TCP 8899. Some loggers may have it switched off."
+
+protocol_details:
+  v5_frame:
+    byte_order: "low byte first, except for the Modbus part"
+    header: "a5, length of the payload (2), control code (2), sequence (2), serial number\
+      \ of the logger (4)"
+    control_codes:
+      request: "0x4510"
+      answer: "0x1510"
+      heartbeat: "0x4710"
+    request_payload: "02, then 14 zero bytes, then the Modbus RTU frame with its CRC"
+    answer_payload: >-
+      02, status (1), total working time in s (4), time since start in s (4), offset in
+      s (4), then the Modbus RTU frame
+    trailer: "checksum, 15"
+    checksum: "Sum of all bytes except the first and the last two, lowest 8 bits."
+    note: "Some loggers add two zero bytes to the Modbus frame."
+    verification: "reported"
+  text_commands:
+    ending: "Carriage return and line feed, 0d 0a. The app always sends them."
+    answers: "Start with +ok, or +ok= and the value."
+    order: "Search text, answer, +ok, then the commands."
+    verification: "reported"
+  modbus_by_text:
+    command: "AT+INVDATA=<number of bytes>,<Modbus frame as hex>"
+    example: "AT+INVDATA=8,0003301200012ADE"
+    note: "Over UDP or Bluetooth. From the app."
+    verification: "reported"
+  setup_commands:
+    AT+WSSSID=<name>: "home network"
+    AT+WSKEY=<security>,<encryption>,<key>: "its password. For an open network send AT+WSKEY=OPEN,NONE"
+    AT+WMODE=STA: "join the home network"
+  other_bluetooth_ids:
+    services: ["fee0", "fea0", "2b00"]
+    characteristics: ["fee1", "fed4", "fed6", "2b10", "2b11"]
+    notes: "Other loggers use fee1 in fee0. In 2b00, 2b11 is for writing and 2b10 sends notifications. Some have fec7 for writing with fed6 for answers."
+
+remaining_unknowns:
+  - "Which loggers have the local port switched off."
+  - "The exact search answer of each firmware."
+  - "Which logger has which Bluetooth layout."
+
+helpful_urls:
+  - title: "pysolarmanv5"
+    url: "https://github.com/jmccrohan/pysolarmanv5"
+    kind: "implementation"
+    description: "Library with a description of the V5 frame."
+  - title: "ha-solarman"
+    url: "https://github.com/davidrapan/ha-solarman"
+    kind: "implementation"
+    description: "Home Assistant integration with register maps."
+  - title: "deye-inverter-mqtt"
+    url: "https://github.com/kbialek/deye-inverter-mqtt"
+    kind: "implementation"
+    description: "Bridge for Deye inverters. It also knows the text commands."

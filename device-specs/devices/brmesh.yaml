@@ -1,0 +1,235 @@
+# BRmesh lights (BroadLink FastCon) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - dennispg/esphome-fastcon (MIT), which its users run on real lamps.
+#   - KDragon75/fastcon protocol notes at 8dc7103d49f51f05edb6afd3b03a920fd499b436, with one published example packet.
+#   - Static reading of the vendor apps BRmesh 5.92 and eControl Home.
+# This project recomputed the packets but sent none.
+
+device:
+  name: "BRmesh Light (BroadLink FastCon)"
+  manufacturer: "Various (BRmesh app; BroadLink FastCon)"
+  manufacturer_status: "active"
+  aliases: ["BRmesh", "FastCon", "BroadLink Fastcon", "BroadLink LB4E26", "BroadLink LB4E27", "MELPO flood light"]
+  companion_apps:
+    - {name: "BRmesh", package: "com.brgd.brblmesh", role: "primary", platform: "android"}
+    - {name: "eControl Home", package: "com.broadlink.ble.light", role: "alternative", platform: "android", notes: "BroadLink's own app. BroadLink Magic Home on iOS."}
+  type: "smart-bulb"
+  protocol: "ble"
+  category: "light"
+  category_hierarchy: ["light", "bulb"]
+  pictogram: "bulb"
+  integration: "identify_only"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No published protocol. Several open clients agree with each other and with the vendor's libraries."
+  testing:
+    status: untested
+    notes: >
+      From an open client that others use, the vendor apps and published notes. This project
+      recomputed a published packet and got the same bytes. No lamp was used.
+  notes: >
+    Flood lights, bulbs and ceiling lights for the BRmesh app. You do not connect to them.
+    The phone broadcasts a Bluetooth advertisement with the command inside, and the lamps
+    listen. They send no answer, so a client never knows if a command arrived: repeat it.
+
+    It is filed as identify-only because this format cannot describe a command that is an
+    advertisement. The full packet is in protocol_details.
+
+    You need two things from the owner's set-up: the 4-byte mesh key and each lamp's number.
+    The app has both.
+
+    Not everything with "BR" in its name works this way. The BRlight app (com.brgd.blemesh)
+    uses standard Bluetooth Mesh. Go by the app that the box names. Names seen with BRmesh:
+    MELPO, SOLLA, Neliwo and iLC, but not every model of those.
+
+    iPhones and iPads cannot send this kind of advertisement from an ordinary app. Android,
+    Linux and ESP32 can.
+
+  host_compatibility:
+    - stack: "corebluetooth"
+      link: "ble"
+      status: "unknown"
+      verification: "hypothesis"
+      basis: "iOS lets apps advertise a name and service UUIDs, not manufacturer data. The vendor still has an iOS app, so it has some other way."
+
+  identification:
+    notes: >
+      No safe match exists, so none is declared. Commands carry company number 0xFFF0 (65520),
+      which is not registered to this maker and which others use too. They come mostly from
+      the phone, so seeing one says only that somebody is controlling a lamp nearby.
+      A lamp without a house key sends 18 bytes that end in 5e 36 7b c4.
+
+  discovery:
+    none: "Lamps do not show a name. Before set-up they answer a scan packet with an advertisement, see protocol_details.pairing. Ask the owner for the key and the lamp numbers."
+    identity:
+      stable_keys: ["mesh_key+light_id"]
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Each lamp learns a number and the mesh key once."
+    methods:
+      - type: "ble_provisioning"
+        name: "With the BRmesh app"
+        role: "primary"
+        verified: false
+        description: "The app needs no internet for this."
+        steps:
+          - action: "Switch the lamp on and add it in the BRmesh app."
+            actor: "user"
+            expect: "The lamp blinks."
+          - action: "Get the mesh key and the lamp numbers from your own phone. The esphome-fastcon page explains how."
+            actor: "user"
+            notes: "The key is a shared secret for the whole house. Do not publish it."
+      - type: "ble_provisioning"
+        name: "From a program"
+        role: "alternative"
+        verified: false
+        basis: "Two open projects. One calls it flaky."
+        description: "See protocol_details.pairing."
+        steps:
+          - action: "Broadcast the scan packet, then switch the lamp on."
+            actor: "client"
+          - action: "Broadcast the reply with the lamp's ID, its new number, its group and the key."
+            actor: "client"
+            expect: "The lamp blinks. There is no other answer."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded. Remove the lamp in the app."
+    rejoin:
+      in_place_supported: false
+      requires_factory_reset: true
+      notes: "Probably. A lamp keeps one key."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Mesh key", "Lamp number", "Groups"]
+      issued_to_client: ["Mesh key", "Lamp number"]
+      notes: "Anyone who hears a command can work out the key: most of the packet is zeros XORed with it. Treat this as no security."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "There is no connection to pair. Only the mesh key tells one house from the next."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Broadcasts from a phone, a computer or an ESP32. No internet."
+  covers: ["on and off", "brightness", "colour", "white", "groups", "some effects"]
+  not_covered: ["reading the state", "music", "firmware"]
+
+protocol_details:
+  advertisement:
+    verification: "reported"
+    bytes: "02 01 1a 1b ff f0 ff, then 24 bytes"
+    notes: "Manufacturer data with company number 0xFFF0, low byte first. The flags at the start may differ. Some Linux versions put them last, and lamps may then ignore the packet."
+    timing: "esphome-fastcon sends each packet for 50 ms, every 20 to 40 ms, and waits 10 ms before the next. Another project sends each command five times, because about one in five got lost."
+  body:
+    verification: "reported"
+    size: 16
+    layout:
+      - {offset: 0, length: 1, name: "type", description: "Bit 7: pass on. Bits 6 to 4: type, 0 scan, 2 pairing reply, 5 command. Bits 3 to 0: lamp number divided by 256."}
+      - {offset: 1, length: 1, name: "sequence", description: "Goes up with every command, to 254, and then starts at 1 again. Probably how lamps tell a repeat from a new command, so keep it the same when repeating."}
+      - {offset: 2, length: 1, name: "key_check", description: "The last byte of the mesh key, or ff without a key."}
+      - {offset: 3, length: 1, name: "checksum", description: "Low byte of the sum of the other 15 bytes, before any XOR."}
+      - {offset: 4, length: 12, name: "command", description: "Padded with zeros."}
+    xor: "XOR bytes 0 to 3 with 5e 36 7b c4. XOR bytes 4 to 15 with the mesh key, over and over. Without a key, use 5e 36 7b c4 there too."
+    limits: "Lamp numbers up to 255 are well known. Newer BroadLink products also use longer packets, which are not covered."
+  radio_packet:
+    verification: "reported"
+    steps:
+      - "Take 71 0f 55 c3 c2 c1, and reverse the bits in each byte. This gives 8e f0 aa c3 43 83."
+      - "Add the 16-byte body, and the checksum, low byte first."
+      - "XOR it all with the Bluetooth whitening of channel 37, starting 15 bytes in."
+      - "The result is the 24 bytes of the advertisement."
+    checksum: "CRC-16, polynomial 0x1021, start 0xffff, over c3 c2 c1 as they are and then the body with the bits of each byte reversed. Reverse the 16 bits of the result and invert them."
+    whitening: "The usual Bluetooth shift register, x^7 + x^4 + 1, started with 1 and the six bits of 37. Throw away the first 15 bytes. What stays is always: e3 46 e9 ab d0 9e 53 33 d8 ba 98 08 24 cb 3b fc 71 a3 f4 55 68 cf a9 19."
+  commands:
+    verification: "reported"
+    one_lamp: "First byte 0x22 for 1 byte of light data or 0x72 for 6. Then the lamp number, then the light data. Type 5, pass on set."
+    group: "First byte ((length + 3) x 16) + 3. Then 2a a8, the group number and the light data. 2a a8 stands for colour lamps with two whites; other lamps probably need another number."
+    assign_group: "21, lamp number, group number. Pass on not set."
+    effect: "First byte ((steps + 2) x 16) + 0x0c. Then the group, the speed and up to 9 steps. Less certain than the rest."
+    light_data:
+      - "Byte 0: 0x80 for on, plus brightness 0 to 127. 00 is off."
+      - "Byte 1: blue. Byte 2: red. Byte 3: green."
+      - "Byte 4: warm white. Byte 5: cold white."
+      - "Byte 0 alone changes the brightness and keeps the colour."
+    groups: "0 is all lamps. Use 1 to 192. 193 to 252 belong to sensors, 253 to 255 to the app."
+    effect_steps: "Probably bits: 1 blue, 2 red, 4 green, 8 warm, 16 cold, 64 on the first step, 128 for flashing. Speed in 1/64 s."
+  pairing:
+    verification: "reported"
+    scan: "Type 0, sequence of your choice, no key, twelve zeros."
+    reply: "Type 2: the lamp's 6-byte ID, its new number, its group, and the 4-byte key. Pass on not set. Sent with the starting key 5e 36 7b c4, so the key check is c4."
+    lamp_answer: "Manufacturer data with company number 0xFFF0, then 16 bytes: 4 unknown, the lamp's 6-byte ID, a 2-byte lamp kind, and its key. A lamp that has no house key shows 5e 36 7b c4 there. It answers for a short time after power-on. One project reads the same packet again after the reply: the last 4 bytes have changed, and bytes 4 to 15 XORed with the new key hold the lamp number in the second place."
+    lamp_kinds: "39 ae is on and off only, a0 a8 colour, a1 a8 colour and white. Others exist."
+    notes: "From two open projects that added real lamps. Both repeat the reply for some seconds and one calls it flaky."
+  test_vectors:
+    - name: "scan, published by KDragon75/fastcon"
+      source: "published"
+      key: null
+      sequence: 113
+      type_byte: 0
+      command: "00 00 00 00 00 00 00 00 00 00 00 00"
+      body: "5e 47 84 b4 5e 36 7b c4 5e 36 7b c4 5e 36 7b c4"
+      packet: "6d b6 43 68 93 1d 0d 74 5c 0e c6 3e 5f 0f 65 ca 0a 67 aa 63 13 0b d3 a4"
+    - name: "lamp 3, full brightness, red"
+      source: "computed here with a made-up key"
+      key: "01 02 03 04"
+      sequence: 1
+      type_byte: 208
+      command: "72 03 ff 00 ff 00 00 00 00 00 00 00"
+      body: "8e 37 7f 8c 73 01 fc 04 fe 02 03 04 01 02 03 04"
+      packet: "6d b6 43 68 93 1d dd 04 a7 36 eb 09 d8 cf c5 fe 72 a7 f5 57 6b cb 96 1c"
+    - name: "lamp 3, off"
+      source: "computed here with a made-up key"
+      key: "01 02 03 04"
+      sequence: 1
+      type_byte: 208
+      command: "22 03 00 00 00 00 00 00 00 00 00 00"
+      body: "8e 37 7f 3e 23 01 03 04 01 02 03 04 01 02 03 04"
+      packet: "6d b6 43 68 93 1d dd 04 a7 84 bb 09 27 cf 3a fe 72 a7 f5 57 6b cb 39 ae"
+  firmware: "BRmesh has an update screen that connects over GATT, with service 11110001-1111-1111-1111-111111111111. Do not write to it."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "esphome-fastcon at 2ad7304a1cd1e6376d32afa596c12222bf2a72af"
+      url: "https://github.com/dennispg/esphome-fastcon/tree/2ad7304a1cd1e6376d32afa596c12222bf2a72af"
+      description: "Body, packet, whitening, light data, groups, timing."
+    - type: "public_implementation"
+      artifact: "KDragon75/fastcon protocol notes at 8dc7103d49f51f05edb6afd3b03a920fd499b436"
+      url: "https://github.com/KDragon75/fastcon/tree/8dc7103d49f51f05edb6afd3b03a920fd499b436"
+      description: "The published scan packet."
+    - type: "app_analysis"
+      artifact: "BRmesh for Android 5.92 (versionCode 132)"
+      sha256: "8d6e27b511100b8476c585204173391e1b88726846e0e5ff2de09d88c11f1d7e"
+      description: "The vendor library builds the same packets. Also the pairing reply. Static reading only."
+  open_questions: "A real packet for a colour command, and which retail models use the short packet."
+
+remaining_unknowns:
+  - "Which models need the longer packets."
+  - "The first 4 bytes of a lamp's answer during pairing."
+  - "Whether lamps pass commands on, as the flag suggests."
+  - "The device number in group commands for lamps without colour."
+  - "How to reset a lamp without the app."
+
+helpful_urls:
+  - title: "esphome-fastcon"
+    url: "https://github.com/dennispg/esphome-fastcon"
+    kind: "implementation"
+    description: "Controls the lamps from an ESP32. Explains how to get the mesh key."
+  - title: "BRmesh on Google Play"
+    url: "https://play.google.com/store/apps/details?id=com.brgd.brblmesh"
+    kind: "vendor_support"
+    description: "The vendor app."

@@ -1,0 +1,161 @@
+# JBL PartyBox speakers — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The maker's Android app JBL PartyBox 3.14.20 (static analysis).
+#   - The maker's owner's manual for the PartyBox 310.
+# Nothing here was run on a device by this project.
+
+device:
+  name: "JBL PartyBox Speakers"
+  aliases: ["PartyBox 110", "PartyBox 310", "PartyBox 520", "PartyBox 710", "PartyBox 720", "PartyBox Club 120", "PartyBox Encore", "PartyBox Encore Essential", "PartyBox Encore 2", "PartyBox Encore Essential 2", "PartyBox On-The-Go 2", "PartyBox Stage 320", "PartyBox Ultimate"]
+  manufacturer: "Harman (JBL)"
+  manufacturer_status: "active"
+  openness: {status: "undocumented", reverse_engineered: true}
+  testing: {status: untested, notes: "Read from the vendor app. Nothing was sent to a speaker."}
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "speaker"
+  type: "party-speaker"
+  companion_apps:
+    - {name: "JBL PartyBox", package: "com.jbl.partybox", role: "primary", platform: "android", notes: "Newer phones may be sent to the JBL One or JBL Portable app for some models."}
+  notes: "Loud speakers with lights, some with a battery. Audio is ordinary Bluetooth. This spec is the control channel, Bluetooth LE. The PartyBox Ultimate uses other frames, see protocol_details. The first PartyBox 100, 200, 300 and 1000 are not in the app's list."
+  identification:
+    local_name_prefixes: ["JBL PartyBox"]
+    service_uuids: ["65786365-6c70-6f69-6e74-2e636f6d0000"]
+    manufacturer_data: {company_id: 3787, notes: "Harman, 0x0ecb. 0x0057 is also accepted. Newer models use service data under fddf, dffd or fc69. The product number is in it; probably the first two bytes, low byte first, as on JBL headphones."}
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {local_name_prefix: "JBL PartyBox"}
+        verification: "reported"
+        notes: "The owner can change the name. Then company 0x0ecb and the product number are left."
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Taken from the sources named below. We have not done it."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "The vendor app."
+        description: "Turn the speaker on, connect by Bluetooth LE and turn on notifications. Pairing for music is separate."
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "Goes back to factory settings. Paired phones are forgotten."
+      procedures:
+        - name: "PartyBox 310"
+          verified: false
+          basis: "Owner's manual, PartyBox 310."
+          steps:
+            - action: "Turn the speaker on."
+              actor: "user"
+            - action: "Hold the play button and the light button together for more than 10 seconds. The manual shows them only as symbols, so check the picture in it."
+              actor: "user"
+    rejoin:
+      requires_factory_reset: false
+      notes: "Bluetooth only, as far as this spec goes. No network to rejoin."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The app opens the control service without a bond. For music the speaker keeps 8 phones, and an old phone may ask for the code 0000."
+services:
+  - uuid: "65786365-6c70-6f69-6e74-2e636f6d0000"
+    name: "Control"
+    initialization:
+      - {characteristic: "65786365-6c70-6f69-6e74-2e636f6d0001", subscribe: true}
+    characteristics:
+      - uuid: "65786365-6c70-6f69-6e74-2e636f6d0002"
+        name: "To the speaker"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        framing: {description: "aa, command, length, data. No checksum. In settings the data is: speaker number (0, or 1 for the second of a pair), tag, length, value."}
+        commands:
+          read_info: {description: "Ask for everything about the speaker. Answer aa 12.", value: [0xAA, 0x11, 0x00], verification: "reported"}
+          read_battery: {description: "Ask for the battery. Answer aa 12 with tag 33.", value: [0xAA, 0x13, 0x02, 0x00, 0x33], verification: "reported"}
+          read_player: {description: "Ask for playback, volume, mute and song. Answer aa 42.", value: [0xAA, 0x41, 0x00], verification: "reported"}
+          play: {description: "Play.", value: [0xAA, 0x43, 0x04, 0x00, 0x41, 0x01, 0x02], verification: "reported"}
+          pause: {description: "Pause.", value: [0xAA, 0x43, 0x04, 0x00, 0x41, 0x01, 0x01], verification: "reported"}
+          previous: {description: "Previous song.", value: [0xAA, 0x43, 0x04, 0x00, 0x41, 0x01, 0x03], verification: "reported"}
+          next: {description: "Next song.", value: [0xAA, 0x43, 0x04, 0x00, 0x41, 0x01, 0x04], verification: "reported"}
+          set_volume:
+            description: "Set the volume. The app uses 0 to 32. Move in small steps: these speakers are very loud."
+            template: [0xAA, 0x43, 0x04, 0x00, 0x42, 0x01, "{volume}"]
+            parameters: {volume: {type: "uint8", min: 0, max: 32}}
+            advanced: true
+            advanced_reason: "Can be very loud."
+            verification: "reported"
+          set_mute:
+            description: "Mute off or on."
+            template: [0xAA, 0x43, 0x04, 0x00, 0x43, 0x01, "{mute}"]
+            parameters: {mute: {type: "uint8", min: 0, max: 1, labels: ["Off", "On"]}}
+            verification: "reported"
+          read_bass_boost: {description: "Ask for the bass boost level. Answer aa 62.", value: [0xAA, 0x61, 0x00], verification: "reported"}
+          power_off: {description: "Turn the speaker off. Some models can be turned on again with aa 03 01 05, others need the button.", value: [0xAA, 0x03, 0x01, 0x04], advanced: true, advanced_reason: "It may need its button to come back.", verification: "reported"}
+      - uuid: "65786365-6c70-6f69-6e74-2e636f6d0001"
+        name: "From the speaker"
+        properties: ["notify"]
+        role: "notify"
+        framing: {description: "aa, answer number, length, data. In 12 and 42 the data is a speaker number and then tag, length, value, again and again."}
+protocol_details:
+  product_numbers:
+    verification: "reported"
+    "1f5d": "PartyBox 310"
+    "1f5f": "PartyBox 110"
+    "1f61": "PartyBox 710"
+    "2062": "PartyBox Encore"
+    "2063": "PartyBox Encore Essential"
+    "2095": "PartyBox Ultimate"
+    "20dd": "PartyBox Stage 320"
+    "20e2": "PartyBox Club 120"
+    "2118": "PartyBox Encore 2"
+    "2120": "PartyBox 520"
+    "212e": "PartyBox Encore Essential 2"
+    "2156": "PartyBox 720"
+    "215b": "PartyBox On-The-Go 2"
+  info_tags:
+    verification: "reported"
+    "31": "product number"
+    "32": "color number"
+    "33": "battery: bit 7 charging, bits 0-6 percent. f0 means mains power and no battery"
+    "34": "how many phones are connected"
+    "35": "channel: 0 none, 1 left, 2 right"
+    "36": "audio source. Probably 0 none, 1 Bluetooth, 2 AUX, 3 USB, 4 optical, 7 USB audio"
+    "37": "Bluetooth address"
+    "3c": "Auracast mode"
+    "40": "serial number"
+    "41": "firmware, one byte per part"
+    "55": "panel lock"
+    "c1": "name"
+  player_tags:
+    verification: "reported"
+    "41": "0 off, 1 paused, 2 playing"
+    "42": "volume, 0 to 32"
+    "43": "mute"
+    "44": "song, text"
+    "45": "artist, text"
+    "46": "volume of the first speaker of a pair"
+    "47": "volume of the second"
+  partybox_ultimate:
+    verification: "reported"
+    notes: "The Ultimate speaks another protocol on the same service. The app writes to and gets answers from characteristic 0002. A frame is 50 4c, command (2 bytes, low byte first), length (2 bytes, low byte first), then JSON text. The commands in this spec use aa frames and probably do not work on it."
+  other_commands: {verification: "reported", notes: "31 read lights, 33 set lights, 63 set bass boost, 71 and 73 microphone tone, 91 and 93 equalizer, f1 and f3 button sounds. Answer 00 carries the command and 0 for good."}
+local_access: {status: "native", internet_block_safe: true, summary: "Bluetooth LE. No account or internet needed."}
+evidence:
+  app_static_analysis: "Service, frames, tags and product numbers from JBL PartyBox 3.14.20."
+  documentation: "Buttons and reset from the PartyBox 310 manual."
+  open_questions: ["Does the PartyBox Ultimate also take the aa frames?"]
+remaining_unknowns: ["The layout of the light commands.", "The Wi-Fi interface of the PartyBox Ultimate.", "Most commands of the PartyBox Ultimate."]
+helpful_urls:
+  - {title: "PartyBox 310 owner's manual", url: "https://be.jbl.com/on/demandware.static/-/Sites-masterCatalog_Harman/default/dw3203d8e4/pdfs/JBL_PARTYBOX%20710_OM_SOP_EN_V6.pdf", kind: "manual", description: "Manual for the PartyBox 310, although the file is named 710."}
+  - {title: "PartyBox Stage 320 owner's manual", url: "https://be.jbl.com/on/demandware.static/-/Sites-masterCatalog_Harman/default/dw26a047bf/pdfs/JBL_PARTYBOX_STAGE_320_OM_Global_EN_V4.pdf", kind: "manual", description: "Manual for the PartyBox Stage 320."}

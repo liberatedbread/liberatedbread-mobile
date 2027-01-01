@@ -1,0 +1,473 @@
+# Philips Sonicare Bluetooth toothbrushes — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only):
+#   - mtheli/philips_sonicare_ble (MIT), commit
+#     65a709ff03344a55785acdb852c41b30d2f817c3: const.py, classic_protocol.py,
+#     condor_protocol.py, condor_adapter.py, switch.py, docs/BLE_PROTOCOL.md
+#     and the fixtures recorded from real handles in tests/
+#   - joushx/python-sonicare (MIT), commit
+#     dbeeb0471fbd94396e459d0f7510b3fdb0f1b7d5: older names and widths
+#   - Philips 6500/7100 manual; FCC filing 2ADZNHX999 (9900 Prestige manual)
+
+device:
+  name: "Philips Sonicare Bluetooth Toothbrush"
+  manufacturer: "Philips"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. The layouts come from an
+      open integration whose tests decode recordings from real HX6340,
+      HX992X, HX999X and HX742X handles.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "personal_care"
+  type: "toothbrush"
+  aliases: ["DiamondClean Smart", "ExpertClean", "9900 Prestige", "Sonicare for Kids", "Sonicare 7100"]
+  notes: >
+    Two different BLE protocols are sold under this name. "Classic" handles
+    (DiamondClean Smart, ExpertClean, Prestige, Kids) have one GATT
+    characteristic per value, and those are the services listed here.
+    "Condor" handles (Series 7100, HX742X) have one service that carries
+    framed JSON messages; see protocol_details.condor. A Condor handle has
+    none of the Classic services and no standard Battery service.
+
+    A handle is not reachable while it sits on its charger. It advertises
+    for a short time after it is picked up or switched on.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/mtheli/philips_sonicare_ble"
+    license: "MIT"
+    notes: "Two open clients. The older one disagrees on some names and widths; see protocol_details.source_conflicts."
+  identification:
+    local_name_prefixes: ["Philips Sonicare", "Philips OHC"]
+    service_uuids:
+      - "477ea600-a260-11e4-ae37-0002a5d50001"
+      - "e50ba3c0-af04-4564-92ad-fef019489de6"
+    manufacturer_data:
+      company_id: 477
+      company_id_hex: "0x01DD"
+      description: "Philips. Shared with other Philips products, so combine it with the name. Condor handles carry the ASCII text Condor in this data."
+  companion_apps:
+    - name: "Philips Sonicare"
+      package: "com.philips.cdp.ohc.tuscany"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.philips.cdp.ohc.tuscany&hl=en&gl=US"
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "prefix", values: ["Philips Sonicare", "Philips OHC"]}
+        notes: "Covers both protocols. After connecting, look for 477ea600-…0001 (Classic) or e50ba3c0-… (Condor)."
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["477ea600-a260-11e4-ae37-0002a5d50001"]
+        notes: "Classic handles that advertise the service."
+    identity:
+      stable_keys: ["serial_number"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No account is needed for local access. Some models need a Bluetooth bond first."
+    methods:
+      - type: "ble_direct"
+        name: "Connect to an awake handle"
+        verified: false
+        description: "Used by the open integration."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Close the Sonicare app. Lift the handle off the charger and switch it on briefly."
+            actor: "user"
+            expect: "The handle advertises."
+          - action: "Connect and read the battery level (Classic)."
+            actor: "client"
+            expect: "A value, or an authentication error on a handle that needs a bond. Bond in that case and read again."
+    factory_reset:
+      applicable: "unknown"
+      confidence: low
+      effect: "Unknown."
+      description: "No factory reset was found in the sources read."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "A bonded handle with a rotating address is recognised only by a host that kept the bond."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Stored brushing sessions", "Bluetooth bonds"]
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "optional"
+    exclusivity:
+      single_connection: true
+      single_bond: "unknown"
+      recovery: "Close the official app before another client connects."
+    enter_pairing_mode:
+      required: "unknown"
+      notes: "No pairing button sequence is recorded. The handle has to be awake."
+    unpair: {supported: "unknown"}
+    notes: >
+      Depends on the model. HX992X and the Kids HX6340 were read without a
+      bond. ExpertClean, HX991M, Prestige and the 7100 may need one. Some
+      7100 handles change their private address every 15 to 20 seconds.
+  variants:
+    - model: "Sonicare for Kids (HX63xx)"
+      identification:
+        service_uuids: ["477ea600-a260-11e4-ae37-0002a5d50003"]
+    - model: "Series 7100 (HX742X), Condor protocol"
+      identification:
+        service_uuids: ["e50ba3c0-af04-4564-92ad-fef019489de6"]
+
+services:
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery (Classic only)"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery level"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 1, name: "battery", type: "uint8", unit: "%", device_class: "battery"}
+  - uuid: "477ea600-a260-11e4-ae37-0002a5d50001"
+    name: "Handle"
+    notes: "All Classic multi-byte values are little-endian."
+    characteristics:
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d54010"
+        name: "Handle state"
+        properties: ["read", "write", "indicate"]
+        notes: "Writable on the wire. No client writes it, so the effect of a write is unknown."
+        format:
+          - {offset: 0, length: 1, name: "handle_state", type: "uint8", values: {0: "off", 1: "standby", 2: "running", 3: "charging", 4: "shutting down", 6: "validate", 7: "background"}}
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d54020"
+        name: "Available routines (bitmask)"
+        properties: ["read"]
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d54022"
+        name: "Routine IDs"
+        properties: ["read"]
+        notes: "On most handles a list of IDs. On Prestige (HX999X, HX9996) one byte, the selected routine: see protocol_details.modes. Absent on Kids."
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d54030"
+        name: "Active feature (contents unknown)"
+        properties: ["read", "notify"]
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d54040"
+        name: "Total motor runtime"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 4, name: "motor_runtime", type: "uint32", endianness: "little", unit: "s", device_class: "duration"}
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d54050"
+        name: "Handle clock"
+        properties: ["read", "write"]
+        notes: "u32 counter in seconds. The epoch is not the same on every model, so compare it only with itself."
+  - uuid: "477ea600-a260-11e4-ae37-0002a5d50002"
+    name: "Routine"
+    characteristics:
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d54070"
+        name: "Current session ID"
+        properties: ["read", "notify"]
+        notes: "Read only on Kids."
+        format:
+          - {offset: 0, length: 2, name: "session_id", type: "uint16", endianness: "little"}
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d54080"
+        name: "Brushing mode index"
+        properties: ["read", "indicate"]
+        notes: "A position in the model's own mode list, not a shared enum. See protocol_details.modes. Writable on some Kids Plus and Prestige handles, per the open integration."
+        format:
+          - {offset: 0, length: 1, name: "mode_index", type: "uint8"}
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d54082"
+        name: "Brushing state"
+        properties: ["read", "write", "notify"]
+        notes: "Absent on Kids. Writable on the wire; no client writes it."
+        format:
+          - {offset: 0, length: 1, name: "brushing_state", type: "uint8", values: {0: "off", 1: "brushing", 2: "paused", 3: "complete", 4: "aborted"}}
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d54090"
+        name: "Brushing time"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 2, name: "brushing_time", type: "uint16", endianness: "little", unit: "s", device_class: "duration"}
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d54091"
+        name: "Routine length"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 2, name: "routine_length", type: "uint16", endianness: "little", unit: "s", device_class: "duration"}
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d540a0"
+        name: "Quadrant pacer segment (not decoded)"
+        properties: ["read", "notify"]
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d540b0"
+        name: "Intensity"
+        properties: ["read", "write", "notify"]
+        notes: "The protocol table lists read and notify only. The same project's code writes it, so write access probably depends on the model."
+        format:
+          - {offset: 0, length: 1, name: "intensity", type: "uint8", values: {0: "low", 1: "medium", 2: "high"}}
+        commands:
+          set_intensity:
+            description: "Probably sets the intensity. The open client has this write, but its own table does not list the characteristic as writable."
+            encoding: "bytes"
+            template: ["{level}"]
+            parameters:
+              level: {type: "uint8", min: 0, max: 2, labels: ["low", "medium", "high"]}
+            verification: "hypothesis"
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d540c0"
+        name: "Easy-start stage (not decoded)"
+        properties: ["read", "notify"]
+  - uuid: "477ea600-a260-11e4-ae37-0002a5d50003"
+    name: "Kids sessions"
+    notes: "Only on Kids handles, in place of the storage service. It holds 40d0, 40e0 and 4100 with the same suffixes. Select with 40e0, then read 4100 directly (16 bytes, no chunk byte)."
+  - uuid: "477ea600-a260-11e4-ae37-0002a5d50004"
+    name: "Session storage"
+    notes: "See protocol_details.stored_sessions."
+    characteristics:
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d540d0"
+        name: "Latest session ID"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 2, name: "latest_session_id", type: "uint16", endianness: "little"}
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d540d2"
+        name: "Stored session count"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 2, name: "session_count", type: "uint16", endianness: "little"}
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d540d5"
+        name: "Record kind"
+        properties: ["read", "write"]
+        commands:
+          select_routine_record:
+            description: "Choose the routine record (kind 0)."
+            encoding: "bytes"
+            value: [0x00]
+            verification: "reported"
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d540e0"
+        name: "Selected session ID"
+        properties: ["write", "notify"]
+        commands:
+          select_session:
+            description: "Choose the stored session to read."
+            encoding: "bytes"
+            template: ["{session_id}"]
+            parameters:
+              session_id: {type: "uint16", endianness: "little", min: 0, max: 65535}
+            verification: "reported"
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d54100"
+        name: "Session data"
+        properties: ["notify"]
+        role: "stream"
+        notes: "payload_formats.SessionRecord."
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d54110"
+        name: "Session transfer control"
+        properties: ["write", "notify"]
+        notes: "Notifies 0 when a record is complete and 1 when it is partial."
+        commands:
+          start_transfer:
+            description: "Two sources disagree: the tested code writes 0 to start, while an older table in the same project calls 0 stop. Use the code's value."
+            encoding: "bytes"
+            value: [0x00]
+            verification: "reported"
+          cancel_transfer:
+            description: "Cancel a transfer. Send it after a timeout, or the handle may ignore later requests."
+            encoding: "bytes"
+            value: [0x02]
+            verification: "reported"
+  - uuid: "477ea600-a260-11e4-ae37-0002a5d50005"
+    name: "Sensors"
+    characteristics:
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d54120"
+        name: "Sensor enable"
+        properties: ["read", "write"]
+        notes: "Bits: 1 pressure, 2 temperature, 4 motion. The protocol table says uint16; the code writes one byte. The stream uses battery, so turn it off afterwards."
+        commands:
+          enable_pressure_and_temperature:
+            description: "Start the pressure and temperature stream."
+            encoding: "bytes"
+            value: [0x03]
+            verification: "reported"
+          disable_sensors:
+            description: "Stop the sensor stream."
+            encoding: "bytes"
+            value: [0x00]
+            verification: "reported"
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d54130"
+        name: "Sensor stream"
+        properties: ["notify"]
+        role: "stream"
+        notes: "The format below is the pressure frame (type 1). Temperature (type 2): byte 4 is a fraction out of 256, byte 5 signed whole degrees C. Motion (type 4): six int16 LE, acceleration XYZ then rotation XYZ, unit unknown."
+        format_match: {offset: 0, value: 1}
+        format:
+          - {offset: 0, length: 2, name: "frame_type", type: "uint16", endianness: "little", role: "framing"}
+          - {offset: 2, length: 2, name: "counter", type: "uint16", endianness: "little", role: "framing"}
+          - {offset: 4, length: 2, name: "pressure_raw", type: "int16", endianness: "little", notes: "The Condor code calls the same field grams. Treat as raw."}
+          - {offset: 6, length: 1, name: "pressure_state", type: "uint8", values: {0: "ok", 1: "optimal", 2: "too high"}}
+  - uuid: "477ea600-a260-11e4-ae37-0002a5d50006"
+    name: "Brush head"
+    characteristics:
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d54220"
+        name: "Brush head family"
+        properties: ["read"]
+        notes: "A handle with no head also reads 0."
+        format:
+          - {offset: 0, length: 1, name: "head_family", type: "uint8", values: {0: "clean", 1: "white", 2: "gums", 3: "tongue", 4: "all-in-one", 5: "sensitive", 6: "no chip"}}
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d54230"
+        name: "Brush head serial (text, identifies the head)"
+        properties: ["read", "notify"]
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d54240"
+        name: "Brush head manufacturing date (text)"
+        properties: ["read"]
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d54280"
+        name: "Brush head lifetime limit"
+        properties: ["read"]
+        notes: "Wear in percent is usage / limit x 100."
+        format:
+          - {offset: 0, length: 2, name: "head_limit", type: "uint16", endianness: "little"}
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d54290"
+        name: "Brush head usage"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 2, name: "head_usage", type: "uint16", endianness: "little"}
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d542b0"
+        name: "Brush head tag text"
+        properties: ["read"]
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d542c0"
+        name: "Brush head ring ID"
+        properties: ["read"]
+  - uuid: "477ea600-a260-11e4-ae37-0002a5d50007"
+    name: "Diagnostics"
+    characteristics:
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d54310"
+        name: "Persistent error"
+        properties: ["read"]
+        notes: "u32. The older library reads 16 bits. Codes are not known."
+        format:
+          - {offset: 0, length: 4, name: "persistent_error", type: "uint32", endianness: "little"}
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d54320"
+        name: "Volatile error"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 4, name: "volatile_error", type: "uint32", endianness: "little"}
+  - uuid: "477ea600-a260-11e4-ae37-0002a5d50008"
+    name: "Settings"
+    characteristics:
+      - uuid: "477ea600-a260-11e4-ae37-0002a5d54420"
+        name: "Settings bits"
+        properties: ["read", "write"]
+        notes: >
+          u32. Known bits: 0x1000 adaptive intensity, 0x0800 scrubbing
+          feedback, 0x0200 pressure feedback. Written only on Prestige
+          (HX999X, HX9996). Read the value, change one bit and write all
+          four bytes back. Other bits are unknown and must be kept.
+        format:
+          - {offset: 0, length: 4, name: "settings_bits", type: "uint32", endianness: "little"}
+  - uuid: "e50ba3c0-af04-4564-92ad-fef019489de6"
+    name: "Condor messages (Series 7100)"
+    notes: "See protocol_details.condor for the order and framing."
+    characteristics:
+      - {uuid: "e50b0001-af04-4564-92ad-fef019489de6", name: "Client to handle", properties: ["write_without_response"]}
+      - {uuid: "e50b0002-af04-4564-92ad-fef019489de6", name: "Handle's acknowledgements", properties: ["notify"]}
+      - {uuid: "e50b0003-af04-4564-92ad-fef019489de6", name: "Handle to client", properties: ["notify"]}
+      - {uuid: "e50b0004-af04-4564-92ad-fef019489de6", name: "Client's acknowledgements", properties: ["write_without_response"]}
+      - {uuid: "e50b0006-af04-4564-92ad-fef019489de6", name: "Server configuration", properties: ["notify"]}
+      - {uuid: "e50b0007-af04-4564-92ad-fef019489de6", name: "Client configuration", properties: ["write"]}
+
+entities:
+  - {platform: "sensor", name: "Battery", device_class: "battery", unit: "%", state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb", state_mapping: {value: "battery"}}
+  - {platform: "sensor", name: "Handle State", state_characteristic: "477ea600-a260-11e4-ae37-0002a5d54010", state_mapping: {value: "handle_state"}}
+  - {platform: "sensor", name: "Brushing State", state_characteristic: "477ea600-a260-11e4-ae37-0002a5d54082", state_mapping: {value: "brushing_state"}}
+  - {platform: "sensor", name: "Brushing Time", device_class: "duration", unit: "s", state_characteristic: "477ea600-a260-11e4-ae37-0002a5d54090", state_mapping: {value: "brushing_time"}}
+  - {platform: "sensor", name: "Routine Length", device_class: "duration", unit: "s", state_characteristic: "477ea600-a260-11e4-ae37-0002a5d54091", state_mapping: {value: "routine_length"}}
+  - {platform: "sensor", name: "Intensity", state_characteristic: "477ea600-a260-11e4-ae37-0002a5d540b0", state_mapping: {value: "intensity"}}
+  - {platform: "sensor", name: "Pressure State", state_characteristic: "477ea600-a260-11e4-ae37-0002a5d54130", state_mapping: {value: "pressure_state"}}
+  - {platform: "sensor", name: "Brush Head Family", state_characteristic: "477ea600-a260-11e4-ae37-0002a5d54220", state_mapping: {value: "head_family"}}
+  - {platform: "sensor", name: "Brush Head Usage", state_characteristic: "477ea600-a260-11e4-ae37-0002a5d54290", state_mapping: {value: "head_usage"}}
+  - {platform: "sensor", name: "Brush Head Limit", state_characteristic: "477ea600-a260-11e4-ae37-0002a5d54280", state_mapping: {value: "head_limit"}}
+  - {platform: "sensor", name: "Motor Runtime", device_class: "duration", unit: "s", state_characteristic: "477ea600-a260-11e4-ae37-0002a5d54040", state_mapping: {value: "motor_runtime"}}
+
+payload_formats:
+  SessionRecord:
+    description: "One stored session from 4100. A notified record starts with one extra chunk byte. A Kids record is read directly and has none."
+    fields:
+      - {name: "start", description: "Bytes 0-3, u32 LE: handle clock at the start. Not wall time."}
+      - {name: "session_id", description: "Bytes 4-5, u16 LE. Check it against the session asked for."}
+      - {name: "duration", description: "Bytes 6-7, u16 LE, seconds."}
+      - {name: "routine_length", description: "Bytes 8-9, u16 LE, seconds."}
+      - {name: "mode_index", description: "Byte 10: the model's mode index."}
+      - {name: "intensity", description: "Byte 11: 0 low, 1 medium, 2 high."}
+      - {name: "routine_id", description: "Byte 12, only on some models."}
+    parse_rules:
+      - "A record that ends after the intensity byte is complete."
+      - "Reject a record whose routine length is above 3600 s: the layout has probably shifted."
+
+protocol_details:
+  modes:
+    note: "The same number means different modes on different handles. Show an unmapped value as a number."
+    index_on_4080:
+      default: ["clean", "white+", "gum health", "deep clean+", "tongue care", "sensitive"]
+      HX960X: ["clean", "gum health", "deep clean+"]
+      HX9120: ["clean", "white+", "deep clean+"]
+      HX961X: ["clean", "white+", "deep clean+"]
+      HX991X: ["clean", "white+", "gum health", "deep clean+"]
+    routine_id_on_4022_prestige: {0: "clean", 1: "white+", 2: "gum health", 3: "tongue care", 4: "deep clean+", 5: "sensitive"}
+    condor_routine_ids: {0: "clean", 1: "white", 2: "gum care", 3: "tongue care", 4: "deep clean", 5: "sensitive"}
+  stored_sessions:
+    - "Subscribe to 4100 and 4110."
+    - "Write the session ID to 40e0, 0 to 40d5, then 0 to 4110."
+    - "Collect notifications on 4100 until 4110 notifies 0 (complete) or 1 (partial)."
+    - "After a timeout write 2 to 4110."
+  condor:
+    start_order:
+      - "Subscribe e50b0006."
+      - "Write 03 04 to e50b0007. Expect the one-byte answer 04. Only version 4 is proven."
+      - "Subscribe e50b0003 and e50b0002. Doing this earlier can drop the connection."
+      - "Write ff ff ff ff to e50b0007. The answer is three u16 LE values: largest packet and two buffer sizes. The open client stays between 4 and 20 bytes."
+      - "Write 40 to e50b0001 and wait for its acknowledgement on e50b0002."
+      - "Send an empty message of type 1 and wait for type 2."
+    chunk: "Each GATT write starts with one byte: bits 0-5 sequence number (wraps at 64), bit 6 channel open, bit 7 binary. Acknowledge every chunk from the handle by writing its sequence number to e50b0004."
+    message: "fe ff | type u8 | length u16 big-endian | payload. No checksum."
+    types: {1: "initialize", 2: "initialize answer", 3: "put properties", 4: "get properties", 5: "subscribe", 6: "unsubscribe", 7: "answer", 8: "change", 9: "change answer", 10: "get products", 11: "get ports"}
+    get_ports: "payload <product> 00"
+    get_properties: "payload <product> 00 <port> 00"
+    subscribe: 'payload <product> 00 <port> 00 {"timeout":31536000}'
+    answer: "status byte (0 is good), JSON text, 00"
+    change: "<product>/<port> 00, then the body. Note the slash."
+    product: "1 holds the toothbrush ports, 0 the firmware port, on HX742X."
+    ports:
+      Battery: "BatteryPercent"
+      RoutineStatus: "SessionID, Mode, Duration, Length, Intensity. Mode is a position in Sonicare.RoutineIDs, not a routine ID."
+      Sonicare: "HandleState, HandleTime, RoutineIDs"
+      BrushHead: "LifetimeLimit, LifetimeUsage, RingId and a serial. An all-zero serial means no reading."
+      SessionStorage: "LatestID, Count"
+    writes: "Not covered. The open client does not write properties on Condor handles."
+  source_conflicts:
+    - "4091: the older library calls it a second mode value. The newer one reads routine length."
+    - "4040, 4310 and 4320: 16 bits in the older library, 32 bits in the newer one."
+    - "4110: see start_transfer."
+  firmware_transfer:
+    notes: "A separate byte-stream service a651fff1-4074-4131-bce9-56d4261bc7b1 exists on some handles, with characteristics a6510001 to a6510005. It is said to carry firmware. Not decoded."
+
+evidence:
+  open_questions:
+    - "Which models accept an intensity or mode write?"
+    - "What do the writable handle-state and brushing-state characteristics do when written?"
+    - "What are the error codes?"
+
+remaining_unknowns:
+  - "Mode lists for models not in protocol_details.modes."
+  - "Which models need a bond, and with which method."
+  - "The next-generation 9900 Prestige was not covered by the sources."
+  - "Pressure unit on Classic handles and motion units on any handle."
+
+helpful_urls:
+  - title: "mtheli/philips_sonicare_ble"
+    url: "https://github.com/mtheli/philips_sonicare_ble"
+    kind: "implementation"
+    description: "Home Assistant integration (MIT) with protocol notes and recorded fixtures."
+  - title: "joushx/python-sonicare"
+    url: "https://github.com/joushx/python-sonicare"
+    kind: "implementation"
+    description: "Older Python library. Some names and widths are out of date."
+  - title: "Philips 6500/7100 manual"
+    url: "https://www.documents.philips.com/assets/20240709/ecf56bd5fd7c45a291a1b1a8014db35a.pdf"
+    kind: "manual"
+    description: "Official multilingual manual for the Sonicare 6500 and 7100. Covers app setup."

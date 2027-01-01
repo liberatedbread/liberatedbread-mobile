@@ -1,0 +1,126 @@
+# Deeper castable sonar — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - Fish Deeper Android app (static analysis)
+
+device:
+  name: "Deeper castable sonar"
+  manufacturer: "Deeper"
+  manufacturer_status: "active"
+  aliases: ["Deeper PRO", "Deeper PRO+", "Deeper CHIRP+", "Deeper CHIRP+2", "Deeper Start", "Deeper MAX",
+    "Deeper Quest"]
+  testing:
+    status: "untested"
+    notes: "Not tried by this project. Addresses and ports were read from the Android app. The readings\
+      \ were not decoded."
+  companion_apps:
+    - name: "Fish Deeper"
+      package: "eu.deeper.fishdeeper"
+      role: "primary"
+      platform: "android"
+  protocol: "wifi"
+  transport: "tcp"
+  category: "sensor"
+  integration: "identify_only"
+  notes: "A fish finder that floats on the water. It makes its own Wi-Fi network, and the phone joins\
+    \ it. First models used Bluetooth Classic."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No vendor protocol document was found."
+  identification:
+    ssid_prefix: "Deeper "
+    default_port: 50007
+    notes: "The network name holds the model, such as Deeper PRO+ or Deeper CHIRP2."
+  discovery:
+    none: "Join the sonar's own network. The address is then fixed."
+    identity:
+      stable_keys: ["address"]
+      display: "name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Join the sonar's Wi-Fi network."
+    methods:
+      - type: "none"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        basis: "Fish Deeper Android app (static analysis)"
+        description: "Put the sonar in water. It turns on by itself."
+        steps:
+          - action: "Put the sonar in water. It turns on by itself."
+            actor: "user"
+          - action: "Join its Wi-Fi network."
+            actor: "user"
+          - action: "Open TCP 192.168.10.1 port 50007."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably. Nothing in the sources says a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "No sign-in was seen, but the messages were not decoded."
+
+protocol_details:
+  links:
+    sonar:
+      host: "192.168.10.1"
+      tcp_port: 50007
+    second:
+      host: "192.168.12.1"
+      tcp_port: 50010
+      verification: "reported"
+      note: "The range extender."
+    readings:
+      udp_listen_port: 2000
+    classic:
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      note: "First models."
+    verification: "reported"
+  network_names:
+    - "Deeper PRO"
+    - "Deeper PRO+"
+    - "Deeper PRO+2"
+    - "Deeper CHIRP"
+    - "Deeper CHIRP2"
+    - "Deeper CHIRP+"
+    - "Deeper CHIRP+2"
+    - "Deeper CHIRP+3"
+    - "Deeper CHIRP+4"
+    - "Deeper Start"
+    - "Deeper 3.0"
+    - "Deeper Range Extender"
+    - "Deeper MAX"
+    - "Deeper Quest"
+    - "Deeper Spark"
+  fixed_addresses:
+    - ap_ip: "192.168.10.1"
+      note: "Fixed by the product."
+    - ap_ip: "192.168.12.1"
+      note: "Fixed by the product."
+
+remaining_unknowns: ["The readings.", "Which model uses TCP and which UDP."]
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "eu.deeper.fishdeeper"
+      description: "Read from the Android app. No device was contacted."

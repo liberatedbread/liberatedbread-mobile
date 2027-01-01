@@ -1,0 +1,239 @@
+# Zeemote JS1 thumbstick controller — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - kenkendk/android-bluez-ime, commit f4178fc6 (Zeemote driver and notes).
+#   - Rakashazi/emu-ex-plus-alpha (a second, independent driver).
+#   - Zeemote and Buffalo manuals, and an owner's report on the JS1 H.
+
+device:
+  name: "Zeemote JS1"
+  manufacturer: "Zeemote"
+  manufacturer_status: "abandoned"
+  aliases: ["Zeemote JS1 H", "Buffalo BSGPJS1", "V7EJS1"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/kenkendk/android-bluez-ime"
+    notes: "The vendor is gone and its app was not found. Two open drivers read the stick and buttons."
+  testing:
+    status: untested
+    notes: >
+      No controller was used. Two independent open drivers and an owner's
+      byte notes agree on the button and stick messages. The other messages
+      are only known by name.
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  category: "other"
+  type: "gamepad"
+  integration: "identify_only"
+  companion_apps:
+    - platform: "android"
+      name: "Zeemote JS1 Quick Start"
+      package: "com.zeemote.android.js1.quickstart"
+      role: "historical"
+  notes: >
+    A one-handed stick with four buttons for old phones. It sends what you
+    press. No message that a phone can send to it is known.
+
+    The Buffalo JS1 H has three modes. Only its joystick mode uses the messages
+    described here.
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name:
+            match: "prefix"
+            value: "Zeemote JS1"
+          requires_discoverable_mode: true
+        verification: "reported"
+        notes: "The Buffalo model is called Zeemote JS1 H."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From the manuals and an owner's report. Nobody here has run the steps."
+    methods:
+      - type: "bt_classic_pairing"
+        name: "Pair, then open channel 1"
+        verified: false
+        description: "Turn it on, pair, and open RFCOMM channel 1."
+        steps:
+          - action: "JS1: hold D for 3 seconds to turn it on. JS1 H: with it off, hold C and then hold D, to start in joystick mode."
+            actor: "user"
+            expect: "The light flashes amber and blue."
+          - action: "Pick Zeemote JS1 in the phone's Bluetooth settings. Enter 0000 if asked."
+            actor: "user"
+          - action: "Open RFCOMM channel 1. If that fails, look for service 8e1f0cf7-508f-4875-b62c-fbb67fd34812."
+            actor: "client"
+            expect: "A message when you move the stick or press a button."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known. No source says what a reset clears."
+      description: "Neither manual describes one."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Bluetooth link keys"]
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "legacy_pin"
+    bonding: "required"
+    pin:
+      source: "fixed_default"
+      value: "0000"
+      length: 4
+      notes: "From the Buffalo manual and both drivers. The first Zeemote manual gives no PIN."
+    enter_pairing_mode:
+      required: true
+      indicator: "Amber and blue flashes."
+      notes: "It is ready whenever it is on and not connected. It turns off after 5 minutes without a connection."
+  host_compatibility:
+    - stack: "android"
+      status: "compatible"
+      verification: "reported"
+      basis: "Both open drivers ran on old Android phones."
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "none_known"
+      verification: "reported"
+      basis: "CoreBluetooth has no RFCOMM."
+  variants:
+    - model: "JS1"
+      notes: "The first model, 2008. Joystick messages only."
+    - model: "JS1 H (Buffalo BSGPJS1)"
+      notes: "Hold a button while turning it on: A acts as a mouse, B as a keyboard, C as a joystick."
+    - model: "SteelSeries Free"
+      notes: "Probably related. One driver reads its buttons from message 1c. Nothing else is known, including whether it uses channel 1."
+
+bluetooth_classic:
+  dual_mode: false
+  ble_role: "none"
+  profiles:
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      channel: 1
+      role: "control"
+      secure: true
+      verification: "reported"
+      notes: "Both drivers open channel 1 directly. No list of services was recorded."
+    - profile: "vendor"
+      uuid: "8e1f0cf7-508f-4875-b62c-fbb67fd34812"
+      role: "input"
+      verification: "hypothesis"
+      notes: "One driver tries this service when channel 1 fails."
+    - profile: "hid"
+      uuid: "00001124-0000-1000-8000-00805f9b34fb"
+      role: "input"
+      verification: "reported"
+      variants: ["JS1 H (Buffalo BSGPJS1)"]
+      notes: "Mouse and keyboard modes."
+  serial:
+    profile_channel: 1
+    encoding: "binary"
+    correlation: "none"
+    framing:
+      length_prefix: true
+      length_offset: 0
+      length_size: 1
+      length_adjust: 1
+      checksum: "none"
+      resync: "drop_buffer"
+      notes: >
+        A message is a length byte, a1, a type, then data. The length counts the
+        bytes after it. One read can hold several messages or part of one. Skip
+        types you do not know by their length.
+    unsolicited:
+      - name: "buttons"
+        prefix: "08 a1 07"
+        length: 9
+        verification: "reported"
+        format:
+          - {offset: 3, length: 1, name: "pressed_1", type: "uint8", values: {0: "A", 1: "B", 2: "C", 3: "D", 254: "None"}}
+          - {offset: 4, length: 1, name: "pressed_2", type: "uint8", values: {0: "A", 1: "B", 2: "C", 3: "D", 254: "None"}}
+          - {offset: 5, length: 1, name: "pressed_3", type: "uint8", values: {0: "A", 1: "B", 2: "C", 3: "D", 254: "None"}}
+          - {offset: 6, length: 1, name: "pressed_4", type: "uint8", values: {0: "A", 1: "B", 2: "C", 3: "D", 254: "None"}}
+        notes: "A list of every button that is down now. Six places, filled from the front. fe is empty. A button that leaves the list was released."
+      - name: "stick"
+        prefix: "05 a1 08"
+        length: 6
+        verification: "reported"
+        format:
+          - {offset: 3, length: 1, name: "stick_number", type: "uint8", notes: "0 on the JS1."}
+          - {offset: 4, length: 1, name: "x", type: "int8", notes: "-128 is full left, 127 is full right."}
+          - {offset: 5, length: 1, name: "y", type: "int8", notes: "-128 is full up, 127 is full down."}
+      - name: "battery_or_idle"
+        prefix: "04 a1 11"
+        verification: "hypothesis"
+        notes: "Probably the battery. One driver gives type 11 that name. An owner saw the data 0b d5 after a minute of rest. If that is millivolts, high byte first, it is 3.03 V, which fits two AAA cells. That reading is our guess. The length byte 04 is worked out, not recorded."
+    notes: "The controller sends messages by itself. Neither driver ever writes to it."
+  verification: "reported"
+
+protocol_details:
+  examples:
+    a_pressed: "08 a1 07 00 fe fe fe fe fe"
+    b_and_c_pressed: "08 a1 07 01 02 fe fe fe fe"
+    all_released: "08 a1 07 fe fe fe fe fe fe"
+    stick_left: "05 a1 08 00 80 00"
+    stick_right: "05 a1 08 00 7f 00"
+    stick_up: "05 a1 08 00 00 80"
+    stick_down: "05 a1 08 00 00 7f"
+  other_types:
+    verification: "hypothesis"
+    "03": "Probably the version. Only the name is known, from one driver."
+    "04": "Probably a description of the buttons."
+    "05": "Probably settings."
+    "1c": "Buttons on the SteelSeries Free. Same kind of list. 0 to 3 as on the JS1, 4 to 7 the d-pad (directions disputed), 8 and 9 shoulders, 0a and 0b two more buttons."
+  power:
+    source: "Zeemote manual, for the first JS1."
+    batteries: "Two AAA."
+    auto_off: "5 minutes when not connected, 20 minutes when connected but not used."
+    lights: "Slow blue flash when connected. Amber when the battery is low."
+  driver_bug: "The BluezIME driver does not move on to the second message in a read. Do not copy that loop."
+
+evidence:
+  open_questions: "Does message 11 hold the battery voltage?"
+  artifacts:
+    - type: "source_code"
+      artifact: "kenkendk/android-bluez-ime at f4178fc6"
+      url: "https://github.com/kenkendk/android-bluez-ime"
+      description: "Driver and byte notes."
+    - type: "source_code"
+      artifact: "Rakashazi/emu-ex-plus-alpha, Imagine Zeemote driver"
+      url: "https://github.com/Rakashazi/emu-ex-plus-alpha"
+      description: "Second driver. Names the other message types."
+    - type: "fcc_filing"
+      artifact: "V7EJS1 user manual"
+      url: "https://fccid.io/V7EJS1/User-Manual/Users-Manual-946147.pdf"
+      description: "Power, lights and timers."
+
+remaining_unknowns:
+  - "The list of services the controller offers."
+  - "The data in messages 03, 04, 05 and 11."
+  - "Whether the controller accepts any message at all."
+
+helpful_urls:
+  - title: "Zeemote JS1 manual (FCC V7EJS1)"
+    url: "https://fccid.io/V7EJS1/User-Manual/Users-Manual-946147.pdf"
+    kind: "manual"
+    description: "First model."
+  - title: "android-bluez-ime"
+    url: "https://github.com/kenkendk/android-bluez-ime"
+    kind: "implementation"
+    description: "Old Android driver."
+  - title: "EX Emulators: legacy controllers"
+    url: "https://explusalpha.com/contents/emuex/bluetooth-old"
+    kind: "other"
+    description: "Programs that still read the JS1."

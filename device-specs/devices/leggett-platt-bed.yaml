@@ -1,0 +1,150 @@
+# Leggett & Platt adjustable beds — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The maker's universal Android app (static analysis).
+#   - Leggett & Platt Prodigy CE app guide.
+#   - ha-adjustable-bed and smartbed-mqtt, open-source clients (listed in the research, not read line by line).
+# Nothing here was run on a device by this project.
+
+device:
+  name: "Leggett & Platt Adjustable Bed"
+  aliases: ["Prodigy CE", "Prodigy LBR", "Prodigy 2.0", "LP Comfort Connect", "LP Adjustable"]
+  manufacturer: "Leggett & Platt"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - {url: "https://github.com/kristofferR/ha-adjustable-bed", title: "ha-adjustable-bed", covers: "Home Assistant control of many beds, these included."}
+      - {url: "https://github.com/richardhopton/smartbed-mqtt", title: "smartbed-mqtt", covers: "A bridge to MQTT for many beds."}
+  testing: {status: untested, notes: "Read from the vendor app. No bed was used."}
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "motor"
+  type: "adjustable-bed"
+  companion_apps:
+    - {name: "LP universal app", package: "com.leggett.android.universal", role: "primary", platform: "android"}
+  notes: "Three kinds of control box are in these beds. This file has two: the maker's own, with text commands, and the one from Okin, with key codes. The third is from Richmat and is described in richmat-bed."
+  safety_advisory: {severity: "danger", summary: "Moves a heavy bed with people in it. Look for hands, children and pets under it first. Never move it unattended, and always keep a way to stop."}
+  identification:
+    service_uuids: ["45e25100-3171-4cfc-ae89-1d83cf8d8071", "62741523-52f9-8864-b1ab-3b3a8d65950b"]
+    notes: "45e25100 is the maker's own box. Its manufacturer data starts with the letters XP or CP, and its last four bytes are the product number, low byte first. 62741523 is the Okin box. Beds of other brands have it too."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["45e25100-3171-4cfc-ae89-1d83cf8d8071"]}
+        verification: "reported"
+      - type: "ble_scan"
+        ble: {service_uuids: ["62741523-52f9-8864-b1ab-3b3a8d65950b"]}
+        verification: "reported"
+        notes: "Any bed with an Okin box."
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to set up besides pairing, which needs a power cycle."
+    methods:
+      - type: "ble_direct"
+        role: "primary"
+        name: "Power cycle and pair"
+        verified: false
+        basis: "Prodigy CE app guide."
+        description: "The control box takes a new phone only for a minute after power comes back."
+        steps:
+          - {action: "Take the batteries out of the power supply and unplug the bed for 3 to 5 minutes.", actor: "user"}
+          - {action: "Plug it in again. The light under the bed is on for a minute.", actor: "user"}
+          - {action: "Connect and pair while the blue light on the control box flashes, for one minute.", actor: "client", expect: "The box chimes."}
+    factory_reset: {applicable: "unknown", confidence: "low", effect: "No user reset was found. The app knows wipe commands, which are not given as commands here."}
+    rejoin: {requires_factory_reset: false, notes: "Bluetooth only, as far as this spec goes."}
+    credentials: {wifi_passphrase_protection: "plaintext", stored_on_device: ["Wi-Fi details, on boxes with Wi-Fi"], issued_to_client: [], notes: "Boxes with Wi-Fi take the password as text over Bluetooth."}
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "required"
+    enter_pairing_mode:
+      required: true
+      notes: "From the Prodigy CE guide. On the Okin box, reading 62741625 starts the pairing."
+    notes: "From the Prodigy CE guide. On the Okin box, reading 62741625 starts the pairing."
+services:
+  - uuid: "45e25100-3171-4cfc-ae89-1d83cf8d8071"
+    name: "Text commands"
+    characteristics:
+      - uuid: "45e25101-3171-4cfc-ae89-1d83cf8d8071"
+        name: "Commands"
+        properties: ["write"]
+        role: "command"
+        framing: {description: "Plain ASCII, nothing at the end. M down:up:toggle moves. Each place takes a motor number: 0 head, 1 foot, 2 pillow, 3 lumbar."}
+        commands:
+          stop: {description: "Stop all motors.", value: [0x53, 0x54, 0x4F, 0x50], verification: "reported"}
+          head_up: {description: "Raise the head.", value: [0x4D, 0x20, 0x3A, 0x30, 0x3A], advanced: true, advanced_reason: "Moves the bed. Send STOP when done.", verification: "reported"}
+          head_down: {description: "Lower the head.", value: [0x4D, 0x20, 0x30, 0x3A, 0x3A], advanced: true, advanced_reason: "Moves the bed. Send STOP when done.", verification: "reported"}
+          foot_up: {description: "Raise the foot.", value: [0x4D, 0x20, 0x3A, 0x31, 0x3A], advanced: true, advanced_reason: "Moves the bed. Send STOP when done.", verification: "reported"}
+          foot_down: {description: "Lower the foot.", value: [0x4D, 0x20, 0x31, 0x3A, 0x3A], advanced: true, advanced_reason: "Moves the bed. Send STOP when done.", verification: "reported"}
+          flat: {description: "Go flat.", value: [0x4D, 0x45, 0x4D, 0x20, 0x30], advanced: true, advanced_reason: "Moves the whole bed on its own.", verification: "reported"}
+          snore: {description: "Go to the anti-snore position.", value: [0x53, 0x4E, 0x52], advanced: true, advanced_reason: "Moves the bed under a sleeping person.", verification: "reported"}
+          light_toggle: {description: "Under-bed light on or off.", value: [0x55, 0x42, 0x4C, 0x20, 0x54, 0x4F, 0x47, 0x47, 0x4C, 0x45], verification: "reported"}
+          get_state: {description: "Ask for the state.", value: [0x47, 0x45, 0x54, 0x20, 0x53, 0x54, 0x41, 0x54, 0x45], notes: "The answer's layout was not traced.", verification: "reported"}
+      - {uuid: "45e25102-3171-4cfc-ae89-1d83cf8d8071", name: "Answers 1", properties: ["notify"], role: "notify"}
+      - {uuid: "45e25103-3171-4cfc-ae89-1d83cf8d8071", name: "Answers 2", properties: ["notify"], role: "notify"}
+  - uuid: "62741523-52f9-8864-b1ab-3b3a8d65950b"
+    name: "Okin keys"
+    characteristics:
+      - uuid: "62741525-52f9-8864-b1ab-3b3a8d65950b"
+        name: "Keys"
+        properties: ["write"]
+        role: "command"
+        framing: {description: "04 02, then a 32-bit key code, high byte first. Add codes together to press two keys. Repeat it while the key is held. Code 0 lets go."}
+        commands:
+          okin_release: {description: "Let go of all keys.", value: [0x04, 0x02, 0x00, 0x00, 0x00, 0x00], notes: "Probably stops a movement at once.", verification: "hypothesis"}
+          okin_head_up: {description: "Head up, while repeated.", value: [0x04, 0x02, 0x00, 0x00, 0x00, 0x01], advanced: true, advanced_reason: "Moves the bed.", verification: "reported"}
+          okin_head_down: {description: "Head down, while repeated.", value: [0x04, 0x02, 0x00, 0x00, 0x00, 0x02], advanced: true, advanced_reason: "Moves the bed.", verification: "reported"}
+          okin_foot_up: {description: "Foot up, while repeated.", value: [0x04, 0x02, 0x00, 0x00, 0x00, 0x04], advanced: true, advanced_reason: "Moves the bed.", verification: "reported"}
+          okin_foot_down: {description: "Foot down, while repeated.", value: [0x04, 0x02, 0x00, 0x00, 0x00, 0x08], advanced: true, advanced_reason: "Moves the bed.", verification: "reported"}
+          okin_flat: {description: "Go flat.", value: [0x04, 0x02, 0x08, 0x00, 0x00, 0x00], advanced: true, advanced_reason: "Moves the whole bed.", verification: "reported"}
+          okin_light_toggle: {description: "Under-bed light on or off.", value: [0x04, 0x02, 0x00, 0x02, 0x00, 0x00], verification: "reported"}
+      - {uuid: "62741625-52f9-8864-b1ab-3b3a8d65950b", name: "Pairing", properties: ["read"], notes: "Reading it makes the phone pair."}
+protocol_details:
+  text_commands:
+    verification: "reported"
+    move: "M down:up:toggle. Examples: M 0:1: lowers the head and raises the foot. M 1:0: does the opposite."
+    other_motor_numbers: "Probably the same four motors with another way of moving: 4 head, 5 foot, 6 pillow, 7 lumbar. The app sends them with both places filled, as in M 4:5:."
+    positions: "MEM n goes to a position, n is one hex digit. SMEM n saves the present one. 0 is flat, 1 unwind, 2 sleep, 3 wake up, 4 relax."
+    light: "UBL TOGGLE. UTG n,seconds sets a time-out from 0 to 65000. RGBSET 0:colour and RGBBRT 0:brightness set a colour light, and 1 is the second one. Number forms not traced."
+    massage: "VII up:down: changes strength by zone, 0 head and 1 foot. WVE TOGGLE wave, WSP wave speed, MMODE zone:0 to 2 pattern, MTO zone,minutes (1 to 60) time-out."
+    other: "LOCK, GET JOBS, ESP VER, STM VER, ESP SERIAL, PAIR ENABLE"
+    wifi: "SCAN, LIST NET, then SSID, SSIDCOMP, PASS and PASSCOMP in pieces. Each is answered with the same word and ACK. SSIDCLEAR forgets it."
+    not_to_send: "DWIPE and HNDS RESET erase the box."
+  okin_codes:
+    verification: "reported"
+    table:
+      "0x00000010": "pillow up"
+      "0x00000020": "pillow down"
+      "0x00000040": "lumbar up"
+      "0x00000080": "lumbar down"
+      "0x00000100": "wave massage"
+      "0x00000400": "foot massage stronger"
+      "0x00000800": "head massage stronger"
+      "0x00001000": "zero gravity"
+      "0x00002000": "memory 2. 0x00001000 is also memory 1"
+      "0x00004000": "snore, also memory 3"
+      "0x00008000": "memory 4"
+      "0x00010000": "not clear: a memory or anti-snore"
+      "0x00020000": "light"
+      "0x00800000": "head massage weaker"
+      "0x01000000": "foot massage weaker"
+      "0x08000000": "flat"
+  product_numbers: "Seen in the app: 5 (a chair), 7, 8 to 16, and 10000 up."
+  child_lock: "The Prodigy CE app asks for a child lock code when it is on. The guide gives 4321 as the code from the factory. It may be a lock in the app only."
+local_access: {status: "native", internet_block_safe: true, summary: "Bluetooth, after pairing within a minute of power coming back."}
+evidence:
+  app_static_analysis: "Both services and all commands from the universal app."
+  documentation: "Pairing from the Prodigy CE app guide."
+  open_questions: ["Does a text move command run until STOP?"]
+remaining_unknowns: ["The answers to GET STATE.", "Position digits after 4.", "Colour number forms."]
+helpful_urls:
+  - {title: "Prodigy CE app guide", url: "https://lpadjustablebeds.com/document/load/prodigy-ce-app-guide-1.pdf", kind: "manual", description: "App and pairing guide for the Prodigy CE."}
+  - {title: "ha-adjustable-bed", url: "https://github.com/kristofferR/ha-adjustable-bed", kind: "implementation", description: "Home Assistant integration for many beds."}
+  - {title: "smartbed-mqtt", url: "https://github.com/richardhopton/smartbed-mqtt", kind: "implementation", description: "Bridge from beds to MQTT."}

@@ -1,0 +1,331 @@
+# Neo Smart Controller C-BR300 — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - Neo Smart Blinds Android app, read statically
+#   - Notes on the community Home Assistant and Homebridge clients
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "Neo Smart Controller C-BR300"
+  aliases: ["C-BR300", "Eclipse Powershade Smart Controller", "Louvolite One Touch controller"]
+  manufacturer: "Neo Smart Blinds"
+  manufacturer_status: "active"
+  companion_apps:
+  - {name: "Neo Smart Blinds", package: "com.neosmartblinds.app", platform: "android", role: "primary"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: >-
+      The port, path and command text are in the vendor app and match what community clients are said
+      to use. No controller was used.
+  protocol: "wifi"
+  transport: "http"
+  category: "hub"
+  type: "blind-bridge"
+  notes: >-
+    A small Wi-Fi bridge that sends 433.92 MHz commands to blind motors from many brands. It has a local
+    web port. The app sends the same local request when the phone is at home. The motors do not report
+    back, so the controller cannot tell where a blind is.
+  safety_advisory:
+    severity: "caution"
+    summary: "These commands move blinds."
+    detail: "The request succeeds even if no blind hears it. Keep the blind in sight when you test."
+    acknowledge_required: false
+  identification:
+    default_port: 8838
+    default_scheme: "http"
+    notes: "No mDNS or SSDP name is known. Find the address in your router or in the app."
+  discovery:
+    none: >-
+      No local discovery is known. The app gets the address from the cloud. During setup the controller
+      shows up over Bluetooth with a name starting with SCB- or PROV_.
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "ble_provisioning"
+      name: "Neo Smart Blinds app"
+      role: "primary"
+      verified: false
+      description: "The app finds the controller over Bluetooth and sends it the Wi-Fi settings. It needs\
+        \ an account."
+      ble:
+        advertised_name: "SCB-"
+        advertised_name_match: "prefix"
+        protocol: "Espressif provisioning. See protocol_details.ble_setup."
+        service_uuid: "021a9004-0382-4aea-bff4-6b3f1c5adfb4"
+      steps:
+      - action: "Plug in the controller. Hold the S button for 3 seconds, until the light flashes blue."
+        actor: "user"
+      - action: "Add it in the Neo Smart Blinds app. Use 2.4 GHz Wi-Fi with\
+          \ WPA2 or WPA3."
+        actor: "user"
+        expect: "The light flashes blue while it waits, green while it joins the Wi-Fi, and pulses cyan and green when online."
+      - action: "Note the controller ID, the blind code and the motor code shown in the app."
+        actor: "user"
+      - action: "Look up the address of the controller in your router and give it a fixed lease."
+        actor: "user"
+    - type: "softap_http"
+      name: "Setup network"
+      role: "alternative"
+      verified: false
+      description: >-
+        Probably used by older controllers. The app hides networks named Neo-Smart-Blinds-. The requests
+        are not known.
+      steps:
+      - action: "Look for a Wi-Fi network whose name starts with Neo-Smart-Blinds-."
+        actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No way to clear it was found. One press of the R button only restarts it."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Not recorded."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+      - "Name and password of the home network"
+      issued_to_client:
+      - "controller_id"
+      - "blind_code"
+      - "motor_code"
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: true
+      notes: "Hold the S button for 3 seconds, until the light flashes blue. From the app. Needed for setup only."
+    notes: >-
+      The request carries the controller ID and a blind code. There is no login. Anyone on the network
+      who knows them can move the blinds.
+
+http_endpoints:
+- method: "GET"
+  path: "/neo/v1/transmit"
+  name: "Send a blind command"
+  description: "Query: id (controller ID), command and hash. Port 8838. The app reads the HTTP status\
+    \ and a text body."
+  advanced: true
+  advanced_reason: "Moves blinds."
+
+commands:
+  open:
+    description: "Open the blind."
+    transport: "http"
+    method: "GET"
+    path: "/neo/v1/transmit?id={controller_id}&command={token}-{channel}-up!{motor}&hash={hash}"
+    parameters:
+      token: {type: "string", source: "credential:blind_code", description: "The room code, such as 021.230.\
+          \ The Neo app shows it as the blind code in the room or blind settings."}
+      channel: {type: "string", description: "Two-digit channel of the blind, 01 to 14. 15 means all blinds\
+          \ in the room."}
+      motor: {type: "string", source: "credential:motor_code", description: "Short code of the motor brand,\
+          \ such as bf or no. The Neo app shows it with the blind code."}
+      controller_id: {type: "string", source: "credential:controller_id", description: "The controller\
+          \ ID shown in the Neo Smart Blinds app."}
+      hash: {type: "string", description: "The last seven digits of the current Unix time in milliseconds.\
+          \ Use a new value each time."}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Moves the blind. Make sure nothing is in its way."
+  close:
+    description: "Close the blind."
+    transport: "http"
+    method: "GET"
+    path: "/neo/v1/transmit?id={controller_id}&command={token}-{channel}-dn!{motor}&hash={hash}"
+    parameters:
+      token: {type: "string", source: "credential:blind_code", description: "The room code, such as 021.230.\
+          \ The Neo app shows it as the blind code in the room or blind settings."}
+      channel: {type: "string", description: "Two-digit channel of the blind, 01 to 14. 15 means all blinds\
+          \ in the room."}
+      motor: {type: "string", source: "credential:motor_code", description: "Short code of the motor brand,\
+          \ such as bf or no. The Neo app shows it with the blind code."}
+      controller_id: {type: "string", source: "credential:controller_id", description: "The controller\
+          \ ID shown in the Neo Smart Blinds app."}
+      hash: {type: "string", description: "The last seven digits of the current Unix time in milliseconds.\
+          \ Use a new value each time."}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Moves the blind. Make sure nothing is in its way."
+  stop:
+    description: "Stop the blind."
+    transport: "http"
+    method: "GET"
+    path: "/neo/v1/transmit?id={controller_id}&command={token}-{channel}-sp!{motor}&hash={hash}"
+    parameters:
+      token: {type: "string", source: "credential:blind_code", description: "The room code, such as 021.230.\
+          \ The Neo app shows it as the blind code in the room or blind settings."}
+      channel: {type: "string", description: "Two-digit channel of the blind, 01 to 14. 15 means all blinds\
+          \ in the room."}
+      motor: {type: "string", source: "credential:motor_code", description: "Short code of the motor brand,\
+          \ such as bf or no. The Neo app shows it with the blind code."}
+      controller_id: {type: "string", source: "credential:controller_id", description: "The controller\
+          \ ID shown in the Neo Smart Blinds app."}
+      hash: {type: "string", description: "The last seven digits of the current Unix time in milliseconds.\
+          \ Use a new value each time."}
+    verification: "reported"
+  favorite:
+    description: "Go to the saved favourite position."
+    transport: "http"
+    method: "GET"
+    path: "/neo/v1/transmit?id={controller_id}&command={token}-{channel}-gp!{motor}&hash={hash}"
+    parameters:
+      token: {type: "string", source: "credential:blind_code", description: "The room code, such as 021.230.\
+          \ The Neo app shows it as the blind code in the room or blind settings."}
+      channel: {type: "string", description: "Two-digit channel of the blind, 01 to 14. 15 means all blinds\
+          \ in the room."}
+      motor: {type: "string", source: "credential:motor_code", description: "Short code of the motor brand,\
+          \ such as bf or no. The Neo app shows it with the blind code."}
+      controller_id: {type: "string", source: "credential:controller_id", description: "The controller\
+          \ ID shown in the Neo Smart Blinds app."}
+      hash: {type: "string", description: "The last seven digits of the current Unix time in milliseconds.\
+          \ Use a new value each time."}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Moves the blind. Make sure nothing is in its way."
+  step_up:
+    description: "Move up one small step."
+    transport: "http"
+    method: "GET"
+    path: "/neo/v1/transmit?id={controller_id}&command={token}-{channel}-mu!{motor}&hash={hash}"
+    parameters:
+      token: {type: "string", source: "credential:blind_code", description: "The room code, such as 021.230.\
+          \ The Neo app shows it as the blind code in the room or blind settings."}
+      channel: {type: "string", description: "Two-digit channel of the blind, 01 to 14. 15 means all blinds\
+          \ in the room."}
+      motor: {type: "string", source: "credential:motor_code", description: "Short code of the motor brand,\
+          \ such as bf or no. The Neo app shows it with the blind code."}
+      controller_id: {type: "string", source: "credential:controller_id", description: "The controller\
+          \ ID shown in the Neo Smart Blinds app."}
+      hash: {type: "string", description: "The last seven digits of the current Unix time in milliseconds.\
+          \ Use a new value each time."}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Moves the blind. Make sure nothing is in its way."
+  step_down:
+    description: "Move down one small step."
+    transport: "http"
+    method: "GET"
+    path: "/neo/v1/transmit?id={controller_id}&command={token}-{channel}-md!{motor}&hash={hash}"
+    parameters:
+      token: {type: "string", source: "credential:blind_code", description: "The room code, such as 021.230.\
+          \ The Neo app shows it as the blind code in the room or blind settings."}
+      channel: {type: "string", description: "Two-digit channel of the blind, 01 to 14. 15 means all blinds\
+          \ in the room."}
+      motor: {type: "string", source: "credential:motor_code", description: "Short code of the motor brand,\
+          \ such as bf or no. The Neo app shows it with the blind code."}
+      controller_id: {type: "string", source: "credential:controller_id", description: "The controller\
+          \ ID shown in the Neo Smart Blinds app."}
+      hash: {type: "string", description: "The last seven digits of the current Unix time in milliseconds.\
+          \ Use a new value each time."}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Moves the blind. Make sure nothing is in its way."
+  set_favorite:
+    description: "Save the current position as the favourite."
+    transport: "http"
+    method: "GET"
+    path: "/neo/v1/transmit?id={controller_id}&command={token}-{channel}-pp!{motor}&hash={hash}"
+    parameters:
+      token: {type: "string", source: "credential:blind_code", description: "The room code, such as 021.230.\
+          \ The Neo app shows it as the blind code in the room or blind settings."}
+      channel: {type: "string", description: "Two-digit channel of the blind, 01 to 14. 15 means all blinds\
+          \ in the room."}
+      motor: {type: "string", source: "credential:motor_code", description: "Short code of the motor brand,\
+          \ such as bf or no. The Neo app shows it with the blind code."}
+      controller_id: {type: "string", source: "credential:controller_id", description: "The controller\
+          \ ID shown in the Neo Smart Blinds app."}
+      hash: {type: "string", description: "The last seven digits of the current Unix time in milliseconds.\
+          \ Use a new value each time."}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Overwrites the saved position."
+  pair_motor:
+    description: "Send the pairing or confirm signal to a motor."
+    transport: "http"
+    method: "GET"
+    path: "/neo/v1/transmit?id={controller_id}&command={token}-{channel}-sc!{motor}&hash={hash}"
+    parameters:
+      token: {type: "string", source: "credential:blind_code", description: "The room code, such as 021.230.\
+          \ The Neo app shows it as the blind code in the room or blind settings."}
+      channel: {type: "string", description: "Two-digit channel of the blind, 01 to 14. 15 means all blinds\
+          \ in the room."}
+      motor: {type: "string", source: "credential:motor_code", description: "Short code of the motor brand,\
+          \ such as bf or no. The Neo app shows it with the blind code."}
+      controller_id: {type: "string", source: "credential:controller_id", description: "The controller\
+          \ ID shown in the Neo Smart Blinds app."}
+      hash: {type: "string", description: "The last seven digits of the current Unix time in milliseconds.\
+          \ Use a new value each time."}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Can link the controller to a motor that is in pairing mode, or unlink it."
+
+entities:
+- platform: "cover"
+  name: "Blind"
+  device_class: "blind"
+  commands: {open_cover: "open", close_cover: "close", stop_cover: "stop"}
+  notes: "No state comes back."
+
+protocol_details:
+  command_text:
+    layout: "code-channel-command!motor*tag"
+    tag: >-
+      The app adds *l for a local command. On ESP32 controllers it writes %2A for the star and then encodes
+      the text again. Community clients leave the tag out.
+    position: >-
+      Two digits such as 50 in place of the command go to a percentage on motors that support it. Which
+      end is 0 is not recorded, so no command is offered.
+    topdown: "Two-rail blinds use u2, d2, x2 for the bottom rail, u4, d4, x4 for the middle rail and u3,\
+      \ d3 for both."
+    vertical: "op, of and or open from the centre, left or right. cl, cf and cr close."
+    tilt: "t0, t4, t9 and td tilt to 0, 45, 90 and 135 degrees. tp and tm step the tilt."
+  tcp:
+    verification: "hypothesis"
+    description: >-
+      Probably the same command text can be sent over plain TCP on port 8839. Community clients describe
+      it. The app does not use it.
+  hash: >-
+    The app takes the clock in milliseconds, adds a small counter and keeps the last seven digits. Probably
+    it stops repeats.
+  ble_setup:
+    espressif_service: "021a9004-0382-4aea-bff4-6b3f1c5adfb4"
+    older_network_service: "a9d7166a-d72e-40a9-a002-48044cc30100"
+    older_neo_service: "c7e2c9e2-44ef-4125-9014-bfc69669ff00"
+    extra_endpoint: "custom-data, which returns JSON with the cloud name of the controller"
+    notes: "The setup user name and secret are set when the app is built and were not recovered."
+
+evidence:
+  artifacts:
+  - type: "android_app"
+    artifact: "com.neosmartblinds.app"
+    description: "Local request, port and command words."
+  open_questions:
+  - "Does newer ESP32 firmware accept the request without the tag?"
+
+remaining_unknowns:
+- "The body of the answer."
+- "The direction of the position percentage."
+- "Whether the controller answers on the network under a name."
+
+helpful_urls:
+- title: "Smart Controller spec sheet (PDF)"
+  url: "https://neosmartblinds.com/files/NeoSmartBlinds_Smart_Controller_Spec_Sheet_01_2024_EN.pdf"
+  kind: "manual"
+  description: "C-BR300: brands, Wi-Fi needs and features."
+- title: "Smart Controller quick manual (PDF)"
+  url: "https://neosmartblinds.com/files/Smart_Controller_CBR300_EN_FR.pdf"
+  kind: "manual"
+  description: "C-BR300 set-up, English and French."
+- title: "Home_Assistant_NeoSmartBlinds"
+  url: "https://github.com/mtgeekman/Home_Assistant_NeoSmartBlinds"
+  kind: "implementation"
+  description: "Home Assistant client. Its README describes the HTTP and TCP commands."

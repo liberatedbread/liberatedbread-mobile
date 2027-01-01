@@ -1,0 +1,247 @@
+# Cardo Packtalk and Freecom intercoms — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - Cardo Connect Android app (static analysis)
+
+device:
+  name: "Cardo Packtalk and Freecom intercoms"
+  manufacturer: "Cardo Systems"
+  manufacturer_status: "active"
+  aliases: ["PACKTALK EDGE", "PACKTALK BOLD", "FREECOM 4+", "FREECOM 2+"]
+  testing:
+    status: "untested"
+    notes: "Not tried by this project. Everything was read from the Android app."
+  companion_apps:
+    - name: "Cardo Connect"
+      package: "com.cardo.smartset"
+      role: "primary"
+      platform: "android"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "wearable"
+  notes: "Motorcycle helmet intercoms. The app talks to them over Bluetooth Classic, and to newer ones\
+    \ over Bluetooth LE too."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No vendor protocol document was found."
+  identification:
+    service_uuids: ["cd007f80-8b0b-11e6-ae22-56b6b6499611"]
+    local_name_prefixes: ["PACKTALK", "FREECOM", "SPIRIT"]
+    notes: "Hints, not proof. The app does not scan. It takes devices already paired with the phone whose address starts with 00:0A:9B, 00:02:5B or F8:23:87. 00:02:5B belongs to a chip maker. The names are product labels in the app, and the service may not be in the advertisement."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["cd007f80-8b0b-11e6-ae22-56b6b6499611"]
+        notes: "Probably. The app never scans for it."
+        verification: "hypothesis"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Pair it to the phone first."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        basis: "Cardo Connect Android app (static analysis)"
+        description: "Pair the intercom in the phone's Bluetooth settings."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Pair the intercom in the phone's Bluetooth settings."
+            actor: "user"
+          - action: "Connect and subscribe to cd007f82-8b0b-11e6-ae22-56b6b6499611."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably. Nothing in the sources says a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The sources do not say whether a bond is needed."
+
+helpful_urls:
+  - title: "PACKTALK Edge manual"
+    url: "https://www.cardosystems.com/wp-content/uploads/2022/06/PACKTALK-Edge-Manual-EN.pdf"
+
+services:
+  - uuid: "cd007f80-8b0b-11e6-ae22-56b6b6499611"
+    name: "Cardo control"
+    characteristics:
+      - uuid: "cd007f81-8b0b-11e6-ae22-56b6b6499611"
+        name: "Write"
+        properties: ["write"]
+        role: "command"
+        commands:
+          get_version:
+            description: "Ask for the protocol version. The app sends this first."
+            value: [0x03, 0x00, 0x00]
+            verification: "reported"
+          subscribe:
+            description: "Ask for all status messages, with battery among them."
+            value: [0x22, 0xF1, 0xFF, 0x80]
+            verification: "reported"
+          music_play_pause:
+            description: "Play or pause the music."
+            value: [0x30, 0x40, 0x40, 0x00]
+            verification: "reported"
+          music_next:
+            description: "Next track."
+            value: [0x30, 0x40, 0x42, 0x00]
+            verification: "reported"
+          music_previous:
+            description: "Previous track."
+            value: [0x30, 0x40, 0x43, 0x00]
+            verification: "reported"
+          volume_up:
+            description: "Turn the volume up."
+            value: [0x30, 0x40, 0x22, 0x00]
+            verification: "reported"
+          volume_down:
+            description: "Turn the volume down."
+            value: [0x30, 0x40, 0x23, 0x00]
+            verification: "reported"
+          fm_on:
+            description: "Turn the radio on."
+            value: [0x30, 0x20, 0x00, 0x00]
+            verification: "reported"
+          fm_off:
+            description: "Turn the radio off."
+            value: [0x30, 0x20, 0x01, 0x00]
+            verification: "reported"
+          fm_seek_up:
+            description: "Find the next station."
+            value: [0x30, 0x20, 0x03, 0x00]
+            verification: "reported"
+          answer_call:
+            description: "Answer a call."
+            value: [0x30, 0x40, 0x02, 0x00]
+            verification: "reported"
+          reject_call:
+            description: "Reject a call."
+            value: [0x30, 0x40, 0x03, 0x00]
+            verification: "reported"
+      - uuid: "cd007f82-8b0b-11e6-ae22-56b6b6499611"
+        name: "Notify"
+        properties: ["notify"]
+        role: "notify"
+        notes: "When byte 0 is 51, the low 7 bits of byte 1 are the battery in percent and the top bit means charging. Byte 2, when sent, is 0 for the main unit."
+      - uuid: "cd007f83-8b0b-11e6-ae22-56b6b6499611"
+        name: "Channel 3"
+        properties: ["write", "notify"]
+        notes: "Role not known. The app also treats this number as a service on devices that only have\
+          \ Bluetooth LE."
+      - uuid: "cd007f84-8b0b-11e6-ae22-56b6b6499611"
+        name: "Channel 4"
+        properties: ["write", "notify"]
+        notes: "Role not known."
+
+protocol_details:
+  classic:
+    rfcomm_channel: 12
+    service: "cd007f85-8b0b-11e6-ae22-56b6b6499611"
+    note: "The app opens channel 12 and only falls back to the service."
+    older_service: "0000fd01-0000-1000-8000-00805f9b34fb"
+    older_note: "Probably an older protocol. It also uses RFCOMM channel 12."
+    verification: "hypothesis"
+  operations:
+    '00': "get setting"
+    '01': "get speed dial"
+    '02': "get serial number"
+    '03': "get version"
+    '04': "get name"
+    '10': "set setting"
+    '11': "set speed dial"
+    '12': "set name"
+    '22': "choose status messages"
+    '30': "do an action"
+    '40': "setting changed"
+    '43': "serial number"
+    '50': "state"
+    '51': "battery"
+    '52': "connections"
+    '60': "group header"
+    '61': "group member"
+    '62': "group map"
+    '70': "request usage data"
+    '72': "request ride data"
+  actions:
+    note: "Send 30, the action number with the high byte first, the number of extra bytes, and the extra bytes."
+    music_play_pause: "4040"
+    music_next: "4042"
+    music_previous: "4043"
+    volume_up: "4022"
+    volume_down: "4023"
+    fm_on: "2000"
+    fm_off: "2001"
+    fm_seek_up: "2003"
+    answer_call: "4002"
+    reject_call: "4003"
+    factory_reset: "0555 (erases pairings)"
+  verification: "reported"
+
+entities:
+  - platform: "button"
+    name: "Music Play or Pause"
+    command_characteristic: "cd007f81-8b0b-11e6-ae22-56b6b6499611"
+    commands: {press: "music_play_pause"}
+  - platform: "button"
+    name: "Music Next"
+    command_characteristic: "cd007f81-8b0b-11e6-ae22-56b6b6499611"
+    commands: {press: "music_next"}
+  - platform: "button"
+    name: "Music Previous"
+    command_characteristic: "cd007f81-8b0b-11e6-ae22-56b6b6499611"
+    commands: {press: "music_previous"}
+  - platform: "button"
+    name: "Volume Up"
+    command_characteristic: "cd007f81-8b0b-11e6-ae22-56b6b6499611"
+    commands: {press: "volume_up"}
+  - platform: "button"
+    name: "Volume Down"
+    command_characteristic: "cd007f81-8b0b-11e6-ae22-56b6b6499611"
+    commands: {press: "volume_down"}
+  - platform: "button"
+    name: "FM Radio On"
+    command_characteristic: "cd007f81-8b0b-11e6-ae22-56b6b6499611"
+    commands: {press: "fm_on"}
+  - platform: "button"
+    name: "FM Radio Off"
+    command_characteristic: "cd007f81-8b0b-11e6-ae22-56b6b6499611"
+    commands: {press: "fm_off"}
+  - platform: "button"
+    name: "FM Seek Up"
+    command_characteristic: "cd007f81-8b0b-11e6-ae22-56b6b6499611"
+    commands: {press: "fm_seek_up"}
+
+remaining_unknowns:
+  - "The data of most messages."
+  - "Which models have Bluetooth LE."
+  - "How the older protocol works."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "com.cardo.smartset"
+      description: "Read from the Android app. No device was contacted."

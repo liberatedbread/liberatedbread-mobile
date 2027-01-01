@@ -1,0 +1,136 @@
+# Ricoh Theta 360 camera (BLE control + OSC Wi-Fi API) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static analysis of the vendor Theta app's BLE layer (the Theta BLE service and
+#     characteristic UUIDs).
+#   - Ricoh's published Open Spherical Camera (OSC) Wi-Fi API and Theta BLE API documentation.
+# Nothing here was run on a camera by this project.
+
+device:
+  name: "Ricoh Theta 360-degree camera"
+  manufacturer: "Ricoh"
+  manufacturer_status: "active"
+  aliases: ["THETA", "Ricoh Theta"]
+  protocol: "ble"
+  integration: "identify_only"
+  category: "camera"
+  type: "360-camera"
+  companion_apps:
+    - name: "RICOH360"
+      package: "com.ricoh360.mobile"
+      role: "primary"
+      platform: "android"
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    notes: >
+      Ricoh publishes both a BLE API and the Open Spherical Camera (OSC) HTTP API. Main control
+      (live preview, files) is over Wi-Fi via OSC at http://192.168.1.1/; BLE handles
+      waking, the shutter, shooting settings, Wi-Fi control and status.
+  testing:
+    status: untested
+    notes: "BLE UUIDs read from the app; the OSC and BLE APIs are Ricoh-documented. No camera used."
+  notes: >
+    The camera is identified over BLE by its vendor services, then driven over Wi-Fi with Ricoh's
+    OSC API once a Wi-Fi connection is established.
+  identification:
+    service_uuids:
+      - "f74d1ba5-bc52-4f10-99c0-85e785ebe43f"
+    notes: >
+      f74d1ba5-... is the service the app scans for. Other vendor services: Bluetooth control
+      (0f291746-0c80-4726-87a7-3c501fd3b4b6), shooting control
+      (1d0f3602-8dfb-4340-9045-513040dad991), camera info
+      (9a5ed1c5-74cc-4c50-b5b6-66a48e7ccff1), camera status
+      (8af982b1-f1ff-4d49-83f0-a56db4c431a7), WLAN control
+      (f37f568f-9071-445d-a938-5441f2e82399) and a v2 WLAN control service
+      (3c6feeb6-f335-4f93-a4bb-495f926db409).
+      On the THETA V and Z1 the Bluetooth name is the digits of the serial number, so it is no help in matching.
+  discovery:
+    none: >
+      Standard BLE scanning; match on the main service. The
+      Wi-Fi/OSC interface is reached at 192.168.1.1 once connected to the camera's access point.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Paired/added with the vendor app; Ricoh documents the steps."
+    methods:
+      - type: "ble_provisioning"
+        name: "Vendor app"
+        role: "primary"
+        verified: false
+        basis: "Ricoh's Bluetooth API getting-started page. Not run here."
+        description: "Paired over Bluetooth with the vendor app, then driven over the camera's Wi-Fi; with the steps Ricoh publishes."
+        steps:
+          - action: "Turn on the camera's wireless LAN and join its network."
+            actor: "user"
+          - action: "On the THETA V and Z1: register an identifier of your own with the web command camera._setBluetoothDevice. The answer gives the Bluetooth name."
+            actor: "client"
+          - action: "Turn Bluetooth on with the option _bluetoothPower."
+            actor: "client"
+          - action: "Connect over Bluetooth and write the same identifier to ebafb2f0-0e0f-40a2-a84f-e2f098dc13c3 in service 0f291746-0c80-4726-87a7-3c501fd3b4b6. The THETA X does not need this or the registration."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded; see the product's own instructions."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Not recorded; reconnect or re-add with the app."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "none"
+    notes: "Ricoh says the camera does not use Bluetooth pairing. The V and Z1 want a registered identifier instead; see setup."
+    enter_pairing_mode:
+      required: false
+
+protocol_details:
+  osc_api:
+    verification: "reported"
+    setup_endpoint: "192.168.1.1"
+    base_url: "http://192.168.1.1/"
+    notes: "Ricoh's Open Spherical Camera HTTP API (commands /osc/commands/execute, /osc/state, /osc/info)."
+  ble_services:
+    verification: "reported"
+    notes: >
+      Roles per Ricoh's BLE API: Bluetooth control, shooting control, camera status, camera
+      information, WLAN control (with a v2 variant). The rest is in Ricoh's documentation.
+  ble_shooting:
+    verification: "reported"
+    service: "1d0f3602-8dfb-4340-9045-513040dad991"
+    iso: "abb94d51-189f-455b-951d-abe9b0333080"
+    file_format: "e8f0edd1-6c0f-494a-95c3-3244ae0b9a01"
+    capture_mode: "78009238-ac3d-4370-9b6f-c9ce2f4e3ca8"
+    take_picture: "fec1805c-8905-4477-b862-ba5e447528a5"
+    notes: >
+      From Ricoh's getting-started page. To take a still: write 00 to file_format, 00 to
+      capture_mode, then 01 to take_picture. take_picture notifies 00 when the file is saved, also
+      when the button on the camera was used. ISO 400 is the bytes 90 01, so the number is
+      little-endian. On the THETA V and Z1, write the registered identifier first; see setup.
+  ble_wake:
+    verification: "reported"
+    service: "8af982b1-f1ff-4d49-83f0-a56db4c431a7"
+    camera_power: "b58ce84c-0666-4de9-bec8-2d27b27b3211"
+    notes: "Write 01 to wake a sleeping camera, then write the registered identifier again."
+
+helpful_urls:
+  - title: "Ricoh Theta BLE API"
+    url: "https://github.com/ricohapi/theta-client"
+    kind: "implementation"
+  - title: "THETA API specifications"
+    url: "https://github.com/ricohapi/theta-api-specs"
+    kind: "standard"
+    description: "Ricoh's own web and Bluetooth API documents."

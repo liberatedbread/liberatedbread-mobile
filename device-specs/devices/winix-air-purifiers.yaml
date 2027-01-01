@@ -1,0 +1,100 @@
+# Winix air purifiers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Winix help page and manuals.
+#   - Winix Smart for Android, text search only.
+
+device:
+  name: "Winix air purifiers"
+  manufacturer: "Winix"
+  manufacturer_status: "active"
+  aliases: ["Winix C545", "Winix AM90", "Winix XQ", "Winix T810", "Winix C610", "Winix C909"]
+  testing: {status: "untested", notes: "The maker's help page and text found in the app. Nothing was\
+      \ tried."}
+  protocol: "wifi"
+  transport: "https"
+  category: "appliance"
+  type: "air-purifier"
+  companion_apps:
+    - {name: "Winix Smart", package: "com.winix.smartiot", role: "primary", platform: "android"}
+  notes: >-
+    Air purifiers with Wi-Fi. Control goes through the maker's cloud. Only the set-up is local: the
+    purifier opens its own network and the app sends the Wi-Fi details over it. The set-up messages
+    are not worked out.
+  openness: {status: "undocumented", reverse_engineered: false}
+  identification:
+    ssid_prefix: "WINIX SMART"
+    notes: >-
+      Only in set-up mode. Models like the C545 add a space and six characters. AM90, XQ, HR1000, NK105 and T1
+      use the name alone. It is from the maker's help page. Nothing
+      is known that finds a purifier on the home network.
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "2.4 GHz only. The maker says the Wi-Fi name and password must have no special characters."
+    methods:
+      - type: "softap_http"
+        verified: false
+        basis: "Winix help page."
+        description: "The hotspot is certain. What the app sends over it is not known, and it may\
+          \ not be HTTP."
+        softap: {ssid_prefix: "WINIX SMART"}
+        steps:
+          - {action: "With the purifier on, hold the Wi-Fi button for 3 to 5 seconds until it beeps\
+              \ and blinks.", actor: "user"}
+          - {action: "On AM90, XQ, HR1000, NK105 and T1, press the Wi-Fi button once first, so that\
+              \ it blinks, then hold it.", actor: "user"}
+          - {action: "On the T500, hold it for 5 seconds.", actor: "user"}
+          - {action: "Join the network WINIX SMART in the phone's Wi-Fi settings.", actor: "user"}
+          - {action: "Go on in the Winix app. The Wi-Fi light stays on when it is done.", actor: "user"}
+    credentials: {wifi_passphrase_protection: "unknown", stored_on_device: ["Wi-Fi name and password",
+        "Account link"], issued_to_client: []}
+    factory_reset: {applicable: "unknown", confidence: "low", effect: "Not recorded."}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not recorded. Probably\
+        \ by running the setup again."}
+  pairing:
+    enter_pairing_mode: {required: "unknown"}
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "none"
+    notes: "The app needs an account. The local messages are not known."
+
+cloud: {required: true, vendor_service: "Winix Smart", failure_mode: "App control stops. The buttons\
+    \ on the purifier keep working."}
+
+local_access: {status: "none_known", summary: "No local control is known. The buttons always work."}
+
+protocol_details:
+  setup_link:
+    gateway_ip: "192.168.43.1"
+    verification: "hypothesis"
+    notes: >-
+      Probably a plain socket to the purifier. The app has code for a socket to a device hotspot and
+      contains this address. No port or message was found.
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "Winix Smart App help page"
+      url: "https://www.winixamerica.com/winix-smart-app/"
+      description: "Set-up steps and network name."
+    - {type: "android_app", artifact: "Winix Smart app", description: "Text in the app's native library:\
+        \ a socket link for set-up and an address."}
+  open_questions: ["The port and messages of the set-up.", "Whether a purifier opens any port on the\
+      \ home network."]
+
+helpful_urls:
+  - title: "Winix Smart App help"
+    url: "https://www.winixamerica.com/winix-smart-app/"
+    kind: "vendor_support"
+    description: "Set-up and help for all Wi-Fi models."
+  - title: "C545 user manual"
+    url: "https://www.winixamerica.com/wp-content/uploads/2022/03/C545_User-Manual2610-0256-00.pdf"
+    kind: "manual"
+    description: "User manual of the Winix C545."
+
+remaining_unknowns: ["The port and messages of the set-up.", "Whether a purifier opens any port on\
+    \ the home network.", "Factory reset."]

@@ -1,0 +1,350 @@
+# Hubitat Elevation hub — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - Hubitat Maker API documentation
+#   - Hubitat Android app 1.7.5, static reading (search and event socket)
+
+device:
+  name: "Hubitat Elevation hub"
+  manufacturer: "Hubitat"
+  manufacturer_status: "active"
+  aliases: ["Hubitat Elevation C-5", "C-7", "C-8", "C-8 Pro"]
+  testing:
+    status: "untested"
+    notes: >-
+      From Hubitat's own documents and the Hubitat app. Nothing was sent to a device.
+  protocol: "lan"
+  transport: "http"
+  category: "hub"
+  type: "smart-home-hub"
+  notes: >-
+    A smart home hub that works locally. Its built-in Maker API app gives a documented web API to the
+    devices that the owner picks. A client can read values, switch devices and follow events.
+  openness: {status: "documented_api", reverse_engineered: true}
+  identification:
+    ssdp_search_targets: ["urn:Hubitat:device:Hub:1"]
+    default_port: 80
+    default_scheme: "http"
+    notes: "The reply points to /api/hubitat.xml on the hub."
+  companion_apps:
+    - {name: "Hubitat", package: "com.hubitat.app", platform: "android"}
+  discovery:
+    methods:
+      - type: "ssdp"
+        ssdp:
+          search_targets: ["urn:Hubitat:device:Hub:1"]
+          response_mapping:
+            location:
+              url: "LOCATION"
+              action: "fetch_xml"
+              parse:
+                device_identity:
+                  stable_keys:
+                    - {source: "xml://device/UDN", key: "udn"}
+                  display: {source: "xml://device/friendlyName"}
+        verification: "reported"
+        notes: >-
+          The Hubitat app searches this way. The fields UDN and friendlyName are the usual UPnP ones.
+          We did not see the file.
+    identity: {stable_keys: ["udn"], display: "name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "device_ui"
+        name: "Maker API"
+        verified: false
+        description: "Turn the API on in the hub's own web page."
+        steps:
+          - action: "On the hub's web page open Apps, Add Built-In App, Maker API."
+            actor: "user"
+          - {action: "Pick the devices to share and allow local access.", actor: "user"}
+          - action: "Take the app number and the access token from the URLs shown there."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded in our research. Follow the manual."
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Zigbee and Z-Wave keys"]
+      issued_to_client: ["Access token"]
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    notes: "The access token in the web address is the only check."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "The hub and its API work without the internet."
+
+http_endpoints:
+  - method: "GET"
+    path: "/apps/api/{app_id}/devices?access_token={token}"
+    name: "List devices"
+    description: "List the devices that the owner shared."
+  - method: "GET"
+    path: "/apps/api/{app_id}/devices/all?access_token={token}"
+    name: "List devices full"
+    description: "List devices with their values and commands."
+  - method: "GET"
+    path: "/apps/api/{app_id}/devices/{device_id}?access_token={token}"
+    name: "Get device"
+    description: "Read one device."
+  - method: "GET"
+    path: "/apps/api/{app_id}/devices/{device_id}/events?access_token={token}"
+    name: "Get events"
+    description: "Read recent events of a device."
+  - method: "GET"
+    path: "/apps/api/{app_id}/devices/{device_id}/commands?access_token={token}"
+    name: "Get commands"
+    description: "List the commands of a device."
+  - method: "GET"
+    path: >-
+      /apps/api/{app_id}/devices/{device_id}/attribute/{attribute}?access_token={token}
+    name: "Get attribute"
+    description: "Read one value, such as switch."
+  - method: "GET"
+    path: "/apps/api/{app_id}/devices/{device_id}/on?access_token={token}"
+    name: "Device on"
+    description: "Turn a device on."
+  - method: "GET"
+    path: "/apps/api/{app_id}/devices/{device_id}/off?access_token={token}"
+    name: "Device off"
+    description: "Turn a device off."
+  - method: "GET"
+    path: >-
+      /apps/api/{app_id}/devices/{device_id}/setLevel/{level}?access_token={token}
+    name: "Set level"
+    description: "Set a level."
+  - method: "GET"
+    path: >-
+      /apps/api/{app_id}/devices/{device_id}/{command}/{value}?access_token={token}
+    name: "Send command"
+    description: "Send any command that the device lists."
+
+commands:
+  list_devices:
+    description: "List the devices that the owner shared."
+    transport: "http"
+    method: "GET"
+    path: "/apps/api/{app_id}/devices?access_token={token}"
+    parameters:
+      app_id:
+        type: "string"
+        required: true
+        description: "Number of the Maker API app. It is in the URLs the app shows."
+      token:
+        type: "string"
+        source: "credential:access_token"
+        description: "Access token of the Maker API app."
+    verification: "reported"
+  list_devices_full:
+    description: "List devices with their values and commands."
+    transport: "http"
+    method: "GET"
+    path: "/apps/api/{app_id}/devices/all?access_token={token}"
+    parameters:
+      app_id:
+        type: "string"
+        required: true
+        description: "Number of the Maker API app. It is in the URLs the app shows."
+      token:
+        type: "string"
+        source: "credential:access_token"
+        description: "Access token of the Maker API app."
+    verification: "reported"
+  get_device:
+    description: "Read one device."
+    transport: "http"
+    method: "GET"
+    path: "/apps/api/{app_id}/devices/{device_id}?access_token={token}"
+    parameters:
+      app_id:
+        type: "string"
+        required: true
+        description: "Number of the Maker API app. It is in the URLs the app shows."
+      token:
+        type: "string"
+        source: "credential:access_token"
+        description: "Access token of the Maker API app."
+      device_id: {type: "string", required: true, description: "Device number from list_devices."}
+    verification: "reported"
+  get_events:
+    description: "Read recent events of a device."
+    transport: "http"
+    method: "GET"
+    path: "/apps/api/{app_id}/devices/{device_id}/events?access_token={token}"
+    parameters:
+      app_id:
+        type: "string"
+        required: true
+        description: "Number of the Maker API app. It is in the URLs the app shows."
+      token:
+        type: "string"
+        source: "credential:access_token"
+        description: "Access token of the Maker API app."
+      device_id: {type: "string", required: true, description: "Device number from list_devices."}
+    verification: "reported"
+  get_commands:
+    description: "List the commands of a device."
+    transport: "http"
+    method: "GET"
+    path: "/apps/api/{app_id}/devices/{device_id}/commands?access_token={token}"
+    parameters:
+      app_id:
+        type: "string"
+        required: true
+        description: "Number of the Maker API app. It is in the URLs the app shows."
+      token:
+        type: "string"
+        source: "credential:access_token"
+        description: "Access token of the Maker API app."
+      device_id: {type: "string", required: true, description: "Device number from list_devices."}
+    verification: "reported"
+  get_attribute:
+    description: "Read one value, such as switch."
+    transport: "http"
+    method: "GET"
+    path: >-
+      /apps/api/{app_id}/devices/{device_id}/attribute/{attribute}?access_token={token}
+    parameters:
+      app_id:
+        type: "string"
+        required: true
+        description: "Number of the Maker API app. It is in the URLs the app shows."
+      token:
+        type: "string"
+        source: "credential:access_token"
+        description: "Access token of the Maker API app."
+      device_id: {type: "string", required: true, description: "Device number from list_devices."}
+      attribute: {type: "string", required: true, description: "Name of the value."}
+    verification: "reported"
+  device_on:
+    description: "Turn a device on."
+    transport: "http"
+    method: "GET"
+    path: "/apps/api/{app_id}/devices/{device_id}/on?access_token={token}"
+    parameters:
+      app_id:
+        type: "string"
+        required: true
+        description: "Number of the Maker API app. It is in the URLs the app shows."
+      token:
+        type: "string"
+        source: "credential:access_token"
+        description: "Access token of the Maker API app."
+      device_id: {type: "string", required: true, description: "Device number from list_devices."}
+    verification: "reported"
+  device_off:
+    description: "Turn a device off."
+    transport: "http"
+    method: "GET"
+    path: "/apps/api/{app_id}/devices/{device_id}/off?access_token={token}"
+    parameters:
+      app_id:
+        type: "string"
+        required: true
+        description: "Number of the Maker API app. It is in the URLs the app shows."
+      token:
+        type: "string"
+        source: "credential:access_token"
+        description: "Access token of the Maker API app."
+      device_id: {type: "string", required: true, description: "Device number from list_devices."}
+    verification: "reported"
+  set_level:
+    description: "Set a level."
+    transport: "http"
+    method: "GET"
+    path: >-
+      /apps/api/{app_id}/devices/{device_id}/setLevel/{level}?access_token={token}
+    parameters:
+      app_id:
+        type: "string"
+        required: true
+        description: "Number of the Maker API app. It is in the URLs the app shows."
+      token:
+        type: "string"
+        source: "credential:access_token"
+        description: "Access token of the Maker API app."
+      device_id: {type: "string", required: true, description: "Device number from list_devices."}
+      level: {type: "integer", required: true, description: "Percent.", min: 0, max: 100}
+    verification: "reported"
+  send_command:
+    description: "Send any command that the device lists."
+    transport: "http"
+    method: "GET"
+    path: >-
+      /apps/api/{app_id}/devices/{device_id}/{command}/{value}?access_token={token}
+    parameters:
+      app_id:
+        type: "string"
+        required: true
+        description: "Number of the Maker API app. It is in the URLs the app shows."
+      token:
+        type: "string"
+        source: "credential:access_token"
+        description: "Access token of the Maker API app."
+      device_id: {type: "string", required: true, description: "Device number from list_devices."}
+      command: {type: "string", required: true, description: "Command name."}
+      value:
+        type: "string"
+        required: true
+        description: "Value. Several values have commas between them."
+    advanced: true
+    advanced_reason: "Can unlock doors or move shades, depending on the device."
+    verification: "reported"
+
+protocol_details:
+  events: >-
+    The Maker API can send each event to a web address of yours (POST). Set it on the hub's page, or with
+    GET /apps/api/{app_id}/postURL/{address}?access_token={token}, where the address is URL-encoded.
+    Leave the address out to stop.
+  more_paths: >-
+    When the owner allows it: /modes and /modes/{id} read and set the mode, /hsm and /hsm/{value} the
+    safety monitor, /hubvariables and /hubvariables/{name}/{value} the hub variables, and /rooms lists
+    the rooms. All come after /apps/api/{app_id}.
+  event_socket: >-
+    ws://<hub>/eventsocket sends every event of the hub. The Hubitat app uses it. It is not part of the
+    Maker API, and the message form was not recorded.
+  example_reply: "{\"id\":\"123\",\"attribute\":\"switch\",\"value\":\"off\"}"
+  service_page: "Port 8081 has the diagnostic tool: restart, safe mode and restore."
+
+evidence:
+  artifacts:
+    - type: "other"
+      artifact: "Hubitat Maker API page"
+      description: "Official web page."
+    - type: "apk"
+      artifact: "com.hubitat.app 1.7.5"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. Not redistributed."
+
+remaining_unknowns: ["Message form of /eventsocket."]
+
+helpful_urls:
+  - title: "Hubitat Maker API"
+    url: "https://docs2.hubitat.com/en/apps/maker-api"
+    kind: "standard"
+    description: "Official description of the local API."
+  - title: "Hubitat developer documents"
+    url: "https://docs2.hubitat.com/en/developer"
+    kind: "vendor_support"
+    description: "Apps and drivers."
+  - title: "jason0x43/hacs-hubitat"
+    url: "https://github.com/jason0x43/hacs-hubitat"
+    kind: "implementation"
+    description: "Home Assistant integration on the Maker API."
+  - title: "jason0x43/hubitatmaker"
+    url: "https://github.com/jason0x43/hubitatmaker"
+    kind: "implementation"
+    description: "Python library."

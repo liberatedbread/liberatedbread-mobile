@@ -558,6 +558,19 @@ protocol_details:
       7: { name: "reboot", data: "none" }
     start_address: 0x01020000
     replies: "Same framing, echoing the request's type. The verify reply's data is 00, then a uint32 that must equal the sum of all image bytes."
+  sibling_brands:
+    verification: "hypothesis"
+    basis: "The brands' Android apps, read statically. Nothing was sent to a printer."
+    summary: >
+      Probably other brands of label printer take the same commands. Their apps use the
+      same service ff00 with ff01, ff02 and ff03. That number alone proves little, so ask
+      the printer for its model with 10 FF 20 F0 before you print. All four apps contain that question. The commands that
+      enable and stop printing differ between printer classes.
+    apps:
+      - {brand: "Nelko", package: "com.nelko.printer", likelihood: "Likely. The app contains the LuckPrinter SDK that this protocol comes from.", other_services: ["fff0", "ae00", "fee7", "18f0", "49535343-fe7d-4ae5-8fa9-9fafd205e455"]}
+      - {brand: "Marklife and Deli", package: "com.feioou.deliprint.yxq", likelihood: "Possible. Same numbers, no SDK name found.", other_services: ["ff12", "ae00", "ae30", "ae80", "49535343-fe7d-4ae5-8fa9-9fafd205e455"]}
+      - {brand: "Munbyn", package: "com.syz.mprint", likelihood: "Possible. Same numbers, another SDK.", other_services: ["fff0", "ae00", "49535343-fe7d-4ae5-8fa9-9fafd205e455"]}
+      - {brand: "Supvan (SUPRINT)", package: "com.supvan.IPrinterEn", likelihood: "Doubtful. Only ff00, ff01 and ff02 match, and the app has a Gprinter SDK.", other_services: ["ffe1 and ffe9", "fee7"]}
 
 entities:
   - platform: "cover"

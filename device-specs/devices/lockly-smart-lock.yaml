@@ -1,0 +1,117 @@
+# Lockly smart locks — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The Lockly Home Android app (static analysis).
+#   - Lockly's user manuals.
+# Nothing here was run on a device by this project.
+
+device:
+  name: "Lockly smart lock"
+  aliases: ["Lockly Secure Plus", "Lockly Secure Pro", "Lockly Vision", "Lockly Guard", "Lockly Fortis"]
+  manufacturer: "Lockly"
+  manufacturer_status: "active"
+  openness: {status: "undocumented", reverse_engineered: true}
+  testing:
+    status: untested
+    notes: "Read from the vendor app. No lock was used."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "lock"
+  type: "smart-lock"
+  companion_apps:
+    - {name: "Lockly Home", package: "com.lockly.smartlock.home", role: "primary", platform: "android"}
+  notes: >
+    Door locks with a touch screen keypad. Model numbers start with PGD. Some models have a Wi-Fi hub,
+    some have Matter.
+  safety_advisory:
+    severity: "warning"
+    summary: "This is a door lock. Keep the key and the activation card."
+    detail: "Only test a lock you own, with the door open, and keep the key or code that opens it by hand. A lock left open gives no protection, and a lock that stops answering can shut you out."
+  identification:
+    local_name_prefixes: ["PGD738_"]
+    notes: "The app looks for service fff0, which a great many products use. Never match on it alone. The only name found is PGD738_ for the Fortis. Other models were not found."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {local_name_prefix: "PGD738_"}
+        verification: "hypothesis"
+        notes: "From a test page in the app. Probably the Fortis only. Pick other models by hand."
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Taken from the sources named below. We have not done it."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "Lockly's manuals."
+        description: "Use the Lockly app with the code on the activation card."
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "Deletes all stored data. You need the activation code to connect again. Other models may differ."
+      procedures:
+        - name: "Reset button or app"
+          verified: false
+          basis: "The Lockly Secure Pro manual."
+          steps:
+            - action: "If the lock was never connected to the app, press the reset button for 3 seconds."
+              actor: "user"
+            - action: "If it was, use Perform Factory Reset in the app settings."
+              actor: "user"
+    rejoin:
+      requires_factory_reset: false
+      notes: "Bluetooth only, as far as this spec goes. No network to rejoin."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The app knows a master code for each lock and encrypts with it. The code comes from the first setup and the account."
+services:
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: "Messages"
+    characteristics:
+      - {uuid: "0000fff1-0000-1000-8000-00805f9b34fb", name: "To the lock", properties: ["write"], role: "command", framing: {description: "a1 b2 c3 d4, two bytes total length with the low byte first, encrypted content, one byte for the key kind, CRC-8. Sent in pieces of 20 bytes or less. See protocol_details.frame."}}
+      - uuid: "0000fff4-0000-1000-8000-00805f9b34fb"
+        name: "From the lock"
+        properties: ["notify"]
+        role: "notify"
+        framing: {description: "Same start and length. Joined from several packets."}
+        format:
+          - {offset: 0, length: 4, name: "start", type: "bytes", role: "framing"}
+          - {offset: 4, length: 2, name: "total_length", type: "uint16", role: "framing"}
+          - {offset: 6, length: 2, name: "message", type: "bytes", notes: "Message number."}
+          - {offset: 8, length: 1, name: "result", type: "uint8", notes: "ff means a wrong code. With encryption on, the app decrypts from here on."}
+protocol_details:
+  frame:
+    verification: "reported"
+    start: "a1 b2 c3 d4"
+    length: "All bytes of the frame, low byte first."
+    key_kind: "The byte before the checksum. High digit: length of the master code in bytes. Low digit: kind of key."
+    checksum: "CRC-8 with polynomial 31 (hex), start 0, over all bytes before it."
+    checksum_example: "a1 b2 c3 d4 08 00 11 gives b7"
+  content: "AES on newer locks, an older cipher on the first ones. The key comes from the master code. Not published here because it was not checked."
+  message_numbers: {"07": "lock or unlock", "09": "status, older locks", "1e": "status, newer locks"}
+  status_after_decryption:
+    verification: "reported"
+    notes: "For message 1e. Bytes 0 to 3 version, byte 4 flags (bit 1, value 02, is set when the lock is open), bytes 5 to 6 and 7 to 8 voltages (on lithium models byte 7 is the battery percent), bytes 9 to 14 clock (year, month, day, hour, minute, second, one plain number each), byte 15 programming state, bytes 16 to 17 auto-lock time, byte 18 lock type. Two-byte numbers have the low byte first."
+  hub: "The Secure Link hub takes its Wi-Fi settings over Bluetooth with the Espressif BluFi service ffff (ff01 write, ff02 notify)."
+  other_services: "fff6 is the standard Matter setup service on Matter models. fef5 is the update service of the Bluetooth chip. Do not write there."
+local_access: {status: "native", internet_block_safe: true, summary: "Bluetooth works without the internet, but only with the owner's key. Models with Matter can use a Matter controller."}
+evidence:
+  app_static_analysis: "UUIDs, frame builder, checksum and status parser."
+  manual: "Reset text in the Secure Pro manual."
+  open_questions: ["What names do the other models show?"]
+remaining_unknowns: ["How the key is made.", "Advertising data."]
+helpful_urls:
+  - {title: "Lockly Fortis manual", url: "https://fccid.co/api/files/s2/fccids/2ASIVPGD738/files/f2089dc9_13_PGD738_Users_Manual.pdf", kind: "manual", description: "Manual for the Lockly Fortis PGD738."}
+  - {title: "Lockly Vision manual", url: "https://fccid.co/api/files/s2/fccids/2ASIVPGT798/files/636e57cb_UserManual.pdf", kind: "manual", description: "Manual for the Lockly Vision PGT798."}

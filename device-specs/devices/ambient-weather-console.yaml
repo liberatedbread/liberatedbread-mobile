@@ -1,0 +1,325 @@
+# Ambient Weather consoles — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static analysis of the maker's Android app, awnet.
+#   - WS-2902D and WS-5000 manuals.
+#   - research-notes/ambient-weather-ws2xxx.md
+
+device:
+  name: "Ambient Weather consoles"
+  manufacturer: "Ambient Weather"
+  manufacturer_status: "active"
+  aliases: ["WS-2902", "WS-2000", "WS-5000", "WS-1950"]
+  testing:
+    status: "untested"
+    notes: "The Bluetooth and search messages were read in the maker's Android app. The sending of readings comes\
+      \ from the manual and open clients. Nothing was tried on a console by this project."
+  protocol: "wifi"
+  type: "weather-station"
+  category: "sensor"
+  notes: "Weather stations with a display: WS-2902, WS-2000, WS-5000 and the small WS-1950. They are made by Fine\
+    \ Offset, like the Ecowitt gateways. They send readings to a server, and that can be one of your own. The maker's\
+    \ app also reads live values from a console on the home network over TCP, see protocol_details.live_data. The WS-1950\
+    \ is set up over Bluetooth."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The maker publishes no protocol."
+  identification:
+    lan_protocols: ["fineoffset-46000-udp"]
+    local_names: ["WS1950"]
+    notes: "The service number aaaa is not registered. Use it only to confirm a device found by name."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {"match": "contains", "value": "WS1950"}
+        notes: "The app lists only names with WS1950."
+        verification: "reported"
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 46000
+          broadcast_address: "255.255.255.255"
+          probe_hex: "ffff12000416"
+          passive_ok: false
+          response_format: "binary"
+          identity_mapping:
+            stable_keys:
+              - source: "binary:mac"
+                key: "mac"
+            display:
+              source: "binary:name"
+          response_match:
+            - source: "binary:name"
+              match: "regex"
+              value: "(AMB|WS1950|WH2682)"
+              description: "The name at the end of the answer."
+        notes: "The layout is in payload_formats.SearchReply."
+        verification: "reported"
+    identity:
+      stable_keys: ["mac"]
+      display: "name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "No account is needed to set a server of your own."
+    methods:
+      - type: "ble_provisioning"
+        name: "WS-1950 over Bluetooth"
+        verified: false
+        basis: "Static analysis of the maker's app."
+        description: "No account is needed to set a server of your own."
+        role: "primary"
+        steps:
+          - action: "Connect to the device with WS1950 in its name, turn on notifications and ask for an MTU of\
+              \ 247."
+            actor: "client"
+          - action: "Write scan_wifi."
+            actor: "client"
+            expect: "One NetworkFound message per network, then 01 10."
+          - action: "Write a JoinWifi message."
+            actor: "client"
+            expect: "02 10, and 00 at byte 4 when it worked."
+          - action: "Write SetServer and SetPath with the address of your own server."
+            actor: "client"
+      - type: "softap_http"
+        role: "alternative"
+        name: "Larger consoles over their own Wi-Fi network"
+        verified: false
+        basis: "The WS-2902D manual."
+        description: "The console opens a Wi-Fi network with a web page. Enter the home network and the server\
+          \ there, or use the app."
+        softap:
+          gateway_ip: "192.168.4.1"
+          port: 80
+        steps:
+          - action: "Turn on the Wi-Fi setup of the console as the manual shows and join its network."
+            actor: "user"
+          - action: "Open the web page of the console. Enter the home network and, under Customized, your own\
+              \ server."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Write JoinWifi again."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Wi-Fi name and password", "Server address"]
+      issued_to_client: []
+      notes: "The Wi-Fi password goes over Bluetooth with no encryption."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "The app does not pair first."
+
+services:
+  - uuid: "0000aaaa-0000-1000-8000-00805f9b34fb"
+    name: "Setup"
+    characteristics:
+      - uuid: "0000bbb0-0000-1000-8000-00805f9b34fb"
+        name: "To the console"
+        properties: ["write"]
+        notes: "Also takes the messages JoinWifi, SetServer and SetPath."
+        commands:
+          scan_wifi:
+            description: "List the Wi-Fi networks."
+            value: [0x00, 0x00, 0x02, 0x00, 0x01, 0x01]
+            verification: "reported"
+          get_wifi_status:
+            description: "Ask which network it is on, and its address."
+            value: [0x06, 0x00, 0x00, 0x00]
+            verification: "reported"
+          get_battery:
+            description: "Ask for the battery."
+            value: [0x70, 0x30, 0x00, 0x00]
+            verification: "reported"
+          get_version:
+            description: "Ask for the firmware version. The text starts after a length byte."
+            value: [0x50, 0x30, 0x00, 0x00]
+            verification: "reported"
+          get_server:
+            description: "Read your own server settings."
+            value: [0x2A, 0x30, 0x00, 0x00]
+            verification: "reported"
+          get_server_paths:
+            description: "Read the two paths."
+            value: [0x51, 0x30, 0x00, 0x00]
+            verification: "reported"
+          get_interval:
+            description: "Read how often it sends to Ambient Weather, in minutes."
+            value: [0x1E, 0x30, 0x00, 0x00]
+            verification: "hypothesis"
+      - uuid: "0000bbb1-0000-1000-8000-00805f9b34fb"
+        name: "From the console"
+        properties: ["notify"]
+        format_match: {"offset": 0, "value": 0x70, "notes": "Battery answer."}
+        notes: "The first two bytes say which answer it is. The layout here is the battery answer. See payload_formats\
+          \ for the others."
+        format:
+          - {"offset": 0, "length": 2, "name": "answer_code", "type": "uint16", "endianness": "little", "role": "framing",
+            notes: "3070 (hex)."}
+          - {"offset": 2, "length": 2, "name": "length", "type": "uint16", "endianness": "little", "role": "framing",
+            notes: "Bytes that follow."}
+          - {"offset": 4, "length": 1, "name": "external_power", "type": "uint8", "notes": "Probably 1 when it runs\
+              \ on a power supply."}
+          - {"offset": 5, "length": 1, "name": "battery_level", "type": "uint8", "notes": "Unit\
+              \ not known. The app warns of a low battery at 125 or less, when external_power is 0."}
+
+http_endpoints:
+  - method: "GET"
+    path: "/"
+    status: "placeholder"
+    name: "Readings go the other way"
+    description: "Placeholder only. The console is the client: it sends readings to your server. See protocol_details.push."
+
+payload_formats:
+  JoinWifi:
+    description: "Made-up network and password."
+    fields:
+      - {"index": 0, "length": 2, "name": "code", "type": "uint16", "endianness": "little", "role": "framing", "description": "1."}
+      - {"index": 2, "length": 2, "name": "length", "type": "uint16", "endianness": "little", "role": "framing",
+        description: "Bytes that follow."}
+      - {"index": 4, "length": 6, "name": "access_point", "type": "bytes", "role": "framing", "description": "Zeros\
+          \ when the name is used."}
+      - {"index": 10, "length": 1, "name": "reserved", "type": "uint8", "role": "framing", "description": "00."}
+      - {"index": 11, "length": 1, "name": "password_length", "type": "uint8", "role": "framing"}
+      - {"index": 12, "length": 1, "name": "password", "type": "string"}
+    parse_rules:
+      - "After the password comes one length byte and the network name."
+      - "There is no checksum."
+    example: "01 00 20 00 00 00 00 00 00 00 00 0c 65 78 61 6d 70 6c 65 2d 70 61 73 73 0b 65 78 61 6d 70 6c 65\
+      \ 2d 6e 65 74"
+  NetworkFound:
+    description: "Answer 1000 (hex), one per network."
+    fields:
+      - {"index": 0, "length": 2, "name": "code", "type": "uint16", "endianness": "little", "role": "framing"}
+      - {"index": 2, "length": 2, "name": "length", "type": "uint16", "endianness": "little", "role": "framing"}
+      - {"index": 4, "length": 1, "name": "name_length", "type": "uint8", "role": "framing"}
+      - {"index": 5, "length": 1, "name": "name", "type": "string"}
+    parse_rules:
+      - "After the name: 6 bytes access point, 1 security (0 open, 1 WEP, 2 WPA, 3 WPA2, 4 WPA or WPA2), 1 signal\
+        \ in dBm (signed), 1 connected."
+  WifiStatus:
+    description: "Answer 1007 (hex)."
+    fields:
+      - {"index": 0, "length": 2, "name": "code", "type": "uint16", "endianness": "little", "role": "framing"}
+      - {"index": 2, "length": 2, "name": "length", "type": "uint16", "endianness": "little", "role": "framing"}
+      - {"index": 4, "length": 1, "name": "state", "type": "uint8"}
+      - {"index": 5, "length": 1, "name": "name_length", "type": "uint8", "role": "framing"}
+      - {"index": 6, "length": 1, "name": "name", "type": "string"}
+    parse_rules:
+      - "After the name: 6 bytes access point, then 4 bytes each of address, mask and gateway."
+  SetServer:
+    description: "Your own server. Example: 192.168.1.50, port 8080, every 60 seconds, Wunderground form."
+    fields:
+      - {"index": 0, "length": 2, "name": "code", "type": "uint16", "endianness": "little", "role": "framing", "description": "302b\
+          \ (hex)."}
+      - {"index": 2, "length": 2, "name": "length", "type": "uint16", "endianness": "little", "role": "framing",
+        description: "Bytes that follow, with the checksum."}
+      - {"index": 4, "length": 1, "name": "texts", "type": "bytes", "description": "Station id, key and server.\
+          \ Each has one length byte in front."}
+    parse_rules:
+      - "After the texts: port (2 bytes, high first), seconds (2 bytes, high first, 16 to 600), form (0 Ambient\
+        \ or Ecowitt, 1 Wunderground), on (1) or off (0), checksum."
+      - "Checksum: add the bytes from byte 2 to the one before the last. The low 8 bits are the last byte."
+    example: "2b 30 16 00 00 00 0c 31 39 32 2e 31 36 38 2e 31 2e 35 30 1f 90 00 3c 01 01 6a"
+  SetPath:
+    description: "The path on your server. Two texts, each with a length byte: the path for form 0 and for form\
+      \ 1. Fill in only the one in use."
+    fields:
+      - {"index": 0, "length": 2, "name": "code", "type": "uint16", "endianness": "little", "role": "framing", "description": "3052\
+          \ (hex)."}
+      - {"index": 2, "length": 2, "name": "length", "type": "uint16", "endianness": "little", "role": "framing"}
+      - {"index": 4, "length": 1, "name": "texts", "type": "bytes"}
+    parse_rules:
+      - "Checksum: add the bytes from byte 2 to the one before the last. The low 8 bits are the last byte."
+    example: "52 30 0c 00 00 09 2f 77 65 61 74 68 65 72 3f 73"
+  SearchReply:
+    description: "Answer to the UDP search."
+    fields:
+      - {"index": 0, "length": 2, "name": "start", "type": "bytes", "role": "framing", "description": "ff ff."}
+      - {"index": 2, "length": 1, "name": "code", "type": "uint8", "role": "framing", "description": "12 (hex)."}
+      - {"index": 3, "length": 2, "name": "length", "type": "uint16", "endianness": "big", "role": "framing"}
+      - {"index": 5, "length": 6, "name": "mac", "type": "bytes", "role": "identity"}
+      - {"index": 11, "length": 4, "name": "address", "type": "bytes"}
+      - {"index": 15, "length": 2, "name": "port", "type": "uint16", "endianness": "big"}
+      - {"index": 17, "length": 1, "name": "name_length", "type": "uint8", "role": "framing"}
+      - {"index": 18, "length": 1, "name": "name", "type": "string"}
+    parse_rules:
+      - "The name may hold the firmware version after a space."
+
+entities:
+  - platform: "button"
+    name: "Refresh Battery"
+    command_characteristic: "0000bbb0-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "get_battery"
+  - platform: "sensor"
+    name: "Battery"
+    state_characteristic: "0000bbb1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "battery_level"
+  - platform: "sensor"
+    name: "External Power"
+    state_characteristic: "0000bbb1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "external_power"
+
+protocol_details:
+  verification: "reported"
+  push:
+    description: "The console sends one HTTP request per interval to your server."
+    ambient_form: "GET with keys such as MAC, dateutc, tempf, humidity, windspeedmph, baromin, rainin, solarradiation\
+      \ and UV, in US units. The key list comes from notes on open clients."
+    wunderground_form: "The usual Weather Underground GET request."
+    path_hint: "The keys are added right after the path. End the path with a question mark."
+    not_sent: "Dew point and feels-like temperature are worked out in the cloud, so compute them yourself."
+  live_data: "The app opens TCP to the address and port in SearchReply and asks for live values with ff ff 27 03\
+    \ 2a. This is the Ecowitt byte protocol, see tcp_45000 in the ecowitt-gateways spec. Which consoles and firmware\
+    \ answer was not tested."
+  older_hub: "The ObserverIP hub (WS-0900-IP, WS-1400-IP) cannot send to your own server. It shows its readings\
+    \ on a web page, /livedata.htm on port 80. This comes from notes, not from a device."
+  other_answers: "1001 (hex) end of the network list, 1002 join result (byte 4: 0 is success)."
+  wake: "The app also sends ff ff 13 09, the MAC address and a checksum to UDP port 46000. It probably starts\
+    \ setup mode on one model."
+  left_out: "Codes 0100 to 0103 write the firmware, 0601 resets and the other 04xx to 06xx codes are factory calibration.\
+    \ They are not offered."
+
+remaining_unknowns:
+  - "The unit of the battery value."
+  - "Whether other consoles than the WS-1950 have Bluetooth setup."
+  - "Which consoles and firmware answer the live data request over TCP."
+  - "The full key list of the Ambient form."
+
+helpful_urls:
+  - title: "awnet_local"
+    url: "https://github.com/tlskinneriv/awnet_local"
+    kind: "implementation"
+    description: "Home Assistant add-on that receives the readings."
+  - title: "ambientweather2mqtt"
+    url: "https://github.com/neilenns/ambientweather2mqtt"
+    kind: "implementation"
+    description: "Receives the readings and passes them to MQTT."
+  - title: "ecowitt2mqtt"
+    url: "https://github.com/bachya/ecowitt2mqtt"
+    kind: "implementation"
+    description: "Also takes readings from Ambient Weather consoles."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "awnet for Android 1.1.29, com.dtston.ambienttoolplus"
+      sha256: "7b0414a8edca586f81826f62235ba67345fdb720fc794c229efe840bbb6e8804"
+      description: "Bluetooth messages, checksum and the UDP search."
+  documentation_review: "The WS-2902D manual describes the setup network and the Customized server."

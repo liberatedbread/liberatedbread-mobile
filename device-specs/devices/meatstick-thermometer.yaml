@@ -1,0 +1,171 @@
+# The MeatStick Wireless Thermometers — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The two MeatStick apps for Android (static analysis)
+
+device:
+  name: "The MeatStick Wireless Thermometers"
+  manufacturer: "The MeatStick"
+  manufacturer_status: "active"
+  protocol: "ble"
+  type: "meat-thermometer"
+  category: "sensor"
+  notes: >-
+    Wireless meat probes with a charging base. Probes send their temperatures in the Bluetooth advertisement,
+    so a client can read them without connecting. See protocol_details.probe_advert.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on hardware by this project."
+  identification:
+    notes: >-
+      Base and probes advertise service data under af0b or ae0b. A probe is named with one letter and six hex
+      digits, the end of its address. The base is named Y and six hex digits. Both names are too short to trust
+      alone. When the address of the sender does not end in those digits, a base is relaying a probe.
+    service_data:
+      - uuid: "0000af0b-0000-1000-8000-00805f9b34fb"
+      - uuid: "0000ae0b-0000-1000-8000-00805f9b34fb"
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "^Y[0-9A-Fa-f]{6}$"
+        verification: "hypothesis"
+        notes: "The base. Check that service data af0b or ae0b is there too."
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "^[A-HLOPa-hlop][0-9A-Fa-f]{6}$"
+        verification: "hypothesis"
+        notes: "A probe. Check that service data af0b or ae0b is there too. Other letters may exist."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "ble_direct"
+        name: "Listen"
+        verified: false
+        basis: "The two MeatStick apps for Android (static analysis)"
+        description: "Scan, and read the temperatures from the advertisement. No connection is needed."
+        ble:
+          pairing_required: false
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No key was found."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing button was found in the sources."
+
+services:
+  - uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "Probe messages"
+    notes: "Nordic UART. The app uses it for settings, updates and the stored history."
+    characteristics:
+      - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Write"
+        properties: ["write"]
+      - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Notify"
+        properties: ["notify"]
+  - uuid: "00060000-f8ce-11e4-abf4-0002a5d5c51b"
+    name: "Firmware update"
+    notes: "Leave it alone."
+
+protocol_details:
+  probe_advert:
+    verification: "reported"
+    source: "Service data af0b, or ae0b if af0b is missing, at least 13 bytes. Numbers are high byte first. w(n) means bytes n and n+1 as one number."
+    name_letters: "The first letter of the name tells the layout. A to H and L in capitals are pairing messages without readings. c and l use the wide layout. O, P, o and p use the one-sensor layout. Other small letters use the narrow layout."
+    seconds_awake: "((byte 0 and 0f) << 14) + (byte 1 << 6) + (byte 2 >> 2). Wide and narrow."
+    wide_layout:
+      letters: ["c", "l"]
+      temp_a: "w(2) and 3ff"
+      temp_b: "w(4) >> 6"
+      temp_c: "(w(5) >> 4) and 3ff"
+      temp_s: "(w(6) >> 2) and 3ff"
+      ambient: "w(7) and 3ff. Not present on l."
+      temp_d: "w(9) >> 6"
+      hardware: "(byte 10 >> 2) and 0f"
+      celsius: "raw x 0.2 - 20 for 1 to 1020, otherwise no reading. Ambient is raw - 20 below 920, otherwise no reading."
+      skip: "Skip the packet when hardware and firmware are both 15, when temp_a is 0, when raw temp_b is over 1000, or when seconds_awake is under 10."
+    narrow_layout:
+      letters: "Small letters other than c, l, o and p."
+      fields: "Same places as the wide layout, but every value is 9 bits: use 1ff in place of 3ff, also for temp_b. There is no temp_d. d and h have no temp_a."
+      celsius: "Below 6: (raw - 10) x 2. 6 to 21: (raw - 22) x 0.5. 22 to 471: (raw - 22) x 0.2. 472 to 508: (raw - 292) x 0.5. Above: no reading. Ambient is raw - 20 below 381."
+      temp_s_new_firmware: "Firmware 7 and newer: raw x 0.5 - 20 below 396."
+    one_sensor_layout:
+      letters: ["O", "P", "o", "p"]
+      internal: "(w(4) >> 6) and 1ff, then (raw - 1) x 0.5 C"
+      ambient: "w(7) and 1ff, then raw - 1 C"
+      status: "w(11). Firmware is the low 3 bits. Battery step is the next 6."
+    status: "w(11), wide and narrow. Low 4 bits firmware, then 6 bits battery step, 2 bits radio software, 3 bits color. Firmware below 6 on the narrow layout: 5 bits battery, 2 bits radio software, 3 bits color."
+    battery: "A raw step. The app turns it into a voltage with a table for each model."
+    turn_off: "Byte 13 is c0, c3, ca, f0 or ff when the probe is switching off."
+    which_sensor: "The app calls the values a, b, c, d and s. Where each one sits in the probe is not known. Ambient is the outer end."
+    vector:
+      source: "Made by us from the rules above. Not a recording. Name starts with c."
+      service_data: "00 01 91 90 65 59 a7 08 8d 64 04 25 49 00"
+      result: "100 seconds awake. a 60.0, b 61.0, c 62.0, s 70.0, d 60.0 and ambient 121 C. Hardware 1, firmware 9, battery step 20, color 2."
+  base_advert:
+    verification: "reported"
+    applies_to: "Bases whose byte 0 is 29 (decimal). At least 14 bytes."
+    ambient: "(w(6) and 3ff) - 40 C. Valid from 0 to 300."
+    fan: "Byte 8 is the fan power in percent, 255 with no fan. In w(12), bit 8000 means the low 14 bits are the fan speed in rpm, and bit 4000 then means the lid is open."
+  history:
+    verification: "hypothesis"
+    applies_to: "Probes with the letter c or l."
+    start: "Turn on notifications, wait, then write 46 b8 68 00 00 00 ba. The app also writes 46 b8 68 01 00 00 ba when a packet starts with 46 and has 09 in byte 3."
+    records: "Each notification holds records of 5 bytes. The top 2 bits of a record are its kind. In kind 0 the next 10 bits are temp_a, the next 10 temp_b and the last 18 a time in seconds. Same scale as the wide layout."
+  service_data:
+    uuids: ["0000af0b-0000-1000-8000-00805f9b34fb", "0000ae0b-0000-1000-8000-00805f9b34fb"]
+    from_base: "Byte 0 model. Byte 4 bits 08 and 10 are setup bits."
+    from_phone: >-
+      The phone advertises 14 bytes too: 0 iOS or 1 Android, status, seconds (2, high byte first), zeros.
+
+entities:
+  - platform: "sensor"
+    name: "Internal temperature"
+    device_class: "temperature"
+    unit: "C"
+    notes: "protocol_details.probe_advert. Several sensors on most models."
+  - platform: "sensor"
+    name: "Ambient temperature"
+    device_class: "temperature"
+    unit: "C"
+    notes: "protocol_details.probe_advert."
+
+evidence:
+  documentation_review: "The two MeatStick apps for Android (static analysis)"
+  open_questions: ["A recording from each model."]
+
+remaining_unknowns:
+  - "Which shop name goes with which name letter."
+  - "Where sensors a, b, c, d and s sit in the probe."
+  - "Older probes that are not named with one letter and six hex digits."

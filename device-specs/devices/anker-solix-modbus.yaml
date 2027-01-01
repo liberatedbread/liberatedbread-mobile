@@ -1,0 +1,489 @@
+# Anker SOLIX home energy (Modbus) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - anker-charging/ha-anker-solix-official (MIT): the maker's own integration.
+#   - Anker SOLIX X1 Series Modbus Protocol 1.0.0.
+
+device:
+  name: "Anker SOLIX home energy (Modbus)"
+  manufacturer: "Anker"
+  manufacturer_status: "active"
+  aliases: ["Solarbank Max", "Solarbank 4 E5000 Pro", "SOLIX X1", "SOLIX XE", "SOLIX Smart Plug Gen 2", "SOLIX\
+      \ Smart Meter Gen 2"]
+  testing:
+    status: "untested"
+    notes: "Written from the maker's own Home Assistant integration and its X1 register document. Not tried on\
+      \ a device by this project."
+  protocol: "wifi"
+  type: "home-battery"
+  category: "energy"
+  notes: "Home batteries, a smart plug and a smart meter that answer Modbus TCP on the home network. It is off\
+    \ at first and is turned on in the Anker app. Models: Solarbank Max, Solarbank 4 E5000 Pro, XE, X1, Smart Plug\
+    \ Gen 2 and Smart Meter Gen 2."
+  safety_advisory:
+    severity: "caution"
+    acknowledge_required: false
+    summary: "Writing registers changes how the battery charges and how much power goes to the grid."
+    detail: "Reading is harmless. Limits on power to the grid can be a legal matter. Do not change them without\
+      \ your installer."
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    notes: "Anker publishes a Home Assistant integration and register lists for X1 and the V1 EV charger."
+  transport: "tcp"
+  identification:
+    mdns_service_type: "_anker_power._udp.local."
+    default_port: 502
+    notes: "Register 32768 holds the product code."
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_anker_power._udp.local."
+          identity_mapping:
+            stable_keys:
+              - source: "txt:sn"
+                key: "serial"
+            display:
+              source: "instance_name"
+        notes: "The announcement names a UDP service, but the data is on TCP port 502. The TXT record sn is\
+          \ the serial number and pn the product code. The host name is Anker-Device_ and the MAC address."
+        verification: "reported"
+    identity:
+      stable_keys: ["serial"]
+      display: "serial"
+      notes: "Read the serial number from register 10100 (batteries), 30005 (plug) or 10702 (meter)."
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "The app and an account are needed once. After that everything is local. For X1 an installer uses the\
+      \ Anker Solix Professional app."
+    methods:
+      - type: "cloud_account"
+        name: "Turn on Modbus TCP in the Anker app"
+        verified: false
+        basis: "Instructions of the maker's integration."
+        description: "The app and an account are needed once. After that everything is local. For X1 an installer\
+          \ uses the Anker Solix Professional app."
+        cloud:
+          local_alternative: "None known for turning Modbus on."
+        steps:
+          - action: "Add the device to the Anker app and to Wi-Fi."
+            actor: "user"
+          - action: "Open Settings, Third-Party Control, Modbus TCP and turn it on."
+            actor: "user"
+          - action: "Connect to TCP port 502 and read 5 registers from 32768."
+            actor: "client"
+            expect: "The product code."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Find the device with mDNS again."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "Modbus has no password. Anyone on the network can write registers."
+
+payload_formats:
+  PlantReply:
+    description: "Answer to read_plant: registers 10000 to 10039. Offsets count after the 9 header bytes."
+    fields:
+      - {"index": 0, "length": 2, "name": "plant_status", "type": "uint16", "endianness": "big", "description": "1\
+          \ on grid, 2 off grid, 3 standby, 4 fault. X1 only."}
+      - {"index": 2, "length": 2, "name": "battery_status", "type": "uint16", "endianness": "big", "description": "0\
+          \ standby, 1 charging, 2 discharging, 3 sleep."}
+      - {"index": 4, "length": 4, "name": "solar_power", "type": "int32", "endianness": "big", "unit": "W", "device_class": "power"}
+      - {"index": 8, "length": 4, "name": "other_solar_power", "type": "int32", "endianness": "big", "unit": "W",
+        device_class: "power", "description": "Panels on another inverter."}
+      - {"index": 12, "length": 4, "name": "ac_power", "type": "int32", "endianness": "big", "unit": "W", "device_class": "power",
+        description: "Positive: output."}
+      - {"index": 16, "length": 4, "name": "battery_power", "type": "int32", "endianness": "big", "unit": "W",
+        device_class: "power", "description": "Positive: discharging. Negative: charging."}
+      - {"index": 20, "length": 4, "name": "load_power", "type": "int32", "endianness": "big", "unit": "W", "device_class": "power"}
+      - {"index": 24, "length": 4, "name": "grid_power", "type": "int32", "endianness": "big", "unit": "W", "device_class": "power",
+        description: "Positive: from the grid."}
+      - {"index": 28, "length": 2, "name": "battery_level", "type": "uint16", "endianness": "big", "unit": "%",
+        device_class: "battery"}
+      - {"index": 30, "length": 2, "name": "battery_health", "type": "uint16", "endianness": "big", "unit": "%"}
+      - {"index": 32, "length": 4, "name": "solar_today", "type": "uint32", "endianness": "big", "unit": "kWh",
+        scale: 0.1, "device_class": "energy"}
+      - {"index": 36, "length": 4, "name": "solar_total", "type": "uint32", "endianness": "big", "unit": "kWh",
+        scale: 0.1, "device_class": "energy"}
+      - {"index": 40, "length": 4, "name": "charge_today", "type": "uint32", "endianness": "big", "unit": "kWh",
+        scale: 0.1, "device_class": "energy"}
+      - {"index": 44, "length": 4, "name": "charge_total", "type": "uint32", "endianness": "big", "unit": "kWh",
+        scale: 0.1, "device_class": "energy"}
+      - {"index": 48, "length": 4, "name": "load_today", "type": "uint32", "endianness": "big", "unit": "kWh",
+        scale: 0.1, "device_class": "energy"}
+      - {"index": 52, "length": 4, "name": "load_total", "type": "uint32", "endianness": "big", "unit": "kWh",
+        scale: 0.1, "device_class": "energy"}
+      - {"index": 56, "length": 4, "name": "bought_today", "type": "uint32", "endianness": "big", "unit": "kWh",
+        scale: 0.1, "device_class": "energy"}
+      - {"index": 60, "length": 4, "name": "bought_total", "type": "uint32", "endianness": "big", "unit": "kWh",
+        scale: 0.1, "device_class": "energy"}
+      - {"index": 64, "length": 4, "name": "sold_today", "type": "uint32", "endianness": "big", "unit": "kWh",
+        scale: 0.1, "device_class": "energy"}
+      - {"index": 68, "length": 4, "name": "sold_total", "type": "uint32", "endianness": "big", "unit": "kWh",
+        scale: 0.1, "device_class": "energy"}
+      - {"index": 72, "length": 4, "name": "charge_power_limit", "type": "int32", "endianness": "big", "unit": "W",
+        device_class: "power"}
+      - {"index": 76, "length": 4, "name": "discharge_power_limit", "type": "int32", "endianness": "big", "unit": "W",
+        device_class: "power"}
+    parse_rules:
+      - "Each register is 2 bytes, high byte first. A value of two registers has its high half first."
+      - "The integration reads only some of these registers on the batteries. The full row is from the X1 document."
+  PlugReply:
+    description: "Answer to read_plug: registers 30029 to 30037."
+    fields:
+      - {"index": 0, "length": 2, "name": "switch", "type": "uint16", "endianness": "big", "description": "1 on."}
+      - {"index": 2, "length": 2, "name": "power", "type": "uint16", "endianness": "big", "scale": 0.1, "unit": "W",
+        device_class: "power"}
+      - {"index": 4, "length": 2, "name": "voltage", "type": "uint16", "endianness": "big", "scale": 0.1, "unit": "V",
+        device_class: "voltage"}
+      - {"index": 6, "length": 2, "name": "current", "type": "uint16", "endianness": "big", "scale": 0.01, "unit": "A",
+        device_class: "current"}
+      - {"index": 8, "length": 4, "name": "energy", "type": "uint32", "endianness": "big", "scale": 0.001, "unit": "kWh",
+        device_class: "energy"}
+      - {"index": 16, "length": 2, "name": "temperature", "type": "int16", "endianness": "big", "scale": 0.1, "unit": "C",
+        device_class: "temperature", "description": "From firmware 0.0.7.0."}
+  MeterReply:
+    description: "Answer to read_meter: registers 10630 to 10665."
+    fields:
+      - {"index": 0, "length": 2, "name": "meter_type", "type": "uint16", "endianness": "big", "description": "1\
+          \ one phase, 2 three phases."}
+      - {"index": 2, "length": 2, "name": "meter_status", "type": "uint16", "endianness": "big", "description": "0\
+          \ normal, 1 offline, 3 fault."}
+      - {"index": 4, "length": 2, "name": "voltage_a", "type": "uint16", "endianness": "big", "scale": 0.1, "unit": "V",
+        device_class: "voltage"}
+      - {"index": 6, "length": 2, "name": "voltage_b", "type": "uint16", "endianness": "big", "scale": 0.1, "unit": "V",
+        device_class: "voltage"}
+      - {"index": 8, "length": 2, "name": "voltage_c", "type": "uint16", "endianness": "big", "scale": 0.1, "unit": "V",
+        device_class: "voltage"}
+      - {"index": 10, "length": 2, "name": "current_a", "type": "int16", "endianness": "big", "scale": 0.01, "unit": "A",
+        device_class: "current"}
+      - {"index": 12, "length": 2, "name": "current_b", "type": "int16", "endianness": "big", "scale": 0.01, "unit": "A",
+        device_class: "current"}
+      - {"index": 14, "length": 2, "name": "current_c", "type": "int16", "endianness": "big", "scale": 0.01, "unit": "A",
+        device_class: "current"}
+      - {"index": 16, "length": 4, "name": "power_a", "type": "int32", "endianness": "big", "unit": "W", "device_class": "power"}
+      - {"index": 20, "length": 4, "name": "power_b", "type": "int32", "endianness": "big", "unit": "W", "device_class": "power"}
+      - {"index": 24, "length": 4, "name": "power_c", "type": "int32", "endianness": "big", "unit": "W", "device_class": "power"}
+      - {"index": 28, "length": 4, "name": "power_total", "type": "int32", "endianness": "big", "unit": "W", "device_class": "power"}
+      - {"index": 32, "length": 4, "name": "reactive_power_total", "type": "int32", "endianness": "big", "unit": "var",
+        description: "Named W in the document."}
+      - {"index": 36, "length": 2, "name": "power_factor", "type": "int16", "endianness": "big", "scale": 0.001}
+      - {"index": 38, "length": 2, "name": "frequency", "type": "uint16", "endianness": "big", "scale": 0.01, "unit": "Hz",
+        device_class: "frequency"}
+      - {"index": 40, "length": 4, "name": "bought_a", "type": "uint32", "endianness": "big", "unit": "kWh", "scale": 0.1,
+        device_class: "energy"}
+      - {"index": 44, "length": 4, "name": "bought_b", "type": "uint32", "endianness": "big", "unit": "kWh", "scale": 0.1,
+        device_class: "energy"}
+      - {"index": 48, "length": 4, "name": "bought_c", "type": "uint32", "endianness": "big", "unit": "kWh", "scale": 0.1,
+        device_class: "energy"}
+      - {"index": 52, "length": 4, "name": "bought_total", "type": "uint32", "endianness": "big", "unit": "kWh",
+        scale: 0.1, "device_class": "energy"}
+      - {"index": 56, "length": 4, "name": "sold_a", "type": "uint32", "endianness": "big", "unit": "kWh", "scale": 0.1,
+        device_class: "energy"}
+      - {"index": 60, "length": 4, "name": "sold_b", "type": "uint32", "endianness": "big", "unit": "kWh", "scale": 0.1,
+        device_class: "energy"}
+      - {"index": 64, "length": 4, "name": "sold_c", "type": "uint32", "endianness": "big", "unit": "kWh", "scale": 0.1,
+        device_class: "energy"}
+      - {"index": 68, "length": 4, "name": "sold_total", "type": "uint32", "endianness": "big", "unit": "kWh", "scale": 0.1,
+        device_class: "energy"}
+    parse_rules:
+      - "Bought is the forward energy and sold is the reverse energy. This follows from the sign of the grid power."
+
+services:
+  - uuid: "0000ff09-0000-1000-8000-00805f9b34fb"
+    name: "Bluetooth link of other SOLIX models"
+    notes: "Hypothesis: probably these models have it too, because the app sets them up. See anker-solix-ble.\
+      \ Everything else in this spec is Modbus TCP."
+    characteristics:
+      - uuid: "8c850002-0302-41c5-b46e-cf057c562025"
+        name: "Commands"
+        properties: ["write"]
+      - uuid: "8c850003-0302-41c5-b46e-cf057c562025"
+        name: "Answers and readings"
+        properties: ["notify"]
+
+protocol_handler: "modbus_tcp"
+
+commands:
+  read_product:
+    description: "Product code: 5 registers from 32768."
+    body: "{transaction_id}00000006{unit_id}0480000005"
+    parameters:
+      transaction_id: {"type": "uint16", "auto": "sequence", "description": "Chosen by the client and repeated\
+          \ in the reply."}
+      unit_id: {"type": "uint8", "default": 1}
+    example_body: "000100000006010480000005"
+    verification: "reported"
+  read_plant:
+    description: "Battery, solar, house and grid: 40 registers from 10000."
+    body: "{transaction_id}00000006{unit_id}0427100028"
+    parameters:
+      transaction_id: {"type": "uint16", "auto": "sequence", "description": "Chosen by the client and repeated\
+          \ in the reply."}
+      unit_id: {"type": "uint8", "default": 1}
+    example_body: "000200000006010427100028"
+    verification: "reported"
+    returns:
+      - {"name": "PlantReply", "type": "payload_format"}
+  read_plug:
+    description: "Smart plug: 9 registers from 30029."
+    body: "{transaction_id}00000006{unit_id}04754D0009"
+    parameters:
+      transaction_id: {"type": "uint16", "auto": "sequence", "description": "Chosen by the client and repeated\
+          \ in the reply."}
+      unit_id: {"type": "uint8", "default": 1}
+    example_body: "0003000000060104754D0009"
+    verification: "reported"
+    returns:
+      - {"name": "PlugReply", "type": "payload_format"}
+  read_meter:
+    description: "Smart meter: 36 registers from 10630."
+    body: "{transaction_id}00000006{unit_id}0429860024"
+    parameters:
+      transaction_id: {"type": "uint16", "auto": "sequence", "description": "Chosen by the client and repeated\
+          \ in the reply."}
+      unit_id: {"type": "uint8", "default": 1}
+    example_body: "000400000006010429860024"
+    verification: "reported"
+    returns:
+      - {"name": "MeterReply", "type": "payload_format"}
+  plug_on:
+    description: "Turn the smart plug on."
+    body: "{transaction_id}00000006{unit_id}06755F0001"
+    parameters:
+      transaction_id: {"type": "uint16", "auto": "sequence", "description": "Chosen by the client and repeated\
+          \ in the reply."}
+      unit_id: {"type": "uint8", "default": 1}
+    example_body: "0005000000060106755F0001"
+    verification: "reported"
+  plug_off:
+    description: "Turn the smart plug off."
+    body: "{transaction_id}00000006{unit_id}06755F0000"
+    parameters:
+      transaction_id: {"type": "uint16", "auto": "sequence", "description": "Chosen by the client and repeated\
+          \ in the reply."}
+      unit_id: {"type": "uint8", "default": 1}
+    example_body: "0006000000060106755F0000"
+    verification: "reported"
+  set_work_mode:
+    description: "Choose how the battery works."
+    advanced: true
+    advanced_reason: "Changes when the battery charges and discharges. Mode 3 lets the client steer the battery\
+      \ and stops the built-in plan. Note the old mode and write it back to undo."
+    body: "{transaction_id}00000006{unit_id}062750{value}"
+    parameters:
+      transaction_id: {"type": "uint16", "auto": "sequence", "description": "Chosen by the client and repeated\
+          \ in the reply."}
+      unit_id: {"type": "uint8", "default": 1}
+      value: {"type": "uint16", "min": 0, "max": 7, "description": "0 own use, 1 by price times, 2 backup only\
+          \ (X1), 3 steered by the client, 4 own plan, 5 add up smart sockets, 6 smart, 7 changing prices. Register\
+          \ 32774 tells which ones the model has."}
+    example_body: "000700000006010627500000"
+    verification: "reported"
+  set_charge_limit:
+    description: "Highest battery level."
+    advanced: true
+    advanced_reason: "Changes how full the battery gets. 100 is full."
+    body: "{transaction_id}00000006{unit_id}06EA60{value}"
+    parameters:
+      transaction_id: {"type": "uint16", "auto": "sequence", "description": "Chosen by the client and repeated\
+          \ in the reply."}
+      unit_id: {"type": "uint8", "default": 1}
+      value: {"type": "uint16", "min": 80, "max": 100, "unit": "%"}
+    example_body: "0008000000060106EA60005A"
+    verification: "reported"
+  set_discharge_limit:
+    description: "Lowest battery level."
+    advanced: true
+    advanced_reason: "Changes how empty the battery gets. A low value wears it more."
+    body: "{transaction_id}00000006{unit_id}06EA61{value}"
+    parameters:
+      transaction_id: {"type": "uint16", "auto": "sequence", "description": "Chosen by the client and repeated\
+          \ in the reply."}
+      unit_id: {"type": "uint8", "default": 1}
+      value: {"type": "uint16", "min": 0, "max": 20, "unit": "%"}
+    example_body: "0009000000060106EA61000A"
+    verification: "reported"
+  set_backup_reserve:
+    description: "Level kept for a power cut."
+    advanced: true
+    advanced_reason: "A low value leaves less for a power cut."
+    body: "{transaction_id}00000006{unit_id}06EA62{value}"
+    parameters:
+      transaction_id: {"type": "uint16", "auto": "sequence", "description": "Chosen by the client and repeated\
+          \ in the reply."}
+      unit_id: {"type": "uint8", "default": 1}
+      value: {"type": "uint16", "min": 0, "max": 100, "unit": "%", "description": "Only when register 60003 is\
+          \ 1."}
+    example_body: "000A000000060106EA62001E"
+    verification: "reported"
+
+entities:
+  - platform: "sensor"
+    name: "Battery Level"
+    device_class: "battery"
+    unit: "%"
+    state_command: "read_plant"
+    notes: "battery_level."
+  - platform: "sensor"
+    name: "Battery Power"
+    device_class: "power"
+    unit: "W"
+    state_command: "read_plant"
+    notes: "battery_power, negative while charging."
+  - platform: "sensor"
+    name: "Solar Power"
+    device_class: "power"
+    unit: "W"
+    state_command: "read_plant"
+    notes: "solar_power."
+  - platform: "sensor"
+    name: "House Power"
+    device_class: "power"
+    unit: "W"
+    state_command: "read_plant"
+    notes: "load_power."
+  - platform: "sensor"
+    name: "Grid Power"
+    device_class: "power"
+    unit: "W"
+    state_command: "read_plant"
+    notes: "grid_power, negative while selling."
+  - platform: "sensor"
+    name: "Solar Energy Total"
+    device_class: "energy"
+    unit: "kWh"
+    state_command: "read_plant"
+    notes: "solar_total."
+  - platform: "sensor"
+    name: "Plug Power"
+    device_class: "power"
+    unit: "W"
+    state_command: "read_plug"
+    notes: "PlugReply power."
+  - platform: "sensor"
+    name: "Plug Energy"
+    device_class: "energy"
+    unit: "kWh"
+    state_command: "read_plug"
+    notes: "PlugReply energy."
+  - platform: "sensor"
+    name: "Meter Power"
+    device_class: "power"
+    unit: "W"
+    state_command: "read_meter"
+    notes: "MeterReply power_total."
+  - platform: "switch"
+    name: "Smart Plug"
+    device_class: "outlet"
+    commands:
+      turn_on: "plug_on"
+      turn_off: "plug_off"
+    state_command: "read_plug"
+    notes: "PlugReply switch."
+
+protocol_details:
+  verification: "reported"
+  modbus_tcp:
+    framing: "Transaction id, 0000, length of the rest, unit id, then the Modbus request. High byte first."
+    functions: "04 reads values that cannot be written. 03 reads values that can. 06 writes one register and 10\
+      \ (hex) writes several."
+    unit_id: "1."
+  product_codes:
+    "DMY6, DN9U, DPTK": "Solarbank Max"
+    "DMWH, DMXU, E25H": "Solarbank Max AC"
+    "DNMT, DPP5, DNN4, DRE4, E3DS": "XE"
+    "DNMS, DPP4, DNN3": "XE AC"
+    "DN7M, DPM4": "Solarbank 4 E5000 Pro"
+    QNA: "Smart Plug Gen 2"
+    "DNSL, DNSM": "Smart Meter Gen 2"
+  more_battery_registers:
+    "10100": "serial number, 12 registers of text"
+    "10112": "firmware, 6 registers of text"
+    "10208": "AC power to the grid, int32, W"
+    "10250": "battery size, uint32, tenths of a kWh"
+    "10262": "energy charged, uint32, tenths of a kWh"
+    "10264": "energy discharged, uint32, tenths of a kWh"
+    "32774": "bit mask of work modes: bit 0 mode 0, 1 mode 1, 2 mode 4, 3 mode 6, 4 mode 5, 5 mode 3, 6 mode 7"
+    "32775": "bit mask of limits: bit 0 charge, 1 discharge, 2 backup level, 3 backup switch"
+    "60003": "1 when the backup level is used"
+  battery_steering: "Register 10071, int32, W, needs function 10 (hex) and work mode 3. Negative charges and positive\
+    \ discharges. Stay inside 10036 and 10038. Register 10080 (X1) is the time in seconds after which the battery\
+    \ goes back to its own plan when the client is gone, 1800 at first."
+  x1:
+    description: "Only in the X1 document. X1 can hold up to six battery packs."
+    pack_registers: "Pack 1 starts at 10284 and each next pack 56 later. From the start of a pack: +36 state,\
+      \ +37 voltage in tenths, +38 power int32, +40 level, +41 health, +42 energy out uint32 in tenths, +44 highest\
+      \ and +45 lowest temperature in C."
+    solar_inputs: "10167 to 10182: voltage in tenths and current in hundredths for 8 inputs in turn."
+    inverter: "10143 state, 10156 temperature in tenths of a degree, 10213 grid frequency in hundredths."
+    alarms: "10042 to 10049 system, 10144 to 10155 inverter, 10266 to 10273 battery. Each bit is one alarm. The\
+      \ names are in the document."
+    inverter_limits:
+      verification: "reported"
+      advanced: true
+      advanced_reason: >-
+        Registers 10069, 10070 and 10073 to 10079 limit or switch off the inverter and the power it feeds
+        to the grid. Getting them wrong can cut your generation or export. These are installer settings;
+        read and save the current values first so you can restore them.
+      registers:
+        "10069": "active power, int16, %"
+        "10070": "reactive power, int16, %"
+        "10073": "1 switches the inverter on, 2 off. Write only"
+        "10074": "export limit: 0 off, 1 share of the rated power, 2 fixed power"
+        "10075": "export limit value, uint32, % or W"
+        "10077": "import limit: 0 off, 1 share of the rated power, 2 fixed power"
+        "10078": "import limit value, uint32, % or W"
+  smart_plug_more:
+    "30005": "serial number, 12 registers of text"
+    "30017": "firmware, 6 registers of text"
+    "30023": "hardware version, 6 registers of text"
+  smart_meter_more: "A second set of clamps starts at 10666: three currents, then powers from 10669, then energies\
+    \ from 10680, in the same order as the first. The serial number is at 10702."
+
+remaining_unknowns:
+  - "The V1 EV charger has its own register document that was not read."
+  - "Whether the battery models answer one read of 40 registers. If not, read smaller blocks."
+  - "The sign and scale of every register the integration does not use on the battery models."
+
+helpful_urls:
+  - title: "ha-anker-solix-official"
+    url: "https://github.com/anker-charging/ha-anker-solix-official"
+    kind: "implementation"
+    description: "The maker's own Home Assistant integration, with register lists."
+  - title: "SOLIX X1 Modbus Protocol"
+    url: "https://support.ankersolix.com/s/article/Anker-SOLIX-X1-Series-Modbus-Protocol"
+    kind: "protocol_writeup"
+    description: "Register document for X1."
+  - title: "SOLIX V1 EV Charger Modbus Protocol"
+    url: "https://support.ankersolix.com/s/article/Anker-SOLIX-V1-Smart-EV-Charger-Modbus-Protocol"
+    kind: "protocol_writeup"
+    description: "Register document for the EV charger."
+
+evidence:
+  documentation_review: "The X1 document 1.0.0 of August 2025 and the maker's integration give the same addresses,\
+    \ types and scales where they overlap."
+  artifacts:
+    - type: "public_implementation"
+      artifact: "anker-charging/ha-anker-solix-official, commit 654bd167544fc81a1e81cb4b001504c8b102edf0"
+      url: "https://github.com/anker-charging/ha-anker-solix-official/tree/654bd167544fc81a1e81cb4b001504c8b102edf0"
+      description: "Registers of the batteries, the plug and the meter, product codes and mDNS name."

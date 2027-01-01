@@ -1,0 +1,213 @@
+# Ninja Woodfire ProConnect grills — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - coxtor/ninja-woodfire-integration (MIT), commit 5b124d9, tested by its author on an OG900-EU
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "Ninja Woodfire ProConnect grills"
+  aliases: ["OG900", "OG901", "Ninja Woodfire Pro Connect XL"]
+  manufacturer: "SharkNinja"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "The author of the cited client runs this on one grill. We have not."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "appliance"
+  type: "grill"
+  integration: "identify_only"
+  notes: >-
+    Outdoor electric grills and smokers with an app. They can be read and controlled over Bluetooth without
+    the cloud, but the messages are encrypted. The owner must take the keys from a copy of the vendor
+    app once. This spec describes the messages and holds no keys.
+  safety_advisory:
+    severity: "danger"
+    summary: "This grill burns wood pellets and gets very hot."
+    detail: >-
+      Never start it from far away. A remote start with a closed lid, a cover on or food left inside can
+      cause a fire.
+    acknowledge_required: false
+  identification:
+    service_uuids: ["0000fcbb-0000-1000-8000-00805f9b34fb"]
+    manufacturer_data:
+      company_id: 3151
+      company_id_hex: "0x0C4F"
+      description: "SharkNinja. Encrypted live state."
+  discovery:
+    methods:
+    - type: "ble_scan"
+      ble:
+        service_uuids: ["0000fcbb-0000-1000-8000-00805f9b34fb"]
+        manufacturer_data:
+          company_id: 3151
+      verification: "reported"
+      notes: "The grill stops advertising while something is connected."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "ble_direct"
+      name: "Connect with your own keys"
+      verified: false
+      description: "Get the key bundle with the tool of the cited project. Then connect."
+      ble:
+        pairing_required: false
+      steps:
+      - action: "Run the key tool on your own copy of the app and for your own grill."
+        actor: "user"
+      - action: "Close the vendor app. Connect and start a session."
+        actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not found in our sources."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+      - "Session keys"
+      issued_to_client:
+      - "key_bundle"
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: >-
+      No Bluetooth bond. Messages use AES keys that depend on the grill address. The cited project has
+      a tool that reads them from your own copy of the app.
+
+services:
+- uuid: "0000fcbb-0000-1000-8000-00805f9b34fb"
+  name: "Grill"
+  notes: >-
+    The client matches fcbb in the advertisement. We assume that it is also the service that holds these
+    characteristics.
+  characteristics:
+  - uuid: "0000b001-0000-1000-8000-00805f9b34fb"
+    name: "Session start"
+    properties: ["read"]
+    notes: "Read it first. That starts the messages."
+  - uuid: "0000b002-0000-1000-8000-00805f9b34fb"
+    name: "To the grill"
+    properties: ["write"]
+    notes: "Encrypted."
+  - uuid: "0000b003-0000-1000-8000-00805f9b34fb"
+    name: "Extra messages"
+    properties: ["notify"]
+    notes: "May be missing."
+  - uuid: "0000b004-0000-1000-8000-00805f9b34fb"
+    name: "From the grill"
+    properties: ["indicate"]
+    notes: "Encrypted."
+
+payload_formats:
+  GrillFrame:
+    description: "After AES-256-CBC decryption and after the mask is removed. Little-endian."
+    fields:
+    - {index: 0, length: 4, name: "session_id", type: "uint32", description: "Random. It is also the mask."}
+    - {index: 4, length: 4, name: "magic", type: "uint32", description: "The number 0x019f6b4d, so 4d 6b 9f 01 on the wire."}
+    - {index: 8, length: 4, name: "token", type: "uint32", description: "0 in the first message. The grill\
+        \ gives the token in its answer."}
+    - {index: 12, length: 4, name: "field2", type: "uint32", description: "Not known. 0 works."}
+    - {index: 16, length: 1, name: "length", type: "uint8"}
+    - {index: 17, name: "command", type: "bytes", description: "Then random bytes up to a multiple of\
+        \ 16."}
+    parse_rules:
+    - "Mask: each byte from index 4 on is joined by XOR with one of the first four bytes, in turn."
+  GrillState:
+    description: "Command data that starts with 0f. The grill sends it while it cooks. Little-endian."
+    fields:
+    - {index: 16, length: 2, name: "mode", type: "uint16", description: "1 grill, 2 smoker, 3 air crisp,\
+        \ 4 bake, 5 roast, 7 dehydrate, 8 reheat."}
+    - {index: 18, length: 2, name: "set_temperature", type: "uint16", description: "Degrees C, or heat\
+        \ level 1 to 3 for grill mode."}
+    - {index: 24, length: 4, name: "seconds_set", type: "uint32"}
+    - {index: 28, length: 2, name: "seconds_left", type: "uint16", description: "Overlaps the next field,\
+        \ so long times are not sure."}
+    - {index: 29, length: 1, name: "active", type: "uint8"}
+    - {index: 60, length: 2, name: "probe_target", type: "uint16", description: "Degrees C. 0 means no\
+        \ probe target."}
+    - {index: 110, length: 2, name: "chamber_a", type: "uint16", description: "Degrees C times 20. 0 means\
+        \ not in use."}
+    - {index: 114, length: 2, name: "chamber_b", type: "uint16", description: "Same. Only one of the two\
+        \ is used at a time."}
+
+protocol_details:
+  session:
+  - "Turn on b004, then read b001."
+  - "Send 10 and 22 zero bytes with token 0. Take the token from the answer."
+  - "Use the token in every later message."
+  advertisement:
+  - >-
+    The maker data is 20 bytes, plus 23 in the scan answer. Each part is encrypted with AES-128 and ciphertext
+    stealing, with a key that is the same for all grills. That key is in the vendor app and is not repeated
+    here.
+  - >-
+    After decryption, fields are bits counted from the lowest bit of byte 0. Lid open: bit 48. Cook phase:
+    5 bits from 25. Progress: 7 bits from 30. Seconds left: 17 bits from 51. Probe 1: 10 bits from 78
+    in degrees C. Probe 2: 10 bits from 88. Message to the user: 6 bits from 98 (1 add food, 4 flip, 6 done,
+    7 take the food out). Screen state: 5 bits from 16 (3 off, 4 idle, 7 cooking). The layout is only valid
+    when byte 1 is 13.
+  cook_command:
+    verification: "reported"
+    advanced: true
+    advanced_reason: >-
+      Lights the grill and starts it heating. A remote start with a closed lid, a cover on, or food or
+      debris left inside can cause a fire. Send it only when a person has looked at the grill and it is
+      clear.
+    entity_bound: false
+    description: >-
+      A GrillFrame (see payload_formats) with 23 bytes of command data, little-endian. Byte 0 is 0a, byte 1 is 0,
+      byte 2 the mode (as in GrillState), byte 3 is 1 for smoke, bytes 4 to 5 the temperature in degrees C (heat
+      level 1 to 3 in grill mode), bytes 6 to 9 the cook time in seconds (at most 12 hours, in whole minutes), bytes
+      10 to 15 the first probe, bytes 16 to 21 the second probe, byte 22 is 1 to skip preheating. A probe is its
+      target in degrees C (2 bytes), then 00 63 00 01. Six zero bytes mean no target.
+  stop_command:
+    verification: "reported"
+    description: >-
+      There is no off mode. To stop, send the same 23 bytes with mode 1 and everything else 0: 0a 00 01, then 20
+      zero bytes.
+  other_models: >-
+    The vendor app also handles other Ninja kitchen products that set up through Ayla over Bluetooth,
+    service 00000001-fe28-435b-991a-f1b21bb9bcd0. Their messages are not known.
+
+evidence:
+  artifacts:
+  - type: "public_repository"
+    artifact: "coxtor/ninja-woodfire-integration"
+    url: "https://github.com/coxtor/ninja-woodfire-integration"
+    description: "Local client with message layout."
+  open_questions:
+  - "Do grills for North America use the same messages?"
+
+remaining_unknowns:
+- "The other fields of the state message."
+- "Messages of other Ninja products."
+
+helpful_urls:
+- title: "ninja-woodfire-integration"
+  url: "https://github.com/coxtor/ninja-woodfire-integration"
+  kind: "implementation"
+  description: "Home Assistant client, local and cloud."
+- title: "Connect to the app"
+  url: >-
+    https://support.ninjakitchen.com/hc/en-us/articles/10634413428252-How-to-Connect-to-the-App-Ninja-Woodfire-Pro-Connect-XL-Outdoor-Grill-Smoker
+  kind: "vendor_support"
+  description: "Vendor help for the Woodfire ProConnect XL."

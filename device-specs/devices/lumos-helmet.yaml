@@ -1,0 +1,113 @@
+# Lumos Bike Helmets and Remote — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Lumos Android app (static analysis)
+
+device:
+  name: "Lumos Bike Helmets and Remote"
+  manufacturer: "Lumos"
+  manufacturer_status: "active"
+  protocol: "ble"
+  type: "lighted-helmet"
+  category: "wearable"
+  integration: "identify_only"
+  notes: >-
+    Bike helmets with front, rear and turn lights, and their handlebar remote. The names and services are known;
+    the light commands are not.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on hardware by this project."
+  identification:
+    local_name_prefixes: ["LumosHelmet", "LumosKS2", "LumosLite", "LumosLTI", "LumosLTIS", "LumosMX", "LumosST",
+      "LumosRmt"]
+    notes: "LumosMX is the Matrix, LumosST the Street. LumosDevice is another name in the app."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            values: ["LumosHelmet", "LumosKS2", "LumosLite", "LumosLTI", "LumosLTIS", "LumosMX", "LumosST", "LumosRmt"]
+        verification: "hypothesis"
+        notes: "Probably. The app holds these words as device types. That a helmet advertises them was not seen."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Lumos Android app (static analysis)"
+        description: "Connect and turn on notifications."
+        ble:
+          pairing_required: false
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No key was found. The helmet talks to one phone at a time."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing button was found in the sources."
+
+services:
+  - uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "Helmet messages"
+    characteristics:
+      - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "To the helmet"
+        properties: ["write", "write_without_response"]
+        notes: "Contents unknown."
+      - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "From the helmet"
+        properties: ["notify"]
+        notes: "Contents unknown."
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery level"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 1, name: "battery", type: "uint8", unit: "%", device_class: "battery"}
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device information"
+    notes: "Standard service."
+
+protocol_details:
+  light_patterns:
+    "0": "common"
+    "1": "half blink"
+    "2": "double wave"
+    "3": "ricochet"
+    "4": "alarm"
+    note: "Numbers used inside the app. The frame around them is unknown."
+
+evidence:
+  documentation_review: "Lumos Android app (static analysis)"
+  open_questions: ["The message frame.", "Which pattern numbers a helmet stores."]
+
+remaining_unknowns: ["The message frame.", "Which pattern numbers a helmet stores."]

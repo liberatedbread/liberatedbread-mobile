@@ -1,0 +1,348 @@
+# WiiM and LinkPlay streamers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - HTTP API for WiiM products 1.2, by the maker.
+#   - WiiM Home for Android 3.6.8, static analysis.
+#   - WiiM Pro and WiiM Mini user manuals.
+
+device:
+  name: "WiiM and LinkPlay streamers"
+  manufacturer: "LinkPlay"
+  manufacturer_status: "active"
+  aliases: ["WiiM Mini", "WiiM Pro", "WiiM Pro Plus", "WiiM Amp", "WiiM Ultra", "WiiM Sound", "WiiM\
+      \ Wake-up Light", "LinkPlay module speakers"]
+  testing: {status: "untested", notes: "The commands come from the maker's own description. Nothing\
+      \ was tried here."}
+  protocol: "wifi"
+  transport: "https"
+  category: "speaker"
+  type: "network-audio-streamer"
+  companion_apps:
+    - {name: "WiiM Home", package: "com.linkplay.wiimhome", role: "primary", platform: "android"}
+  notes: >-
+    Network players that stream music, switch inputs and play in groups. The maker publishes this
+    web interface. Speakers of other brands with a LinkPlay module mostly answer the same commands,
+    often on plain HTTP.
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - url: "https://www.wiimhome.com/pdf/HTTP%20API%20for%20WiiM%20Products.pdf"
+        title: "HTTP API for WiiM products"
+        covers: "Every command here."
+      - {url: "https://www.wiimhome.com/pdf/Linkplay%20Upnp%20API%20External.pdf", title: "Linkplay\
+          \ UPnP API", covers: "UPnP control and events."}
+  identification:
+    mdns_service_type: "_linkplay._tcp.local."
+    default_port: 443
+    default_scheme: "https"
+    notes: "The certificate is probably self-signed, so a client has to accept it."
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_linkplay._tcp.local."
+          identity_mapping:
+            stable_keys:
+              - {source: "http:/httpapi.asp?command=getStatusEx#uuid", key: "uuid"}
+            display: {source: "http:/httpapi.asp?command=getStatusEx#DeviceName"}
+        notes: "The app looks for this. Ask getStatusEx for the name and the unique number."
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "The vendor's app joins it to Wi-Fi once. Models with a network socket can use a cable."
+    methods:
+      - type: "ble_provisioning"
+        verified: false
+        basis: "WiiM Pro user manual, and the app."
+        description: "The app sends the Wi-Fi details over Bluetooth. Only the service fea0 is known."
+        steps:
+          - {action: "Hold Play/Pause for 3 seconds to enter set-up mode.", actor: "user"}
+          - {action: "Follow the WiiM Home app.", actor: "user"}
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Everything goes back to the factory settings, Wi-Fi included."
+      procedures:
+        - name: "Play/Pause button"
+          verified: false
+          basis: "WiiM Pro and WiiM Mini user manuals."
+          steps:
+            - {action: "Hold Play/Pause for 10 seconds until the light flashes white and red slowly.",
+              actor: "user"}
+    credentials: {wifi_passphrase_protection: "unknown", stored_on_device: ["Wi-Fi details", "Music\
+          \ service logins"], issued_to_client: []}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not recorded. Probably\
+        \ by running the setup again."}
+  pairing:
+    enter_pairing_mode: {required: false}
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    notes: "The published interface asks for no password. Anyone on the network can use it."
+
+services:
+  - uuid: "0000fea0-0000-1000-8000-00805f9b34fb"
+    name: "Wi-Fi set-up"
+    notes: "The app sends the country, starts a Wi-Fi scan, reads the network list and a public key, then sends the chosen network."
+    characteristics:
+      - uuid: "0128fe40-002f-11e5-87d0-0002a5d5c51b"
+        name: "Country"
+        properties: ["write"]
+        notes: "Two-letter country code as text."
+        verification: "reported"
+      - uuid: "0228fe40-002f-11e5-87d0-0002a5d5c51b"
+        name: "Start Wi-Fi scan"
+        properties: ["write"]
+        notes: "Write the one byte 01 to start a scan."
+        verification: "reported"
+      - uuid: "156c6160-fab2-11e4-9fbb-0002a5d5c51b"
+        name: "Network list part index"
+        properties: ["write"]
+        notes: "Write a one-byte part number, starting at 0."
+        verification: "reported"
+      - uuid: "157c6160-fab2-11e4-9fbb-0002a5d5c51b"
+        name: "Network list part"
+        properties: ["read"]
+        notes: "Read the part written on 156c6160. Repeat until the list ends."
+        verification: "reported"
+      - uuid: "1a6c6160-fab2-11e4-9fbb-0002a5d5c51b"
+        name: "Public key part index"
+        properties: ["write"]
+        notes: "Write a one-byte part number, starting at 0."
+        verification: "reported"
+      - uuid: "1a7c6160-fab2-11e4-9fbb-0002a5d5c51b"
+        name: "Public key part"
+        properties: ["read"]
+        notes: "Read the part written on 1a6c6160. The key is base64 text."
+        verification: "reported"
+      - uuid: "0328fe40-002f-11e5-87d0-0002a5d5c51b"
+        name: "Connect to a network"
+        properties: ["write"]
+        notes: "JSON with the chosen network. The login is encrypted with the public key."
+        verification: "reported"
+      - uuid: "147c6160-fab2-11e4-9fbb-0002a5d5c51b"
+        name: "Keep hotspot until connected"
+        properties: ["write"]
+        notes: 'The app can write {"keep_hotspot_until_connected":true}.'
+        verification: "reported"
+
+commands:
+  get_status:
+    description: "Name, firmware, address and signal. JSON."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=getStatusEx"
+    verification: "reported"
+  get_player:
+    description: "State, volume, input and place in the track. JSON, all values are text."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=getPlayerStatus"
+    verification: "reported"
+  get_track:
+    description: "Title, artist, album and cover. JSON."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=getMetaInfo"
+    verification: "reported"
+  play:
+    description: "Go on playing."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=setPlayerCmd:resume"
+    verification: "reported"
+  pause: {description: "Pause.", transport: "http", method: "GET", path: "/httpapi.asp?command=setPlayerCmd:pause",
+    verification: "reported"}
+  toggle:
+    description: "Play or pause."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=setPlayerCmd:onepause"
+    verification: "reported"
+  stop: {description: "Stop.", transport: "http", method: "GET", path: "/httpapi.asp?command=setPlayerCmd:stop",
+    verification: "reported"}
+  next_track: {description: "Next track.", transport: "http", method: "GET", path: "/httpapi.asp?command=setPlayerCmd:next",
+    verification: "reported"}
+  previous_track:
+    description: "Previous track."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=setPlayerCmd:prev"
+    verification: "reported"
+  set_volume:
+    description: "Set the volume."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=setPlayerCmd:vol:{level}"
+    parameters:
+      level: {type: "integer", min: 0, max: 100}
+    verification: "reported"
+  mute: {description: "Mute.", transport: "http", method: "GET", path: "/httpapi.asp?command=setPlayerCmd:mute:1",
+    verification: "reported"}
+  unmute: {description: "Unmute.", transport: "http", method: "GET", path: "/httpapi.asp?command=setPlayerCmd:mute:0",
+    verification: "reported"}
+  seek:
+    description: "Jump to a place in the track."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=setPlayerCmd:seek:{seconds}"
+    parameters:
+      seconds: {type: "integer", min: 0, max: 86400, description: "From the start of the track."}
+    verification: "reported"
+  play_url:
+    description: "Play a stream."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=setPlayerCmd:play:{url}"
+    parameters:
+      url: {type: "string", description: "Address of the stream."}
+    verification: "reported"
+  select_input:
+    description: "Choose an input."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=setPlayerCmd:switchmode:{input}"
+    parameters:
+      input: {type: "string", enum: ["line-in", "bluetooth", "optical", "udisk", "wifi"], description: "Each\
+          \ model has only some of these."}
+    verification: "reported"
+  play_preset:
+    description: "Play a preset."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=MCUKeyShortClick:{preset}"
+    parameters:
+      preset: {type: "integer", min: 1, max: 12, description: "preset_key in getStatusEx says how\
+          \ many there are."}
+    verification: "reported"
+  load_equaliser:
+    description: "Choose a sound preset."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=EQLoad:{name}"
+    parameters:
+      name: {type: "string", description: "A name from EQGetList, such as Flat or Jazz."}
+    verification: "reported"
+  set_output:
+    description: "Choose the output."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=setAudioOutputHardwareMode:{output}"
+    parameters:
+      output: {type: "integer", enum: [1, 2, 3], description: "1 optical, 2 line out, 3 coaxial."}
+    verification: "reported"
+  reboot:
+    description: "Restart."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=reboot"
+    advanced: true
+    advanced_reason: "The music stops and the player is gone for about half a minute."
+    verification: "reported"
+  shut_down:
+    description: "Switch off."
+    transport: "http"
+    method: "GET"
+    path: "/httpapi.asp?command=setShutdown:0"
+    advanced: true
+    advanced_reason: "It no longer answers after this and has to be switched on by hand."
+    verification: "reported"
+
+entities:
+  - platform: "number"
+    name: "Volume"
+    min: 0
+    max: 100
+    step: 1
+    state_endpoint: "/httpapi.asp?command=getPlayerStatus"
+    notes: "vol."
+    commands: {set_value: "set_volume"}
+  - platform: "button"
+    name: "Play"
+    commands: {press: "play"}
+  - platform: "button"
+    name: "Pause"
+    commands: {press: "pause"}
+  - platform: "button"
+    name: "Stop"
+    commands: {press: "stop"}
+  - platform: "button"
+    name: "Next Track"
+    commands: {press: "next_track"}
+  - platform: "button"
+    name: "Previous Track"
+    commands: {press: "previous_track"}
+  - platform: "button"
+    name: "Mute"
+    commands: {press: "mute"}
+  - platform: "button"
+    name: "Unmute"
+    commands: {press: "unmute"}
+  - platform: "sensor"
+    name: "Playback State"
+    state_endpoint: "/httpapi.asp?command=getPlayerStatus"
+    notes: "status: play, pause, stop or loading."
+  - {platform: "sensor", name: "Now Playing", state_endpoint: "/httpapi.asp?command=getMetaInfo",
+    notes: "metaData.title."}
+
+http_endpoints:
+  - method: "GET"
+    path: "/httpapi.asp?command=getStatusEx"
+    name: "Device status"
+    description: >-
+      JSON. DeviceName, uuid, firmware, apcli0 (Wi-Fi address), eth0, RSSI, preset_key. It also holds
+      the unit's addresses, so do not share it.
+  - method: "GET"
+    path: "/httpapi.asp?command=getPlayerStatus"
+    name: "Player status"
+    description: >-
+      JSON. status, vol, mute, curpos and totlen in ms, mode (10 to 19 network, 31 Spotify, 32 TIDAL,
+      40 line in, 41 Bluetooth, 43 optical, 99 in a group), loop.
+  - method: "GET"
+    path: "/httpapi.asp?command=getMetaInfo"
+    name: "Track"
+    description: "JSON. metaData with title, artist, album, albumArtURI, sampleRate and bitDepth."
+
+local_access: {status: "native", internet_block_safe: true, summary: "The published interface works\
+    \ on the local network. Music services need the internet."}
+
+protocol_details:
+  notes: >-
+    Most set commands answer with the plain text OK, the equaliser ones with JSON. OK does not prove
+    that it worked.
+  other_commands:
+    EQOn, EQOff, EQGetStat, EQGetList: "equaliser"
+    getPresetInfo: "list of presets"
+    getNewAudioOutputHardwareMode: "current output"
+    setPlayerCmd:loopmode:n: "0 no loop, 1 one track, 2 shuffle, -1 loop all"
+    timeSync:YYYYMMDDHHMMSS: "set the clock, in UTC"
+    setAlarmClock: "three alarms, times in UTC"
+    getShutdown: "seconds until switch-off"
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "HTTP API for WiiM products, version 1.2"
+      url: "https://www.wiimhome.com/pdf/HTTP%20API%20for%20WiiM%20Products.pdf"
+      description: "Every command here."
+    - {type: "android_app", artifact: "com.linkplay.wiimhome 3.6.8", description: "The mDNS type and\
+        \ the Bluetooth set-up service."}
+  open_questions: ["The exact JSON of the connect message, and how the login is encrypted."]
+
+helpful_urls:
+  - title: "HTTP API for WiiM products"
+    url: "https://www.wiimhome.com/pdf/HTTP%20API%20for%20WiiM%20Products.pdf"
+    kind: "vendor_support"
+    description: "The maker's description of the web interface."
+  - title: "WiiM Pro user manual"
+    url: "https://www.wiimhome.com/langPdf/en/WiiM%20Pro%20UM.pdf"
+    kind: "manual"
+    description: "User manual of the WiiM Pro."
+
+remaining_unknowns: ["How the login is encrypted with the public key.", "Which inputs and outputs each model has.",
+  "Whether other brands' LinkPlay speakers take all commands."]

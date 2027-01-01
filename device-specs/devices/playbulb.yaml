@@ -1,0 +1,410 @@
+# MIPOW PLAYBULB lights — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static reading of MIPOW's own Android app, PLAYBULB X 1.6.7.
+#   - Heckie75/mipow-bulbs at 59266a6a1e04844fb433c2e98ff3440abcffdfff (MIT), run by its author on BTL200, BTL201 and BTL203.
+#   - D3M80L/hassio-mipow at 0dda5a0ceed9554b54ac1f25cc7e789ad2413b30 (MIT).
+#   - Phhere/Playbulb at f2c4ba6b092f9de28d4cb3b88de807a760cd19fe (MIT).
+# No lamp was used by this project.
+
+device:
+  name: "MIPOW PLAYBULB"
+  manufacturer: "MIPOW"
+  manufacturer_status: "active"
+  aliases: ["PLAYBULB Color", "PLAYBULB Rainbow", "PLAYBULB Smart", "PLAYBULB Spot", "PLAYBULB Candle", "PLAYBULB Sphere", "PLAYBULB Garden", "PLAYBULB Comet", "PLAYBULB String", "PLAYBULB Solar"]
+  companion_apps:
+    - {name: "PLAYBULB X", package: "com.mipow.androidplaybulbcolor", role: "primary", platform: "android", notes: "Gone from Google Play. MIPOW still links version 1.6.7 on its site."}
+    - {name: "PLAYBULB X", package: "com.mipow.PLAYBULBX", role: "primary", platform: "ios"}
+  type: "smart-bulb"
+  protocol: "ble"
+  category: "light"
+  category_hierarchy: ["light", "bulb"]
+  pictogram: "bulb"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No published protocol. Several open clients exist."
+  testing:
+    status: untested
+    notes: "From the vendor app and open clients whose authors used real lamps. This project did not."
+  notes: >
+    Bulbs, candles, garden lights and strips with Bluetooth Low Energy. There is no hub, no
+    account and no internet.
+
+    Nearly all colour models share one way of working: write four bytes, white, red, green
+    and blue. All zeros is off. The first PLAYBULB, BTL100, has only a brightness command.
+
+    Others have run this on BTL200, BTL201, BTL203, BTL300, BTL305 and BTL505. BTL100C,
+    BTL301W, BTL400 and BTL501 have thinner support, and BTL202 and BTL601 are only likely.
+    Newer products such as SphereMax, Candle Pro, TriArt, Oval and Floor use the same app,
+    but nobody has shown that they use the same bytes.
+
+    A group is a phone writing to several lamps in turn. There is no group message.
+
+    The speaker in BTL100 and BTL100C is ordinary Bluetooth audio, apart from the light.
+
+  variants:
+    - model: "BTL201"
+      identification: {model_prefix: "BTL201"}
+      notes: "Smart. No candle effect on the tested one, and no battery."
+    - model: "BTL200"
+      identification: {model_prefix: "BTL200"}
+      notes: "Rainbow. No candle effect on the tested one, and no battery."
+    - model: "BTL203"
+      identification: {model_prefix: "BTL203"}
+      notes: "Spot Mesh. Has the PIN and a mesh mode. Keeps its state without power."
+    - model: "BTL300"
+      identification: {model_prefix: "BTL300"}
+      notes: "Candle. Battery and candle effect. BTL305 is alike."
+    - model: "BTL505"
+      identification: {model_prefix: "BTL505"}
+      notes: "String. No random mode."
+    - model: "BTL100"
+      identification: {model_prefix: "BTL100"}
+      notes: "The first one: brightness only, in 20 steps. BTL100C is a colour model."
+
+  identification:
+    local_name_prefixes: ["PLAYBULB", "MIPOW"]
+    notes: >
+      A name alone is not proof, and owners can rename a lamp. Read the model at 2a25, for
+      example BTL201, and look for fffc or 2a39 before writing.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            values: ["PLAYBULB", "MIPOW"]
+        verification: "reported"
+        notes: >
+          A renamed lamp is missed. Each family also advertises a short service number: 180d
+          for the first bulb, ff00 Color, ff01 or ff09 Rainbow, ff02 Candle, ff04 Garden, ff06
+          Smart, ff07 or ff0e Comet, ff08 or ff0f Sphere, ff0a Spot, ff0b String. Many other
+          products use these numbers too, and 180d is the heart rate service. Use one only to
+          offer a maybe, then check 2a25.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "high"
+    notes: "Connect and write."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        description: "No pairing and no account."
+        steps:
+          - action: "Switch the lamp on and connect to it. Close the vendor app first: a connected lamp may not show up."
+            actor: "user"
+          - action: "Read 2a25 and look for fffc."
+            actor: "client"
+            expect: "A model such as BTL201."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Clears timers, random mode and the name. It does not switch the light off."
+      procedures:
+        - name: "By command"
+          verified: false
+          basis: "The notes of mipow-bulbs, and the vendor app."
+          steps:
+            - action: "Write 03 to fffd."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Nothing ties a lamp to a phone."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["A four-character PIN on some models"]
+      issued_to_client: []
+      notes: "Anyone nearby can read that PIN from fff7. Only the vendor app respects it."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "The vendor app pairs only for the speaker and for firmware updates. Anyone in range can control the light."
+
+services:
+  - uuid: "0000ff06-0000-1000-8000-00805f9b34fb"
+    name: "Light service"
+    notes: >
+      This is the number of the Smart. Other families have the same characteristics under
+      their own number: see device.discovery. Find the characteristics by their UUID, not by
+      the service and never by handle: handles move between firmware versions.
+    characteristics:
+      - uuid: "0000fffc-0000-1000-8000-00805f9b34fb"
+        name: "Colour"
+        properties: ["read", "write_without_response"]
+        format:
+          - {offset: 0, length: 1, name: "white", type: "uint8"}
+          - {offset: 1, length: 1, name: "red", type: "uint8"}
+          - {offset: 2, length: 1, name: "green", type: "uint8"}
+          - {offset: 3, length: 1, name: "blue", type: "uint8"}
+        commands:
+          turn_on:
+            description: "Full white."
+            value: [255, 0, 0, 0]
+            verification: "reported"
+          turn_off:
+            description: "Off. The lamp forgets the colour."
+            value: [0, 0, 0, 0]
+            verification: "reported"
+          set_color:
+            description: "Colour from red, green and blue. Ends a running effect."
+            template: [0, "{red}", "{green}", "{blue}"]
+            parameters:
+              red: {type: "uint8", min: 0, max: 255}
+              green: {type: "uint8", min: 0, max: 255}
+              blue: {type: "uint8", min: 0, max: 255}
+            verification: "reported"
+          set_white:
+            description: "White at a brightness."
+            template: ["{brightness}", 0, 0, 0]
+            parameters:
+              brightness: {type: "uint8", min: 0, max: 255}
+            verification: "reported"
+          set_wrgb:
+            description: "All four channels."
+            template: ["{white}", "{red}", "{green}", "{blue}"]
+            parameters:
+              white: {type: "uint8", min: 0, max: 255}
+              red: {type: "uint8", min: 0, max: 255}
+              green: {type: "uint8", min: 0, max: 255}
+              blue: {type: "uint8", min: 0, max: 255}
+            verification: "reported"
+      - uuid: "0000fffb-0000-1000-8000-00805f9b34fb"
+        name: "Effect"
+        properties: ["read", "write_without_response"]
+        format:
+          - {offset: 0, length: 1, name: "effect_white", type: "uint8"}
+          - {offset: 1, length: 1, name: "effect_red", type: "uint8"}
+          - {offset: 2, length: 1, name: "effect_green", type: "uint8"}
+          - {offset: 3, length: 1, name: "effect_blue", type: "uint8"}
+          - {offset: 4, length: 1, name: "effect_mode", type: "uint8", notes: "0 flash, 1 pulse, 2 colour jumps, 3 smooth colours, 4 candle, 255 none."}
+          - {offset: 5, length: 1, name: "repetitions", type: "uint8"}
+          - {offset: 6, length: 1, name: "delay", type: "uint8", notes: "Unit depends on the effect. See protocol_details.effect_times."}
+          - {offset: 7, length: 1, name: "pause", type: "uint8", notes: "For flash only."}
+        commands:
+          set_effect:
+            description: "Start an effect. BTL200, BTL201 and BTL203 did not do the candle effect."
+            template: ["{white}", "{red}", "{green}", "{blue}", "{mode}", 0, "{delay}", 0]
+            parameters:
+              white: {type: "uint8", min: 0, max: 255, default: 255}
+              red: {type: "uint8", min: 0, max: 255, default: 0}
+              green: {type: "uint8", min: 0, max: 255, default: 0}
+              blue: {type: "uint8", min: 0, max: 255, default: 0}
+              mode: {type: "uint8", min: 0, max: 4, labels: ["Flash", "Pulse", "Colour jumps", "Smooth colours", "Candle"]}
+              delay: {type: "uint8", min: 0, max: 255, default: 20, description: "Higher is slower."}
+            notes: "To stop, write a colour to fffc. Fast flashing can harm people with epilepsy: keep the delay high for flash."
+            verification: "reported"
+      - uuid: "00002a39-0000-1000-8000-00805f9b34fb"
+        name: "Brightness of the first PLAYBULB"
+        properties: ["read", "write", "write_without_response"]
+        commands:
+          set_mono_level:
+            description: "Brightness of a BTL100 in 20 steps. 0 is off. Not for colour models."
+            template: [1, "{level}"]
+            parameters:
+              level: {type: "uint8", min: 0, max: 20}
+            notes: "On a BTL100 the service is 180d. The number belongs to heart rate monitors: never write here unless 2a25 says BTL100."
+            verification: "reported"
+      - uuid: "0000ffff-0000-1000-8000-00805f9b34fb"
+        name: "Lamp name"
+        properties: ["read", "write"]
+        format:
+          - {offset: 0, length: 20, name: "lamp_name", type: "string", role: "identity", notes: "ASCII. mipow-bulbs writes at most 14 characters."}
+      - uuid: "0000fffd-0000-1000-8000-00805f9b34fb"
+        name: "Reset and speaker"
+        properties: ["read", "write"]
+        commands:
+          factory_reset:
+            description: "Clear timers, random mode and the name."
+            value: [3]
+            advanced: true
+            advanced_reason: "Deletes every timer and the lamp's name. They have to be set up again."
+            verification: "reported"
+          speaker_connect:
+            description: "Speaker models: connect the audio link."
+            value: [1]
+            verification: "reported"
+          speaker_pair:
+            description: "Speaker models: start audio pairing."
+            value: [2]
+            verification: "reported"
+      - uuid: "0000fffe-0000-1000-8000-00805f9b34fb"
+        name: "Timers"
+        properties: ["read", "write"]
+        format:
+          - {offset: 0, length: 1, name: "timer_1_type", type: "uint8", notes: "0 wake up, 2 doze, 4 off. 1 and 3 are not explained."}
+          - {offset: 1, length: 1, name: "timer_1_hour", type: "uint8", unit: "h", notes: "255 when off."}
+          - {offset: 2, length: 1, name: "timer_1_minute", type: "uint8", unit: "min"}
+          - {offset: 3, length: 9, name: "timers_2_to_4", type: "bytes", notes: "Three more, alike."}
+          - {offset: 12, length: 1, name: "clock_hour", type: "uint8", unit: "h", role: "timestamp"}
+          - {offset: 13, length: 1, name: "clock_minute", type: "uint8", unit: "min", role: "timestamp"}
+      - uuid: "0000fff8-0000-1000-8000-00805f9b34fb"
+        name: "Timer colours"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 4, name: "timer_1_wrgb", type: "bytes", notes: "White, red, green, blue."}
+          - {offset: 4, length: 1, name: "timer_1_runtime", type: "uint8", unit: "min"}
+          - {offset: 5, length: 15, name: "timer_colours_2_to_4", type: "bytes", notes: "Three more, alike."}
+      - uuid: "0000fff9-0000-1000-8000-00805f9b34fb"
+        name: "Random mode"
+        properties: ["read", "write"]
+        format:
+          - {offset: 0, length: 1, name: "random_raw", type: "uint8", notes: "Not explained. Probably the seconds of the clock."}
+          - {offset: 1, length: 1, name: "random_clock_minute", type: "uint8", unit: "min", role: "timestamp"}
+          - {offset: 2, length: 1, name: "random_clock_hour", type: "uint8", unit: "h", role: "timestamp"}
+          - {offset: 3, length: 1, name: "random_start_hour", type: "uint8", unit: "h"}
+          - {offset: 4, length: 1, name: "random_start_minute", type: "uint8", unit: "min"}
+          - {offset: 5, length: 1, name: "random_end_hour", type: "uint8", unit: "h"}
+          - {offset: 6, length: 1, name: "random_end_minute", type: "uint8", unit: "min"}
+          - {offset: 7, length: 1, name: "random_min_interval", type: "uint8", unit: "min"}
+          - {offset: 8, length: 1, name: "random_max_interval", type: "uint8", unit: "min"}
+          - {offset: 9, length: 4, name: "random_wrgb", type: "bytes", notes: "White, red, green, blue."}
+      - uuid: "0000fff7-0000-1000-8000-00805f9b34fb"
+        name: "PIN"
+        properties: ["read", "write"]
+        format:
+          - {offset: 0, length: 4, name: "pin", type: "string", role: "key_material", notes: "ASCII, 0000 from the factory. Only the vendor app checks it. Seen on BTL203, missing on BTL200 and BTL201."}
+      - uuid: "0000fff5-0000-1000-8000-00805f9b34fb"
+        name: "Mesh mode"
+        properties: ["read", "write"]
+        commands:
+          enter_mesh_mode:
+            description: "Hand the lamp over to MIPOW's separate mesh app. Probably 1 is on and 2 is off; the order is not certain."
+            value: [1]
+            advanced: true
+            advanced_reason: "The lamp may stop answering this protocol, and the mesh app is gone from Google Play. There may be no way back but a reset."
+            verification: "hypothesis"
+      - uuid: "0000fffa-0000-1000-8000-00805f9b34fb"
+        name: "Call alert"
+        properties: ["read", "write_without_response"]
+      - uuid: "00002a37-0000-1000-8000-00805f9b34fb"
+        name: "Events"
+        properties: ["notify"]
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery level"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 1, name: "battery", type: "uint8", unit: "%"}
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information"
+    characteristics:
+      - uuid: "00002a25-0000-1000-8000-00805f9b34fb"
+        name: "Model"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 6, name: "model", type: "string", role: "identity", notes: "BTL201, for example. The standard says serial number, but MIPOW puts the model here."}
+      - uuid: "00002a26-0000-1000-8000-00805f9b34fb"
+        name: "Model and version"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 9, name: "model_version", type: "string", role: "identity", notes: "BTL201_v2, for example."}
+
+entities:
+  - platform: "light"
+    name: "Light"
+    features: ["color", "effect"]
+    state_characteristic: "0000fffc-0000-1000-8000-00805f9b34fb"
+    commands:
+      turn_on: "turn_on"
+      turn_off: "turn_off"
+      set_color: "set_color"
+      set_effect: "set_effect"
+    notes: "On when any of the four bytes is not zero. To switch back to the last colour, remember it before switching off."
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    notes: "BTL200 and BTL201 run from the mains. They have the characteristic, and its value means nothing."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Bluetooth only. The app uses the internet for news and firmware."
+  covers: ["colour", "white", "effects", "timers", "random mode", "name", "battery"]
+  not_covered: ["mesh mode", "firmware", "music"]
+
+protocol_details:
+  effect_times:
+    verification: "reported"
+    basis: "Measured with a stopwatch by the author of mipow-bulbs on a BTL201."
+    flash: "delay: 0.01 s for on, and the same for off. pause: 0.1 s between groups. repetitions: flashes in a group."
+    pulse: "delay: about 1 ms for each of 255 steps, up and then down."
+    colour_jumps: "delay: 0.01 s per colour. The source measured 2.55 s at 255, and elsewhere calls it tenths of a second, which does not fit."
+    smooth_colours: "delay: about 1 ms for each step. 255 takes six and a half minutes for a full round."
+  set_timer:
+    verification: "reported"
+    write: "13 bytes to fffe (two more on newer families, see repeat), with response: number, type, clock second, minute, hour, 00 to set or ff to delete, start minute, start hour, white, red, green, blue, run time in minutes."
+    number: "0 to 3. The vendor app and two open clients count from 0. The written notes of mipow-bulbs say 1 to 4."
+    delete: "The vendor app writes the number, type 4, and zeros."
+    order: "Here minutes come before hours. On reading, hours come first."
+    repeat: "Families ff00, ff01, ff02, ff06, ff07 and ff08 have none: a timer is off after it has run. For the others the vendor app adds two bytes at the end, both 01 to repeat or both 00. The clock only runs while a timer or random mode is on."
+  sphere:
+    verification: "reported"
+    notes: "Only on Sphere, from the vendor app. fff1 tells about all effects. Write a slot number to fff2 to load a slot. fff3 takes slot, mode, white, red, green, blue."
+  other_numbers:
+    ffee: "Solar models: 1 or 2 switches effects in sunlight."
+    fff5: "Scent models use 3 and 4 here for the mist."
+    fff6: "Scent models: three bytes, level."
+  firmware: "The lamp has an update service of its Bluetooth chip's maker, 00001016-d102-11e1-9b23-00025b00a5a5. Do not write to it."
+  test_vectors:
+    - {name: "red", characteristic: "fffc", bytes: "00 ff 00 00"}
+    - {name: "red pulse", characteristic: "fffb", bytes: "00 ff 00 00 01 00 14 00"}
+    - {name: "first PLAYBULB, half", characteristic: "2a39", bytes: "01 0a"}
+
+evidence:
+  artifacts:
+    - type: "app_analysis"
+      artifact: "PLAYBULB X for Android 1.6.7 (versionCode 55)"
+      sha256: "865f88cbdf92dd3578e41f46fb8e1e9aa18c46bec727c8cbc712f6bd0d8133b6"
+      description: "Advertised numbers, colour, effects, speaker, PIN, mesh switch, Sphere slots. Static reading only."
+    - type: "public_implementation"
+      artifact: "mipow-bulbs at 59266a6a1e04844fb433c2e98ff3440abcffdfff"
+      url: "https://github.com/Heckie75/mipow-bulbs/tree/59266a6a1e04844fb433c2e98ff3440abcffdfff"
+      description: "Layouts, effect times and two full characteristic lists, from real lamps."
+    - type: "public_implementation"
+      artifact: "hassio-mipow at 0dda5a0ceed9554b54ac1f25cc7e789ad2413b30"
+      url: "https://github.com/D3M80L/hassio-mipow/tree/0dda5a0ceed9554b54ac1f25cc7e789ad2413b30"
+      description: "Search by name, colour and one-byte battery."
+    - type: "public_implementation"
+      artifact: "Phhere/Playbulb at f2c4ba6b092f9de28d4cb3b88de807a760cd19fe"
+      url: "https://github.com/Phhere/Playbulb/tree/f2c4ba6b092f9de28d4cb3b88de807a760cd19fe"
+      description: "The first PLAYBULB, Color and Candle."
+  open_questions: "Which of the newer products use these bytes."
+
+remaining_unknowns:
+  - "Whether SphereMax, Candle Pro, TriArt, Oval, Floor, SoundBulb and Float use this protocol."
+  - "The layout of the notifications at 2a37."
+  - "Which value of fff5 is mesh on, and how to get back."
+
+helpful_urls:
+  - title: "mipow-bulbs"
+    url: "https://github.com/Heckie75/mipow-bulbs"
+    kind: "implementation"
+    description: "Command-line client with a long protocol description."
+  - title: "hassio-mipow"
+    url: "https://github.com/D3M80L/hassio-mipow"
+    kind: "implementation"
+    description: "Home Assistant custom component."
+  - title: "MIPOW on the Android app"
+    url: "https://www.mipow.com/blogs/news/android-playbulb-x-app"
+    kind: "vendor_support"
+    description: "MIPOW's own link to version 1.6.7."

@@ -1,0 +1,241 @@
+# Polaroid Hi-Print 2x3 pocket printer (generation 2) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - jorgeavaldez/hiprint-protocol-dotnet (MIT), commit 936e3ea, printed a picture on a real printer
+#   - Polaroid Hi-Print Android app, read statically
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "Polaroid Hi-Print 2x3 pocket printer (generation 2)"
+  aliases: ["Hi-Print", "Hi-Print 2x3", "Polaroid Hi·Print"]
+  manufacturer: "Polaroid"
+  manufacturer_status: "active"
+  companion_apps:
+  - {name: "Polaroid Hi-Print", package: "com.polaroid.printer", platform: "android", role: "primary"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "The author of the cited library made a real print with firmware 2.76. We have not run it."
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  category: "printer"
+  type: "photo-printer"
+  notes: >-
+    A pocket photo printer that prints on sticky cards with a dye cartridge. It takes a normal JPEG over
+    a Bluetooth serial link. The first generation uses a different Bluetooth LE protocol and is not covered.
+  identification:
+    local_name_prefixes: ["Hi-Print"]
+  discovery:
+    methods:
+    - type: "bt_classic_inquiry"
+      bt_classic:
+        name:
+          match: "prefix"
+          value: "Hi-Print"
+        service_uuids: ["00001101-0000-1000-8000-00805f9b34fb"]
+      verification: "reported"
+      notes: >-
+        The vendor app also accepts names with Kodak Instant. Those printers are related, but we do not
+        know if this protocol fits them.
+    identity:
+      stable_keys: ["mac"]
+      display: "local_name"
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "bt_classic_pairing"
+      name: "Pair in the system settings"
+      verified: false
+      description: "Turn the printer on. Wait until its light blinks. Pair it, then open the serial port."
+      steps:
+      - action: "Turn the printer on and wait for the light to blink."
+        actor: "user"
+      - action: "Pair it in the Bluetooth settings."
+        actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not found in our sources."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again. A link that was opened too early does not recover, so close it and open a\
+        \ new one."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "required"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "Pair through the operating system first."
+  host_compatibility:
+  - stack: "corebluetooth"
+    link: "br_edr"
+    status: "incompatible"
+    symptom: "no_transport"
+    cause:
+      missing_api: "rfcomm"
+    workaround: "none_known"
+    verification: "reported"
+    basis: "CoreBluetooth has no RFCOMM interface for other apps, so an iPhone app cannot open this serial\
+      \ port."
+
+bluetooth_classic:
+  dual_mode: false
+  profiles:
+  - profile: "spp"
+    uuid: "00001101-0000-1000-8000-00805f9b34fb"
+    channel: 1
+    role: "control"
+    secure: true
+    verification: "reported"
+    notes: "Carries the whole print job. A private service on channel 22 is not needed."
+  serial:
+    profile_uuid: "00001101-0000-1000-8000-00805f9b34fb"
+    encoding: "binary"
+    correlation: "none"
+    framing:
+      length_prefix: true
+      checksum: "none"
+      notes: >-
+        Command byte, three parameter bytes, then the payload length as big-endian 32-bit, then the payload.
+        One read can hold half a message or several.
+
+commands:
+  connect:
+    description: "Ask the printer to start. Send it if the printer says nothing for two seconds."
+    transport: "rfcomm"
+    verification: "reported"
+    value: [0x64, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    response:
+      expected: "unknown"
+      notes: "The printer sends its hello: 02, firmware major, firmware minor, model, then 32 bytes."
+  hello:
+    description: "Answer the hello of the printer."
+    transport: "rfcomm"
+    verification: "reported"
+    value: [0x02, 0x01, 0x25, 0x00, 0x00, 0x00, 0x00, 0x00]
+    response:
+      expected: "unknown"
+      notes: "The printer sends its state: 04 and a state number."
+  request_status:
+    description: "Ask for the state. Found in the vendor app, not needed in the tested print."
+    transport: "rfcomm"
+    verification: "reported"
+    value: [0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    response:
+      expected: "unknown"
+      notes: "The state: 04 and a state number."
+  new_print:
+    description: "Announce a picture. Send it only in state 1."
+    transport: "rfcomm"
+    verification: "reported"
+    template: [0x05, "{copies}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x0c, "{jpeg_size}", 0x00, 0x00, 0x00,
+      0x00, 0x00, 0x00, 0x00, 0x00]
+    parameters:
+      copies: {type: "uint8", min: 1, max: 255, default: 1, description: "More than one copy was not tested."}
+      jpeg_size: {type: "uint32", endianness: "big", description: "Size of the whole JPEG in bytes."}
+    advanced: true
+    advanced_reason: "Uses a card and ink."
+    response:
+      expected: "unknown"
+      notes: "01 05, one unknown byte, and a token."
+  ready_to_send:
+    description: "Say that the picture is ready."
+    transport: "rfcomm"
+    verification: "reported"
+    template: [0x07, "{token}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    parameters:
+      token: {type: "uint8", description: "The fourth byte of the answer to new_print."}
+    response:
+      expected: "unknown"
+      notes: "The printer asks for parts of the picture."
+  print_done:
+    description: "Confirm a finished print."
+    transport: "rfcomm"
+    verification: "reported"
+    value: [0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    response:
+      expected: "unknown"
+      notes: "No direct answer is described."
+  disconnect:
+    description: "End the session. Wait one second after print_done."
+    transport: "rfcomm"
+    verification: "reported"
+    value: [0x65, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    response:
+      expected: "unknown"
+      notes: "No direct answer is described."
+  cancel_print:
+    description: "Probably cancels a print. Not tested."
+    transport: "rfcomm"
+    verification: "hypothesis"
+    value: [0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    response:
+      expected: "unknown"
+      notes: "No direct answer is described."
+
+payload_formats:
+  PrinterMessage:
+    description: "Every message in both directions."
+    fields:
+    - {index: 0, length: 1, name: "command", type: "uint8"}
+    - {index: 1, length: 3, name: "parameters", type: "bytes"}
+    - {index: 4, length: 4, name: "length", type: "uint32", description: "Big-endian."}
+    - {index: 8, name: "payload", type: "bytes"}
+  PartRequest:
+    description: "Command 08 from the printer. It asks for a part of the JPEG."
+    fields:
+    - {index: 8, length: 4, name: "offset", type: "uint32", description: "Big-endian."}
+    - {index: 12, length: 4, name: "count", type: "uint32", description: "Big-endian."}
+    parse_rules:
+    - "Answer with 09, the same first two parameters, 00, the count, and exactly these bytes."
+    - "Parts can overlap. Check that the part lies inside the picture."
+    - "Write at most 2048 bytes at once with a short pause between writes."
+
+protocol_details:
+  states: >-
+    0 wait for device, 1 ready for a job, 2 wait for data, 3 printing, 4 error that can be fixed, 5 error,
+    6 done, 7 unknown, 8 cancelling, 9 cartridge used up or old, 11 put in a cartridge, 12 setting Wi-Fi.
+  battery: "In the hello, payload bytes 1 and 2 are a big-endian battery value. About 740 was seen. The\
+    \ unit is not known."
+  picture: "Plain JPEG, sRGB, 640 by 1024 pixels, not progressive."
+  order:
+  - "connect, hello from the printer, hello."
+  - "State 1. Then new_print and ready_to_send."
+  - "Answer each part request until state 6."
+  - "print_done, wait, disconnect."
+
+evidence:
+  artifacts:
+  - type: "public_repository"
+    artifact: "jorgeavaldez/hiprint-protocol-dotnet"
+    url: "https://github.com/jorgeavaldez/hiprint-protocol-dotnet"
+    description: "Protocol notes from a real print."
+  - type: "android_app"
+    artifact: "com.polaroid.printer"
+    description: "The same message header and command numbers."
+  open_questions:
+  - "Do Hi-Print 3x3 and 4x6 printers use the same protocol?"
+
+remaining_unknowns:
+- "The battery unit."
+- "Recovery after an error."
+- "The first generation protocol."
+
+helpful_urls:
+- title: "hiprint-protocol-dotnet"
+  url: "https://github.com/jorgeavaldez/hiprint-protocol-dotnet"
+  kind: "protocol_writeup"
+  description: "Protocol notes and a library."

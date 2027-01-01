@@ -1,0 +1,349 @@
+# Hayward pool heat pumps with EyesPool — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - EyesPool Connect Android app 1.3.9, static reading
+
+device:
+  name: "Hayward pool heat pumps with EyesPool"
+  manufacturer: "Hayward"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: "Read in the EyesPool app. Nothing was sent to a device."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "climate"
+  type: "pool-heat-pump"
+  notes: >-
+    Pool heat pumps for the EyesPool Connect app in Europe. Some have a Bluetooth module that passes Modbus
+    messages between phone and heat pump. Others use Wi-Fi and a cloud. There are three kinds of Bluetooth
+    module, each with its own registers. Use the table for the right kind: the same number means another
+    thing on another kind.
+  openness: {status: "undocumented", reverse_engineered: true}
+  identification:
+    notes: >-
+      No safe Bluetooth name or number is known. The app tells module kinds apart by the start of the
+      address: 09:01, 08:06 and 03:49. These are not registered maker prefixes.
+  companion_apps:
+    - {name: "EyesPool Connect", package: "com.hayward.hayward4", platform: "android"}
+  discovery:
+    none: "Not known. The owner must pick the module from a Bluetooth list."
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "cloud_account"
+        cloud: {local_alternative: "See local_access. Setup itself was not tried without the app."}
+        name: "EyesPool app"
+        verified: false
+        description: "For Wi-Fi models."
+        steps:
+          - {action: "Follow the EyesPool Connect app.", actor: "user"}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded in our research. Follow the manual."
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi password"]
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode: {required: false}
+    notes: "No code was seen in the app."
+
+services:
+  - uuid: "0000ffff-0000-1000-8000-00805f9b34fb"
+    name: "Wi-Fi setup (Espressif BluFi)"
+    notes: "For Wi-Fi models. The form is Espressif's public BluFi protocol."
+    characteristics:
+      - uuid: "0000ff01-0000-1000-8000-00805f9b34fb"
+        name: "Send setup data"
+        properties: ["write"]
+      - uuid: "0000ff02-0000-1000-8000-00805f9b34fb"
+        name: "Receive setup data"
+        properties: ["notify"]
+
+payload_formats:
+  RegistersAddress0901:
+    description: >-
+      Register numbers, not byte offsets. Values have 16 bits, high byte first. Temperatures can be negative.
+      For modules with an address that starts with 09:01.
+    fields:
+      - {name: "power", offset: 1011, type: "uint16", endianness: "big"}
+      - name: "mode"
+        offset: 1012
+        type: "uint16"
+        endianness: "big"
+        description: "0 cool, 1 heat, 2 automatic."
+      - name: "set_cool"
+        offset: 1135
+        type: "int16"
+        endianness: "big"
+        unit: "C"
+        scale: 0.1
+        description: "Parameter R01, the cooling target."
+      - name: "set_heat"
+        offset: 1136
+        type: "int16"
+        endianness: "big"
+        unit: "C"
+        scale: 0.1
+        description: "Parameter R02, the heating target."
+      - name: "set_auto"
+        offset: 1137
+        type: "int16"
+        endianness: "big"
+        unit: "C"
+        scale: 0.1
+        description: "Parameter R03, the automatic target."
+      - {name: "outputs", offset: 2019, type: "uint16", endianness: "big", description: "One bit for each output, O01 to O05."}
+      - name: "temperature_1"
+        offset: 2045
+        type: "int16"
+        endianness: "big"
+        unit: "C"
+        scale: 0.1
+        description: "Parameter T01."
+      - name: "temperature_2"
+        offset: 2046
+        type: "int16"
+        endianness: "big"
+        unit: "C"
+        scale: 0.1
+        description: "Parameter T02."
+      - name: "temperature_3"
+        offset: 2047
+        type: "int16"
+        endianness: "big"
+        unit: "C"
+        scale: 0.1
+        description: "Parameter T03."
+      - name: "temperature_4"
+        offset: 2048
+        type: "int16"
+        endianness: "big"
+        unit: "C"
+        scale: 0.1
+        description: "Parameter T04."
+      - name: "temperature_5"
+        offset: 2049
+        type: "int16"
+        endianness: "big"
+        unit: "C"
+        scale: 0.1
+        description: "Parameter T05."
+      - name: "temperature_6"
+        offset: 2050
+        type: "int16"
+        endianness: "big"
+        unit: "C"
+        scale: 0.1
+        description: "Parameter T06."
+  RegistersAddress0806:
+    description: >-
+      Register numbers, not byte offsets. Values have 16 bits, high byte first. Temperatures can be negative.
+      For modules with an address that starts with 08:06. The app only heats with these.
+    fields:
+      - {name: "power", offset: 1011, type: "uint16", endianness: "big"}
+      - name: "set_heat"
+        offset: 1046
+        type: "int16"
+        endianness: "big"
+        unit: "C"
+        scale: 0.1
+        description: "Parameter R01. The app writes the heating target here."
+      - {name: "outputs", offset: 2019, type: "uint16", endianness: "big", description: "One bit for each output, O01 to O05."}
+      - name: "temperature_1"
+        offset: 2046
+        type: "int16"
+        endianness: "big"
+        unit: "C"
+        scale: 0.1
+        description: "Parameter T01."
+      - name: "temperature_2"
+        offset: 2047
+        type: "int16"
+        endianness: "big"
+        unit: "C"
+        scale: 0.1
+        description: "Parameter T02."
+      - name: "temperature_3"
+        offset: 2048
+        type: "int16"
+        endianness: "big"
+        unit: "C"
+        scale: 0.1
+        description: "Parameter T03."
+      - name: "temperature_4"
+        offset: 2049
+        type: "int16"
+        endianness: "big"
+        unit: "C"
+        scale: 0.1
+        description: "Parameter T04."
+      - name: "temperature_5"
+        offset: 2050
+        type: "int16"
+        endianness: "big"
+        unit: "C"
+        scale: 0.1
+        description: "Parameter T05."
+      - name: "temperature_6"
+        offset: 2051
+        type: "int16"
+        endianness: "big"
+        unit: "C"
+        scale: 0.1
+        description: "Parameter T06."
+  RegistersAddress0349:
+    description: >-
+      Register numbers, not byte offsets. Values have 16 bits, high byte first. Temperatures can be negative.
+      For modules with an address that starts with 03:49.
+    fields:
+      - {name: "power", offset: 1011, type: "uint16", endianness: "big"}
+      - name: "mode"
+        offset: 1012
+        type: "uint16"
+        endianness: "big"
+        description: "0 cool, 1 heat, 2 automatic."
+      - name: "set_cool"
+        offset: 1073
+        type: "int16"
+        endianness: "big"
+        unit: "C"
+        scale: 0.1
+        description: "Parameter R01. Probably the cooling target."
+      - name: "set_heat"
+        offset: 1074
+        type: "int16"
+        endianness: "big"
+        unit: "C"
+        scale: 0.1
+        description: "Parameter R02. Probably the heating target."
+      - name: "set_auto"
+        offset: 1075
+        type: "int16"
+        endianness: "big"
+        unit: "C"
+        scale: 0.1
+        description: "Parameter R03. Probably the automatic target."
+      - {name: "power_state", offset: 2011, type: "uint16", endianness: "big"}
+      - {name: "mode_state", offset: 2012, type: "uint16", endianness: "big"}
+      - {name: "software_version", offset: 2017, type: "uint16", endianness: "big"}
+      - {name: "outputs", offset: 2019, type: "uint16", endianness: "big", description: "One bit for each output, O01 to O05."}
+      - name: "temperature_1"
+        offset: 2029
+        type: "int16"
+        endianness: "big"
+        unit: "C"
+        scale: 0.1
+        description: "Parameter T01."
+      - name: "temperature_2"
+        offset: 2030
+        type: "int16"
+        endianness: "big"
+        unit: "C"
+        scale: 0.1
+        description: "Parameter T02."
+      - name: "temperature_3"
+        offset: 2031
+        type: "int16"
+        endianness: "big"
+        unit: "C"
+        scale: 0.1
+        description: "Parameter T03."
+      - name: "temperature_4"
+        offset: 2032
+        type: "int16"
+        endianness: "big"
+        unit: "C"
+        scale: 0.1
+        description: "Parameter T04."
+      - name: "temperature_5"
+        offset: 2033
+        type: "int16"
+        endianness: "big"
+        unit: "C"
+        scale: 0.1
+        description: "Parameter T05."
+      - name: "temperature_6"
+        offset: 2034
+        type: "int16"
+        endianness: "big"
+        unit: "C"
+        scale: 0.1
+        description: "Parameter T06."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: >-
+    Modbus messages over Bluetooth need no cloud. Wi-Fi models talk to the Hayward cloud.
+
+protocol_details:
+  frame: >-
+    Modbus RTU. Address 63, function 10 (write), register, count, number of bytes, data, CRC with the
+    low byte first.
+  bluetooth_service: >-
+    For 03:49 modules the app takes the service whose UUID starts with 0000ff01. For the other kinds it
+    takes the last service that can both write and notify. In it, it writes to the characteristic with the
+    write property and listens to the one with the notify property.
+  direction: >-
+    The heat pump side writes blocks of 45 registers to the phone. The phone answers each block. For 09:01
+    the blocks start at 1001, 1046, 1091, 1136, 2001 and 2046. For 08:06 they start at 1001, 1046, 2001
+    and 2046. For 03:49 they start at 1001, 1046, 1091 and 2001.
+  answers:
+    block_1001: "631003e9002dd9e6"
+    block_1046: "63100416002de8a2"
+    block_1091: "63100443002df8b2"
+    block_1136: "63100470002d08bd"
+    block_2001: "631007d1002d591b"
+    block_2046: "631007fe002d68d2"
+  commands:
+    note: >-
+      Not bound to a characteristic, because its UUID is not fixed. Mode is for 09:01 and 03:49. They start or stop a heat pump. Built
+      from the app code, not captured.
+    power_on: "631003f30001020001f131"
+    power_off: "631003f3000102000030f1"
+    mode_cool: "631003f400010200003146"
+    mode_heat: "631003f40001020001f086"
+    mode_auto: "631003f40001020002b087"
+  read_once: "630300040001cd89 is sent to one Wi-Fi model through the cloud."
+  setup_ports: >-
+    Modules by Hi-Flying use UDP 48899 in setup, with the text smartlinkfind.
+  hi_flying_bluetooth_setup: >-
+    Some Wi-Fi models take the network details over Bluetooth from a Hi-Flying module with AZ in its name:
+    service fee7, write fec7, notify fec8. The data is length and text for name, password and user data,
+    then a CRC-8/MAXIM byte, sealed with 8-round TEA and the key
+    hiflying12345678. Bytes after the last full group of 8 stay plain. Each packet is packet number, packet count, size and at most
+    17 bytes.
+
+evidence:
+  artifacts:
+    - type: "apk"
+      artifact: "com.hayward.hayward4 1.3.9"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. Not redistributed."
+  open_questions: ["Which UUIDs does a real module show?"]
+
+remaining_unknowns: ["UUIDs and name of the Modbus modules.", "Names of T01 to T06."]
+
+helpful_urls:
+  - title: "grandalos/hayward"
+    url: "https://github.com/grandalos/hayward"
+    kind: "implementation"
+    description: >-
+      ESPHome component for Hayward heat pumps with the PC1002 controller, over a wire.
+  - title: "Hayward: connected products"
+    url: "https://www.hayward.fr/article/les-solutions-connectees-by-hayward"
+    kind: "vendor_support"
+    description: "Overview by Hayward."

@@ -1,0 +1,140 @@
+# PETKIT Wi-Fi feeders and litter boxes — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only):
+#   - Static read of the vendor app com.petkit.oversea 13.10.0 (XAPK SHA-256
+#     1bb42e01164791fce62268ebf306cc210e92d03d768ecab4e1e8416a8aa62f47).
+#     No app code or names are reproduced.
+#   - Espressif BluFi documentation for the carrier
+
+device:
+  name: "PETKIT Wi-Fi Feeders, Litter Boxes and Fountains"
+  manufacturer: "PETKIT"
+  manufacturer_status: "active"
+  aliases: ["Fresh Element", "YumShare", "Pura Max", "PuroBot", "Pura Air K2"]
+  protocol: "ble"
+  transport: "ble-gatt"
+  integration: "identify_only"
+  category: "appliance"
+  type: "pet-appliance"
+  testing:
+    status: untested
+    notes: "Read from the vendor app only. Nothing was sent to a device."
+  notes: >
+    Wi-Fi pet appliances. Bluetooth is used only to give them a Wi-Fi network.
+    After that they talk to PETKIT's cloud. No local control was found.
+
+    The setup message also tells the appliance which servers to use, so a
+    local replacement server may be possible. That was not tried, and the
+    server side is not described here.
+
+    Fountains and small accessories with local Bluetooth control are in
+    petkit-eversweet and petkit-ble-accessories.
+  openness: {status: "undocumented", reverse_engineered: true}
+  companion_apps:
+    - {name: "PETKIT", package: "com.petkit.oversea", platform: "android", role: "primary"}
+  identification:
+    local_name_prefixes: ["Petkit_D3", "Petkit_D4", "Petkit_A_D4H", "Petkit_A_D4SH", "Petkit_A_T5", "Petkit_A_T6", "Petkit_A_T7", "Petkit_T3", "Petkit_T4", "Petkit_T5", "Petkit_T6", "Petkit_T7", "Petkit_K2", "Petkit_DF_1", "Petkit_W7"]
+    notes: "Names in the app. Units in setup mode may instead show BLUFI, which every Espressif product can use. Do not match BLUFI alone. Which form each model shows is not certain."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "prefix", values: ["Petkit_D3", "Petkit_D4", "Petkit_A_D4H", "Petkit_A_D4SH", "Petkit_A_T5", "Petkit_A_T6", "Petkit_A_T7", "Petkit_T3", "Petkit_T4", "Petkit_T5", "Petkit_T6", "Petkit_T7", "Petkit_K2", "Petkit_DF_1", "Petkit_W7"]}
+        notes: "Probably seen only while the appliance is in setup mode."
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "The vendor account is needed for normal use."
+    methods:
+      - type: "ble_provisioning"
+        name: "Wi-Fi setup over Bluetooth"
+        description: "Send the Wi-Fi name and password as JSON. See protocol_details."
+        verified: false
+        basis: "Vendor app."
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Put the appliance in Wi-Fi setup mode, as its manual says.", actor: "user"}
+          - {action: "Connect and look for service ffff (BluFi) or aaa0 (PETKIT frames).", actor: "client"}
+          - {action: "Ask for device information with key 110.", actor: "client", expect: "A JSON answer with the same key."}
+          - {action: "Send key 151 with the network, then ask key 112 until it is connected.", actor: "client", expect: "Status 6 is on Wi-Fi, 7 is server reached, 8 is server failed."}
+    factory_reset: {effect: "Probably clears the Wi-Fi network.", applicable: "unknown", confidence: low, description: "See the manual of the model. The steps were not checked."}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Setup mode can be started again to change the network."}
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Wi-Fi password", "Server addresses"]
+      notes: "The app does not turn on BluFi's own encryption. Anyone near can read the password while setup runs."
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "none"
+    bonding: "none"
+    notes: "No key is used in setup."
+    enter_pairing_mode: {required: true, notes: "Wi-Fi setup mode. The button differs by model."}
+
+services:
+  - uuid: "0000aaa0-0000-1000-8000-00805f9b34fb"
+    name: "PETKIT setup"
+    notes: "Used by some models. See protocol_details.petkit_frame."
+    characteristics:
+      - {uuid: "0000aaa2-0000-1000-8000-00805f9b34fb", name: "To the appliance", properties: ["write_without_response"], role: "bulk"}
+      - {uuid: "0000aaa1-0000-1000-8000-00805f9b34fb", name: "From the appliance", properties: ["notify"], role: "stream"}
+  - uuid: "0000ffff-0000-1000-8000-00805f9b34fb"
+    name: "BluFi setup"
+    notes: "Espressif's standard setup service. The JSON goes in its custom data messages."
+    characteristics:
+      - {uuid: "0000ff01-0000-1000-8000-00805f9b34fb", name: "To the appliance", properties: ["write"], role: "bulk"}
+      - {uuid: "0000ff02-0000-1000-8000-00805f9b34fb", name: "From the appliance", properties: ["notify"], role: "stream"}
+
+payload_formats:
+  PetkitFrame:
+    description: "One frame on aaa2 or aaa1. Low byte first."
+    fields:
+      - {name: "start", index: 0, length: 3, type: "bytes", description: "fa fc fd."}
+      - {name: "command", index: 3, length: 1, type: "uint8", description: "46."}
+      - {name: "control", index: 4, length: 1, type: "uint8", description: "The app sends 18, or 38 when more parts follow. Bit 4: a checksum follows. Bit 5: more parts follow."}
+      - {name: "sequence", index: 5, length: 1, type: "uint8", description: "Counts up."}
+      - {name: "length", index: 6, length: 2, type: "uint16_le", description: "Counts the total field (when present), the text and the checksum. The end byte is not counted."}
+      - {name: "data", index: 8, description: "With bit 5 set, a total length u16 comes first. Then the text."}
+      - {name: "crc", length: 2, type: "uint16_le", description: "CRC-16/CCITT-FALSE over the data, with the total length when present. Only with bit 4."}
+      - {name: "end", length: 1, type: "bytes", description: "fb."}
+    parse_rules: ["The example was made from this layout. It asks for device information. It is not a capture."]
+    example: "fafcfd4618000d007b226b6579223a3131307d3432fb"
+
+protocol_details:
+  older_models: >-
+    The first feeders, the Cozy and some litter boxes have no Bluetooth setup. They open a Wi-Fi network whose name
+    starts with PETKIT_AP_, PETKIT_FEEDER_HW2_, PETKIT_COZY_HW1_ or PETKIT_TOILET_. The same JSON messages then go to
+    192.168.4.1, TCP port 8001: 110, 111, 151, then 153 to finish. Read from the app, not tried.
+  petkit_frame: "See payload_formats.PetkitFrame. The app sends parts of MTU minus 16 bytes."
+  messages:
+    form: "JSON text: {\"key\": number, \"payload\": object}"
+    "101": "disconnect"
+    "110": "device information"
+    "111": "network information"
+    "112": "network status. 1 searching up to 6 on Wi-Fi, 7 server reached, 8 server failed, 9 and 10 messaging service."
+    "114": "language"
+    "151": "Wi-Fi settings: ssid, pwd, hide, server, timezone, locale, apiServers, ipServers"
+    "200": "upload the log"
+  server_field:
+    verification: "hypothesis"
+    notes: "server, apiServers and ipServers name the cloud servers. Probably the appliance would use another server named here. The app leaves server out for models on the PETKIT frame."
+
+evidence:
+  artifacts:
+    - {type: "app_static_analysis", artifact: "com.petkit.oversea 13.10.0", sha256: "1bb42e01164791fce62268ebf306cc210e92d03d768ecab4e1e8416a8aa62f47", description: "Vendor app, read for interoperability."}
+  open_questions:
+    - "Does an appliance accept a server that is not PETKIT's?"
+    - "Which models use BluFi and which use the PETKIT frame?"
+
+remaining_unknowns:
+  - "Local control. None was found."
+  - "What the appliance says to its server."
+  - "Which name each model shows in setup mode."
+
+helpful_urls:
+  - {title: "Pura Max (T4) manual", url: "https://instructions.petkit.com/App%20Manual/T4/T4_User%20Manual_EN.pdf", kind: "manual", description: "User manual for the Pura Max litter box (T4)."}
+  - {title: "homeassistant_petkit", url: "https://github.com/Jezza34000/homeassistant_petkit", kind: "implementation", description: "Home Assistant integration that uses the PETKIT cloud."}

@@ -1,0 +1,141 @@
+# LOQED Touch and Pure smart locks — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The maker's local bridge API article.
+#   - The maker's LOQED Android app (static analysis), for Bluetooth.
+#   - mikewoudenberg/loqedAPI, the client behind Home Assistant (src/loqedAPI/loqed.py), and Home Assistant's manifest.
+# Nothing here was run on a device by this project.
+
+device:
+  name: "LOQED Smart Lock"
+  aliases: ["LOQED Touch", "LOQED Pure", "LOQED Bridge", "LOQED BLU Gateway"]
+  manufacturer: "LOQED (Shelly)"
+  manufacturer_status: "active"
+  openness:
+    status: "documented_api"
+    reverse_engineered: true
+    upstream_docs:
+      - {url: "https://support.loqed.com/en/articles/6127856-loqed-local-bridge-api-integration", title: "LOQED local bridge API", covers: "Webhooks, status fields and hashes."}
+      - {url: "https://github.com/mikewoudenberg/loqedAPI", title: "loqedAPI", covers: "A Python client for the bridge."}
+  testing: {status: untested, notes: "The bridge part follows the maker's article. The Bluetooth part was read from the vendor app. No lock was used."}
+  protocol: "wifi"
+  transport: "http"
+  category: "lock"
+  type: "door-lock"
+  companion_apps:
+    - {name: "LOQED", package: "com.loqed.keychain", role: "primary", platform: "android"}
+  notes: "A motor lock inside the door. A bridge links it to Wi-Fi. The phone can also talk to the lock over Bluetooth, without the bridge."
+  safety_advisory:
+    severity: "danger"
+    summary: "Opens a front door. Open pulls the latch too, so the door can swing free."
+    detail: "Only test a lock you own, with the door open, and keep the key or code that opens it by hand. A lock left open gives no protection, and a lock that stops answering can shut you out."
+  identification:
+    lan_protocols: ["mdns"]
+    service_uuids: ["bdce0001-e90d-4685-b89d-5578cd199a9f"]
+    notes: "The service is the lock over Bluetooth. On the network the bridge shows as _http._tcp, and its host name holds its Wi-Fi address. Do not publish that address."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["bdce0001-e90d-4685-b89d-5578cd199a9f"]}
+        verification: "reported"
+        notes: "The app scans for this service."
+      - type: "mdns"
+        mdns:
+          service_type: "_http._tcp.local."
+          identity_mapping: {stable_keys: [{source: "hostname", key: "hostname"}]}
+        verification: "reported"
+        notes: "Home Assistant takes only names that start with loqed. Do not take every _http._tcp host for a lock."
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "The keys come from the maker once. After that the bridge answers on the local network."
+    methods:
+      - type: "cloud_account"
+        role: "primary"
+        name: "Maker's app, then its web page for the keys"
+        verified: false
+        basis: "The maker's API article."
+        description: "Install the lock with the app. Then sign in at app.loqed.com/API-Config to copy the bridge key and make a command key. There is no other way to get them."
+        account: {vendor: "LOQED", required: true, purpose: "Installs the lock and shows the keys."}
+        cloud: {local_alternative: "None known for getting the keys."}
+        steps: [{action: "Install the lock with the maker's app.", actor: "user"}, {action: "Sign in at app.loqed.com/API-Config and copy the bridge key. Make a command key there too.", actor: "user"}]
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Removes settings, keys and schedules."
+      procedures:
+        - name: "Lock, Touch model"
+          verified: false
+          basis: "The maker's support page."
+          steps:
+            - {action: "Take off the inside handle, the metal cover and the black cover.", actor: "user"}
+            - {action: "Hold the reset button above the wide connector for 5 seconds, until the white light flashes.", actor: "user"}
+            - {action: "Wait until the light stays on. This takes up to 30 seconds.", actor: "user"}
+        - name: "Bridge"
+          verified: false
+          basis: "The maker's support page."
+          steps:
+            - {action: "Hold the reset button on the front for 5 seconds, with a pen.", actor: "user"}
+            - {action: "Wait until the light stays on.", actor: "user"}
+    rejoin: {requires_factory_reset: false, notes: "Not checked."}
+    credentials: {wifi_passphrase_protection: "unknown", stored_on_device: ["Wi-Fi details", "Keys"], issued_to_client: ["Bridge key (Base64)", "Command key and key number"]}
+  pairing: {required: false, confidence: "low", security_mode: "app_layer", bonding: "unknown", enter_pairing_mode: {required: "unknown"}, notes: "No Bluetooth bond was seen in the app. The lock sends a challenge and every message is encrypted with the key."}
+http_endpoints:
+  - {method: "GET", path: "/status", name: "Read the state", description: "JSON with the status fields. No signature is needed."}
+  - {method: "GET", path: "/to_lock?command_signed_base64={command}", name: "Move the lock", description: "Opens or locks the door. The command is built as in protocol_details.bridge.signed_command."}
+  - {method: "GET", path: "/webhooks", name: "List webhooks", description: "Headers TIMESTAMP and HASH. HASH is SHA-256, as hex, of timestamp (8 bytes) + bridge key."}
+  - {method: "POST", path: "/webhooks", name: "Add a webhook", description: "JSON with url and nine triggers, 0 or 1. HASH is over url + trigger bits (4 bytes) + timestamp (8 bytes) + bridge key."}
+  - {method: "DELETE", path: "/webhooks/{id}", name: "Remove a webhook", description: "HASH is over id (8 bytes) + timestamp (8 bytes) + bridge key."}
+services:
+  - uuid: "bdce0001-e90d-4685-b89d-5578cd199a9f"
+    name: "Lock"
+    characteristics:
+      - {uuid: "bdce0101-e90d-4685-b89d-5578cd199a9f", name: "Phone to lock", properties: ["write"], role: "command", framing: {description: "First 00 01 and the key number, in the clear. After that 01, a 16-byte IV and 16 encrypted bytes."}}
+      - {uuid: "bdce0102-e90d-4685-b89d-5578cd199a9f", name: "Lock to phone", properties: ["indicate"], role: "notify", framing: {description: "00 and a clear message, or 01, a 16-byte IV and 16 encrypted bytes."}}
+protocol_details:
+  bridge:
+    verification: "reported"
+    base: "http:// and the bridge's address. The key goes through the hash, but commands are not encrypted on the network."
+    triggers_low_bit_first: ["trigger_state_changed_open", "trigger_state_changed_latch", "trigger_state_changed_night_lock", "trigger_state_changed_unknown", "trigger_state_goto_open", "trigger_state_goto_latch", "trigger_state_goto_night_lock", "trigger_battery", "trigger_online_status"]
+    byte_order: "High byte first for the timestamp, the id and the trigger bits. The bridge key is Base64: decode it before hashing. The TIMESTAMP header is the time in seconds since 1970 as decimal text."
+    signed_command:
+      verification: "reported"
+      source: "mikewoudenberg/loqedAPI, src/loqedAPI/loqed.py"
+      bytes: "Eight zero bytes, 02, 07, time in seconds (8, high byte first), HMAC (32), key number (1), 01, action (1). In all 53 bytes."
+      hmac: "HMAC-SHA256 with the Base64-decoded command key, over 02, 07, time (8), key number, 01, action."
+      actions: "1 open, 2 day lock, 3 night lock"
+      encoding: "Standard Base64, then percent-encoding for the web address."
+      warning: "This moves the bolt. Action 1 also pulls the latch, so the door can swing free."
+    bit_order_note: "The article's worked example is not consistent: it calls 15 the value 1010. The open client uses the order above, so 511 means all nine."
+    event_check: "The bridge signs what it sends: HASH is SHA-256 of body + timestamp + bridge key. Also check that TIMESTAMP is recent."
+    event_fields:
+      always: "mac_wifi, mac_ble"
+      reached: "requested_state (OPEN, DAY_LOCK, NIGHT_LOCK, UNKNOWN), event_type, key_local_id"
+      going: "go_to_state, event_type, key_local_id. 255 means by hand"
+      battery: "battery_percentage, battery_type (0 alkaline, 1 NiMH, 2 lithium, 3 unknown)"
+      online: "wifi_strength and ble_strength in dB. -1 for ble_strength means that the lock is not connected"
+    status_fields: "lock_online (0 or 1), battery_percentage (-1 when offline), battery_type, bolt_state (unknown, open, day_lock, night_lock), bolt_state_numeric (0, 1, 2, 3)"
+    commands: "Open, day lock and night lock are GET calls with a signature, see signed_command. The maker's web page can also make the full address for your lock. Ask for status about once a day and use webhooks for the rest."
+  bluetooth:
+    verification: "reported"
+    cipher: "AES-CBC without padding, with the key for this phone and a new random IV each time"
+    phone_messages: {"01": "key number, sent in the clear as 00 01 number", "02": "I want to change the state", "03": "answer: 4 bytes from the lock, then the door number", "04": "ask for the state", "05": "answer to a login challenge: the 4 bytes from the lock"}
+    lock_messages: {"81": "key number taken", "82": "4 random bytes for a change", "83": "change taken", "84": "state, one byte", "85": "4 random bytes for the login", "86": "please disconnect"}
+    fill: "Each block is 16 bytes, filled with zeros."
+    door_numbers: "0 unknown, 1 unlocked or open, 2 day lock, 3 night lock, 4 opening, 5 going to day lock, 6 closing"
+    change_steps: "Send 02, take the 4 bytes from 82, send 03 with them and the door number."
+    warning: "03 moves the bolt."
+  button: "The app also adds Shelly Bluetooth buttons (company 2985, service data fcd2). They belong to Shelly and use BTHome."
+local_access: {status: "native", internet_block_safe: true, summary: "The bridge answers on the home network and the lock answers over Bluetooth. The keys must be copied once from the maker's web page."}
+evidence:
+  documentation: "Webhooks, hashes, fields and resets from the maker's support pages."
+  app_static_analysis: "Bluetooth service, messages and cipher from the LOQED app."
+  open_questions: ["Does the bridge refuse an old timestamp in a command?"]
+remaining_unknowns: ["What LOQED Pure's gateway offers on the network."]
+helpful_urls:
+  - {title: "LOQED local bridge API", url: "https://support.loqed.com/en/articles/6127856-loqed-local-bridge-api-integration", kind: "vendor_support", description: "The maker's description of the local API."}
+  - {title: "Home Assistant LOQED", url: "https://www.home-assistant.io/integrations/loqed/", kind: "implementation", description: "Uses the bridge with webhooks."}
+  - {title: "mikewoudenberg/loqedAPI", url: "https://github.com/mikewoudenberg/loqedAPI", kind: "implementation", description: "Python client for the bridge."}

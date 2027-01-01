@@ -1,0 +1,195 @@
+# Catlink litter boxes, feeders and fountains — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - Catlink Android app (static analysis)
+
+device:
+  name: "Catlink litter boxes, feeders and fountains"
+  manufacturer: "Catlink"
+  manufacturer_status: "active"
+  aliases: ["Catlink Scooper", "Catlink Pure", "Catlink Feeder"]
+  testing:
+    status: "untested"
+    notes: "Not tried by this project. Names, UUIDs and setup messages were read from the Android app.\
+      \ Nothing was sent to a device."
+  companion_apps:
+    - name: "CATLINK"
+      package: "com.catlink.app"
+      role: "primary"
+      platform: "android"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "appliance"
+  integration: "identify_only"
+  notes: "Wi-Fi pet devices that run through the vendor's cloud. Bluetooth is only used to put them on\
+    \ Wi-Fi."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No vendor protocol document was found."
+  identification:
+    local_name_prefixes: ["CLK_", "Water_Net_Config"]
+    notes: "Do not match on service fff0. Many products use it."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "CLK_"
+        verification: "reported"
+        notes: "In Wi-Fi setup mode."
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "Water_Net_Config"
+        verification: "hypothesis"
+        notes: "Water fountain in setup mode. The name does not mention the brand."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Use the vendor app. The setup messages are in protocol_details, but the device still has to be added to a cloud account."
+    methods:
+      - type: "cloud_account"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        basis: "Catlink Android app (static analysis)"
+        description: "Add the device in the Catlink app."
+        cloud:
+          local_alternative: "None known."
+        steps:
+          - action: "Add the device in the Catlink app."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably. Nothing in the sources says a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi passphrase"]
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The sources do not say whether a bond is needed."
+
+helpful_urls:
+  - title: "Catlink support"
+    url: "https://catlinkus.com/pages/support-center"
+
+services:
+  - uuid: "0000fee7-0000-1000-8000-00805f9b34fb"
+    name: "Wi-Fi setup, most models"
+    notes: "Litter boxes 599, C07 and C08, Pure Pro and Pure 3 fountains, and the F03 and F04 feeders."
+    characteristics:
+      - uuid: "0000fec7-0000-1000-8000-00805f9b34fb"
+        name: "To the device"
+        properties: ["write"]
+        role: "command"
+        verification: "reported"
+      - uuid: "0000fec8-0000-1000-8000-00805f9b34fb"
+        name: "From the device"
+        properties: ["notify"]
+        role: "notify"
+        verification: "reported"
+  - uuid: "0000a00a-0000-1000-8000-00805f9b34fb"
+    name: "Wi-Fi setup, newer models"
+    notes: "C08 Pro and C08 Max, C07 and F05 with a camera, Pro Ultra, and the air purifier."
+    characteristics:
+      - uuid: "0000b002-0000-1000-8000-00805f9b34fb"
+        name: "To the device"
+        properties: ["write"]
+        role: "command"
+        verification: "reported"
+      - uuid: "0000b003-0000-1000-8000-00805f9b34fb"
+        name: "From the device"
+        properties: ["notify"]
+        role: "notify"
+        verification: "reported"
+  - uuid: "0000a002-0000-1000-8000-00805f9b34fb"
+    name: "Wi-Fi setup, Pro XS and F02"
+    notes: "Scooper Pro XS and the F02 feeder with a camera."
+    characteristics:
+      - uuid: "0000c305-0000-1000-8000-00805f9b34fb"
+        name: "To the device"
+        properties: ["write"]
+        role: "command"
+        verification: "reported"
+      - uuid: "0000c304-0000-1000-8000-00805f9b34fb"
+        name: "From the device"
+        properties: ["notify"]
+        role: "notify"
+        verification: "reported"
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: "Collar, and Pure Pro firmware"
+    notes: "Not used for Wi-Fi setup. Recorded so that clients leave it alone."
+    characteristics:
+      - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
+        name: "To the device"
+        properties: ["write"]
+        role: "command"
+        verification: "reported"
+      - uuid: "0000fff4-0000-1000-8000-00805f9b34fb"
+        name: "From the device"
+        properties: ["notify"]
+        role: "notify"
+        verification: "reported"
+
+protocol_details:
+  wifi_setup:
+    verification: "reported"
+    note: "Read from the app and not tried. After this the app adds the device to a cloud account, so the messages do not give local control."
+    escaping: "In the binary and C07 forms, put a backslash before every backslash, double quote and comma in the name and password."
+    binary:
+      layout: "fc, length (uint16), 00 01, hardware address (6), 01, order (2), model code (2), text, check byte"
+      byte_order: "High byte first."
+      length: "Counts everything after the length, without the check byte."
+      check_byte: "XOR of every byte after fc."
+      text: "Network name, a comma, password, in UTF-8."
+      orders:
+        LITTER_BOX_599: "58 14, model code 58 01 (58 00 for Chinese)"
+        C08: "5a 24, model code 5a 01 (5a 00 for Chinese)"
+        C08_MAX: "5f 24, model code 5f 01 (5f 00 for Chinese)"
+        PURE_PRO: "55 14, model code 55 00"
+        PURE_3: "60 14, model code 60 00"
+        SCOOPER_PRO_XS: "50 14, model code 50 00"
+        FEEDER_F02: "52 14, model code 52 03, 52 04 or 52 05 by server region"
+        FEEDER_F03: "71 14, model code 71 00"
+        FEEDER_F04: "70 14, model code 70 00"
+      example_pure_3: "fc 00 18 00 01 02 00 00 00 00 01 01 60 14 60 00 68 6f 6d 65 2c 73 65 63 72 65 74 3a"
+      example_notes: "Address 02:00:00:00:00:01, network home, password secret."
+    c07:
+      layout: "The text 5C01 (5C00 for Chinese), a comma, bytes in the name, a comma, bytes in the password, a comma, name, password, and a check in two capital hex digits."
+      check: "XOR of every earlier byte."
+    json:
+      models: "C08 Pro, C07 and F05 with a camera, Pro Ultra, air purifier"
+      keys: {"topic": "net_info", "ssid": "network name", "password": "password", "bssid": "empty", "region": "1 on the Singapore server, 3 on the US server, otherwise 0, as a number", "random": "six hex digits made up by the client"}
+      reply_keys: "product_key, device_name, mac, model, type, progress and result."
+
+cloud:
+  required: true
+  vendor_service: "Catlink"
+
+remaining_unknowns: ["The answers in the binary form.", "Whether the address in the message is the Bluetooth one. It probably is.", "Whether the devices advertise once they are on Wi-Fi."]
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "com.catlink.app"
+      description: "Read from the Android app. No device was contacted."

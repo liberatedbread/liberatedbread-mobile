@@ -1,0 +1,348 @@
+# WD My Cloud NAS — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only, no vendor app code):
+#   - J-shw/wdnas_client (Python, My Cloud OS 2 and OS 5)
+#   - okleinschmidt/wdmc (Ruby, My Cloud OS 3, last changed 2019)
+#   - Static analysis of the My Cloud OS 5 Android app 4.30.2
+#   - WD user manuals
+#
+# NEVER COMMIT a real password, session cookie, token, serial or share name.
+
+device:
+  name: "WD My Cloud NAS"
+  manufacturer: "Western Digital"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. The local web calls come
+      from two small community clients, one for each system version. WD's own
+      app does not use them. Reading works for their authors. No client we can
+      cite writes to an OS 5 unit.
+  protocol: "wifi"
+  transport: "http"
+  category: "other"
+  type: "nas"
+  pictogram: "nas"
+  admin_url: "http://{address}/"
+  aliases: ["My Cloud", "My Cloud Mirror", "My Cloud EX2", "My Cloud EX2 Ultra", "My Cloud EX4", "My Cloud EX2100", "My Cloud EX4100", "My Cloud DL2100", "My Cloud DL4100", "My Cloud PR2100", "My Cloud PR4100", "WD Cloud"]
+  companion_apps:
+    - name: "My Cloud OS 5"
+      package: "com.wdc.gza"
+      role: "primary"
+      platform: "android"
+      notes: "Needs a WD account. It finds the NAS through WD's cloud, never on the LAN."
+  notes: >
+    A network disk. Its web page runs on a local API that needs the NAS
+    administrator password and no cloud. Which API depends on the system
+    version: OS 2, OS 3 or OS 5.
+
+    Files are best reached by SMB, AFP or NFS. My Cloud Home and ibi are
+    different products and are not covered.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  security_advisory:
+    severity: "reported"
+    summary: "The local login sends the password over plain HTTP. OS 3 puts it in the web address. OS 5 only base64-encodes it."
+    detail: "Keep the NAS off the internet and use these calls on a network you trust. WD no longer updates models that stay on OS 3."
+
+  identification:
+    default_port: 80
+    default_scheme: "http"
+    notes: >
+      No search method is known. WD's app asks its cloud for the address. To
+      check an address, open http://<address>/ and look for the My Cloud sign
+      in page.
+  discovery:
+    none: "WD's app has no LAN search. The NAS may announce file sharing by mDNS or SMB, but that was not checked."
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Setup is on the NAS web page. The steps were not studied. A WD account is for remote access only."
+    methods:
+      - type: "device_ui"
+        name: "Web page"
+        role: "primary"
+        verified: false
+        description: "Connect by cable, open the NAS address in a browser, and choose an administrator password."
+        steps:
+          - action: "Connect the NAS to the router by cable and power it."
+            actor: "user"
+          - action: "Open http://<address>/ and follow the wizard."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "The button clears the administrator password and the network settings. Files stay."
+      procedures:
+        - name: "Reset button"
+          verified: false
+          basis: "WD My Cloud user manual, single disk model"
+          hold_seconds: 4
+          power_state: "on"
+          steps:
+            - action: "With the NAS on, hold the reset button on the back with a pin for 4 seconds. It restarts, which takes up to 3 minutes."
+              actor: "user"
+              notes: "Other models may want a different time. Read their manual."
+    rejoin:
+      requires_factory_reset: false
+      in_place_supported: true
+      notes: "It uses a cable and DHCP. Plug it into the new router."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Administrator and user passwords"]
+      issued_to_client: ["PHPSESSID cookie", "WD-CSRF-TOKEN cookie on OS 2"]
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    pin:
+      source: "user_chosen"
+      notes: "The NAS administrator name and password. After a button reset the user manual says there is no password."
+    exclusivity: {single_connection: false, single_bond: false}
+    enter_pairing_mode: {required: false}
+    unpair: {supported: false}
+
+protocol_handler: "http"
+
+protocol_details:
+  versions:
+    os5: "POST /nas/v1/auth, then the PHPSESSID cookie."
+    os2: "POST /cgi-bin/login_mgr.cgi with form text cmd=wd_login&username=...&pwd=<base64 password>. Then send the PHPSESSID and WD-CSRF-TOKEN cookies, and the token again in an X-CSRF-Token header. The other calls are as on OS 5."
+    os3: "GET /api/2.1/rest/local_login with the name and password in the address. Then send back every cookie."
+  os3_calls:
+    description: "Under /api/2.1/rest/. Input names are in wdmc lib/wdmc/client.rb."
+    verification: "reported"
+    read: ["system_information", "system_state", "firmware_info", "device_description", "network_configuration", "storage_usage", "shares", "share_access", "time_machine", "users", "volumes"]
+    write: ["shares", "share_access", "time_machine", "users"]
+    notes: "network_configuration can hold raw line breaks that are not legal JSON on some firmware. Remove them first. Deleting a share probably deletes its files."
+  os5_other_calls:
+    verification: "reported"
+    calls: ["POST /xml/account.xml", "POST /web/restSDK/cloudAccess.php with cmd=getCloudAccess", "POST /web/get_usb_info.php", "POST /cgi-bin/status_mgr.cgi with cmd=cgi_get_general", "POST /cgi-bin/system_mgr.cgi with cmd=get_auto_fw_version (OS 2 only)"]
+  cloud_sdk:
+    description: >
+      The API WD's app uses on OS 5. It runs on the NAS but every call needs a
+      token from a WD account. Whether the NAS takes a saved token with no
+      internet is not known. The port and address come from WD's cloud.
+    verification: "reported"
+    header: "Authorization: Bearer <WD account token>"
+    paths:
+      "GET /sdk/v1/device": "State and storage. fields=id, boot or wifi."
+      "PUT /sdk/v1/device": "{boot: {time, type}}, type reboot or shutdown. Form of time not known."
+      "DELETE /sdk/v1/device": "Factory reset. Probably erases the files too. Never send it to find out."
+      "GET /sdk/v1/filesystems": "Filesystems"
+      "GET /sdk/v1/volumes": "Volumes"
+      "GET /sdk/v2/files/root?fields=id": "Top folder"
+      "GET /sdk/v2/filesSearch/parents?ids=": "List a folder"
+      "POST /sdk/v2/files": "Upload, multipart/related. 201 with a Location, 409 when the name exists."
+      "GET /sdk/v3/files/{id}/content": "Download"
+      "GET /sdk/v1/changes": "What changed"
+
+http_endpoints:
+  - method: "GET"
+    path: "/api/2.1/rest/local_login?username={username}&password={password}"
+    name: "Login OS 3"
+    description: "OS 3 only. The password is in the address, so it lands in logs."
+
+commands:
+  login_os5:
+    description: "Log in on OS 5. Keep the PHPSESSID cookie."
+    transport: "http"
+    method: "POST"
+    path: "/nas/v1/auth"
+    headers: {Content-Type: "application/json", Accept: "application/json"}
+    body: '{"username":"{username}","password":"{password_b64}"}'
+    parameters:
+      username: {type: "string", source: "credential:username", description: "The NAS administrator name, in lower case. Chosen on the NAS web page."}
+      password_b64: {type: "string", source: "credential:password_b64", description: "The administrator password in base64. The person types the plain password."}
+    notes: "The client treats only HTTP 200 as success."
+    verification: "reported"
+  get_sysinfo:
+    description: "Disks, volumes and space. XML."
+    transport: "http"
+    method: "GET"
+    path: "/xml/sysinfo.xml"
+    headers: {Cookie: "PHPSESSID={session}"}
+    parameters:
+      session: {type: "string", source: "credential:phpsessid", description: "PHPSESSID cookie from login_os5. The person types the NAS administrator name and password."}
+    returns:
+      - {name: "disk/temp", type: "integer", description: "Probably degrees C."}
+      - {name: "disk/healthy", type: "integer", description: "0 or 1"}
+      - {name: "disk/failed", type: "integer", description: "0 or 1"}
+      - {name: "disk/over_temp", type: "integer", description: "0 or 1"}
+      - {name: "disk/sleep", type: "integer", description: "0 or 1"}
+      - {name: "disk/size", type: "integer", description: "Unit not known."}
+      - {name: "vol/name", type: "string"}
+      - {name: "vol/mounted", type: "integer", description: "0 or 1"}
+      - {name: "total_size", type: "integer", description: "Unit not known."}
+      - {name: "total_used_size", type: "integer", description: "As total_size."}
+      - {name: "total_unused_size", type: "integer", description: "As total_size."}
+    verification: "reported"
+  get_status:
+    description: "Processor and memory. XML."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/status_mgr.cgi"
+    headers: {Cookie: "PHPSESSID={session}", Content-Type: "application/x-www-form-urlencoded; charset=UTF-8"}
+    body: "cmd=resource"
+    parameters:
+      session: {type: "string", source: "credential:phpsessid", description: "PHPSESSID cookie from login_os5. The person types the NAS administrator name and password."}
+    returns:
+      - {name: "cpu", type: "string", description: "Ends in %."}
+      - {name: "mem_total", type: "integer", description: "Unit not known."}
+      - {name: "mem_free", type: "integer", description: "As mem_total."}
+    notes: "Two sources disagree: for OS 5 the client sends cmd=resource, its own notes say cmd=cgi_get_general."
+    verification: "reported"
+  get_device_info:
+    description: "Name, description and serial number. XML."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/system_mgr.cgi"
+    headers: {Cookie: "PHPSESSID={session}", Content-Type: "application/x-www-form-urlencoded; charset=UTF-8"}
+    body: "cmd=cgi_get_device_info"
+    parameters:
+      session: {type: "string", source: "credential:phpsessid", description: "PHPSESSID cookie from login_os5. The person types the NAS administrator name and password."}
+    returns:
+      - {name: "name", type: "string"}
+      - {name: "description", type: "string"}
+      - {name: "serial_number", type: "string"}
+    verification: "reported"
+  get_firmware:
+    description: "Firmware version. XML."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/system_mgr.cgi"
+    headers: {Cookie: "PHPSESSID={session}", Content-Type: "application/x-www-form-urlencoded; charset=UTF-8"}
+    body: "cmd=get_firm_v_xml"
+    parameters:
+      session: {type: "string", source: "credential:phpsessid", description: "PHPSESSID cookie from login_os5. The person types the NAS administrator name and password."}
+    returns:
+      - {name: "fw", type: "string"}
+    verification: "reported"
+  get_network:
+    description: "Network ports. XML."
+    transport: "http"
+    method: "GET"
+    path: "/cgi-bin/network_mgr.cgi?cmd=cgi_get_lan_xml"
+    headers: {Cookie: "PHPSESSID={session}"}
+    parameters:
+      session: {type: "string", source: "credential:phpsessid", description: "PHPSESSID cookie from login_os5. The person types the NAS administrator name and password."}
+    returns:
+      - {name: "lan/ip", type: "string"}
+      - {name: "lan/mac", type: "string", description: "No found. when the port is absent."}
+      - {name: "lan/lan_speed", type: "string"}
+    verification: "reported"
+  get_shares:
+    description: "Share names. JSON."
+    transport: "http"
+    method: "POST"
+    path: "/web/get_share_name_list.php"
+    headers: {Cookie: "PHPSESSID={session}"}
+    parameters:
+      session: {type: "string", source: "credential:phpsessid", description: "PHPSESSID cookie from login_os5. The person types the NAS administrator name and password."}
+    returns:
+      - {name: "success", type: "boolean"}
+      - {name: "item", type: "array"}
+    verification: "reported"
+  get_alerts:
+    description: "Alerts. XML."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/system_mgr.cgi"
+    headers: {Cookie: "PHPSESSID={session}", Content-Type: "application/x-www-form-urlencoded; charset=UTF-8"}
+    body: "cmd=cgi_get_alert"
+    parameters:
+      session: {type: "string", source: "credential:phpsessid", description: "PHPSESSID cookie from login_os5. The person types the NAS administrator name and password."}
+    verification: "reported"
+  os3_get_system_state:
+    description: "Health, on OS 3. JSON. The keys inside are not recorded."
+    transport: "http"
+    method: "GET"
+    path: "/api/2.1/rest/system_state"
+    headers: {Cookie: "{session}", Accept: "application/json"}
+    parameters:
+      session: {type: "string", source: "credential:os3_cookies", description: "Cookies from the OS 3 login in http_endpoints. The person types the NAS administrator name and password."}
+    returns:
+      - {name: "system_state", type: "object"}
+    verification: "reported"
+  os3_get_storage_usage:
+    description: "Space used, on OS 3. JSON. The keys inside are not recorded."
+    transport: "http"
+    method: "GET"
+    path: "/api/2.1/rest/storage_usage"
+    headers: {Cookie: "{session}", Accept: "application/json"}
+    parameters:
+      session: {type: "string", source: "credential:os3_cookies", description: "Cookies from the OS 3 login in http_endpoints. The person types the NAS administrator name and password."}
+    returns:
+      - {name: "storage_usage", type: "object"}
+    verification: "reported"
+  os3_get_shares:
+    description: "Shares, on OS 3. JSON."
+    transport: "http"
+    method: "GET"
+    path: "/api/2.1/rest/shares"
+    headers: {Cookie: "{session}", Accept: "application/json"}
+    parameters:
+      session: {type: "string", source: "credential:os3_cookies", description: "Cookies from the OS 3 login in http_endpoints. The person types the NAS administrator name and password."}
+    returns:
+      - {name: "shares.share[].share_name", type: "string"}
+    verification: "reported"
+
+cloud:
+  required: false
+  vendor_service: "WD account (My Cloud OS 5)"
+  failure_mode: "WD's app stops completely. The web page, these calls and file sharing keep working on the LAN."
+
+local_access:
+  status: "native"
+  summary: "Health, space and share names can be read on the LAN with the administrator password."
+  covers: ["Disk health and temperature", "Space", "Processor and memory", "Share names", "Firmware version"]
+  not_covered: ["Changing shares or users on OS 5", "Anything in WD's app"]
+  software:
+    - name: "ha-mycloud"
+      url: "https://github.com/J-shw/ha-mycloud"
+      role: "controller"
+      language: "Python"
+      verification: "reported"
+    - name: "wdmc"
+      url: "https://github.com/okleinschmidt/wdmc"
+      role: "reference_implementation"
+      language: "Ruby"
+      notes: "OS 3 only."
+      verification: "reported"
+
+helpful_urls:
+  - title: "My Cloud user manual (PDF)"
+    url: "https://documents.westerndigital.com/content/dam/doc-library/en_us/assets/public/wd/product/external-storage/my_cloud/my-cloud/user-manual-my-cloud-personal-storage.pdf"
+    kind: "manual"
+    description: "Single disk My Cloud: lights and the reset button."
+  - title: "My Cloud EX2 Ultra user manual (PDF)"
+    url: "https://documents.westerndigital.com/content/dam/doc-library/en_us/assets/public/wd/product/nas/my_cloud/ex2_ultra/user-manual-my-cloud-expert-series-ex2-ultra.pdf"
+    kind: "manual"
+    description: "EX2 Ultra."
+  - title: "My Cloud PR4100 user manual (PDF)"
+    url: "https://documents.westerndigital.com/content/dam/doc-library/en_us/assets/public/wd/product/nas/my_cloud/pro_pr_4100/user-manual-my-cloud-pro-series-pr4100.pdf"
+    kind: "manual"
+    description: "PR4100."
+
+evidence:
+  sources:
+    - "wdnas_client __init__.py, const.py and docs/API.md"
+    - "wdmc lib/wdmc/client.rb"
+    - "My Cloud OS 5 Android app 4.30.2, static analysis"
+  conflicts:
+    - "OS 5 status call: wdnas_client code sends cmd=resource, its notes say cmd=cgi_get_general."
+    - "The login example in its notes shows a plain password, the code sends base64."
+  open_questions:
+    - "Does /api/2.1/rest still answer on OS 5?"
+    - "Does /sdk/v1 accept a saved token without the internet?"
+remaining_unknowns:
+  - "Units of sizes and memory."
+  - "How to tell OS 2, 3 and 5 apart before login."

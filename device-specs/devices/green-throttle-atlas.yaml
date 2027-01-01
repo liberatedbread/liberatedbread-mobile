@@ -1,0 +1,160 @@
+# Green Throttle Atlas controller — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: the vendor's manual (FCC QMOGTA01) and press releases. No app and no
+# controller was available. The data protocol is NOT known.
+
+device:
+  name: "Green Throttle Atlas Controller"
+  manufacturer: "Green Throttle Games"
+  manufacturer_status: "abandoned"
+  aliases: ["Atlas", "GTA0001", "QMOGTA01"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: false
+    notes: "Nobody has published the serial protocol. No copy of the vendor's app was found."
+  testing:
+    status: untested
+    notes: "Identity and transport are from the vendor's own manual and press releases. Control is not known."
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  category: "other"
+  type: "gamepad"
+  integration: "identify_only"
+  companion_apps:
+    - platform: "android"
+      name: "Green Throttle Arena"
+      package: "com.greenthrottle.arena"
+  notes: >
+    A 2012-2013 Bluetooth gamepad for Android TV-style play. Green Throttle
+    ended support in November 2013 and Google later bought the company.
+
+    The first version sends its data over Bluetooth serial (SPP) in a format
+    nobody has published. A version sold from September 2013 also works as a
+    standard Bluetooth HID gamepad. That later version is the useful one: pair
+    it in the system settings.
+
+    The Bluetooth name is not known, so this spec cannot recognise one in a
+    scan.
+  discovery:
+    none: "No Bluetooth name, MAC prefix or private service is known, so there is nothing safe to match. The standard serial and HID services are on many other devices. The user has to pick this device by hand."
+  setup:
+    required: true
+    confidence: "low"
+    notes: "The pairing button and lights were not found in any text we have."
+    methods:
+      - type: "bt_classic_pairing"
+        verified: false
+        description: "Pair from the host's Bluetooth settings. How to make the controller discoverable is not known."
+        steps:
+          - action: "Fit two AA cells and turn the controller on."
+            actor: "user"
+          - action: "Look for a new device in the host's Bluetooth settings and pair it."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known."
+      description: "No reset procedure was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably pairs again like other Classic gamepads. This is an assumption; no source says so."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No account is known to be needed for the radio link."
+  pairing:
+    required: unknown
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode: {required: unknown, notes: "No pairing button or light is described in our sources."}
+    notes: "A PIN, if any, is not known."
+  host_compatibility:
+    - stack: "android"
+      status: "compatible"
+      verification: "reported"
+      basis: "The vendor sold it for Android."
+      notes: "The first version needs a driver that no longer exists. The HID version should not."
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "none_known"
+      verification: "reported"
+      basis: "CoreBluetooth has no RFCOMM and cannot open Classic HID."
+  variants:
+    - model: "Atlas, first version"
+      notes: "SPP only. Serial format unknown."
+    - model: "Atlas, HID version (announced 2013-09-17)"
+      notes: "HID and SPP. How to tell it from the first version is not known."
+
+bluetooth_classic:
+  dual_mode: false
+  ble_role: "none"
+  profiles:
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      role: "control"
+      secure: true
+      verification: "hypothesis"
+      notes: "The manual says SPP is used for analog input. The standard SPP UUID and a secure socket are assumed. The data format is unknown."
+    - profile: "hid"
+      uuid: "00001124-0000-1000-8000-00805f9b34fb"
+      psm: 17
+      role: "input"
+      secure: true
+      verification: "reported"
+      notes: "Later version only, from the vendor's press release."
+  verification: "reported"
+  notes: "No command, frame or report is known. Do not send test bytes."
+
+protocol_details:
+  controls: "Two sticks, d-pad, X, Y, A, B, two triggers, two shoulder buttons, power, start and back."
+  hardware: {battery: "2 x AA", range_ft: 10, model: "GTA0001"}
+  several_controllers: "Up to four in games made with the vendor's SDK, by the vendor."
+  apps:
+    - {id: "com.greenthrottle.arena", version: "1.2.0.00", notes: "From third-party listings. No copy found."}
+    - {id: "com.greenthrottle.crystalswarm", notes: "A game. No copy found."}
+    - {name: "Controller Service", notes: "A separate driver app. Its package name is unknown. This is the app to look for."}
+  how_to_learn_more: "Pair a unit, read its SDP record, open SPP and log the bytes while one control is moved at a time."
+
+evidence:
+  manual: "FCC QMOGTA01 manual: SPP, batteries, range, controls."
+  press: "September 2013 release: HID version."
+  open_questions: "What does the SPP stream look like, and what is the Bluetooth name?"
+  artifacts:
+    - type: "fcc_filing"
+      artifact: "QMOGTA01 user manual"
+      url: "https://fccid.io/QMOGTA01/User-Manual/user-manual-1852568.pdf"
+      description: "Controls, batteries and the SPP statement."
+
+remaining_unknowns:
+  - "The Bluetooth name, PIN and pairing button."
+  - "The whole SPP data format."
+  - "The HID report layout of the later version."
+  - "How to tell the two versions apart."
+  - "Where a copy of the Controller Service app can be found."
+
+helpful_urls:
+  - title: "Atlas controller manual (QMOGTA01)"
+    url: "https://fccid.io/QMOGTA01/User-Manual/user-manual-1852568.pdf"
+    kind: "manual"
+    description: "Green Throttle Atlas GTA0001 manual."
+  - title: "Green Throttle announces the HID version"
+    url: "https://pressreleases.triplepointpr.com/2013/09/17/green-throttle-games-announces-hid-compatible-atlas-bluetooth-controller-now-available-for-29-99/"
+    kind: "other"
+    description: "September 2013 press release."
+  - title: "TechCrunch: Green Throttle ends Arena support"
+    url: "https://techcrunch.com/2013/11/08/green-throttle-ends-arena-support-as-the-android-game-microconsole-herd-begins-to-thin/"
+    kind: "other"
+    description: "End of support, November 2013."
+  - title: "XDA: Green Throttle controller"
+    url: "https://xdaforums.com/t/green-throttle-controller.3002100/"
+    kind: "forum"
+    description: "Owners asking how to use it after the shutdown."

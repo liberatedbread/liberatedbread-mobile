@@ -1,0 +1,207 @@
+# ECHONET Lite node (Japanese smart-home / HEMS appliances) — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: the ECHONET Lite specification (AIF / ECHONET Consortium), cross-checked against
+# the open implementations node-echonet-lite (futomi), pychonet and the Home Assistant
+# mqtt/echonetlite integrations. No hardware captures by this project. This is a protocol-level
+# spec for the common ECHONET Lite LAN transport, not one appliance model.
+
+device:
+  name: "ECHONET Lite node"
+  manufacturer: "ECHONET Consortium (multi-vendor standard)"
+  manufacturer_status: "active"
+  aliases: ["ECHONET Lite", "ECHONETLite", "ENL", "エコーネットライト", "HEMS (ECHONET Lite)"]
+  openness:
+    status: "open_by_design"
+    reverse_engineered: false
+    source_code: "https://github.com/scottyphillips/echonetlite_homeassistant"
+    upstream_docs:
+      - {url: "https://echonet.jp/spec_v114_lite_en/", title: "ECHONET Lite Specification Version 1.14 (English)", covers: "Frame format, ESV service codes, the EOJ class map and the standard property (EPC) tables per device class."}
+    notes: >
+      A published, openly licensed standard. Mandated for HEMS interoperability in Japan;
+      implemented by Mitsubishi, Panasonic, Daikin, Sharp, Toshiba and others in air
+      conditioners, smart meters, solar/battery systems, heat-pump water heaters and EV chargers.
+  protocol: "wifi"
+  transport: "udp"
+  category: "reference"
+  type: "reference-echonet-lite"
+  notes: >
+    A UDP application protocol on port 3610 carried over the LAN (Wi-Fi or Ethernet). Every
+    message is a short big-endian frame with no checksum (UDP carries integrity). A controller
+    reads and writes numbered PROPERTIES (EPC) on numbered OBJECTS (EOJ) inside a node. Some
+    device classes also run over Wi-SUN "Route B" for smart meters and over Bluetooth; this
+    spec covers the LAN (UDP) transport.
+  safety_advisory:
+    severity: "caution"
+    summary: "Some classes expose writes that move or heat (aircon mode/setpoint, water-heater, EV-charger, battery charge/discharge)."
+    detail: >
+      Property writes act on real appliances. Never write the identification-number or
+      cumulative-energy reset properties (0xD7/0xD9 on the node profile, and a class's history
+      resets) — they clear meter history. Energy-flow writes on storage battery (0x7D), solar
+      (0x79) and the low-voltage smart meter (0x7E) classes are marked advanced below.
+
+  identification:
+    default_port: 3610
+    lan_protocols: ["echonet-lite-udp"]
+    notes: >
+      A node is identified by property 0x83 (identification number) on its node-profile object
+      0x0EF0: 17 bytes, first byte 0xFE, then a 3-byte manufacturer code and a 13-byte
+      per-unit id. The manufacturer code is also property 0x8A (3 bytes). Discover what a node
+      contains by reading its self-node instance list (0xD6) on 0x0EF001.
+
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 3610
+          multicast_group: "224.0.23.0"
+          probe_hex: "1081000105ff010ef0016201d600"
+          response_format: "binary"
+        notes: >
+          Send a Get of property 0xD6 (self-node instance list) to the node-profile object
+          0x0EF001, from a controller EOJ 0x05FF01, to the IPv4 multicast group 224.0.23.0
+          (IPv6 nodes join ff02::1). Replying nodes answer with ESV 0x72 (Get_Res) carrying
+          their instance list. A consumer must set the multicast interface/TTL to reach the
+          segment and bind 3610 to hear replies.
+          The probe shown reads 0xD6; many nodes also push an unsolicited instance-list
+          notification (0xD5 via ESV 0x73 INF) to the group at boot.
+    identity:
+      stable_keys: ["identification_number"]
+      display: "manufacturer_code"
+      notes: "Stable key = property 0x83 (17 bytes). Some early nodes return a non-unique 0x83; fall back to IP + 0x8A, and treat the pair as low confidence."
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: >
+      An ECHONET Lite node that is already on the LAN needs no pairing for a controller to read
+      and write its properties: the protocol is unauthenticated on the wire. Getting the
+      appliance onto Wi-Fi is vendor-specific (each maker's own app / AP mode) and out of scope.
+    methods:
+      - type: "none"
+        name: "No controller-side pairing"
+        role: "primary"
+        verified: false
+        description: "Once the node is on the LAN, discover it by multicast and talk to it. There is no controller enrolment or key exchange in base ECHONET Lite."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Reset is per-appliance (vendor button/menu), not a protocol function."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Re-join Wi-Fi through the appliance's own UI; the ECHONET layer is stateless."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "Base ECHONET Lite over UDP has no authentication. (An optional 'ECHONET Lite over TLS'/secure profile exists for newer classes; not covered here.)"
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: >
+      No pairing and no authentication in the base LAN protocol. Any host on the segment can
+      read and write any node. Network isolation is the only control; treat writes as
+      consequential.
+
+protocol_handler: "echonet_lite"
+
+commands:
+  get_property:
+    description: "Read one or more properties (ESV 0x62 Get). Node replies 0x72 Get_Res with the values, or 0x52 Get_SNA if any property could not be read."
+    transport: "udp"
+    verification: "confirmed"
+  set_property:
+    description: "Write properties, reply required (ESV 0x61 SetC). Node replies 0x71 Set_Res (ACCEPTANCE ONLY: PDC is 0 and no value is echoed) or 0x51 SetC_SNA on rejection."
+    transport: "udp"
+    advanced: true
+    advanced_reason: "A property write acts on a real appliance (aircon mode/setpoint, water-heater, battery/solar flow). Set_Res confirms acceptance, not the resulting physical state; read back to confirm."
+    verification: "confirmed"
+  set_property_no_response:
+    description: "Write without a reply (ESV 0x60 SetI). The node answers only on failure (0x50 SetI_SNA)."
+    transport: "udp"
+    advanced: true
+    advanced_reason: "Fire-and-forget write to a real appliance; no success acknowledgement at all."
+    verification: "confirmed"
+
+protocol_details:
+  frame:
+    summary: >
+      Big-endian, no checksum. EHD1=0x10 (ECHONET Lite), EHD2=0x81 (format 1), then a 2-byte
+      transaction id echoed in the reply, a 3-byte source object (SEOJ), a 3-byte destination
+      object (DEOJ), a 1-byte service code (ESV), a 1-byte operation count (OPC), then OPC
+      repetitions of {EPC, PDC, EDT[PDC]}. For Get, PDC is 0 and EDT is absent in the request.
+    eoj: "Object = class-group (1 byte) + class (1 byte) + instance (1 byte). 0x0EF0 is the node profile; 0x0130 air conditioner; 0x0279 solar power; 0x027D storage battery; 0x027E low-voltage smart meter; 0x05FF controller."
+    service_codes:
+      requests: {"0x60": "SetI (no reply)", "0x61": "SetC (reply required)", "0x62": "Get", "0x63": "INF_REQ", "0x6E": "SetGet", "0x73": "INF (announce)", "0x74": "INFC (announce, reply required)"}
+      responses: {"0x71": "Set_Res", "0x72": "Get_Res", "0x7A": "SetGet_Res", "0x7E": "SetGet_SNA", "0x7B": "INF (to INF_REQ)", "0x7F": "INFC_Res"}
+      errors_sna: {"0x50": "SetI_SNA", "0x51": "SetC_SNA", "0x52": "Get_SNA", "0x53": "INF_SNA", "0x5E": "SetGet_SNA"}
+    notes: >
+      On partial failure the node echoes the whole request with the error ESV and PDC=0 on the
+      properties it could not service. There is NO 0x5F code; node-echonet-lite's use of 0x5F
+      as SetGet_SNA is a bug — the standard's SetGet_SNA is 0x5E.
+    verification: "confirmed"
+  common_properties:
+    summary: "Properties present on every object."
+    props: {"0x80": "operation status (0x30 on / 0x31 off)", "0x81": "installation location", "0x82": "standard version", "0x88": "fault status", "0x8A": "manufacturer code (3 bytes)", "0x9D": "status-change announcement property map", "0x9E": "set property map", "0x9F": "get property map"}
+    property_map: "0x9D/0x9E/0x9F: if the first byte is <= 16, it is a count followed by that many EPC bytes; if > 16, it is a 16-byte bitmap (bit f of byte n means EPC 0x(n)(8+f) ... per the standard's Figure)."
+    verification: "confirmed"
+  node_profile:
+    summary: "Object 0x0EF0 (node profile)."
+    props: {"0x83": "identification number (17 bytes, 0xFE + 3-byte mfr + 13-byte id)", "0xD3": "self-node instance count", "0xD4": "self-node class count", "0xD5": "instance list notification", "0xD6": "self-node instance list (discovery)", "0xD7": "self-node class list"}
+    do_not_write: "0xD7/0xD9-style resets and any cumulative-energy reset clear history; never write them."
+    verification: "confirmed"
+  example_classes:
+    air_conditioner_0130: {"0x80": "on/off", "0xB0": "operation mode (1 auto,2 cool,3 heat,4 dehumid,5 fan)", "0xB3": "set temperature (1 byte degC)", "0xBB": "room temperature", "0xA0": "air flow rate"}
+    storage_battery_027D: {"0xA0": "AC effective capacity charge", "0xAA": "working operation status", "0xCF": "working operation (advanced: charge/discharge/standby)"}
+    smart_meter_027E: {"0xE0": "cumulative energy (normal dir)", "0xE3": "cumulative energy (reverse)", "0xE7": "instantaneous power (signed W)", "0xE8": "instantaneous current (R/T phase)"}
+    notes: "Full per-class tables are in the spec's APPENDIX (Detailed Requirements for ECHONET Device Objects); only a few illustrative EPCs are listed here."
+    verification: "confirmed"
+  quirks:
+    summary: "Interoperability notes seen across open implementations; per-vendor and a little fuzzy."
+    items:
+      - "Many nodes ignore OPC > 1 (batched multi-property Get/Set) and answer only the first EPC; query one property at a time for the widest compatibility."
+      - "Some nodes send the Get_Res from a different source port than 3610; match on TID and SEOJ/DEOJ, not the port."
+      - "Route-B smart meters (Wi-SUN) use the same frames but a PANA-authenticated link, not plain UDP."
+      - "A few nodes never emit the boot instance-list notification; rely on the active 0xD6 probe."
+    verification: "reported"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Fully local by design; no cloud in the base protocol. Vendor apps may add cloud, but the ECHONET Lite LAN path needs none."
+  covers: ["Discovery", "Read any property", "Write any writable property", "Boot/state notifications"]
+  not_covered: ["Getting the appliance onto Wi-Fi (vendor-specific)", "Route-B smart-meter PANA link", "Secure/TLS profile"]
+  software:
+    - {name: "pychonet", role: "reference_implementation", url: "https://github.com/scottyphillips/pychonet", language: "Python", verification: "reported"}
+    - {name: "node-echonet-lite", role: "reference_implementation", url: "https://github.com/futomi/node-echonet-lite", language: "JavaScript", verification: "reported", notes: "Mislabels SetGet_SNA as 0x5F; the standard value is 0x5E."}
+
+cloud:
+  required: false
+  vendor_service: "None in the protocol. Individual appliances may also offer a vendor cloud, independent of ECHONET Lite."
+  failure_mode: "LAN control is unaffected by loss of internet."
+
+evidence:
+  artifacts:
+    - {type: "standard", artifact: "ECHONET Lite Specification v1.14 (English) + Device Objects appendix", url: "https://echonet.jp/spec_v114_lite_en/", description: "Frame format, ESV codes, EOJ map, per-class EPC tables, property-map encoding."}
+    - {type: "source_code", artifact: "pychonet / node-echonet-lite / echonetlite_homeassistant", description: "Multiple interoperable implementations confirming framing, discovery and service codes."}
+  open_questions: >
+    How widely OPC>1 batching is honoured; per-vendor EPC extensions beyond the standard tables;
+    the exact reply-port behaviour across makers.
+
+remaining_unknowns:
+  - "Per-vendor property extensions beyond the standard class tables."
+  - "The secure/TLS ECHONET Lite profile (not covered)."
+  - "Route-B (Wi-SUN) smart-meter link details (out of scope)."
+
+helpful_urls:
+  - {title: "ECHONET Lite Specification v1.14 (English)", url: "https://echonet.jp/spec_v114_lite_en/", kind: "standard", description: "The authoritative protocol and device-object specification."}
+  - {title: "pychonet", url: "https://github.com/scottyphillips/pychonet", kind: "implementation", description: "Python ECHONET Lite library used by the Home Assistant integration."}
+  - {title: "node-echonet-lite", url: "https://github.com/futomi/node-echonet-lite", kind: "implementation", description: "JavaScript implementation with per-class property helpers."}

@@ -1,0 +1,431 @@
+# eQ-3 MAX! Cube LAN Gateway - TCP 62910 and UDP 23272 on the home network
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: community protocol notes (Bouni/max-cube-protocol), python-maxcube-api,
+# static reading of the vendor's PC software, the Cube manual and data sheet,
+# and public network captures of Cube setup. This project did not use a Cube.
+
+device:
+  name: "eQ-3 MAX! Cube LAN Gateway"
+  manufacturer: "eQ-3"
+  manufacturer_status: "unsupported"
+  testing:
+    status: untested
+    notes: >
+      Not run against a Cube by this project. Public captures of 20 setup
+      sessions confirm the greeting, l:, n:, x:, v: and q: on a Cube with no
+      radio devices. Everything about thermostats comes from community notes
+      and the vendor's PC software.
+  protocol: "wifi"
+  transport: "tcp"
+  category: "hub"
+  type: "heating-gateway"
+  aliases: ["BC-LGW-O-TW", "MAX! Cube", "99004", "ELV MAX! Cube"]
+  notes: >
+    A small wired gateway for MAX! radiator thermostats, wall thermostats,
+    window contacts and eco switches (868.3 MHz). It speaks lines of text on
+    TCP 62910, with binary data in base64. There is no password and no
+    encryption. The cloud closed on 1 July 2023. Local control is not
+    affected.
+
+    Open one connection. Wait for the greeting, which ends with a line
+    starting L:, before you send anything. Then send one command at a time.
+  safety_advisory:
+    severity: "caution"
+    summary: "These commands control heating, and the Cube has no password."
+    detail: >
+      Anyone on the network can change temperatures, reset the Cube or start
+      its firmware loader. Keep it off guest networks. Valves closed in winter
+      can let pipes freeze; 5 C is the usual frost setting.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/hackercowboy/python-maxcube-api"
+    notes: "The vendor published no protocol document."
+  variants:
+    - {model: "Radio type 0", notes: "The Cube itself."}
+    - {model: "Radio type 1", notes: "Radiator thermostat."}
+    - {model: "Radio type 2", notes: "Radiator thermostat+."}
+    - {model: "Radio type 3", notes: "Wall thermostat."}
+    - {model: "Radio type 4", notes: "Window contact."}
+    - {model: "Radio type 5", notes: "Eco switch."}
+  identification:
+    lan_protocols: ["eq3-max-udp"]
+    mac_prefixes: ["00:1a:22"]
+    default_port: 62910
+    notes: "The DHCP host name is the serial number: three letters and seven digits. TCP port 80 is closed. The prefix is shared with other eQ-3 products."
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 23272
+          listen_port: 23272
+          probe_hex: "6551334d61782a002a2a2a2a2a2a2a2a2a2a49"
+          response_format: "binary"
+          identity_mapping:
+            stable_keys:
+              - source: "payload"
+                key: "serial"
+            display:
+              source: "payload"
+              key: "serial"
+        notes: >
+          The probe is eQ3Max*, a zero, ten stars for any serial, and the
+          letter I. Send it to 255.255.255.255 and to 224.0.0.1. The reply is
+          26 bytes: eQ3MaxAp (or eQ3MaxBl in the firmware loader), the
+          10-character serial, the characters greater-than and I, a zero, the
+          radio address (3 bytes) and the firmware (uint16 big-endian, offset 24).
+    identity:
+      stable_keys: ["serial"]
+      display: "serial"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Connect it to the router. It uses DHCP. If that fails it uses 192.168.0.222."
+    methods:
+      - type: "wired"
+        name: "Ethernet cable"
+        role: "primary"
+        verified: false
+        description: "From the manual and public captures."
+        steps:
+          - action: "Connect the Cube to the router and to power."
+            actor: "user"
+          - action: "Send the discovery message, then connect to TCP 62910."
+            actor: "client"
+            expect: "A line starting H:, then M:, C: and L: lines."
+          - action: "Send start_pairing and put each radio device in pairing mode."
+            actor: "client"
+            expect: "An N: line with a body for each new device."
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "Erases rooms, devices and network settings."
+      description: "The manual (pages 15 and 16) has a button method that is not copied here. The line a: does it over the network."
+      procedures:
+        - name: "Over the network"
+          verified: false
+          basis: "A command in the vendor's PC software."
+          power_state: "on"
+          steps:
+            - action: "Send the factory_reset command."
+              actor: "client"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Move the cable. A fixed address set earlier stays."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Room and device names", "Radio device list", "Portal URL"]
+      issued_to_client: []
+      notes: "It has no Wi-Fi and no password."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    exclusivity:
+      single_connection: true
+      recovery: "Close the other program, wait, and connect again."
+      notes: "Probably one client at a time. The vendor software keeps one connection; the limit was not tested."
+    enter_pairing_mode:
+      required: false
+    notes: "A LAN client needs nothing. Radio devices pair with the Cube through start_pairing."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  notes: "The Cube asks only a time server, ntp.homematic.com. set_ntp_servers can point it at one on the LAN."
+
+cloud:
+  required: false
+  vendor_service: "MAX! portal, closed on 1 July 2023"
+  failure_mode: "The vendor's phone app no longer works. It was cloud only. LAN control works."
+
+commands:
+  get_devices:
+    description: "Ask for the live state of every radio device. Poll this every 10 seconds or slower."
+    transport: "tcp-json"
+    body: "l:\r\n"
+    body_encoding: "text"
+    returns:
+      - {name: "devices", type: "string", description: "L: then base64. See payload_formats.DeviceList."}
+    verification: "reported"
+  get_config:
+    description: "Ask for the settings of one device, or of the Cube by its own address."
+    transport: "tcp-json"
+    body: "c:{rf_address}\r\n"
+    body_encoding: "text"
+    parameters:
+      rf_address: {type: "string", required: true, description: "Radio address, 6 hex digits."}
+    returns:
+      - {name: "config", type: "string", description: "C: address, then base64. See payload_formats.DeviceConfig."}
+    verification: "reported"
+  send_radio_frame:
+    description: "Send one frame to a radio device. This is how temperature and mode are set."
+    transport: "tcp-json"
+    body: "s:{frame}\r\n"
+    body_encoding: "text"
+    parameters:
+      frame: {type: "string", required: true, description: "Base64 of the frame in protocol_details.radio_frames."}
+    returns:
+      - {name: "duty_cycle", type: "string", description: "Hex. Percent of the hourly airtime used."}
+      - {name: "discarded", type: "string", description: "0 sent, 1 thrown away."}
+      - {name: "free_slots", type: "string", description: "Hex."}
+    example_body: "s:AARAAAAACgsMAWY=\r\n"
+    advanced: true
+    advanced_reason: "Can turn heating up, change schedules or break device links, because the frame holds any command. Use only the set-temperature frame unless you have read the device's settings first."
+    notes: "The example sets the made-up device 0A0B0C in room 1 to manual, 19 C."
+    verification: "reported"
+  wake_room:
+    description: "Keep the devices of one room awake, so that several frames get through."
+    transport: "tcp-json"
+    body: "z:{minutes},G,{room}\r\n"
+    body_encoding: "text"
+    parameters:
+      minutes: {type: "string", required: true, description: "Two hex digits. The vendor uses 1E, 30 minutes."}
+      room: {type: "string", required: true, description: "Room number, two hex digits."}
+    verification: "reported"
+  wake_all:
+    description: "Keep all devices awake."
+    transport: "tcp-json"
+    body: "z:{minutes},A\r\n"
+    body_encoding: "text"
+    parameters:
+      minutes: {type: "string", required: true, description: "Two hex digits."}
+    verification: "reported"
+  start_pairing:
+    description: "Look for new radio devices. Answers N: with a base64 body for each one: type (1 byte), radio address (3), serial (10). An empty N: means the time is over."
+    transport: "tcp-json"
+    body: "n:{seconds}\r\n"
+    body_encoding: "text"
+    parameters:
+      seconds: {type: "string", default: "003c", description: "Four hex digits. 003c is 60 seconds."}
+    advanced: true
+    advanced_reason: "Adds any device in range that is in pairing mode. Send stop_pairing to end it early."
+    verification: "reported"
+  stop_pairing:
+    description: "Stop looking for new devices."
+    transport: "tcp-json"
+    body: "x:\r\n"
+    body_encoding: "text"
+    verification: "reported"
+  get_ntp_servers:
+    description: "Ask for the time servers."
+    transport: "tcp-json"
+    body: "f:\r\n"
+    body_encoding: "text"
+    verification: "reported"
+  set_ntp_servers:
+    description: "Set up to two time servers."
+    transport: "tcp-json"
+    body: "f:{servers}\r\n"
+    body_encoding: "text"
+    parameters:
+      servers: {type: "string", required: true, description: "One or two host names, separated by a comma."}
+    advanced: true
+    advanced_reason: "A bad name leaves the clock wrong, so heating programs run at the wrong time. Read the old value first."
+    verification: "reported"
+  set_time_zone:
+    description: "Set the time zone rules, and the time if you add it."
+    transport: "tcp-json"
+    body: "v:{rules}\r\n"
+    body_encoding: "text"
+    parameters:
+      rules: {type: "string", required: true, description: "Base64 of 24 bytes: winter, then summer. Each is a name (5 bytes, zero padded), month, weekday (Sunday 0), hour, offset in seconds (int32 big-endian). You may add a comma and the UTC time in seconds since 2000, in hex."}
+    advanced: true
+    advanced_reason: "A wrong rule makes heating programs run at the wrong time."
+    verification: "reported"
+  write_metadata:
+    description: "Store the room and device names. Send pieces of at most 1900 characters."
+    transport: "tcp-json"
+    body: "m:{index},{chunk}\r\n"
+    body_encoding: "text"
+    parameters:
+      index: {type: "string", required: true, description: "Two decimal digits, from 00."}
+      chunk: {type: "string", required: true, description: "Part of the base64 text."}
+    advanced: true
+    advanced_reason: "Replaces all room and device names and the map of devices to rooms. Save the old M: lines first."
+    verification: "reported"
+  delete_devices:
+    description: "Remove radio devices from the Cube."
+    transport: "tcp-json"
+    body: "t:{count},{force},{addresses}\r\n"
+    body_encoding: "text"
+    parameters:
+      count: {type: "string", required: true, description: "Two hex digits."}
+      force: {type: "string", default: "0", description: "1 removes a device that does not answer."}
+      addresses: {type: "string", required: true, description: "Base64 of the 3-byte radio addresses, one after the other."}
+    advanced: true
+    advanced_reason: "The devices must be paired again. A device removed by force may need its own factory reset."
+    verification: "reported"
+  clear_device_error:
+    description: "Clear the error mark of a device."
+    transport: "tcp-json"
+    body: "r:01,{addresses}\r\n"
+    body_encoding: "text"
+    parameters:
+      addresses: {type: "string", required: true, description: "Base64 of the 3-byte radio address."}
+    notes: "Community source only."
+    verification: "hypothesis"
+  factory_reset:
+    description: "Reset the Cube."
+    transport: "tcp-json"
+    body: "a:\r\n"
+    body_encoding: "text"
+    advanced: true
+    advanced_reason: "Erases all rooms and devices. Every radio device must be paired again."
+    verification: "reported"
+  disconnect:
+    description: "Close the session."
+    transport: "tcp-json"
+    body: "q:\r\n"
+    body_encoding: "text"
+    verification: "reported"
+
+payload_formats:
+  Hello:
+    description: "The first line, H:. Fields split on commas."
+    delimiter: ","
+    fields:
+      - {name: "serial", index: 0, description: "10 characters."}
+      - {name: "rf_address", index: 1, description: "6 hex digits."}
+      - {name: "firmware", index: 2, description: "4 hex digits. 0113 is 1.1.3."}
+      - {name: "unknown", index: 3, description: "00000000."}
+      - {name: "connection_id", index: 4, description: "Changes each session."}
+      - {name: "duty_cycle", index: 5, unit: "%", description: "Hex. Share of the hourly airtime used."}
+      - {name: "free_slots", index: 6, description: "Hex. 32 (50) when empty."}
+      - {name: "date", index: 7, description: "Year, month, day, two hex digits each. Local time."}
+      - {name: "time", index: 8, description: "Hour and minute, two hex digits each."}
+      - {name: "clock_state", index: 9, description: "Clock set or not."}
+      - {name: "ntp_counter", index: 10, description: "Hex."}
+  DeviceList:
+    description: "L: and base64. The data is one record after another. A record's first byte is the number of bytes after it."
+    fields:
+      - {name: "length", description: "Byte 0. 6 for contacts, 8 for switches, 11 for radiator thermostats, 12 for wall thermostats."}
+      - {name: "rf_address", description: "Bytes 1 to 3."}
+      - {name: "unknown", description: "Byte 4. The vendor software calls it the type of the last bad frame."}
+      - {name: "status", description: "Byte 5. Bit 1 initialised, bit 2 answer, bit 3 error, bit 4 valid. Sources do not agree which value of bit 2 means an answer."}
+      - {name: "mode", description: "Byte 6, bits 0 and 1. For a window contact, 0 is closed and anything else is open.", values: {"0": "auto", "1": "manual", "2": "vacation", "3": "boost"}}
+      - {name: "flags", description: "Byte 6. Bit 3 summer time, bit 4 gateway known, bit 5 panel locked, bit 6 link error, bit 7 battery low."}
+      - {name: "valve", unit: "%", description: "Byte 7. Wall thermostats always send 4."}
+      - {name: "target_temperature", unit: "C", description: "Byte 8, bits 0 to 5, divided by 2. One client uses bits 0 to 6."}
+      - {name: "until", description: "Bytes 9 to 11 in vacation mode: date (2 bytes) and half hours since midnight."}
+      - {name: "actual_temperature", unit: "C", description: "Radiator thermostats: (bit 0 of byte 9) x 256 + byte 10, divided by 10, not in vacation mode. It is 0 until the thermostat has reported. Wall thermostats: byte 12 plus 256 if bit 7 of byte 8 is set, divided by 10."}
+    parse_rules:
+      - "Go to the next record by adding length + 1."
+      - "An empty L: means no devices."
+  DeviceConfig:
+    description: "C: radio address, comma, base64. The Cube's own record (238 bytes) has another layout."
+    fields:
+      - {name: "length", description: "Byte 0."}
+      - {name: "rf_address", description: "Bytes 1 to 3."}
+      - {name: "device_type", description: "Byte 4."}
+      - {name: "room", description: "Byte 5."}
+      - {name: "firmware", description: "Byte 6."}
+      - {name: "test_result", description: "Byte 7."}
+      - {name: "serial", description: "Bytes 8 to 17, text."}
+      - {name: "comfort_temperature", unit: "C", description: "Byte 18, divided by 2. This and the rest are for radiator thermostats."}
+      - {name: "eco_temperature", unit: "C", description: "Byte 19, divided by 2."}
+      - {name: "max_temperature", unit: "C", description: "Byte 20, divided by 2."}
+      - {name: "min_temperature", unit: "C", description: "Byte 21, divided by 2."}
+      - {name: "temperature_offset", unit: "C", description: "Byte 22, divided by 2, minus 3.5."}
+      - {name: "window_temperature", unit: "C", description: "Byte 23, divided by 2."}
+      - {name: "window_duration", unit: "min", description: "Byte 24, times 5."}
+      - {name: "boost", description: "Byte 25. Top 3 bits times 5 minutes (7 is 60). Low 5 bits times 5 % valve."}
+      - {name: "descale", description: "Byte 26. Top 3 bits day (Saturday 0), low 5 bits hour."}
+      - {name: "max_valve", unit: "%", description: "Byte 27, times 100, divided by 255."}
+      - {name: "valve_offset", description: "Byte 28. Scale as max_valve."}
+      - {name: "program", description: "Bytes 29 to 210. Seven days from Saturday, 13 entries each, uint16 big-endian: top 7 bits temperature x 2, low 9 bits end time in 5-minute steps."}
+  Metadata:
+    description: "M: index, count, base64. Join the pieces first. A bare M: means no data."
+    fields:
+      - {name: "magic", description: "56 02."}
+      - {name: "rooms", description: "Count, then for each: id, name length, name, radio address (3 bytes)."}
+      - {name: "devices", description: "Count, then for each: type, radio address (3), serial (10), name length, name, room id."}
+
+protocol_details:
+  radio_frames:
+    verification: "reported"
+    layout: "00, flags (04 whole room, 00 one device), type, source address 000000, target address (3 bytes), room, body. Base64 it and send it with s:."
+    types:
+      "10": "Set one day of the weekly program."
+      "11": "Set comfort, eco, max, min, offset, window temperature and window time, 7 bytes, as in DeviceConfig."
+      "12": "Set boost, descaling, maximum valve and valve offset, 4 bytes."
+      "20": "Link two devices."
+      "21": "Remove a link."
+      "22": "Put the device in a room."
+      "23": "Take it out of a room."
+      "40": "Set temperature and mode, 1 byte or 4 bytes."
+      "82": "Wall thermostat display: 04 shows the real temperature, 00 the set one."
+    set_temperature: >
+      One byte: temperature times 2 in the low 6 bits, mode in the top 2 bits
+      (0 auto, 1 manual, 2 vacation, 3 boost). 4.5 C means off and 30.5 C
+      means fully open. In auto mode a temperature of 0 returns to the
+      program. Vacation adds 3 bytes: end date (2) and end time in half hours.
+    vacation_date: >
+      Two bytes: month bits 3 to 1 in the top 3 bits, day in the low 5 bits;
+      then month bit 0 in the top bit and the year since 2000 in the low bits.
+      Two sources disagree on the year: the notes use 6 bits, and one version
+      of the vendor software sends 4. Use 6.
+    test_vector:
+      hex: "0004400000000a0b0c0166"
+      base64: "AARAAAAACgsMAWY="
+      meaning: "Device 0A0B0C, room 1, manual, 19 C. Made-up address."
+  device_list_test_vector:
+    base64: "CwoLDAkSGRImANIADAoLDQkSGAQoAAAA2w=="
+    meaning: "Two made-up devices. 0A0B0C: radiator thermostat, manual, 19 C set, 21.0 C real, valve 18 %. 0A0B0D: wall thermostat, auto, 20 C set, 21.9 C real."
+  airtime: >
+    The radio may send 1 % of each hour. Every s: answer gives the share used.
+    Stop sending near 100, or frames are discarded. Change temperatures only
+    when they differ.
+  udp_commands:
+    verification: "reported"
+    layout: "eQ3Max*, a zero, serial or ten stars, one letter, then data. The reply repeats the serial, then greater-than, the letter and data."
+    letters:
+      I: "Identify."
+      N: "Network address. Two sources disagree: 4 bytes (address only), or address, gateway, mask and two DNS servers."
+      c: "Read network settings."
+      C: "Write network settings: address, gateway, mask, DNS 1, DNS 2 (4 bytes each), DHCP (1), encryption (1)."
+      h: "Read the portal URL."
+      H: "Write the portal URL: port (uint16 big-endian), host, comma, path."
+      R: "Restart."
+      B: "Enter the firmware loader."
+      U: "Start an update."
+      W: "Write a firmware frame: index and length (uint16 big-endian each), data. Answer: 0 failed, 1 good, 2 restart, then the index."
+    warning: "C, H, R, B, U and W are listed so that a reader can recognise them. None needs a password. There are no commands for them here, because a mistake can cut off or ruin the Cube."
+  other_lines:
+    verification: "reported"
+    "u:": "Sets the portal URL."
+    "i:": "Report interval, 8 hex digits, comma, 00000000."
+    "w:": "Eco switch keys, base64 of two 11-byte records."
+    "e: and d:": "The Cube encrypts or decrypts data with its own AES key. Used only for the old portal. The vendor software also sends e: to keep the session open after 15 idle minutes."
+    "A:": "Accepted. Answers z:, m:, t:, v:, w: and x:-like commands."
+
+evidence:
+  captures: "Public captures of 20 setup sessions, read for the greeting and for n:, x:, v:, l: and q:."
+  app_static_analysis: "Line letters, UDP letters and frame types from the vendor's PC software. The phone app has no LAN code."
+  documentation_review: "Community notes give the L:, C:, M: and S: fields. The manual gives the fallback address."
+  open_questions: "Year width in vacation mode, the N reply, and whether two clients can connect."
+
+remaining_unknowns:
+  - "Byte 4 of a device list record."
+  - "Settings of window contacts and eco switches."
+  - "Whether two clients can connect at once."
+  - "The device limit: 50 devices and 10 rooms in the data sheet, 140 and 20 in the PC software."
+
+helpful_urls:
+  - title: "Bouni/max-cube-protocol"
+    url: "https://github.com/Bouni/max-cube-protocol"
+    kind: "protocol_writeup"
+    description: "Notes on each line."
+  - title: "hackercowboy/python-maxcube-api"
+    url: "https://github.com/hackercowboy/python-maxcube-api"
+    kind: "implementation"
+    description: "Python client."
+  - title: "MAX! Cube manual"
+    url: "https://www.eq-3.de/downloads/download/max/bda_portal/BC-LGW-O-TW_UM_EN.pdf"
+    kind: "manual"
+    description: "For the BC-LGW-O-TW."

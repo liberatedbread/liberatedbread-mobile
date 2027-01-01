@@ -1,0 +1,252 @@
+# Starlink dish and router (local gRPC) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only, no vendor app code):
+#   - Static analysis of the Starlink Android app 2026.24.0 (message numbers)
+#   - sparky8512/starlink-grpc-tools, starlink-community/starlink-cli,
+#     ewilken/starlink-rs (open source)
+#   - Starlink installation guides and labels
+#
+# NEVER COMMIT a real dish id, router id, location or account number.
+
+device:
+  name: "Starlink Dish and Router"
+  manufacturer: "SpaceX"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. Three open-source clients
+      agree on the dish address, port and service, and on stow, reboot and
+      sleep. Message numbers come from the 2026 app. Anything marked
+      hypothesis is a guess.
+  protocol: "lan"
+  transport: "tcp"
+  category: "network"
+  type: "satellite-terminal"
+  aliases: ["Starlink Standard", "Starlink Standard Actuated", "Starlink Mini", "Starlink Performance", "Starlink High Performance", "Starlink router"]
+  companion_apps:
+    - name: "Starlink"
+      package: "com.starlink.mobile"
+      role: "primary"
+      platform: "android"
+  notes: >
+    The dish answers gRPC at a fixed address with no login. Anyone on the
+    network can read its status, reboot it or stow it.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Open clients ask the dish for its message definitions with gRPC reflection. It is not known whether 2026 firmware still allows that."
+
+  identification:
+    default_port: 9200
+    default_scheme: "http"
+    ssid_prefix: "STARLINK"
+    notes: >
+      A dish answers gRPC get_status at 192.168.100.1 port 9200. STARLINK is
+      the Wi-Fi name of a router before setup. Owners usually change it. FCC
+      ids start 2AWHP.
+  discovery:
+    none: "The dish is always at 192.168.100.1. It does not announce itself."
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Service needs an account and a plan. Local control needs neither."
+    methods:
+      - type: "softap_http"
+        name: "Starlink app"
+        role: "primary"
+        verified: false
+        description: "Join the STARLINK Wi-Fi network and name it in the app. What the app sends was not studied."
+        steps:
+          - action: "Plug in the dish and router and join the Wi-Fi network STARLINK."
+            actor: "user"
+          - action: "Choose a name and password in the Starlink app."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Clears the Wi-Fi name, password and bypass mode. The network is open until set up again."
+      procedures:
+        - name: "Reset button on a separate router"
+          verified: false
+          basis: "Starlink installation guides"
+          steps:
+            - action: "Press the router's reset button with a paper clip."
+              actor: "user"
+        - name: "Starlink Mini"
+          verified: false
+          basis: "Starlink Mini installation guide"
+          duration_seconds: 3
+          indicator: "The light blinks fast, then goes off."
+          steps:
+            - action: "Find the reset icon on the back. Press hard until it clicks and hold for 3 seconds."
+              actor: "user"
+        - name: "Mesh router without a button"
+          verified: false
+          basis: "Starlink Mesh installation guide"
+          steps:
+            - action: "Unplug and plug in the router at least 3 times, 2 to 3 seconds apart, then let it start."
+              actor: "user"
+    rejoin:
+      requires_factory_reset: false
+      in_place_supported: true
+      notes: "With your own router, add a static route to 192.168.100.0/24 through the WAN port if the dish cannot be reached."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    notes: "No login on the dish."
+
+protocol_handler: "starlink_grpc"
+
+protocol_details:
+  dish:
+    address: "192.168.100.1"
+    port: 9200
+    security: "None. HTTP/2 without TLS (h2c)."
+    path: "/SpaceX.API.Device.Device/Handle"
+    content_type: "application/grpc"
+    polling: "The app asks once a second and waits 3 seconds."
+    verification: "reported"
+  router:
+    address: "starlinkrouter"
+    port: 9005
+    security: "TLS with SpaceX's own root certificate. The app does not check the host name."
+    older: "Older open clients use 192.168.1.1 port 9000 without TLS. The 2026 app does not. It is not known if it still answers."
+    requests: {get_status: 1004, reboot: 1001, wifi_get_clients: 3002}
+    note: "The status reply is number 3004. It is not known if the router wants a login here."
+    verification: "hypothesis"
+
+  framing: >
+    Normal gRPC. Each message is one zero byte, a 4-byte big-endian length and
+    a protobuf message. The request has one field, whose number is the command.
+    The reply has id (1), status (2, with code and message), api_version (3)
+    and one answer field.
+  examples:
+    get_status: "0000000003e23e00"
+    stow: "0000000003927d00"
+    unstow: "0000000005927d020801"
+    sleep_2300_for_8h: "000000000bea7d0808e40a10e0031801"
+
+  requests:
+    verification: "reported"
+    table:
+      - {name: "get_status", number: 1004, reply: 2004}
+      - {name: "get_history", number: 1007, reply: 2006}
+      - {name: "get_location", number: 1017, reply: 1017, fields: {source: 1}, notes: "Off until the owner allows it in the app. New firmware may refuse it."}
+      - {name: "dish_get_config", number: 2011, reply: 2011}
+      - {name: "dish_get_obstruction_map", number: 2008, reply: 2008}
+      - {name: "dish_stow", number: 2002, reply: 2002, fields: {unstow: 1}, advanced: true, advanced_reason: "On dishes with motors this folds the dish and stops the internet until unstow is sent. Send unstow from the same network. A reboot also brings it back."}
+      - {name: "reboot", number: 1001, reply: 1001, advanced: true, advanced_reason: "The internet stops for a few minutes. It comes back by itself."}
+      - {name: "dish_power_save", number: 2013, reply: "none defined", fields: {start_minutes: 1, duration_minutes: 2, enable: 3}, advanced: true, advanced_reason: "The internet stops every day for the chosen time. Send enable false to end it.", notes: "Start is minutes after midnight, UTC according to an open client. To turn it off send enable false with a duration of 1. Judge success by status.code."}
+      - {name: "dish_set_config", number: 2010, reply: 2010, fields: {dish_config: 1}, advanced: true, advanced_reason: "Changes lasting settings such as snow melt and tilt. Read the settings first so you can put them back."}
+      - {name: "dish_inhibit_gps", number: 2014, reply: 2013, fields: {inhibit: 1}, advanced: true, advanced_reason: "The dish stops using GPS and may be slower to find satellites. Send false to undo."}
+      - {name: "dish_clear_obstruction_map", number: 2017, reply: 2015, advanced: true, advanced_reason: "Erases the map. The dish draws it again over time."}
+      - {name: "dish_factory_reset", number: 2021, reply: 2021, fields: {app_reset: 1}, advanced: true, advanced_reason: "Erases the dish settings. There is no undo. Set it up again in the app."}
+      - {name: "software_update", number: 1033, reply: 1033, fields: {stream_id: 1, data: 2, open: 3, close: 4}, advanced: true, advanced_reason: "Writes firmware. A wrong or broken file may leave the dish dead. Images are signed by SpaceX. Recovery is not known."}
+
+  config_fields:
+    description: "To change setting N, also send a true in field N x 1000 + 1. Without it the dish probably ignores the change."
+    fields: {1: "snow melt mode", 2: "location request mode", 3: "level dish mode", 4: "sleep start, minutes", 5: "sleep length, minutes", 6: "sleep on or off", 7: "put off updates for three days", 8: "asset class", 9: "update reboot hour"}
+    values:
+      verification: "reported"
+      snow_melt_mode: {0: "automatic", 1: "always on", 2: "always off"}
+      location_request_mode: {0: "none", 1: "local"}
+      level_dish_mode: {0: "normal tilt", 1: "force level"}
+      note: "Names and numbers are in the 2026 app."
+
+  status_fields:
+    source: "The 2026 app. Units are from the field names and starlink-grpc-tools."
+    table:
+      - {number: 1, name: "device_info", notes: "id, hardware and software version"}
+      - {number: 2, name: "device_state", notes: "uptime, seconds"}
+      - {number: 1003, name: "pop_ping_drop_rate", unit: "fraction 0 to 1"}
+      - {number: 1004, name: "obstruction_stats", notes: "currently_obstructed, fraction_obstructed, and more"}
+      - {number: 1005, name: "alerts", notes: "about 20 yes or no fields, such as motors stuck, too hot, slow ethernet, heating"}
+      - {number: 1007, name: "downlink_throughput_bps", unit: "bit/s"}
+      - {number: 1008, name: "uplink_throughput_bps", unit: "bit/s"}
+      - {number: 1009, name: "pop_ping_latency_ms", unit: "ms"}
+      - {number: 1010, name: "stow_requested"}
+      - {number: 1011, name: "boresight_azimuth_deg", unit: "degrees"}
+      - {number: 1012, name: "boresight_elevation_deg", unit: "degrees"}
+      - {number: 1014, name: "outage"}
+      - {number: 1015, name: "gps_stats"}
+      - {number: 1016, name: "eth_speed_mbps", unit: "Mbit/s"}
+      - {number: 1021, name: "software_update_state"}
+      - {number: 1023, name: "has_actuators", notes: "stow only makes sense when the dish has motors"}
+      - {number: 1030, name: "swupdate_reboot_ready"}
+      - {number: 2000, name: "config"}
+    removed: "Older clients read snr (1001) and state (1006). The 2026 app no longer has them."
+
+  history_fields:
+    description: "Ring buffers of 900 samples, one a second. Field 1 (current) counts samples since start. The newest is at (current - 1) mod 900."
+    fields: {1001: "ping drop rate", 1002: "ping latency, ms", 1003: "download, bit/s", 1004: "upload, bit/s", 1009: "outages", 1010: "power in, probably watts", 1011: "event log"}
+  obstruction_map_fields: {1: "rows", 2: "columns", 3: "values, probably row by row", 4: "lowest elevation, degrees", 5: "widest angle, degrees", 6: "reference frame"}
+
+  hardware:
+    dish_models: ["UTA-211", "UTA-212", "UTA-221", "UTA-222", "UTA-231", "UTA-232", "UTA-252", "UTA-262"]
+    router_models: ["UTR-201", "UTR-211", "UTR-232", "UTR-251", "UTR-261"]
+    note: "UTA-231 has Wi-Fi inside and is probably the Mini."
+
+cloud:
+  required: false
+  vendor_service: "Starlink account"
+  failure_mode: "Local status and control keep working without the account service. Internet service itself needs a plan. The app warns that a dish not updated for six months may stop until updated."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Status, history, stow, reboot and sleep on the LAN with no login."
+  covers: ["Status and alerts", "15 minutes of history", "Obstruction map", "Stow", "Reboot", "Sleep schedule", "Dish settings"]
+  not_covered: ["Account and billing"]
+  software:
+    - name: "starlink-grpc-tools"
+      url: "https://github.com/sparky8512/starlink-grpc-tools"
+      role: "controller"
+      language: "Python"
+      verification: "reported"
+    - name: "starlink-cli"
+      url: "https://github.com/starlink-community/starlink-cli"
+      role: "controller"
+      language: "Go"
+      verification: "reported"
+    - name: "starlink-rs"
+      url: "https://github.com/ewilken/starlink-rs"
+      role: "reference_implementation"
+      language: "Rust"
+      verification: "reported"
+
+helpful_urls:
+  - title: "starlink-grpc-tools"
+    url: "https://github.com/sparky8512/starlink-grpc-tools"
+    kind: "implementation"
+  - title: "Starlink Standard kit installation guide (PDF)"
+    url: "https://api.starlink.com/public-files/installation_guide_standard4_kit.pdf"
+    kind: "manual"
+    description: "For the Standard kit with the Gen 3 router."
+  - title: "Starlink Mini installation guide (PDF)"
+    url: "https://api.starlink.com/public-files/installation_guide_mini_kit.pdf"
+    kind: "manual"
+    description: "For the Starlink Mini."
+
+evidence:
+  sources:
+    - "Starlink Android app 2026.24.0, static analysis"
+    - "starlink-grpc-tools dish_control.py and starlink_grpc.py"
+    - "Starlink installation guides"
+  conflicts:
+    - "Router: open clients say 192.168.1.1 port 9000 without TLS. The 2026 app uses port 9005 with TLS."
+  open_questions:
+    - "Does 2026 firmware still answer without a login, and still allow reflection?"
+    - "Does get_location still work on the LAN?"
+remaining_unknowns:
+  - "Numbers for most enum values."
+  - "What dish_power_save replies."

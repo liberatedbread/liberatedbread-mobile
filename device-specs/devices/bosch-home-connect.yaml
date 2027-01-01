@@ -1,0 +1,219 @@
+# Bosch / Siemens Home Connect appliances (local WebSocket) device spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - osresearch/hcpy and hcpy2-0/hcpy
+#   - Trammell Hudson's write-up
+#   - Service type from the vendor Android app
+#   - Nothing was run on an appliance.
+
+device:
+  name: "Bosch / Siemens Home Connect Appliances"
+  manufacturer: "BSH Hausgeräte"
+  manufacturer_status: "active"
+  aliases: ["Home Connect", "Bosch", "Siemens", "Gaggenau", "Neff", "Thermador"]
+  integration: "identify_only"
+  protocol: "wifi"
+  transport: "websocket"
+  category: "appliance"
+  type: "connected-home-appliance"
+  companion_apps:
+    - name: "Home Connect"
+      package: "com.bshg.homeconnect.android.release"
+      role: "primary"
+      platform: "android"
+      url: >-
+        https://play.google.com/store/apps/details?id=com.bshg.homeconnect.android.release&hl=en_US&gl=US
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/hcpy2-0/hcpy"
+    license: "MIT"
+    notes: "The maker documents a cloud API. It does not document this local one."
+  testing:
+    status: "untested"
+    notes: >-
+      From two open clients, osresearch/hcpy and its maintained fork, which owners run on their appliances. The message protection was checked
+      on made-up data. Nothing was run on an appliance by this project.
+  safety_advisory:
+    severity: "warning"
+    summary: "A local client can start ovens, hobs, washers and other machines."
+    detail: >-
+      Starting a program from afar can heat an oven or run water with nobody there. Most appliances want remote start allowed on their own
+      panel first. Do not work around that.
+    acknowledge_required: true
+  notes: >-
+    Dishwashers, washers, dryers, ovens, hoods, coffee machines and fridges that use the Home Connect app. Each serves one WebSocket on the
+    home network. It is marked identify-only because a client needs two things that a generic one lacks: a key for each appliance, and the
+    appliance’s own list of features. Both come once from the owner’s account. After that no cloud is used.
+  identification:
+    mdns_service_type: "_homeconnect._tcp.local."
+    default_port: 443
+    notes: >-
+      The service type is in the vendor app. What the record holds was not captured. The host name is brand-type-id, such as Bosch-Dishwasher-<id>,
+      or just the id. Some models use port 80 instead of 443.
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_homeconnect._tcp.local."
+          identity_mapping:
+            stable_keys:
+              - {source: "hostname", key: "hostname"}
+        verification: "reported"
+        notes: "Read from the app. Not seen on a network by this project."
+    identity:
+      stable_keys: ["hostname"]
+      display: "name"
+      notes: "/iz/info or /ci/info gives the serial number after sign-in."
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >-
+      The key and the feature list have to be fetched once from the account. No way to read them from the appliance is known.
+    methods:
+      - type: "cloud_account"
+        verified: false
+        description: >-
+          Join the appliance to Wi-Fi with the Home Connect app, then fetch its key and features with the owner’s sign-in.
+        cloud:
+          provider: "Home Connect"
+          local_alternative: "After the one-time fetch, the local WebSocket needs no internet."
+        steps:
+          - {action: "Add the appliance in the Home Connect app.", actor: "user", expect: "It joins the home Wi-Fi."}
+          - action: "Sign in with hcpy’s login tool. The sign-in may need a browser and a CAPTCHA."
+            actor: "user"
+            expect: "A file with one key per appliance, an IV for some, and two XML feature files."
+          - action: "Connect to the appliance and answer its first message."
+            actor: "client"
+            expect: "The list of services."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Appliances have a network reset in their own menus. Whether it makes a new key was not checked."
+      description: "See the appliance’s own manual."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect the appliance again with the app. Check that the key still works."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Home Wi-Fi name and passphrase", "The appliance’s key"]
+      issued_to_client: ["Key (PSK), URL-safe base64", "IV, URL-safe base64, for port 80 appliances"]
+      notes: "Keep the key file private. It gives full local control."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    notes: "The key from the account is the only check."
+
+websocket:
+  connect:
+    port: 443
+    scheme: "wss"
+    path: "/homeconnect"
+    fallback: {port: 80, scheme: "ws", path: "/homeconnect"}
+    tls: {verification: "none"}
+  channels:
+    - name: "messages"
+      default: true
+      encoding: "json"
+      frame: {action: "{action}", data: "{arguments}"}
+      description: "The full message also has sID, msgID, resource and version. See protocol_details.message."
+  notes: >-
+    Port 443 does not use a normal certificate. It is TLS 1.2 with a pre-shared key, and that key proves both sides. Port 80 carries messages
+    protected as in protocol_details.port_80. An appliance that comes with an IV uses port 80.
+
+helpful_urls:
+  - url: "https://github.com/hcpy2-0/hcpy"
+    title: "hcpy, maintained fork with MQTT"
+    kind: "implementation"
+  - {url: "https://github.com/osresearch/hcpy", title: "hcpy, the original", kind: "implementation"}
+  - {url: "https://trmm.net/homeconnect/", title: "Trammell Hudson: Home Connect", kind: "protocol_writeup"}
+  - url: "https://github.com/chris-mc1/homeconnect_local_hass"
+    title: "Home Assistant integration, local"
+    kind: "implementation"
+
+protocol_details:
+  port_443: >-
+    TLS 1.2, cipher ECDHE-PSK-CHACHA20-POLY1305, identity HCCOM_Local_App, and the decoded PSK as the key. TLS 1.3 does not seem to work.
+  port_80:
+    keys: >-
+      encryption key = HMAC-SHA256(PSK, "ENC"). tag key = HMAC-SHA256(PSK, "MAC"). Decode the PSK and IV from URL-safe base64 first.
+    padding: >-
+      N = 16 - length % 16, or 17 if that is 1. Add one 00, N - 2 random bytes, and one byte N. This is not PKCS#7.
+    encryption: >-
+      AES-256-CBC. One running state for each direction, started with the IV. It carries on from message to message.
+    tag: >-
+      First 16 bytes of HMAC-SHA256(tag key, IV + direction + last tag + encrypted message). Direction is 0x45 when sending and 0x43 when
+      receiving. The last tag starts as 16 zero bytes, and each direction has its own.
+    packet: >-
+      Encrypted message, then tag, in a binary WebSocket message. Check the tag before decrypting. At least 32 bytes, and a multiple of 16.
+    restart: "On a new connection, reset both states and both tags."
+    sample:
+      note: "Made-up key and data, for testing a client."
+      psk_hex: "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      iv_hex: "000102030405060708090a0b0c0d0e0f"
+      encryption_key_hex: "82d6e4e94325fe9c0d4f8cd7d4aae032fc9798062139d78df743092b0e174b01"
+      tag_key_hex: "218031ac7e80cf358974a84bb6964f3b559e242fc203ca1ad11c8e48b788427c"
+      encrypted_hex: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      first_sent_tag_hex: "b7cad56234f98789cb847b40744692fc"
+      second_sent_tag_hex: "74e2d1f4a206bb09b9dcd42e87347fe1"
+      first_received_tag_hex: "20c1c4d91de33b2176bb72acd1c76b6b"
+  message:
+    example: "{\"sID\":1234,\"msgID\":5678,\"resource\":\"/ro/allMandatoryValues\",\"version\":1,\"action\":\"GET\"}"
+    fields: >-
+      sID is the session. msgID goes up by one for each message you send. action is GET, POST, RESPONSE or NOTIFY. data is a list. code appears
+      when something failed.
+  start:
+    - "The appliance sends POST /ei/initialValues. Keep sID, and data[0].edMsgID as your first msgID."
+    - >-
+      Answer with action RESPONSE, the same sID, msgID, resource and version, and data [{"deviceType": "Application", "deviceName": "...",
+      "deviceID": "..."}]. Use 2 for deviceType when version is 1.
+    - >-
+      GET /ci/services. Each entry names a service and its version. Use that version in later messages to it.
+    - >-
+      If iz is listed, GET /iz/info. If not, GET /ci/authentication with version 2 and data {"nonce": 32 random bytes, URL-safe base64, no
+      = signs}, then GET /ci/info.
+    - "NOTIFY /ei/deviceReady with version 2. Without it some appliances refuse /ni."
+    - "GET /ni/info if ni is listed."
+    - "GET /ro/allMandatoryValues, then GET /ro/allDescriptionChanges. Later changes arrive as NOTIFY."
+  values: >-
+    Each value is {"uid": number, "value": ...}. The appliance’s feature file gives the name, type and choices for each uid. Uids differ
+    between models, so none are listed here. Common names: BSH.Common.Status.OperationState, BSH.Common.Status.DoorState, BSH.Common.Option.RemainingProgramTime,
+    BSH.Common.Root.ActiveProgram.
+  writes:
+    POST /ro/values: >-
+      [{"uid": 539, "value": 2}]. uid must come first. Changes a setting. The feature file says which ones can be written, and the limits.
+    POST /ro/selectedProgram: >-
+      [{"program": uid, "options": [{"uid": ..., "value": ...}]}]. Chooses a program without starting it.
+    POST /ro/activeProgram: "The same data. Advanced: it starts the program."
+  writes_note: >-
+    From the open clients. The uid in the example is made up. Settings can include power and child lock, so treat every write as advanced.
+
+local_access:
+  status: "native"
+  summary: "Full local reading and control, after one visit to the cloud for the key and feature list."
+  covers: ["state", "settings", "programs"]
+  not_covered: ["first set-up", "fetching the key"]
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "hcpy2-0/hcpy commit 590f1e71a75c91b36ea77eab7b5698c42ace4451"
+      url: "https://github.com/hcpy2-0/hcpy"
+      description: "Session start, services, values and writes."
+    - type: "public_implementation"
+      artifact: "osresearch/hcpy commit c8570590b439f49efd8fae0a801595bf40d95ef8"
+      url: "https://github.com/osresearch/hcpy"
+      description: "Both ways of protecting messages."
+    - type: "static_analysis"
+      artifact: "Home Connect, com.bshg.homeconnect.android.release"
+      description: "The mDNS service type."
+  open_questions: ["What the mDNS record holds.", "Whether a network reset changes the key."]
+
+remaining_unknowns: ["Which models use port 80.", "How to get a key without the account.", "Firmware updates."]

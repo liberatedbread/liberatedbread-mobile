@@ -1,0 +1,123 @@
+# Living.AI AIBI pocket robot — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The Living.AI AIBI Android app 1.7.0 (static analysis).
+# Nothing here was run on a device by this project.
+
+device:
+  name: "AIBI"
+  aliases: ["AIBI Pocket"]
+  manufacturer: "Living.AI"
+  manufacturer_status: "active"
+  openness: {status: "undocumented", reverse_engineered: true}
+  testing:
+    status: untested
+    notes: "Read from the vendor app. No robot was used."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "robot"
+  type: "desktop-robot"
+  companion_apps:
+    - {name: "AIBI", package: "ai.living.aibi", role: "primary", platform: "android"}
+  notes: >
+    A small desk robot with a face. Settings go over Bluetooth as JSON text. Voice and some functions
+    need Wi-Fi and the maker's servers.
+  identification:
+    local_name_prefixes: ["AIBI"]
+    notes: "The app accepts a name that has AIBI in it. The service is ffe0, which many cheap modules have, so the name must match."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {local_name_prefix: "AIBI"}
+        verification: "reported"
+        notes: "Check service ffe0 after connecting."
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Taken from the sources named below. We have not done it."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "The vendor app."
+        description: "Connect, turn on notifications and ask for the battery. For Wi-Fi, ask for the network list and send the name and password."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Bluetooth only, as far as this spec goes. No network to rejoin."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Wi-Fi name and password"]
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "No pairing step was found in the app."
+services:
+  - uuid: "0000ffe0-0000-1000-8000-00805f9b34fb"
+    name: "Messages"
+    characteristics:
+      - uuid: "0000ffe1-0000-1000-8000-00805f9b34fb"
+        name: "Messages"
+        properties: ["write", "notify"]
+        role: "command"
+        framing: {description: "bb aa, two bytes length of the text with the low byte first, then JSON text. Both ways. Long messages come in several packets. A message that starts with dd cc is a short one from the robot."}
+        commands:
+          get_battery:
+            description: "Ask for the battery level."
+            value: [0xBB, 0xAA, 0x34, 0x00, 0x7B, 0x22, 0x64, 0x61, 0x74, 0x61, 0x22, 0x3A, 0x7B, 0x22, 0x6C, 0x69, 0x73, 0x74, 0x22, 0x3A, 0x5B, 0x31, 0x32, 0x5D, 0x2C, 0x22, 0x6F, 0x70, 0x22, 0x3A, 0x22, 0x71, 0x75, 0x65, 0x72, 0x79, 0x22, 0x7D, 0x2C, 0x22, 0x74, 0x79, 0x70, 0x65, 0x22, 0x3A, 0x22, 0x73, 0x74, 0x61, 0x5F, 0x72, 0x65, 0x71, 0x22, 0x7D]
+            verification: "reported"
+          get_version:
+            description: "Ask for the firmware version."
+            value: [0xBB, 0xAA, 0x33, 0x00, 0x7B, 0x22, 0x64, 0x61, 0x74, 0x61, 0x22, 0x3A, 0x7B, 0x22, 0x6C, 0x69, 0x73, 0x74, 0x22, 0x3A, 0x5B, 0x31, 0x5D, 0x2C, 0x22, 0x6F, 0x70, 0x22, 0x3A, 0x22, 0x71, 0x75, 0x65, 0x72, 0x79, 0x22, 0x7D, 0x2C, 0x22, 0x74, 0x79, 0x70, 0x65, 0x22, 0x3A, 0x22, 0x73, 0x74, 0x61, 0x5F, 0x72, 0x65, 0x71, 0x22, 0x7D]
+            verification: "reported"
+protocol_details:
+  frame: "bb aa, length low, length high, JSON"
+  query:
+    verification: "reported"
+    shape: "type is sta_req. data has op query and list, a list of numbers"
+    numbers: {"0": "device id", "1": "version", "2": "info", "3": "preferences", "4": "Wi-Fi", "5": "city", "6": "time zone", "7": "language", "8": "property", "9": "messages", "10": "look", "11": "features", "12": "battery"}
+    answer: >-
+      The same frame. A long answer comes in several packets: join them until the length is reached. Type is
+      sta_rsp. data has result (sta_query_ok) and one object for each number asked: battery has level,
+      version has name and number, wifi has name and connected, info has name, age, birthday, color and sign,
+      property has gold, steps, food and glasses, and deviceid has id.
+  settings:
+    verification: "reported"
+    shape: "type is setting_req. data has op and the fields named here"
+    ops:
+      "in, out": "sent when the settings page opens and closes"
+      volume: "volume: mute, low or high"
+      temp: "option"
+      lang: "langcode"
+      "24hour": "option"
+      wifilist: "lists networks"
+      wifiset: "ssid and password, as plain text"
+      "quiet_list, quiet_add, quiet_del": "quiet hours. add takes from and to, del takes index"
+      "schedule_list, schedule_add, schedule_del, schedule_clear, schedule_switch": "alarms. add takes time and tag, switch takes on or off"
+      "chatty, selfani, tapani, doubletap": "option 0 or 1"
+      birthday: "birthday"
+      "off": "switches the robot off"
+      update: "starts a firmware update"
+  other_types: "show_req plays animations and speaks text, features_req has the breathing and timer functions, photo_req handles photos, look_req the look."
+  movement:
+    verification: "hypothesis"
+    frame: "55 aa 55 aa 21, one action number, 13 zero bytes, ed. 20 bytes."
+    notes: "The app has this frame but nothing in this version sends it, so the action numbers are not known. Messages from the robot that start with dd cc are not JSON, and are not used either."
+local_access: {status: "native", internet_block_safe: true, summary: "Settings work over Bluetooth. The voice assistant needs the maker's servers."}
+evidence:
+  app_static_analysis: "Service, name filter, frame builder and the request classes."
+  open_questions: ["Which action numbers does the movement frame take?"]
+remaining_unknowns: ["The action numbers of the movement frame.", "Messages that start with dd cc."]
+helpful_urls:
+  - {title: "AIBI app page", url: "https://living.ai/aibi-app/", kind: "vendor_support", description: "The maker's page for the app."}
+  - {title: "AIBI guide", url: "https://living.ai/play-with-aibi/", kind: "manual", description: "The maker's guide for AIBI."}

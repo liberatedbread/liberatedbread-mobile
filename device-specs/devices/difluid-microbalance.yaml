@@ -1,0 +1,225 @@
+# DiFluid Microbalance (BLE) device spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - tadelv/reaprime, an open-source client
+#   - Static reading of the DiFluid Café Android app 4.2.0
+#   - Nothing was run on a scale.
+
+device:
+  name: "DiFluid Microbalance"
+  manufacturer: "DiFluid (Shenzhen Digitizing Fluid Technology)"
+  manufacturer_status: "active"
+  aliases: ["Microbalance"]
+  companion_apps:
+    - name: "DiFluid Café"
+      package: "com.digitizefluid.ap201"
+      role: "primary"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.digitizefluid.ap201"
+      notes: "Version 4.2.0 was read for this spec."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "scale"
+  category_hierarchy: ["measurement", "other"]
+  type: "coffee-scale"
+  openness: {status: "undocumented", reverse_engineered: true, source_code: "https://github.com/tadelv/reaprime"}
+  testing:
+    status: "untested"
+    notes: >-
+      The aa01 commands come from one open-source client, reaprime. The ff01 protocol comes from reading the vendor app. Nothing was run
+      on a scale by this project.
+  notes: >-
+    A small coffee scale with a timer. It has two protocols. The simple one on aa01 gives weight, tare and timer with no encryption, and
+    is the one offered here. The vendor app uses ff01, described in protocol_details.
+  identification:
+    local_name_prefixes: ["Microbalance", "DiFluid"]
+    notes: >-
+      The vendor app looks for a name containing Microbalance, or Mb for a newer variant on service 00dd. reaprime looks for a name containing
+      difluid in any case. Mb is too short to match on. Check for service 00ee after connecting. The R2 refractometer may also carry DiFluid
+      in its name.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {local_name: {match: "regex", value: "(?i)microbalance|difluid"}}
+        verification: "reported"
+        notes: "Then require service 000000ee-0000-1000-8000-00805f9b34fb."
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to provision."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect without pairing."
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Turn on the scale and close DiFluid Café.", actor: "user"}
+          - {action: "Connect and subscribe to aa01.", actor: "client"}
+          - action: "Write start_weight_stream, then set_unit_grams."
+            actor: "client"
+            expect: "Frames starting df df with byte 3 equal to 0."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not established."
+      description: "No reset procedure is known."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership. A new client just connects."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No credential is used."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    notes: "reaprime connects without pairing."
+    enter_pairing_mode: {required: false}
+
+initialization:
+  - {characteristic: "0000aa01-0000-1000-8000-00805f9b34fb", subscribe: true}
+  - characteristic: "0000aa01-0000-1000-8000-00805f9b34fb"
+    write: [223, 223, 1, 0, 1, 1, 193]
+    notes: "Start the weight stream."
+  - characteristic: "0000aa01-0000-1000-8000-00805f9b34fb"
+    write: [223, 223, 1, 4, 1, 0, 196]
+    notes: "Use grams."
+
+services:
+  - uuid: "000000ee-0000-1000-8000-00805f9b34fb"
+    name: "Scale service"
+    characteristics:
+      - uuid: "0000aa01-0000-1000-8000-00805f9b34fb"
+        name: "Weight and commands"
+        properties: ["write", "notify"]
+        role: "command"
+        notes: >-
+          Write with response. Frames: df df, function, command, data length, data, then the sum of all earlier bytes modulo 256.
+        format_match: {offset: 3, value: 0}
+        format:
+          - {offset: 0, length: 2, name: "header", type: "bytes", role: "framing", notes: "df df."}
+          - {offset: 2, length: 1, name: "function", type: "uint8", role: "framing"}
+          - offset: 3
+            length: 1
+            name: "command"
+            type: "uint8"
+            role: "framing"
+            notes: "0 for a weight frame."
+          - {offset: 4, length: 1, name: "data_length", type: "uint8", role: "framing"}
+          - offset: 5
+            length: 4
+            name: "weight"
+            type: "int32"
+            endianness: "big"
+            scale: 0.1
+            unit: "g"
+            device_class: "weight"
+            notes: "Tenths of a gram when unit_code is 0. A weight frame has at least 19 bytes."
+          - offset: 17
+            length: 1
+            name: "unit_code"
+            type: "uint8"
+            notes: "0 is grams. Other codes are not known, so drop the weight if it is not 0."
+        commands:
+          start_weight_stream: {description: "Start sending weight.", verification: "reported", value: [223, 223, 1, 0, 1, 1, 193]}
+          set_unit_grams: {description: "Show and send grams.", verification: "reported", value: [223, 223, 1, 4, 1, 0, 196]}
+          tare: {description: "Set the weight to zero.", verification: "reported", value: [223, 223, 3, 2, 1, 1, 197]}
+          timer_start: {description: "Start the timer.", verification: "reported", value: [223, 223, 3, 2, 1, 0, 196]}
+          timer_stop:
+            description: "Stop the timer."
+            verification: "reported"
+            value: [223, 223, 3, 1, 1, 0, 195]
+            notes: "reaprime sends timer_start right after this. It gives no reason."
+      - uuid: "0000ff01-0000-1000-8000-00805f9b34fb"
+        name: "Vendor app channel"
+        properties: ["write", "notify"]
+        notes: "See protocol_details.vendor_channel. No command is offered."
+
+entities:
+  - platform: "sensor"
+    name: "Weight"
+    state_characteristic: "0000aa01-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "weight"}
+    unit: "g"
+    device_class: "weight"
+  - platform: "button"
+    name: "Tare"
+    command_characteristic: "0000aa01-0000-1000-8000-00805f9b34fb"
+    commands: {press: "tare"}
+  - platform: "button"
+    name: "Start timer"
+    command_characteristic: "0000aa01-0000-1000-8000-00805f9b34fb"
+    commands: {press: "timer_start"}
+  - platform: "button"
+    name: "Stop timer"
+    command_characteristic: "0000aa01-0000-1000-8000-00805f9b34fb"
+    commands: {press: "timer_stop"}
+
+helpful_urls:
+  - url: "https://github.com/tadelv/reaprime"
+    title: "reaprime: open-source client for both devices"
+    kind: "implementation"
+
+protocol_details:
+  vendor_channel:
+    what: >-
+      A second protocol on characteristic ff01, which the vendor app uses. It is not the same as aa01. Read from the app only. Nobody has
+      replayed it.
+    outer: >-
+      da da, the inner message, its byte sum modulo 256, 0a 0a. Inside, any byte equal to da, 0a or fa is preceded by fa. The sum counts
+      the message bytes without those extra fa bytes.
+    inner: >-
+      Address u8 (0 device, 1 app), function u8, register u16, length u16, data, CRC-16/MODBUS over all of that. All little-endian. Then 1
+      to 16 zero bytes, up to the next multiple of 16.
+    encryption: >-
+      When the level is above 0, the inner message is encrypted with AES-128-CBC and PKCS#7 padding. One byte follows it: random high bits
+      with the level in the low two.
+    key:
+      level_1_key: "00102030405060708090a0b0c0d0e0f0"
+      level_1_iv: "000102030405060708090a0b0c0d0e0f"
+      note: >-
+        Built into the app as the default, the same for everyone. Level 2, used for firmware, derives a key for each session.
+  vendor_registers:
+    function 5: >-
+      Device information: 2 address, version and serial, 9 serial, 10 address, 11 version, 12 model, 16 sleep time in 10 s steps, 25 Wi-Fi
+      name and password
+    function 10, register 0: >-
+      Heartbeat, one byte each: state, battery, charging, charge full, auto start, auto end, unit lock, water sensitivity
+    function 13: "Beeper: 1 on or off, 2 volume, 3 frequency"
+    function 14: "Button pressed: 1 press, 2 click, 3 double click, 4 long press"
+    function 101, registers 1, 8 and 9: "Reading: weight float32, flow float32, time u16, clock u32 in ms, unit u8"
+    function 101, settings: >-
+      2 auto start, 3 auto end, 4 water sensitivity, 5 weight lock, 6 unit, 7 send rate, 10 range, 11 display rate, 12 auto-stop flow, 13
+      auto-stop grams, 14 timer direction, 15 countdown, 19 zero calibration, 20 advertising, 27 vibration filter, 28 brew check mode
+  service_map:
+    "00ee": "Microbalance"
+    "00dd": "newer Microbalance"
+    "00ff and e01e": "R2 Extract"
+    "00e0": "Omni"
+    "00e1": "Omix"
+  byte_swapped_aliases: >-
+    The Android app also accepts the same service numbers with the bytes swapped: ee00, dd00, ff00, 1ee0, e000, e100.
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "tadelv/reaprime commit b4acf861051607464976c6c237add448604bb681"
+      url: "https://github.com/tadelv/reaprime"
+      description: "The aa01 protocol of the scale and the R2."
+    - type: "static_analysis"
+      artifact: "DiFluid Café, com.digitizefluid.ap201 4.2.0"
+      description: "The service map, the name rules and the whole ff01 protocol."
+  open_questions: ["Is byte 17 the unit on every model?", "Does the scale on service 00dd speak aa01 as well?"]
+
+remaining_unknowns:
+  - "Battery level on the simple protocol."
+  - "Unit codes other than grams."
+  - "Anything on ff01, until someone captures it."

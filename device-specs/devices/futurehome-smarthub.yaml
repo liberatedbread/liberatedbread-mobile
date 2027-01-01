@@ -1,0 +1,241 @@
+# Futurehome Smarthub (local MQTT / FIMP) — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: Futurehome's published FIMP (Futurehome IoT Messaging Protocol) documentation and
+# the Thingsplex developer tooling, cross-checked against the vendor app. No hardware, no
+# captures. Clean-room: roles described, no vendor class name reproduced.
+
+device:
+  name: "Futurehome Smarthub"
+  manufacturer: "Futurehome"
+  manufacturer_status: "active"
+  aliases: ["Futurehome hub", "Smarthub", "Futurehome Smarthub (Zigbee/Z-Wave)"]
+  companion_apps:
+    - {name: "Futurehome", package: "no.futurehome.futurehomeapp", role: "primary", platform: "android", notes: "Package id approximate."}
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    source_code: "https://github.com/futurehomeno/fimp-api"
+    upstream_docs:
+      - {url: "https://github.com/futurehomeno/fimp-api", title: "FIMP API documentation", covers: "Topic structure, message envelope, service/interface catalogue, vinculum site model."}
+    notes: >
+      FIMP is a documented message protocol and the hub runs an Edge app platform (Thingsplex)
+      that developers can deploy to. The local MQTT broker is not on by default.
+  testing:
+    status: untested
+    notes: >
+      Not run against hardware by this project. The topic structure, envelope and service
+      catalogue are from Futurehome's published FIMP docs. The local-broker enablement, its
+      default port/credentials and any per-topic access gating are the soft parts.
+  protocol: "wifi"
+  transport: "mqtt"
+  category: "hub"
+  type: "smart-home-hub"
+  notes: >
+    A Zigbee/Z-Wave hub that speaks FIMP over MQTT. Internally the hub's adapters publish to a
+    local MQTT broker; the cloud mirrors it. A developer can enable a LOCAL MQTT listener and
+    subscribe/publish the same FIMP topics directly on the LAN, without the cloud, once it is
+    turned on. Control is by publishing FIMP command messages to a device's service topic; the
+    whole site model (rooms, devices, services) is fetched in one request from the "vinculum"
+    app.
+  safety_advisory:
+    severity: "caution"
+    summary: "The local MQTT broker is plaintext with a username/password; anyone on the LAN who can reach it can control every paired device."
+    detail: >
+      The local listener is TCP with no TLS in the configuration seen. Keep the hub on a trusted
+      network. Publishing to a device service topic actuates real Zigbee/Z-Wave devices (locks,
+      relays, heating).
+
+  identification:
+    default_port: 1884
+    lan_protocols: ["futurehome-mqtt"]
+    notes: >
+      When the local broker is enabled it listens on TCP 1884 (plaintext) with a username and
+      password the user sets/finds in the app. No documented mDNS/SSDP beacon for the broker; the
+      hub is found by its LAN IP. The exact default port and whether it is fixed were not
+      confirmed beyond the documentation.
+
+  discovery:
+    none: >
+      No documented local service-discovery beacon for the MQTT broker. The hub is located by its
+      DHCP-assigned IP (or the app, which goes through the cloud). Once connected to the broker,
+      the vinculum request returns the full site model.
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: >
+      The local MQTT listener is OFF by default and must be enabled, which is done through the
+      app / developer (Thingsplex) settings — a step that itself currently goes via the cloud.
+      After that, LAN MQTT works without the cloud.
+    methods:
+      - type: "cloud_account"
+        name: "Enable local MQTT (app/developer settings)"
+        role: "primary"
+        verified: false
+        description: "Turn on the local MQTT listener and set/read its credentials in the app or the hub's Thingsplex UI; then connect on the LAN."
+        cloud:
+          provider: "Futurehome"
+          local_alternative: "Enabling the listener currently requires the app/cloud; FIMP traffic afterwards is local."
+        steps:
+          - action: "Enable the local MQTT listener and note its username/password."
+            actor: "user"
+          - action: "Connect an MQTT client to tcp://<hub-ip>:1884 with those credentials."
+            actor: "client"
+          - action: "Publish a vinculum cmd.pd7.request to fetch the site model."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Hub reset is a vendor procedure (button/app); not established here."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Change the hub's network through its own UI/app."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Paired Zigbee/Z-Wave devices", "Local MQTT username/password", "Site model (rooms, devices)"]
+      issued_to_client: ["MQTT username/password (user-set)"]
+
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: >
+      No Bluetooth. Access to the local broker is the MQTT username/password. Whether individual
+      topics are further access-gated per client was not established; assume full control once
+      authenticated.
+
+mqtt:
+  transport_security: "plaintext"
+  auth:
+    credentials:
+      - {name: "username", description: "Local MQTT username, set/read in the Futurehome app (developer/local-API settings)."}
+      - {name: "password", description: "Local MQTT password, from the same app settings. Plaintext TCP on port 1884."}
+
+commands:
+  get_site_model:
+    description: "Fetch the whole site (rooms, devices, services, states) in one request from the vinculum app."
+    transport: "mqtt"
+    path: "pt:j1/mt:cmd/rt:app/rn:vinculum/ad:1"
+    body: '{"serv":"vinculum","type":"cmd.pd7.request","val_t":"object","val":{"cmd":"get","component":null,"param":{"components":["device","room","area","house","hub","shortcut","mode","timer","vinculum_relay"]}},"src":"spec-client","ver":"1","ctime":"{iso8601_time}","uid":"{uuid}"}'
+    parameters:
+      iso8601_time: {type: "string", required: true, description: "ISO-8601 creation time for the FIMP envelope ctime field."}
+      uuid: {type: "string", required: true, description: "Unique message id, echoed in the response uid for correlation."}
+    returns:
+      - {name: "val.param.device", type: "array", description: "Every device with its services and current states."}
+      - {name: "val.param.room", type: "array"}
+    notes: "The response comes on pt:j1/mt:rsp/rt:app/rn:vinculum/ad:1. pd7 is the vinculum request schema version."
+    verification: "reported"
+  set_binary_switch:
+    description: "Turn a device's binary switch service on or off."
+    transport: "mqtt"
+    path: "pt:j1/mt:cmd/rt:dev/rn:{adapter}/ad:1/sv:out_bin_switch/ad:{device_address}"
+    body: '{"serv":"out_bin_switch","type":"cmd.binary.set","val_t":"bool","val":{state},"src":"spec-client","ver":"1","ctime":"{iso8601_time}","uid":"{uuid}"}'
+    parameters:
+      adapter: {type: "string", required: true, description: "The adapter/resource name from the site model (e.g. zigbee, zwave-ad)."}
+      device_address: {type: "string", required: true, description: "The service address from the site model."}
+      state: {type: "boolean", required: true, description: "true on, false off."}
+      iso8601_time: {type: "string", required: true, description: "ISO-8601 envelope ctime."}
+      uuid: {type: "string", required: true, description: "Unique message id."}
+    advanced: true
+    advanced_reason: "Actuates a real Zigbee/Z-Wave device (relay, socket), which may drive heating or a lock accessory."
+    verification: "reported"
+  set_level:
+    description: "Set a multilevel (dimmer/position) service to a level."
+    transport: "mqtt"
+    path: "pt:j1/mt:cmd/rt:dev/rn:{adapter}/ad:1/sv:out_lvl_switch/ad:{device_address}"
+    body: '{"serv":"out_lvl_switch","type":"cmd.lvl.set","val_t":"int","val":{level},"src":"spec-client","ver":"1","ctime":"{iso8601_time}","uid":"{uuid}"}'
+    parameters:
+      adapter: {type: "string", required: true}
+      device_address: {type: "string", required: true}
+      level: {type: "int", required: true, description: "Level; range per service (commonly 0-100), from the service props in the site model."}
+      iso8601_time: {type: "string", required: true, description: "ISO-8601 envelope ctime."}
+      uuid: {type: "string", required: true, description: "Unique message id."}
+    advanced: true
+    advanced_reason: "Drives a dimmer or motor to a level."
+    verification: "reported"
+
+entities:
+  - platform: "switch"
+    name: "Binary Switch"
+    commands:
+      turn_on: {command: "set_binary_switch", values: {state: true}}
+      turn_off: {command: "set_binary_switch", values: {state: false}}
+    notes: "For an out_bin_switch service. adapter/device_address come from the site model."
+  - platform: "number"
+    name: "Level"
+    commands:
+      set_value: "set_level"
+    notes: "For an out_lvl_switch service (dimmer/position)."
+
+protocol_details:
+  topic_structure:
+    summary: "pt:j1/mt:<msgtype>/rt:<resourcetype>/rn:<resourcename>/ad:<address>[/sv:<service>/ad:<serviceaddress>]. pt:j1 = payload type JSON v1."
+    message_types: {"cmd": "command", "evt": "event", "rsp": "response"}
+    wildcard: "Subscribe pt:j1/mt:evt/# to watch every event."
+    verification: "reported"
+  fimp_envelope:
+    summary: "Every FIMP message is a JSON object on a structured topic."
+    fields:
+      serv: "service name (e.g. out_bin_switch, sensor_temp, vinculum)"
+      type: "message type within the service (cmd.binary.set, evt.binary.report, cmd.pd7.request...)"
+      val_t: "value type tag: bool, int, float, string, object, str_array, int_array, float_map..."
+      val: "the value, shaped per val_t"
+      props: "optional properties map"
+      tags: "optional tags"
+      src: "sender id"
+      ver: "envelope version"
+      ctime: "ISO-8601 creation time"
+      uid: "unique message id (echoed in the response for correlation)"
+    verification: "reported"
+  services:
+    summary: "Common FIMP services; the full catalogue is in the FIMP API docs."
+    examples: ["out_bin_switch (cmd.binary.set / evt.binary.report)", "out_lvl_switch (cmd.lvl.set)", "sensor_temp / sensor_humid (evt.sensor.report)", "meter_elec (evt.meter.report)", "door_lock (cmd.lock.set)", "thermostat (cmd.setpoint.set)", "battery (evt.lvl.report)"]
+    verification: "reported"
+  vinculum:
+    summary: "The app-level aggregator. cmd.pd7.request with a 'get' gives the whole site model; it can also set modes, shortcuts and timers."
+    verification: "reported"
+  unknowns:
+    summary: "Fuzzy parts of the local path."
+    items:
+      - "Whether the local broker port is fixed at 1884 or configurable (doc vs observed)."
+      - "Whether individual topics are access-gated per MQTT client or the single login grants full control."
+      - "Whether enabling the local listener can be done fully offline."
+    verification: "hypothesis"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: >
+    Once the local MQTT listener is enabled, all FIMP control and telemetry run on the LAN with
+    no cloud. Turning the listener ON currently goes through the app/cloud.
+  covers: ["Full site model", "Device control (switches, dimmers, thermostats, locks)", "Telemetry/events"]
+  not_covered: ["Enabling the local listener (needs app/cloud)", "Pairing new Zigbee/Z-Wave devices (app flow)"]
+  software:
+    - {name: "fimp-api docs / Thingsplex", role: "reference_implementation", url: "https://github.com/futurehomeno/fimp-api", verification: "reported"}
+
+cloud:
+  required: false
+  vendor_service: "Futurehome cloud: account, remote access, app, enabling the local broker."
+  failure_mode: "With the local listener already enabled, LAN control is unaffected by loss of internet."
+
+evidence:
+  artifacts:
+    - {type: "documentation", artifact: "Futurehome FIMP API docs", url: "https://github.com/futurehomeno/fimp-api", description: "Topic structure, envelope, service catalogue, vinculum model."}
+  open_questions: >
+    The local broker's fixed port/credentials behaviour; per-topic access control; whether the
+    listener can be enabled without the cloud; the full service catalogue coverage.
+
+remaining_unknowns:
+  - "Whether the local MQTT port is fixed at 1884 and how credentials are provisioned."
+  - "Per-topic access gating for an authenticated client."
+  - "Whether enabling the local listener works fully offline."
+
+helpful_urls:
+  - {title: "Futurehome FIMP API", url: "https://github.com/futurehomeno/fimp-api", kind: "protocol_writeup", description: "Topic structure, message envelope, service catalogue and the vinculum site model."}

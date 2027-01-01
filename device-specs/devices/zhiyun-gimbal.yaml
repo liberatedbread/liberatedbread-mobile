@@ -1,0 +1,267 @@
+# ZHIYUN camera gimbals — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - VictorEscribano/zhiyun-gimbal-ble at df30163f.
+#   - zhiyun-crane2s/pycrane2s and dejanmilivojevic/rider-m.
+#   - ZY Play for Android, static analysis.
+
+device:
+  name: "ZHIYUN camera gimbals"
+  manufacturer: "Guilin Zhishen (ZHIYUN)"
+  manufacturer_status: "active"
+  aliases: ["ZHIYUN Crane M3", "ZHIYUN Crane 2S", "ZHIYUN Weebill-S", "ZHIYUN Weebill 3S", "ZHIYUN\
+      \ Smooth 5", "ZHIYUN Rider-M", "ZHIYUN Evolution"]
+  testing:
+    status: "untested"
+    notes: >-
+      The author of an open client measured the newer format on a Crane M3. Other models are covered
+      by other clients or assumed. Nothing was tried here.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "motor"
+  type: "camera-gimbal"
+  companion_apps:
+    - {name: "ZY Play", package: "com.zhiyun.zyplay", role: "primary", platform: "android"}
+  notes: >-
+    Hand-held stabilisers for cameras and phones. They share one Bluetooth LE service but speak two
+    message formats. The newer one is used by the Crane M3, Crane 2S and Weebill-S, the older one
+    by the Rider-M. The newer format was measured on a Crane M3 by the author of an open client.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - url: "https://github.com/VictorEscribano/zhiyun-gimbal-ble"
+        title: "zhiyun-gimbal-ble"
+        covers: "Frames, commands, angles and pairing for the Crane M3."
+  identification:
+    service_uuids: ["0000fee9-0000-1000-8000-00805f9b34fb"]
+    manufacturer_data:
+      company_id: 1289
+      company_id_hex: "0x0509"
+      description: >-
+        The app recognises a gimbal by this number, not by the service. 2 to 5 bytes follow. The first
+        two are the model code, low byte first. See protocol_details.model_codes.
+    notes: >-
+      fee9 is registered to Quintic, a chip maker, so other products have it too. After connecting,
+      check for the characteristic that starts with d44bc439. A bonded gimbal may not show up in a
+      scan.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["0000fee9-0000-1000-8000-00805f9b34fb"]}
+        verification: "hypothesis"
+        notes: "Probably advertised. Low confidence by itself."
+      - type: "ble_scan"
+        ble: {manufacturer_data: {company_id: 1289, description: "Model code, low byte first."}}
+        verification: "reported"
+        notes: >-
+          From ZY Play. Names that start with Hi- are the exception: there the app goes by the name.
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    confidence: "medium"
+    notes: "Pair once, then connect."
+    methods:
+      - type: "ble_direct"
+        description: "Pair and connect over Bluetooth."
+        verified: false
+        basis: "VictorEscribano/zhiyun-gimbal-ble, Crane M3."
+        ble: {pairing_required: true}
+        steps:
+          - {action: "Balance the camera and switch the gimbal on.", actor: "user"}
+          - {action: "Pair without a code, then connect and subscribe.", actor: "client"}
+    required: false
+    factory_reset: {applicable: "unknown", confidence: "low", effect: "Not recorded."}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Nothing to rejoin: there\
+        \ is no network setup."}
+    credentials: {wifi_passphrase_protection: "not_applicable", stored_on_device: [], issued_to_client: []}
+  pairing:
+    enter_pairing_mode: {required: "unknown"}
+    required: true
+    confidence: "medium"
+    security_mode: "just_works"
+    bonding: "required"
+    notes: >-
+      A Crane M3 drops the link after half a second if the host is not bonded, because it is also
+      a Bluetooth shutter. On Linux, untrust it after pairing, or the system grabs the connection.
+      Other models may not need a bond.
+
+services:
+  - uuid: "0000fee9-0000-1000-8000-00805f9b34fb"
+    name: "Gimbal"
+    characteristics:
+      - uuid: "d44bc439-abfd-45a2-b575-925416129600"
+        name: "Commands"
+        properties: ["write_without_response"]
+        role: "command"
+        notes: >-
+          Newer format. The third byte of the body is a counter that should change with each command.
+          These fixed values use 1.
+        commands:
+          read_firmware: {description: "Ask for the firmware version.", value: [0x24, 0x3C, 0x08,
+              0x00, 0x18, 0x12, 0x02, 0x01, 0x04, 0x00, 0x00, 0x00, 0x16, 0x9F], verification: "reported"}
+          read_tilt: {description: "Ask for the tilt angle.", value: [0x24, 0x3C, 0x08, 0x00, 0x18,
+              0x12, 0x01, 0x01, 0x22, 0x00, 0x00, 0x00, 0x21, 0x41], verification: "reported"}
+          read_roll: {description: "Ask for the roll angle.", value: [0x24, 0x3C, 0x08, 0x00, 0x18,
+              0x12, 0x01, 0x01, 0x23, 0x00, 0x00, 0x00, 0x95, 0x37], verification: "reported"}
+          read_pan: {description: "Ask for the pan angle.", value: [0x24, 0x3C, 0x08, 0x00, 0x18,
+              0x12, 0x01, 0x01, 0x24, 0x00, 0x00, 0x00, 0xB8, 0x66], verification: "reported"}
+          stop_pan: {description: "Stop turning.", value: [0x24, 0x3C, 0x08, 0x00, 0x18, 0x12, 0x01,
+              0x01, 0x02, 0x10, 0x00, 0x08, 0x04, 0xB4], verification: "reported"}
+          stop_tilt: {description: "Stop tilting.", value: [0x24, 0x3C, 0x08, 0x00, 0x18, 0x12, 0x01,
+              0x01, 0x01, 0x10, 0x00, 0x08, 0xD8, 0x2F], verification: "reported"}
+          mode_pan_follow: {description: "Mode: follow when you turn.", value: [0x24, 0x3C, 0x08,
+              0x00, 0x18, 0x12, 0x01, 0x01, 0x27, 0x80, 0x00, 0x00, 0x3E, 0xC6], verification: "reported"}
+          mode_lock: {description: "Mode: keep pointing the same way.", value: [0x24, 0x3C, 0x08,
+              0x00, 0x18, 0x12, 0x01, 0x01, 0x27, 0x80, 0x01, 0x00, 0x0F, 0xF5], verification: "reported"}
+          mode_follow: {description: "Mode: follow in both directions.", value: [0x24, 0x3C, 0x08,
+              0x00, 0x18, 0x12, 0x01, 0x01, 0x27, 0x80, 0x02, 0x00, 0x5C, 0xA0], verification: "reported"}
+          mode_pov: {description: "Mode: follow in all directions.", value: [0x24, 0x3C, 0x08, 0x00,
+              0x18, 0x12, 0x01, 0x01, 0x27, 0x80, 0x03, 0x00, 0x6D, 0x93], verification: "reported"}
+          shutter:
+            description: "Take a picture or start and stop a recording."
+            value: [0x24, 0x3C, 0x08, 0x00, 0x18, 0x12, 0x01, 0x01, 0x20, 0xC0, 0x3C, 0x00, 0x46,
+              0xCA]
+            verification: "reported"
+            notes: "Accepted by the gimbal, but the author had no camera attached."
+          pan_slow:
+            description: "Turn slowly. Repeat within 200 ms to keep going."
+            value: [0x24, 0x3C, 0x08, 0x00, 0x18, 0x12, 0x01, 0x01, 0x02, 0x10, 0x2C, 0x01, 0xA6,
+              0x66]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "The arm moves. Keep hands and cables clear. It stops by itself 200 ms\
+              \ after the last command."
+          tilt_slow:
+            description: "Tilt slowly. Repeat within 200 ms to keep going."
+            value: [0x24, 0x3C, 0x08, 0x00, 0x18, 0x12, 0x01, 0x01, 0x01, 0x10, 0x2C, 0x01, 0x7A,
+              0xFD]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "The arm moves. Keep hands and cables clear. It stops by itself 200 ms\
+              \ after the last command."
+      - uuid: "d44bc439-abfd-45a2-b575-925416129601"
+        name: "Answers"
+        properties: ["notify"]
+        role: "notify"
+        format_match: {offset: 4, value: 0x18}
+        format:
+          - {offset: 0, length: 2, name: "header", type: "uint16", endianness: "big", role: "framing",
+            notes: "24 3e."}
+          - {offset: 2, length: 2, name: "length", type: "uint16", endianness: "little", role: "framing"}
+          - offset: 5
+            length: 1
+            name: "frame_kind"
+            type: "uint8"
+            values: {0x12: "answer", 0x15: "heartbeat"}
+          - {offset: 8, length: 1, name: "command_or_mode", type: "uint8", notes: "In a heartbeat,\
+              \ the mode. In an answer, the command."}
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery level"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 1, name: "battery", type: "uint8", unit: "%"}
+
+entities:
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "battery"}
+  - platform: "button"
+    name: "Shutter"
+    command_characteristic: "d44bc439-abfd-45a2-b575-925416129600"
+    commands: {press: "shutter"}
+
+local_access: {status: "native", internet_block_safe: true, summary: "Control over Bluetooth needs\
+    \ no account. The vendor app asks for one."}
+
+protocol_details:
+  model_codes:
+    verification: "reported"
+    layout: >-
+      Advertised after company 0x0509. Bytes 0 and 1: model code, low byte first. If that gives no
+      known model, the app tries them the other way round. Bytes 3 and 4, when present: a brand number.
+    codes: {"0400": "Rider-M", "0220": "Smooth 2", "0230": "Smooth 3", "0240": "Smooth 4", "0241": "Smooth 5",
+      "0242": "Smooth 5S", "0243": "Smooth 5S AI", "0244": "Smooth 5E", "0221": "Smooth-Q", "0223": "Smooth-Q2",
+      "0250": "Smooth-Q3", "0251": "Smooth-Q4", "0254": "Smooth-Q5 Ultra", "0226": "Smooth-X", "0227": "Smooth-XS",
+      "0236": "Smooth-X2", "0300": "Evolution", "0310": "Evolution 2", "0500": "Crane", "0501": "Crane",
+      "0502": "Crane Plus", "0503": "Crane Plus", "0510": "Crane-M", "0511": "Crane-M", "0512": "Crane-M2",
+      "0513": "Crane-M3", "0514": "Crane-M2 S", "0515": "Crane-M3 S", "0516": "Crane 4", "0517": "Crane 4E",
+      "0520": "Crane 2", "0521": "Crane 2S", "0530": "Crane 3 Lab", "0531": "Weebill Lab", "0532": "Crane 3",
+      "0533": "Weebill-S", "0534": "Weebill 2", "0535": "Weebill 3", "0536": "Weebill 3S", "0537": "Weebill 3E\
+        \ Lite", "0538": "Weebill 3E", "0539": "Weebill 5", "053a": "Crane 3S"}
+    notes: "The keys are hex. Crane-M3 is 0513, so its advert has 13 05."
+    names: >-
+      A bonded phone gimbal has a name such as smooth 5, smooth-q4 or smooth-x2, in any case, then
+      perhaps an underscore or a space, and four more characters.
+  newer_format:
+    verification: "reported"
+    models: ["Crane M3, measured", "Crane 2S and Weebill-S, used by other open clients"]
+    layout: >-
+      24 3c | length, 2, low byte first | 18 12 | counter | 01 | command | data, 3 | CRC, 2, low byte
+      first
+    length: "From 18 to the end of the data."
+    crc: "CRC-16/XMODEM over the same bytes."
+    answer: "Starts with 24 3e and has 10 in place of 01."
+    speed: >-
+      10, then a number with the low byte first: 0 to 2047 one way, the same plus 4096 the other way.
+      300 is about 33 degrees per second on a Crane M3. 10 00 08 stops.
+    angle: "One byte, then a signed number with the low byte first. Times 360, divided by 65535, gives\
+      \ degrees."
+    roll: >-
+      On a Crane M3, 07 sets the roll angle, but only after register 71 was set above 0. It is 0 from
+      the factory. On the Weebill-S, 03 is the roll speed.
+    modes: {"0": "pan follow", "1": "lock", "2": "follow", "3": "pov", "4": "go", "5": "portrait",
+      "7": "vortex"}
+    disagreement: >-
+      The Crane 2S client puts the value first and a speed byte last, instead of 10 first. Both authors
+      say theirs works.
+  older_format:
+    verification: "reported"
+    models: ["Rider-M"]
+    layout: "06 | read or write | command | value, 2, high byte first | CRC, 2, high byte first"
+    crc: "CRC-16/XMODEM over the first five bytes."
+    notes: >-
+      Two commands may be joined in one write. Sent about every half second. Commands 1001 tilt, 1002
+      pan, 1003 roll. The value is 378 one way and 3717 the other, 2048 is the middle. The author
+      found pan not working and roll reversed.
+  test_vectors:
+    notes: "The first three were captured by the open client's author."
+    frames: ["243c08001812020104000000169f", "243e0800181202100400cf007737", "243e0800181201100200330507d8",
+      "243c08001812010102102c01a666"]
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "VictorEscribano/zhiyun-gimbal-ble at df30163f"
+      url: "https://github.com/VictorEscribano/zhiyun-gimbal-ble"
+      description: "Measured on a Crane M3 with firmware 1.77."
+    - type: "public_implementation"
+      artifact: "zhiyun-crane2s/pycrane2s at 6004a676"
+      url: "https://github.com/zhiyun-crane2s/pycrane2s"
+      description: "Motion on a Crane 2S."
+    - type: "public_implementation"
+      artifact: "dejanmilivojevic/rider-m at 64df7cf4"
+      url: "https://github.com/dejanmilivojevic/rider-m"
+      description: "Older format on a Rider-M."
+    - {type: "android_app", artifact: "com.zhiyun.zyplay", description: "Has the same characteristics."}
+  open_questions: ["Which format each model speaks."]
+
+helpful_urls:
+  - title: "zhiyun-gimbal-ble"
+    url: "https://github.com/VictorEscribano/zhiyun-gimbal-ble"
+    kind: "implementation"
+    description: "Python and ESP32 client with protocol notes."
+  - title: "Crane-M3S manual"
+    url: "https://fccid.co/api/files/s1/2aihfzycr127_usersmanual_6533919_97a5d49f36.pdf"
+    kind: "manual"
+    description: "User manual of the CRANE-M3S."
+
+remaining_unknowns: ["Which format each model speaks.", "The advertised names of the Crane and Weebill models.", "Whether models other\
+    \ than the Crane M3 need a bond."]

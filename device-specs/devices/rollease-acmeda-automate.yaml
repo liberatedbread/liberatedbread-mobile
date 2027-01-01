@@ -1,0 +1,290 @@
+# Rollease Acmeda Automate (ARC Bluetooth motors) — BLE Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static analysis of the vendor Automate Pulse app (package com.rolleaseacmeda.automatepulse):
+#     the ARC BLE service/characteristics, the encrypted-frame structure, the operation and
+#     attribute codes, and the position/angle scaling.
+#   - Open hub clients aiopulse / aiopulse2 (the Home Assistant "acmeda" integration), for the
+#     Pulse hub side.
+# Nothing here was run on a motor by this project.
+
+device:
+  name: "Rollease Acmeda Automate ARC Bluetooth motors"
+  manufacturer: "Rollease Acmeda"
+  manufacturer_status: "active"
+  aliases: ["Automate", "Automate Pulse", "Acmeda ARC", "ARC motor"]
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "motor"
+  type: "window-shade-motor"
+  companion_apps:
+    - name: "Automate Pulse"
+      package: "com.rolleaseacmeda.automatepulse"
+      role: "primary"
+      platform: "android"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/atmurray/aiopulse"
+    notes: >
+      No vendor protocol document. The ARC motors are controlled directly over BLE (frames are
+      encrypted); they are also reachable through a Pulse / Pulse 2 hub, for which the open
+      aiopulse/aiopulse2 clients exist.
+  testing:
+    status: untested
+    notes: >
+      Service/characteristic UUIDs, operation and attribute codes and the position/angle scaling
+      were read from the decompiled Automate Pulse app, and so were the frame cipher and the bind
+      steps. None of it was tried on a motor.
+  notes: >
+    Each ARC motor exposes a vendor GATT service for control and two OTA services. A client first
+    binds to the motor using a fixed bootstrap key, gives it a device key of the client's own
+    choosing, then uses that key for subsequent frames. Operations read/write motor attributes (position, angle, battery,
+    speed, LED) and set limits. Position and angle are control surfaces that move the shade.
+  identification:
+    service_uuids: ["e73f0101-28a0-4721-a7a2-635fe1108f71"]
+    notes: >
+      The app scans without a filter and looks for the bytes bb 0f in the advertisement; see
+      payload_formats.Advertisement. After connecting the motor has the ARC control service
+      e73f0101-28a0-4721-a7a2-635fe1108f71. Whether it is advertised is not recorded.
+  discovery:
+    none: "Standard BLE scanning; look for the bytes bb 0f in the advertisement, or the ARC control service."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: true
+    confidence: "low"
+    notes: >
+      A motor must be bound before it accepts control frames. Binding uses a fixed bootstrap key
+      and an ECDH P-256 exchange; the motor returns a 16-byte token and its address, and the
+      client sends the device key it has chosen. See protocol_details.bind.
+    methods:
+      - type: "button_pairing"
+        name: "Bind to the motor"
+        role: "primary"
+        verified: false
+        basis: "Bind messages from the app. The button step is from the manual of a 1.1 Nm Li-ion ARC motor and is written for a radio remote; that it also opens Bluetooth binding is a guess."
+        description: >
+          Connect to the ARC control service, subscribe to the notify characteristic, and run the
+          bind operation (op 1) using the fixed bootstrap key. The motor answers op 2 with TLV fields:
+          a 16-byte token (2), a public key (5) and a 6-byte address (24, stored reversed). The
+          client then sends op 3 with its own random 16-byte device key, wrapped. Op 4 means done.
+        ble:
+          service_uuid: "e73f0101-28a0-4721-a7a2-635fe1108f71"
+          pairing_required: false
+        steps:
+          - action: "Hold the P1 button on the motor head for about 2 seconds, until the shade jogs once. Release it; the motor beeps once. It is now in pairing mode."
+            actor: "user"
+          - action: "Connect, subscribe to e73f0103-..., set the clock (op f6) and send the bind operation (op 1), both with the fixed first key."
+            actor: "client"
+          - action: "Answer with its public key, a token and its address."
+            actor: "device"
+          - action: "Pick a random 16-byte device key and send the second bind step (op 3). Use that key from then on."
+            actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Returns the motor to factory settings. Its limits and pairings must be set again."
+      notes: "The Bluetooth protocol also has reset operations f0 and f8 (reset all). They were not tried."
+      procedures:
+        - name: "P1 button on the motor head"
+          verified: false
+          basis: "Manual of the 1.1 Nm Li-ion ARC motor, section 4.2. Times are approximate."
+          hold_seconds: 14
+          steps:
+            - action: "Hold P1. The shade jogs at about 2, 6, 10 and 14 seconds. The earlier jogs are other functions, so keep holding."
+              actor: "user"
+            - action: "Release P1 after the fourth jog. The motor beeps four times."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "A bound client reconnects and resumes with its per-device key."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["per-device key", "bind token"]
+      issued_to_client: ["per-device key"]
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "none"
+    notes: >
+      Security is at the application layer (encrypted frames with a per-device key), not OS BLE
+      pairing. Untested here.
+    enter_pairing_mode:
+      required: true
+      procedures:
+        - name: "P1 button on the motor head"
+          verified: false
+          basis: "Manual of the 1.1 Nm Li-ion ARC motor. Written for a radio remote; not confirmed for Bluetooth."
+          hold_seconds: 2
+          steps:
+            - action: "Hold P1 for about 2 seconds, until the shade jogs once."
+              actor: "user"
+            - action: "Release P1. The motor beeps once."
+              actor: "user"
+
+services:
+  - uuid: "e73f0101-28a0-4721-a7a2-635fe1108f71"
+    name: "ARC control"
+    characteristics:
+      - uuid: "e73f0102-28a0-4721-a7a2-635fe1108f71"
+        name: "Command (write)"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        notes: >
+          Encrypted frames. The templates below are only the TLV body. Never write them as they
+          are: put the time and the operation byte in front, encrypt, and add the length and IV.
+          See payload_formats.Frame. The app asks for an MTU of 512.
+        commands:
+          operation_stop:
+            description: "Write operation attribute 2 = 0 (stop). Op 0x11, body 12 03 02 01 00."
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Stops a moving shade motor."
+            template: [18, 3, 2, 1, 0]
+          operation_open:
+            description: "Write operation attribute 2 = 1 (open). Op 0x11."
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves the shade."
+            template: [18, 3, 2, 1, 1]
+          operation_close:
+            description: "Write operation attribute 2 = 2 (close). Op 0x11."
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves the shade."
+            template: [18, 3, 2, 1, 2]
+          set_position:
+            description: >
+              Set target position. Op 0x11. Attribute 4, value = percent * 100 as a big-endian u16.
+              Body: 12 04 04 02 <hi> <lo>. Which end is 0 percent is not recorded.
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves the shade to a position."
+            template: [18, 4, 4, 2, "{hi}", "{lo}"]
+            parameters:
+              hi: {type: "uint8", min: 0, max: 39, description: "High byte of (percent*100), at most 10000 in all."}
+              lo: {type: "uint8", description: "Low byte of (percent*100)."}
+          set_angle:
+            description: "Set target angle. Op 0x11. Attribute 6, value = degrees * 10000 / 180 as a big-endian u16."
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves the slats."
+            template: [18, 4, 6, 2, "{hi}", "{lo}"]
+            parameters:
+              hi: {type: "uint8", min: 0, max: 39, description: "High byte of the value, at most 10000 in all."}
+              lo: {type: "uint8", description: "Low byte of the value."}
+          read_attribute:
+            description: "Read one attribute. Op 0x1b, body 1a 01 <attr>."
+            verification: "reported"
+            template: [26, 1, "{attr}"]
+            parameters:
+              attr: {type: "uint8", description: "Attribute number; see payload_formats.Attributes."}
+      - uuid: "e73f0103-28a0-4721-a7a2-635fe1108f71"
+        name: "Notify"
+        properties: ["notify"]
+        role: "notify"
+        notes: "Carries operation replies and attribute reads. Tag 0xee marks an error."
+  - uuid: "8a97f7c0-8506-11e3-baa7-0800200c9a66"
+    name: "OTA service A"
+    notes: "Firmware update. Characteristics 122e8cc0/210f99f0/2691aa80/2bdc5760-8508-11e3-baa7-0800200c9a66."
+  - uuid: "669a0c20-0008-a7ba-e311-0685c0f7978a"
+    name: "OTA service B"
+    notes: "Second OTA service seen in the app."
+
+payload_formats:
+  Frame:
+    description: >
+      On the wire, both ways: 2 bytes big-endian length of the rest, 16 bytes random IV, then the
+      ciphertext. The cipher is AES-128-CBC with PKCS7 padding. The plaintext is 6 bytes local time
+      (year minus 2000, month, day, hour, minute, second), the operation byte at offset 6, and the
+      TLV body from offset 7. TLV fields are tag, length, value; a length of 128 or more is written
+      82 hi lo. Numbers are big-endian.
+    parse_rules:
+      - "Bootstrap key: a3f70c9e4bd2186fe57ac934b1885d26, used as it is."
+      - "Any other key K is not used as it is: the AES key is AES-128-ECB encryption of K with the bootstrap key."
+      - "A frame may be answered with the device key or the bootstrap key; the app tries both."
+      - "If the time in an answer is more than 30 seconds off, the app sets the clock: op 0xf6, body f0 06 and the same 6 time bytes."
+      - "Position percent = u16_value / 100."
+      - "Angle degrees = u16_value * 180 / 10000."
+  Advertisement:
+    description: "Status in the advertisement, after the bytes bb 0f. Offsets count from bb."
+    parse_rules:
+      - "2: device type."
+      - "3: bit 0 bound to an app, bit 1 bound to a hub, bit 2 bound to a remote, bit 3 special mode."
+      - "4: position in percent. 5: angle. 6: motor status. 7: set status. 8: power status. 9: battery percent."
+      - "Motor status: bits 0-1 0 stopped, 1 opening, 2 closing; bit 2 remote pairing open; bit 3 limits locked; bits 6-7 error: 1 sensor, 2 blocked, 3 low power."
+      - "Power status: bits 4-7 0 mains, 1 DC, 2 battery."
+  Operations:
+    description: "Operation codes (the byte at offset 6 after decryption). An answer is usually the code plus 1."
+    parse_rules:
+      - "0x01 bind, 0x03 bind step 2, 0x10 read device, 0x11 write attribute, 0x13 set name, 0x15 read name, 0x17 version, 0x1a sleep, 0x1b read attribute. 0x12 is the report with the attributes in tag 0x12."
+      - "0x20/0x22/0x24/0x26/0x28 timers, 0x30/0x32 OTA, 0xf0 reset, 0xf6 set clock, 0xf8 reset all, 0xfa heartbeat, 0xfb jog, 0xfc close the connection."
+      - "0xe0 is an error. The last byte tells which: 1 bind failed, 2 wrong time, 3 name, 4 timer."
+  OperationAttribute2:
+    description: "Values written to operation attribute 2."
+    parse_rules:
+      - "0 stop, 1 open, 2 close, 3 step up, 4 step down, 5 reverse."
+      - "7/8 set upper/lower limit, 9/10 set 3rd/4th point, 11 delete all points, 12/13 delete 3rd/4th, 16/17 go to 3rd/4th."
+      - "22 open remote pairing, 29/30 allow/forbid limit changes, 31 delete all remotes."
+  Attributes:
+    description: "Readable/writable motor attributes."
+    parse_rules:
+      - "3 current position, 4 target position, 5 current angle, 6 target angle (2 bytes each), 7 motor status, 8 set status. On device type 2, 5 and 6 are single bytes with another meaning."
+      - "9 power, 10 battery percent, 11 slow stop (0 on), 12 LED (0 on), 13 speed (1 quiet, 2 normal, 3 fast)."
+
+protocol_details:
+  bind:
+    verification: "reported"
+    notes: >
+      Below, E(k, x) is AES-128-ECB encryption without padding and B is the bootstrap key. All
+      frames here use B. The client sends op 1 with no body. The motor answers op 2 with its token
+      (tag 2, 16 bytes) and its public key (tag 5). The client picks a random 16-byte device key K
+      and takes W = E(B, K). It sends op 3 with tag 3 = E(W, token) and tag 4 = E(S, W), where S is
+      the first 16 bytes of the ECDH P-256 secret. Op 4 is success.
+  client_key_pair:
+    verification: "reported"
+    notes: >
+      The ECDH step uses a fixed private key built into the vendor app, in a hidden form. The client
+      never sends a public key, so the motor must already know it, and a new key pair would
+      not work. This project does not publish the private key, so a client cannot bind from this spec
+      alone. A client that has the device key of a bound motor does not need it.
+  hubs:
+    verification: "reported"
+    setup_endpoint: "192.168.4.1"
+    notes: >
+      Pulse v1 hubs are driven by the open aiopulse client (Home Assistant "acmeda"), over TCP port
+      12416 with discovery by UDP broadcast; Pulse 2 by aiopulse2. Pulse Pro guides mention a network/TCP interface but give no port. The app also
+      references a hub-local HTTPS JSON-RPC interface at https://192.168.4.1/rpc/ (auth, status)
+      and a BluFi-style BLE setup service (0xffff with 0xff01/0xff02) for hub onboarding.
+
+evidence:
+  open_questions:
+    - "Whether the motor advertises its control service."
+    - "Which end is position 0."
+    - "The Pulse Pro network port."
+  artifacts:
+    - type: "app_decompile"
+      artifact: "com.rolleaseacmeda.automatepulse"
+      description: "ARC service/characteristics, operation/attribute codes, position/angle scaling, cipher handshake structure."
+    - type: "public_implementation"
+      artifact: "atmurray/aiopulse"
+      url: "https://github.com/atmurray/aiopulse"
+      description: "Open Pulse hub client (HA acmeda integration)."
+
+remaining_unknowns:
+  - "Pulse Pro TCP port."
+
+helpful_urls:
+  - title: "aiopulse (Pulse hub client)"
+    url: "https://github.com/atmurray/aiopulse"
+    kind: "implementation"
+  - title: "ARC Li-ion 1.1 Nm motor manual"
+    url: "https://fccid.co/api/files/s1/2aggz003b9aca4a_usersmanual_6647810_9bdc757e47.pdf"
+    kind: "manual"
+    description: "P1 button functions, pairing with a remote and factory reset."

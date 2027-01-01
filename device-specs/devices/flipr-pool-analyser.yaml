@@ -1,0 +1,171 @@
+# Flipr pool analyser — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - Flipr Android app 6.8.6
+
+device:
+  name: Flipr pool analyser and hub
+  manufacturer: CTAC-Tech (Flipr)
+  manufacturer_status: active
+  protocol: ble
+  transport: ble-gatt
+  category: sensor
+  testing:
+    status: untested
+    notes: From the Flipr app 6.8.6. This project used no device.
+  notes: |
+    A floating pool sensor, a gateway that brings it to Wi-Fi, and a hub that switches pool equipment. The measured values reach the user through the cloud. The bytes that the sensor sends are not decoded.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: pool-water-sensor
+  companion_apps:
+    - {name: Flipr, platform: android, role: primary, package: com.goflipr.flipr, notes: Version 6.8.6
+        was read.}
+  identification:
+    local_name_prefixes: [Flipr 0, Flipr HUB]
+    service_uuids: ["0000e302-0000-1000-8000-00805f9b34fb", "a9d7166a-d72e-40a9-a002-48044cc30100"]
+    notes: Some sensors are called F2 or F3 and a number. Gateways start with G. Both are too short to
+      trust alone.
+  discovery:
+    methods:
+      - type: ble_scan
+        ble:
+          local_name: {match: prefix, value: 'Flipr '}
+        notes: ''
+    identity:
+      stable_keys: [ble_address]
+      display: local_name
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: low
+    notes: The sensor itself only needs Bluetooth. Register it in the vendor app to see values.
+    methods:
+      - type: ble_provisioning
+        name: Over Bluetooth
+        role: primary
+        description: Give the gateway the home Wi-Fi details.
+        verified: false
+        steps:
+          - {action: Plug in the gateway., actor: user}
+          - {action: Write the Wi-Fi name to 9500 and the password to 9501., actor: client}
+          - {action: Read the state from 9506., actor: client}
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: Not known.
+      description: No reset steps were found.
+    rejoin:
+      requires_factory_reset: false
+      notes: Not checked. We expect that new Wi-Fi details can be given without a reset.
+    credentials:
+      wifi_passphrase_protection: unknown
+      stored_on_device: [Name and password of the home network]
+  pairing:
+    required: false
+    confidence: low
+    security_mode: "none"
+    bonding: unknown
+    notes: No pairing step was seen in the code we read. It may still happen on a real device.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: unknown
+services:
+  - uuid: "0000e302-0000-1000-8000-00805f9b34fb"
+    name: Measurements
+    characteristics:
+      - uuid: "00000006-0000-1000-8000-00805f9b34fb"
+        name: Measurement
+        properties: [read]
+        notes: Raw bytes. The app sends them to the cloud, which does the math.
+        verification: reported
+  - uuid: "0000f906-0000-1000-8000-00805f9b34fb"
+    name: Device
+    notes: That these sit in f906 is probable. The app names the service and the characteristics apart.
+    characteristics:
+      - uuid: "000007c1-0000-1000-8000-00805f9b34fb"
+        name: Device information
+        properties: [read]
+        verification: reported
+      - uuid: "0000549d-0000-1000-8000-00805f9b34fb"
+        name: Battery
+        properties: [read]
+        notes: 16 bits, low byte first. The app shows raw x 100 / 3600 as percent. The raw value is probably in millivolts.
+        verification: reported
+      - uuid: "000073b4-0000-1000-8000-00805f9b34fb"
+        name: Mode
+        properties: [read, write]
+        verification: reported
+        commands:
+          sleep:
+            description: Put the sensor to sleep.
+            value: [0x00]
+            advanced: true
+            advanced_reason: It stops measuring until it is woken up.
+            verification: reported
+          normal:
+            description: Normal mode. The app also uses this to start a new sensor.
+            value: [0x01]
+            verification: reported
+          eco:
+            description: Saves battery.
+            value: [0x02]
+            verification: reported
+          boost:
+            description: Measures more often.
+            value: [0x03]
+            advanced: true
+            advanced_reason: Uses more battery.
+            verification: reported
+      - uuid: "0000940d-0000-1000-8000-00805f9b34fb"
+        name: Measure now
+        properties: [write]
+        verification: reported
+        commands:
+          measure_now:
+            description: Take a measurement.
+            value: [0x01]
+            verification: reported
+  - uuid: "a9d7166a-d72e-40a9-a002-48044cc30100"
+    name: Hub
+    characteristics:
+      - uuid: "a9d7166a-d72e-40a9-a002-48044cc30101"
+        name: Start
+        properties: [write]
+        notes: Write 01 first.
+        verification: reported
+      - uuid: "a9d7166a-d72e-40a9-a002-48044cc30102"
+        name: Answers
+        properties: [notify]
+        notes: CBOR. Key s is 0 when all is well.
+        verification: reported
+      - uuid: "a9d7166a-d72e-40a9-a002-48044cc30103"
+        name: Requests
+        properties: [write]
+        notes: "CBOR maps. Scan for networks: w 1, h 10, t 10. Join a network: w 3, r name, b BSSID bytes, q security number, m password, g -1."
+        verification: reported
+entities:
+  - platform: button
+    name: Measure now
+    commands:
+      press: measure_now
+protocol_details:
+  gateway_characteristics:
+    "00009500-0000-1000-8000-00805f9b34fb": Wi-Fi name, plain text
+    "00009501-0000-1000-8000-00805f9b34fb": Wi-Fi password, plain text
+    "00009505-0000-1000-8000-00805f9b34fb": Version
+    "00009506-0000-1000-8000-00805f9b34fb": State
+  gateway_note: The service of these four is not in our notes.
+evidence:
+  artifacts:
+    - {type: app_static_analysis, artifact: Flipr 6.8.6, description: 'The vendor''s Android app, read
+        for interoperability.'}
+  open_questions: ['What is the layout of a measurement?']
+remaining_unknowns:
+  - The layout of a measurement (temperature, pH, redox).
+  - How the hub switches equipment. Only its Wi-Fi setup was found.

@@ -1,0 +1,128 @@
+# Sony LSPX-102E26 LED bulb speaker — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: Sony's published specifications. Nothing here was run by this
+# project.
+
+device:
+  name: "Sony LSPX-102E26 LED bulb speaker"
+  manufacturer: "Sony"
+  manufacturer_status: "unsupported"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "Sony's specifications and help pages."
+  integration: "identify_only"
+  protocol: "bluetooth_classic"
+  category: "speaker"
+  notes: >-
+    LED bulb with a speaker. Sound goes over ordinary Bluetooth audio. The app can also
+    set brightness and 192 colours, but how it sends them is not known. The bulb comes
+    with a remote control that does the same.
+  identification:
+    local_names: ["LSPX-102E26"]
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name:
+            match: "exact"
+            value: "LSPX-102E26"
+          requires_discoverable_mode: true
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Pair as with any speaker."
+    methods:
+      - type: "bt_classic_pairing"
+        verified: false
+        description: "Pair in the Bluetooth settings."
+        steps:
+          - action: "Turn the lamp on. On the remote control, hold the play/pause button, which is also the pairing button, until the bulb makes a sound."
+            actor: "user"
+          - action: "Choose LSPX-102E26 in the Bluetooth settings."
+            actor: "user"
+            expect: "Sound comes from the bulb."
+    factory_reset:
+      applicable: true
+      confidence: "high"
+      effect: "Erases pairings, brightness, colour, volume, the two-speaker setup, the codec and the equaliser."
+      procedures:
+        - name: "Remote control"
+          verified: false
+          basis: "Sony help guide."
+          steps:
+            - action: "Hold the white/colour and light-off button for five seconds until the light goes out and a sound plays. Let go."
+              actor: "user"
+            - action: "Hold the same button for five seconds again."
+              actor: "user"
+              expect: "The bulb blinks red several times and then stays on at full brightness. Pair it again."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Pairings of up to seven devices"]
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "required"
+    enter_pairing_mode:
+      required: true
+      indicator: "The bulb makes a sound."
+      procedures:
+        - name: "Remote control"
+          verified: false
+          basis: "Sony help guide."
+          steps:
+            - action: "Hold the play/pause button on the remote control until the bulb makes a sound."
+              actor: "user"
+    notes: "Ordinary speaker pairing. If the other device asks for a passkey, enter 0000."
+  host_compatibility:
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "unknown"
+      verification: "hypothesis"
+      basis: "Sound works from an iPhone through the system. The channel for the light\
+        \ is not known."
+
+bluetooth_classic:
+  dual_mode: "unknown"
+  ble_role: "unknown"
+  address_shared_with_ble: "unknown"
+  profiles:
+    - profile: "a2dp"
+      role: "audio"
+      verification: "reported"
+    - profile: "avrcp"
+      role: "media_control"
+      verification: "reported"
+  verification: "reported"
+
+protocol_details:
+  bluetooth:
+    version: "4.1"
+    profiles: ["A2DP", "AVRCP"]
+    codecs: ["SBC", "AAC"]
+
+remaining_unknowns: ["The channel and format of light commands."]
+
+helpful_urls:
+  - title: "Specifications"
+    url: "https://helpguide.sony.net/speaker/lspx-102e26/v1/en/contents/TP0000779773.html"
+    description: "Sony help guide for the LSPX-102E26."
+  - title: "Startup guide"
+    url: "https://www.sony.com/electronics/support/res/manuals/4579/45798941M.pdf"
+    kind: "manual"
+    description: "Sony startup guide for the LSPX-102E26, with pairing."

@@ -1,0 +1,166 @@
+# LINAK HOMELINE beds and recliners — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - LINAK's Android apps Bed Control and Desk Control (static analysis).
+#   - LINAK's Bed Control app manual.
+# Nothing here was run on a device by this project.
+
+device:
+  name: "LINAK HOMELINE bed or recliner"
+  aliases: ["LINAK Bed Control", "LINAK TWINDRIVE", "BLE2LIN002", "BLE2DC"]
+  manufacturer: "LINAK"
+  manufacturer_status: "active"
+  openness: {status: "undocumented", reverse_engineered: true}
+  testing:
+    status: untested
+    notes: "Codes were read from the vendor's apps. No bed was used."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "motor"
+  type: "adjustable-bed"
+  companion_apps:
+    - {name: "LINAK Bed Control", package: "com.linak.linakbed.ble.memory", role: "primary", platform: "android"}
+  notes: >
+    Bed and chair motors from LINAK, used by many bed brands. Bluetooth is built in or comes with a plug-in
+    adapter (BLE2LIN002). It is the same family as the LINAK desks, see linak-idasen, with other codes.
+  safety_advisory:
+    severity: "warning"
+    summary: "A bed can trap hands, pets and children. Move it only when you can see it, and keep Stop ready."
+  identification:
+    service_uuids: ["99fa0001-338a-1024-8a49-009c0215f78a"]
+    notes: "The service is the same as on LINAK desks, so it does not tell a bed from a desk. The apps also look for LINAK's maker number 164 (0x00a4) in the advert. We did not decode the data after it."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuid: "99fa0001-338a-1024-8a49-009c0215f78a"}
+        verification: "reported"
+        notes: "Finds LINAK desks too. Ask the user which one it is."
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Taken from the sources named below. We have not done it."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "LINAK's Bed Control manual."
+        description: "Unplug the bed from the mains and plug it in again. It can be paired for 3 minutes. Then connect from the phone or computer."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Bluetooth only, as far as this spec goes. No network to rejoin."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: true
+      notes: "The bed or adapter accepts a new phone for 3 minutes after power comes on. While the app is connected, the Bluetooth hand control does not work."
+    notes: "The bed or adapter accepts a new phone for 3 minutes after power comes on. While the app is connected, the Bluetooth hand control does not work."
+services:
+  - uuid: "99fa0001-338a-1024-8a49-009c0215f78a"
+    name: "Control"
+    characteristics:
+      - uuid: "99fa0002-338a-1024-8a49-009c0215f78a"
+        name: "Command"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        framing: {description: "Two bytes: the code, then the side. 00 is the normal side, 01 bed 1, 02 bed 2. Moves last a moment, so repeat them while the part should go on."}
+        commands:
+          stop: {description: "Stop moving.", value: [0xFF, 0x00], verification: "reported"}
+          wake: {description: "Wake the control box.", value: [0xFE, 0x00], verification: "reported"}
+          back_up: {description: "Move the back up. Repeat while it should go on.", value: [0x0B, 0x00], verification: "reported", advanced: true, advanced_reason: "Moves the bed. It can trap hands, pets or children."}
+          back_down: {description: "Move the back down. Repeat while it should go on.", value: [0x0A, 0x00], verification: "reported", advanced: true, advanced_reason: "Moves the bed. It can trap hands, pets or children."}
+          legs_up: {description: "Move the legs up. Repeat while it should go on.", value: [0x09, 0x00], verification: "reported", advanced: true, advanced_reason: "Moves the bed. It can trap hands, pets or children."}
+          legs_down: {description: "Move the legs down. Repeat while it should go on.", value: [0x08, 0x00], verification: "reported", advanced: true, advanced_reason: "Moves the bed. It can trap hands, pets or children."}
+          head_up: {description: "Move the head up. Repeat while it should go on.", value: [0x03, 0x00], verification: "reported", advanced: true, advanced_reason: "Moves the bed. It can trap hands, pets or children."}
+          head_down: {description: "Move the head down. Repeat while it should go on.", value: [0x02, 0x00], verification: "reported", advanced: true, advanced_reason: "Moves the bed. It can trap hands, pets or children."}
+          feet_up: {description: "Move the feet up. Repeat while it should go on.", value: [0x05, 0x00], verification: "reported", advanced: true, advanced_reason: "Moves the bed. It can trap hands, pets or children."}
+          feet_down: {description: "Move the feet down. Repeat while it should go on.", value: [0x04, 0x00], verification: "reported", advanced: true, advanced_reason: "Moves the bed. It can trap hands, pets or children."}
+          massage_off: {description: "Massage off.", value: [0x80, 0x00], verification: "reported"}
+          massage_next: {description: "Next massage programme.", value: [0x81, 0x00], verification: "reported"}
+          massage_stronger: {description: "Massage stronger, both motors.", value: [0xA8, 0x00], verification: "reported"}
+          massage_weaker: {description: "Massage weaker, both motors.", value: [0xA9, 0x00], verification: "reported"}
+          light_on: {description: "Under-bed light on.", value: [0x92, 0x00], verification: "reported"}
+          light_off: {description: "Under-bed light off.", value: [0x93, 0x00], verification: "reported"}
+          light_toggle: {description: "Under-bed light on or off.", value: [0x94, 0x00], verification: "reported"}
+      - {uuid: "99fa0003-338a-1024-8a49-009c0215f78a", name: "Error", properties: ["read", "notify"], notes: "Meaning of the values not known."}
+  - uuid: "99fa0020-338a-1024-8a49-009c0215f78a"
+    name: "Position"
+    characteristics:
+      - uuid: "99fa0025-338a-1024-8a49-009c0215f78a"
+        name: "Feet position"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 2, name: "position", type: "uint16", endianness: "little", notes: "Divide by 100, probably for centimetres of motor travel."}
+          - {offset: 2, length: 2, name: "speed_flags", type: "uint16", endianness: "little", notes: "Bits 4-15 speed, bits 0-3 status flags."}
+      - uuid: "99fa0026-338a-1024-8a49-009c0215f78a"
+        name: "Head position"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 2, name: "position", type: "uint16", endianness: "little", notes: "Divide by 100, probably for centimetres of motor travel."}
+          - {offset: 2, length: 2, name: "speed_flags", type: "uint16", endianness: "little", notes: "Bits 4-15 speed, bits 0-3 status flags."}
+      - uuid: "99fa0027-338a-1024-8a49-009c0215f78a"
+        name: "Legs position"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 2, name: "position", type: "uint16", endianness: "little", notes: "Divide by 100, probably for centimetres of motor travel."}
+          - {offset: 2, length: 2, name: "speed_flags", type: "uint16", endianness: "little", notes: "Bits 4-15 speed, bits 0-3 status flags."}
+      - uuid: "99fa0028-338a-1024-8a49-009c0215f78a"
+        name: "Back position"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 2, name: "position", type: "uint16", endianness: "little", notes: "Divide by 100, probably for centimetres of motor travel."}
+          - {offset: 2, length: 2, name: "speed_flags", type: "uint16", endianness: "little", notes: "Bits 4-15 speed, bits 0-3 status flags."}
+      - {uuid: "99fa0029-338a-1024-8a49-009c0215f78a", name: "Mask", properties: ["read"], notes: "Probably one bit for each part that exists."}
+      - uuid: "99fa0061-338a-1024-8a49-009c0215f78a"
+        name: "Battery"
+        properties: ["read", "notify"]
+        notes: "Recliners with a battery. The app lists it with the positions."
+        format:
+          - {offset: 0, length: 1, name: "power_flags", type: "uint8", notes: "Bit 0 battery present. Bits 1-2 mains. Bits 3-4 wireless power. Bits 5-7 charging: 1 charging, 2 in use, 3 full, 4 too little power, 5 too hot, 6 too cold, 7 fault."}
+          - {offset: 1, length: 1, name: "level_flags", type: "uint8", notes: "Bits 0-1: 1 good, 2 low, 3 critical. Bits 2-4 kind of charging."}
+          - {offset: 2, length: 1, name: "battery", type: "uint8", unit: "%"}
+entities:
+  - {platform: "button", name: "Stop", commands: {press: "stop"}}
+  - {platform: "button", name: "Massage off", commands: {press: "massage_off"}}
+  - {platform: "button", name: "Light on", commands: {press: "light_on"}}
+  - {platform: "button", name: "Light off", commands: {press: "light_off"}}
+  - {platform: "sensor", name: "Back position", state_characteristic: "99fa0028-338a-1024-8a49-009c0215f78a", state_mapping: {value: "position"}}
+  - {platform: "sensor", name: "Leg position", state_characteristic: "99fa0027-338a-1024-8a49-009c0215f78a", state_mapping: {value: "position"}}
+protocol_details:
+  parts:
+    verification: "reported"
+    "8": "back, position 99fa0028, codes 0b up and 0a down"
+    "7": "legs, position 99fa0027, codes 09 up and 08 down"
+    "6": "head, position 99fa0026, codes 03 up and 02 down"
+    "5": "feet, position 99fa0025, codes 05 up and 04 down"
+    "4": "base, position 99fa0024, codes 07 up and 06 down"
+    two_at_once: "Two parts move together only with a code of their own. 34 legs and back down, 37 legs and back up, 35 legs down and back up, 36 legs up and back down, 20 feet and head down, 29 feet and head up. The other pairs fill 10 to 33."
+    notes: "The app ties each part to a position number. The same app sends these move codes for them."
+  more_codes:
+    verification: "reported"
+    all_parts: "00 all down, 01 all up"
+    memories: "recall 0e, 0f, 0c, 44, 83, 84 for memories 1 to 6. Save 38, 39, 3a, 45, 85, 86"
+    massage: "91 on or off, 87 and 88 faster and slower, 89 and 8a motor 1 on and off, 8b and 8c motor 2, 8d and 8e motor 1 stronger and weaker, 8f and 90 motor 2"
+    light: "9e and 9f brighter and darker. Further outputs: 95 to 97, 98 to 9a, 9b to 9d for on, off and toggle"
+    reset: "4e sets everything to default. Do not send it"
+  other_services: "99fa0030 takes target positions (0031 to 0034). On desks with Wi-Fi, ffff0010 scans networks, ffff0020 joins one, ffff0030 is firmware. Not checked on beds."
+local_access: {status: "native", internet_block_safe: true, summary: "Bluetooth only. No account."}
+evidence:
+  app_static_analysis: "UUIDs, command codes, part table and battery layout in the apps."
+  manual: "Pairing window and adapter in LINAK's Bed Control manual."
+  open_questions: ["Do beds use all four parts with these numbers?"]
+remaining_unknowns: ["Advertised names.", "The maker data.", "The unit of the position."]
+helpful_urls:
+  - {title: "Bed Control app manual", url: "https://cdn.linak.com/-/media/files/user-manual-source/en/homeline-bed-control-app-user-manual-eng.pdf", kind: "manual", description: "Manual for LINAK HOMELINE systems and the BLE2LIN002 adapter."}

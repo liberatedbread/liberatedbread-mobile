@@ -1,0 +1,203 @@
+# Magicshine Bike Lights (older Bluetooth models) — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Magicshine app for Android (static analysis)
+
+device:
+  name: "Magicshine Bike Lights (older Bluetooth models)"
+  manufacturer: "Magicshine"
+  manufacturer_status: "active"
+  protocol: "ble"
+  type: "bike-light"
+  category: "light"
+  notes: >-
+    Older Magicshine bike lights. A client can read the battery and temperature, switch the sensors and replace
+    the stored light steps.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on hardware by this project."
+  safety_advisory:
+    severity: "caution"
+    acknowledge_required: false
+    summary: "Turning a bike light off while riding in the dark is dangerous."
+    detail: "Ask before switching it off, and check the light itself and not only the app."
+  identification:
+    local_name_prefixes: ["M0-C0", "M0-H0", "M0-T0", "M1-B", "M1-F1", "M1-H", "M1-T", "M2-B", "M2-H", "M2-T", "M3-B", "M3-H", "M3-T"]
+    notes: >-
+      The app treats names that start like this as older lights, unless the light also advertises a product UUID
+      that ends -50d8-a2dc-4723-16028b388895. B is a front light, T a rear light, H a headlamp and F a flashlight.
+      The digit after M is the number of light modes. Names that start with seemee belong to newer lights.
+      Service ffe1 is generic and does not identify a light.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            values: ["M0-C0", "M0-H0", "M0-T0", "M1-B", "M1-F1", "M1-H", "M1-T", "M2-B", "M2-H", "M2-T", "M3-B", "M3-H", "M3-T"]
+        verification: "reported"
+        notes: "From the app's list of older lights. Send get_type after connecting to confirm."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Magicshine app for Android (static analysis)"
+        description: "Connect and turn on notifications."
+        ble:
+          pairing_required: false
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No key was found."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing button was found in the sources."
+
+services:
+  - uuid: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    name: "Light"
+    characteristics:
+      - uuid: "0000ffe0-0000-1000-8000-00805f9b34fb"
+        name: "Requests and replies"
+        properties: ["write", "write_without_response", "notify"]
+        notes: >-
+          The service is ffe1 and the characteristic ffe0, the other way round from most modules. This layout is
+          the battery reply.
+        commands:
+          get_type:
+            description: "Ask for the light type."
+            value: [0xDE, 0x06, 0xA1, 0x00, 0xA7, 0xED]
+            verification: "reported"
+          get_battery:
+            description: "Ask for the battery level."
+            value: [0xDE, 0x06, 0xA4, 0x00, 0xA2, 0xED]
+            verification: "reported"
+          get_info:
+            description: "Ask for the name."
+            value: [0xDE, 0x06, 0xAD, 0x00, 0xAB, 0xED]
+            verification: "reported"
+          get_brake_sensor:
+            description: "Ask whether the movement sensor is on."
+            value: [0xDE, 0x06, 0xAB, 0x00, 0xAD, 0xED]
+            verification: "reported"
+          get_light_sensor:
+            description: "Ask whether the light sensor is on."
+            value: [0xDE, 0x06, 0xAC, 0x00, 0xAA, 0xED]
+            verification: "reported"
+          brake_sensor_on:
+            description: "Movement sensor on."
+            value: [0xDE, 0x07, 0xAE, 0x01, 0xFF, 0x57, 0xED]
+            verification: "reported"
+          brake_sensor_off:
+            description: "Movement sensor off."
+            value: [0xDE, 0x07, 0xAE, 0x01, 0x00, 0xA8, 0xED]
+            verification: "reported"
+          light_sensor_on:
+            description: "Light sensor on."
+            value: [0xDE, 0x07, 0xAF, 0x01, 0xFF, 0x56, 0xED]
+            verification: "reported"
+          light_sensor_off:
+            description: "Light sensor off."
+            value: [0xDE, 0x07, 0xAF, 0x01, 0x00, 0xA9, 0xED]
+            verification: "reported"
+          clear_steps:
+            description: "Erase the stored light steps."
+            value: [0xDE, 0x07, 0xA6, 0x01, 0xEF, 0x4F, 0xED]
+            advanced: true
+            advanced_reason: "It erases the rider's own light steps."
+            verification: "reported"
+        format_match:
+          offset: 2
+          value: 0xB4
+        format:
+          - {offset: 8, length: 1, name: "battery", type: "uint8", unit: "%", device_class: "battery"}
+
+entities:
+  - platform: "sensor"
+    name: "Battery"
+    unit: "%"
+    device_class: "battery"
+    state_characteristic: "0000ffe0-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "battery"
+  - platform: "switch"
+    name: "Light sensor"
+    command_characteristic: "0000ffe0-0000-1000-8000-00805f9b34fb"
+    commands:
+      turn_on: "light_sensor_on"
+      turn_off: "light_sensor_off"
+    device_class: "switch"
+
+payload_formats:
+  "Type reply":
+    description: "Byte 2 is b1."
+    fields:
+      - index: 4
+        length: 2
+        name: "type"
+        description: "Light type."
+      - index: 8
+        length: 1
+        name: "temperature"
+        unit: "C"
+        description: "Whole degrees."
+      - index: 9
+        length: 1
+        name: "temperature_sign"
+        description: "01 is above zero."
+      - index: 10
+        length: 1
+        name: "firmware_version"
+        description: "A plain number."
+  "Sensor replies":
+    description: "Byte 2 is bb or bc. Bytes 4-5: ff 01 is on."
+  "Name reply":
+    description: "Byte 2 is bd. ASCII in bytes 4-16, zeros at the end."
+  "Set replies":
+    description: "Byte 2 is be or bf. Byte 4 is 01 when it worked. b7 means the steps were erased."
+
+protocol_details:
+  frame: >-
+    de, length, command, content, XOR, ed. Length is the content length plus 5. The XOR covers length, command and
+    content.
+  light_steps: >-
+    Command a2: 01, step number from 1, four groups of 3 bytes, then aa (more follow) or bb (last). The app always
+    sends bb. The 3 bytes are: 01 when selected or 00, the kind (01 steady, 02 SOS, 03 flashing), and the level. One
+    step fills the group of its own mode (1 to 4) and leaves the other groups at zero. On a light whose name starts
+    with M1, the app fills groups 2 and 4 with the same step.
+  test_vectors:
+    get_battery: "de06a400a2ed"
+    light_sensor_on: "de07af01ff56ed"
+
+evidence:
+  documentation_review: "Magicshine app for Android (static analysis)"
+  open_questions: ["The range of the level byte in a light step."]
+
+remaining_unknowns: ["The range of the level byte in a light step."]

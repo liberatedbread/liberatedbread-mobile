@@ -1,0 +1,294 @@
+# Love Spouse and MuSE Toys — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Love Spouse app for Android 4.2.1 (static analysis)
+#   - Own transcription of its encoder, whose output matches the frames published by open projects
+
+device:
+  name: "Love Spouse and MuSE Toys"
+  manufacturer: "Various (Love Spouse app)"
+  manufacturer_status: "active"
+  aliases: ["Love Spouse", "MuSE"]
+  protocol: "ble"
+  type: "intimate-toy"
+  category: "personal_care"
+  companion_apps:
+    - name: "Love Spouse"
+      package: "com.wsiot.lsrc"
+      role: "primary"
+      platform: "android"
+  notes: >-
+    Low-cost toys sold under many brands and run by the Love Spouse app. Most never connect: the phone advertises
+    a coded message and every toy in range obeys it. Some newer ones use a normal Bluetooth connection.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "The frames were recomputed from the app's method. Not tried on a toy by this project."
+  safety_advisory:
+    severity: "caution"
+    acknowledge_required: false
+    summary: "These commands start motors in a toy worn on or in the body."
+    detail: >-
+      Broadcast commands have no address. Every toy of this kind in range starts, including a stranger's. Do not
+      send them where other people may have one. Only use them with the consent of the wearer, start low, and keep
+      stop within reach. What the toy does when the link drops was not established.
+  identification:
+    local_names: ["omysky01", "XY-2502", "WB-KGL"]
+    notes: >-
+      Broadcast toys only listen and cannot be found by scanning. The names here belong to the connecting ones.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            value: "omysky01"
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            value: "XY-2502"
+        verification: "reported"
+        notes: "Uses the same service as omysky01, with a third output instead of the second motor."
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            value: "WB-KGL"
+        verification: "reported"
+        notes: "The app gets the names of other connecting toys from its maker's server."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: >-
+          Love Spouse app for Android 4.2.1 (static analysis); Own transcription of its encoder, whose output matches
+          the frames published by open projects
+        description: "Broadcast toys need only power. Connecting toys: scan and connect."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Switch the toy on."
+            actor: "user"
+          - action: "Broadcast toys: advertise a stop frame for about a second and check nothing else reacts."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No key was found."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing button was found in the sources."
+
+services:
+  - uuid: "00008ac0-0000-1000-8000-00805f9b34fb"
+    name: "omysky01 and XY-2502 toys"
+    characteristics:
+      - uuid: "00008ac1-0000-1000-8000-00805f9b34fb"
+        name: "Control"
+        properties: ["write", "notify"]
+        commands:
+          stop:
+            description: "Stop."
+            value: [0xAA, 0x01, 0x00, 0x00]
+            verification: "reported"
+            notes: "This stops the first motor only. The app sends the stop for the second output about 200 ms later: aa 05 00 00, or aa 09 00 00 on XY-2502."
+          stop_second:
+            description: "Stop the second motor."
+            value: [0xAA, 0x05, 0x00, 0x00]
+            verification: "reported"
+            notes: "Not for XY-2502."
+          stop_third:
+            description: "Stop the extra output of XY-2502."
+            value: [0xAA, 0x09, 0x00, 0x00]
+            verification: "reported"
+            notes: "The app's name for this model suggests electric stimulation."
+          get_battery:
+            description: "Ask for the battery."
+            value: [0xAA, 0x00]
+            verification: "reported"
+            notes: "The app asks every 3 seconds."
+          run_mode:
+            description: "Run a mode on the first motor."
+            template: [0xAA, 0x01, "{mode}", "{strength}"]
+            parameters:
+              mode:
+                type: "uint8"
+                min: 1
+                max: 9
+                description: "Mode 1 to 9."
+              strength:
+                type: "uint8"
+                min: 0
+                max: 100
+                description: "Percent. The app uses 16 to 100."
+            advanced: true
+            advanced_reason: "It starts a motor against the body."
+            verification: "reported"
+  - uuid: "0000aaa0-0000-1000-8000-00805f9b34fb"
+    name: "WB and KGL toys"
+    characteristics:
+      - uuid: "0000aaa1-0000-1000-8000-00805f9b34fb"
+        name: "Control"
+        properties: ["write"]
+        commands:
+          strength:
+            description: "Run at a strength."
+            template: ["{level}", 0x01]
+            parameters:
+              level:
+                type: "uint8"
+                min: 1
+                max: 10
+                description: "1 to 10."
+            advanced: true
+            advanced_reason: "It starts a motor against the body."
+            verification: "reported"
+          mode:
+            description: "Run a built-in mode."
+            template: ["{mode}", 0x00]
+            parameters:
+              mode:
+                type: "uint8"
+                min: 1
+                max: 10
+                description: "Mode number."
+            advanced: true
+            advanced_reason: "It starts a motor against the body."
+            verification: "reported"
+          stop:
+            description: "Stop."
+            value: [0x00, 0x00]
+            verification: "reported"
+            notes: "The app then writes 00 01 to 0000aaa3."
+      - uuid: "0000aaa3-0000-1000-8000-00805f9b34fb"
+        name: "Motion"
+        properties: ["write"]
+        notes: "Longer aa 01 and aa 02 frames. The app also writes 01 01 and 00 01 here to turn one function on and off."
+      - uuid: "0000aaa4-0000-1000-8000-00805f9b34fb"
+        name: "Pelvic floor trainer reading"
+        properties: ["notify"]
+        notes: "The last byte is the pressure value. Unit unknown."
+  - uuid: "0000f6c0-0000-1000-8000-00805f9b34fb"
+    name: "Encrypted toys"
+    notes: "The key needs a seed that the app fetches from its maker's server for each product."
+    characteristics:
+      - uuid: "0000f6c2-0000-1000-8000-00805f9b34fb"
+        name: "Control"
+        properties: ["write"]
+        notes: "After turning on notifications write 02 db."
+      - uuid: "0000f6c1-0000-1000-8000-00805f9b34fb"
+        name: "Replies"
+        properties: ["notify"]
+
+entities:
+  - platform: "button"
+    name: "Stop"
+    command_characteristic: "00008ac1-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "stop"
+    notes: "First motor. Press the other stop too."
+  - platform: "button"
+    name: "Stop second motor"
+    command_characteristic: "00008ac1-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "stop_second"
+    notes: "omysky01 toys."
+
+protocol_details:
+  broadcast:
+    advertise:
+      service_uuid: "0000ae8f-0000-1000-8000-00805f9b34fb"
+      manufacturer_id: 255
+      data: "The head, then a tail from the table."
+    timing: "Advertise for about 1 second. Leave at least 60 ms between commands."
+    head: "6db643ce97fe427c"
+    tails:
+      stop: "e5157d"
+      low: "e49c6c"
+      medium: "e7075e"
+      high: "e68e4f"
+      mode_4: "e1313b"
+      mode_5: "e0b82a"
+      mode_6: "e32318"
+      mode_7: "e2aa09"
+      mode_8: "ed5df1"
+      mode_9: "ecd4e0"
+      level_1: "f41d7c"
+      level_2: "f7864e"
+      level_3: "f60f5f"
+      level_4: "f1b02b"
+      level_5: "f0393a"
+      level_6: "f3a208"
+      level_7: "f22b19"
+      level_8: "fddce1"
+      level_9: "fc55f0"
+      level_10: "c5175c"
+      motor_1_stop: "d5964c"
+      motor_1_low: "d41f5d"
+      motor_1_medium: "d7846f"
+      motor_1_high: "d60d7e"
+      motor_2_stop: "a5113f"
+      motor_2_low: "a4982e"
+      motor_2_medium: "a7031c"
+      motor_3_stop: "b5902f"
+      motor_3_low: "b4193e"
+      motor_3_medium: "b7820c"
+    longer_payload:
+      note: "Some products take five bytes, aa 10, command, 00 00. This is level 1."
+      payload: "aa10110000"
+      tail: "4f0defb851f06a"
+    encoder:
+      - "Address text is ASCII wbMSE unless the product has its own."
+      - "Build 71 0f 55, the address reversed, then the payload (one command byte)."
+      - "Reverse the bits of the first 3 bytes and the address."
+      - >-
+        CRC-16, polynomial 1021, start ffff, over the reversed address and then each payload byte with its bits
+        reversed. Reverse the bits of the result, invert it and add it low byte first.
+      - >-
+        Whiten twice with the Bluetooth 7-bit register: channel 63 from byte 18 of the radio frame, then channel
+        37 from its start.
+      - "Send from byte 15 on."
+    command_bytes: >-
+      00 stop, 01-03 low to high, 04-09 more modes, 11-19 and 20 levels 1 to 10 of the app's hand control, 30-39 first
+      motor, 40-49 second, 50-59 third. Open projects often call 11-20 modes.
+  encrypted_toys: >-
+    Frame: length, 81, random byte, data, check. Each data byte is XORed with (key byte + random). Key is a 4-byte
+    seed XOR the last four address bytes. Battery query data: 0c 30 30 30.
+
+evidence:
+  documentation_review: >-
+    Love Spouse app for Android 4.2.1 (static analysis); Own transcription of its encoder, whose output matches
+    the frames published by open projects
+  open_questions: ["Which products use which kind.", "Mode numbers of the WB toys.", "What the longer motion frames\
+      \ do in full."]
+
+remaining_unknowns: ["Which products use which kind.", "Mode numbers of the WB toys.", "What the longer motion frames\
+    \ do in full."]

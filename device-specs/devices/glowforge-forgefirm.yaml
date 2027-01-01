@@ -1,0 +1,265 @@
+# Glowforge laser with ForgeFIRM — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - ForgeFIRM's source and documentation (openglow-org).
+#   - OpenGlow's Glowforge-Utilities, for the stock cloud protocol.
+
+device:
+  name: "Glowforge Basic, Plus and Pro with ForgeFIRM"
+  manufacturer: "Glowforge"
+  manufacturer_status: "active"
+  aliases: ["Glowforge Basic", "Glowforge Plus", "Glowforge Pro", "ForgeFIRM", "OpenGlow"]
+  testing:
+    status: untested
+    notes: >
+      Not tried by this project. Everything comes from ForgeFIRM's own source and
+      documentation, read in September 2026. ForgeFIRM is a beta and can change.
+  protocol: "wifi"
+  transport: "https"
+  type: "laser-cutter"
+  category: "tool"
+  notes: >
+    A CO2 laser cutter. As sold, it works only through Glowforge's cloud and has no local
+    control. ForgeFIRM is free community firmware that replaces the software in the
+    machine and adds a web panel, an HTTP interface and a Grbl port on the home network.
+    This page is for a machine with ForgeFIRM. It does not run on the Aura or the Spark.
+
+  openness:
+    status: "hostile"
+    reverse_engineered: true
+    source_code: "https://github.com/openglow-org/forgectrl"
+    upstream_docs:
+      - {url: "https://docs.forgefirm.org/", title: "ForgeFIRM documentation", covers: "Installation, safety, HTTP interface, Grbl port, and how the machine works."}
+    notes: "The stock machine takes only jobs that Glowforge's cloud made for it. ForgeFIRM itself is open."
+
+  safety_advisory:
+    severity: "danger"
+    acknowledge_required: true
+    summary: "This is a laser that can blind, burn and start fires."
+    detail: >
+      ForgeFIRM's own manual says that it could seriously maim or kill. Never run a job
+      unless someone stands at the machine with a fire extinguisher. The lid switches and
+      the button on the machine must stay in place. The first cut of each job waits for a
+      press of that button. A client must never try to get around it.
+
+  security_advisory:
+    severity: "reported"
+    summary: "The Grbl port has no password, and the read pages are open."
+    detail: "Anyone on the network can move the head through TCP port 23 and watch the cameras. The laser still waits for the button."
+    mitigation: {summary: "Keep the machine on a network that only trusted devices can reach. Set panel_open_reads to 0 to close the read pages."}
+
+  identification:
+    dhcp_hostnames: ["forgefirm-*"]
+    default_port: 443
+    default_scheme: "https"
+    tls: {self_signed: true, verification: "trust_on_first_use", notes: "The certificate is made at the first start. http://<address>/cert shows its fingerprint."}
+    notes: "The DHCP name is forgefirm- and the last four hex digits of the hardware address."
+
+  discovery:
+    none: "The machine does not announce itself. Look for its DHCP name in the router, or ask the owner."
+    identity:
+      stable_keys: ["hostname"]
+      display: "hostname"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Installing ForgeFIRM needs a cable to the board inside the machine. The documentation has the steps. Here is what comes after it."
+    methods:
+      - type: "device_ui"
+        name: "First run of the web panel"
+        role: "primary"
+        verified: false
+        basis: "ForgeFIRM's documentation."
+        description: "Open the panel, accept the warnings and make an account."
+        steps:
+          - {action: "Open https://<address>/ and check the certificate's fingerprint.", actor: "user"}
+          - {action: "Read the warnings and press the button on the machine.", actor: "user"}
+          - {action: "Choose a name and a password.", actor: "user"}
+          - {action: "Finish the eight checks.", actor: "user", expect: "The panel shows Ready."}
+          - {action: "On the System page, under API tokens, make a token with only the rights that the client needs.", actor: "user", expect: "A token that starts with fft_. It is shown once."}
+        issues_credentials:
+          token:
+            user_entered: true
+            notes: "fft_ and 32 hex digits. A machine holds sixteen."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Puts Glowforge's own firmware back. The machine then works only with Glowforge's cloud."
+      procedures:
+        - name: "Factory restore in the panel"
+          verified: false
+          basis: "ForgeFIRM's documentation."
+          steps:
+            - {action: "On the System page choose Factory restore.", actor: "user"}
+            - {action: "Restart when it asks.", actor: "user"}
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "How to change the Wi-Fi network with ForgeFIRM was not read. The factory recovery mode can set Wi-Fi too: hold the button while switching on."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Home Wi-Fi name and password", "Panel account", "A checksum of each token"]
+      issued_to_client: ["A token"]
+      notes: "Send the token only over HTTPS. A token sent over HTTP is refused and should be revoked."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    notes: "Reading works without a token until the owner turns that off. Moving and jobs need one."
+
+http_endpoints:
+  - method: "GET"
+    path: "/status"
+    name: "Machine status"
+    description: "State, position, temperatures, fans and switches. Also on HTTP port 80."
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "state", type: "string", description: "State of the machine."}
+        - {name: "homed", type: "boolean", description: "Whether it knows where the head is."}
+        - {name: "pos.x", type: "number", unit: "mm", description: "Head position."}
+        - {name: "pos.y", type: "number", unit: "mm", description: "Head position."}
+        - {name: "pos.z", type: "number", unit: "mm", description: "Lens position."}
+        - {name: "laser_locked", type: "boolean", description: "True when the software has locked the laser. It is the last order given, not a measurement."}
+        - {name: "coolant.down_c", type: "number", unit: "C", description: "Coolant, one side of the tube."}
+        - {name: "coolant.up_c", type: "number", unit: "C", description: "Coolant, the other side."}
+        - {name: "coolant.pump", type: "boolean", description: "Pump on."}
+        - {name: "temps.chassis_c", type: "number", unit: "C", description: "Inside the case."}
+        - {name: "temps.soc_c", type: "number", unit: "C", description: "Processor."}
+        - {name: "fans.exhaust", type: "integer", description: "Exhaust fan, turns per minute."}
+        - {name: "fans.air_assist", type: "integer", description: "Air assist fan, turns per minute."}
+        - {name: "switches.lid", type: "boolean", description: "true when the lid is closed."}
+        - {name: "switches.interlock_ok", type: "boolean", description: "Interlock loop closed."}
+  - {method: "GET", path: "/motion/state", name: "Grbl state", description: "State name, position and who sends. 409 when no Grbl controller runs."}
+  - {method: "GET", path: "/cool/status", name: "Cooling", description: "Verdict, limits and temperatures. fire_ok says whether cooling allows the laser."}
+  - {method: "GET", path: "/mode", name: "Controller mode", description: "grbl or cloud, and whether the controller runs."}
+  - {method: "GET", path: "/job", name: "Job status", description: "The last or current job sent with POST /job."}
+  - {method: "GET", path: "/events", name: "Event stream", description: "Server-sent events. See protocol_details.events. Three clients in all, one per address."}
+  - {method: "GET", path: "/cam/snapshot?cam=lid", name: "Photo", description: "JPEG from the lid camera. cam=head is the other one."}
+  - method: "POST"
+    path: "/job"
+    name: "Run a job"
+    description: "G-code as multipart form data: name, program (the file), and optional lit_within_s and unlock."
+    advanced: true
+    advanced_reason: "Moves the head and can fire the laser after the button press. Someone must stand at the machine."
+  - {method: "POST", path: "/job/abort", name: "Stop the job", description: "Stops a job that came through POST /job."}
+  - {method: "POST", path: "/motion/cancel", name: "Stop a jog", description: "Stops a move that came through POST /motion/jog."}
+
+commands:
+  abort_job:
+    description: "Stop the job that was sent with POST /job. Press the button or open the lid if you are at the machine."
+    transport: "http"
+    method: "POST"
+    path: "/job/abort"
+    headers: {Authorization: "Bearer {token}"}
+    parameters: &token
+      token: {type: "string", source: "credential:token", description: "Token with the right motion.job for jobs or motion.jog for moves."}
+    verification: "reported"
+  cancel_jog:
+    description: "Stop a move that was sent with jog."
+    transport: "http"
+    method: "POST"
+    path: "/motion/cancel"
+    headers: {Authorization: "Bearer {token}"}
+    parameters: *token
+    verification: "reported"
+  jog:
+    description: "Move the head a short way with the laser off."
+    advanced: true
+    advanced_reason: "Moves the head. Close the lid and check that nothing is in its way."
+    transport: "http"
+    method: "POST"
+    path: "/motion/jog?x={x}&y={y}&feed={feed}"
+    headers: {Authorization: "Bearer {token}"}
+    parameters:
+      token: {type: "string", source: "credential:token"}
+      x: {type: "number", min: -100, max: 100, unit: "mm", description: "Distance to the right."}
+      y: {type: "number", min: -100, max: 100, unit: "mm", description: "Distance in the other direction."}
+      feed: {type: "number", min: 10, max: 12000, unit: "mm/min", description: "Speed. 3000 is the default."}
+    notes: "z moves the lens, 5 mm at most. 409 while the machine is busy."
+    verification: "reported"
+
+entities:
+  - {platform: "sensor", name: "State", state_endpoint: "/status", state_mapping: {value: "state"}}
+  - {platform: "sensor", name: "Coolant Temperature", device_class: "temperature", unit: "C", state_endpoint: "/status", state_mapping: {value: "coolant.down_c"}}
+  - {platform: "sensor", name: "Case Temperature", device_class: "temperature", unit: "C", state_endpoint: "/status", state_mapping: {value: "temps.chassis_c"}}
+  - {platform: "binary_sensor", name: "Laser Locked", state_endpoint: "/status", state_mapping: {state: "laser_locked"}}
+  - {platform: "button", name: "Stop Job", commands: {press: "abort_job"}}
+
+camera:
+  streams:
+    - {name: "Lid camera", transport: "mjpeg", url_template: "https://{host}/cam/stream?cam=lid", default_port: 443, served_by: "device", auth: "None until the owner closes the read pages. Then add &key= and a token that has only camera rights."}
+    - {name: "Head camera", transport: "mjpeg", url_template: "https://{host}/cam/stream?cam=head", default_port: 443, served_by: "device", auth: "As for the lid camera."}
+
+protocol_details:
+  verification: "reported"
+  http_port_80: "Answers the read pages only. Everything else is sent on to HTTPS."
+  token_rights:
+    machine.read: "/status, /cool/status, /mode, /grbl/settings, /motion/state, GET /job"
+    events: "/events"
+    camera.lid: "Lid camera"
+    camera.head: "Head camera"
+    motion.jog: "/motion/jog and /motion/cancel"
+    motion.job: "POST /job and /job/abort"
+    notes: "No token reaches settings, updates, SSH or other tokens. Those need the owner's login."
+  refusals: "403 with the reason in words. 409 when the machine is busy, with who holds it."
+  events:
+    job: ["job.arming (waiting for the button)", "job.armed", "job.paused (reason lid, cooling or hold)", "job.resumed", "job.ended (result ended or alarm)"]
+    machine: ["alarm", "interlock", "button", "mode.changed", "controller.started", "controller.stopped", "cooling.verdict", "lease.changed", "motors.released", "motors.energized", "homing.started", "homing.completed", "homing.failed"]
+    regular: "telemetry.tick every 10 seconds with state, lid, fire_ok, down_c and up_c"
+    other: ["hello", "update.available", "setup.flag", "bye (a newer stream from the same address took over)"]
+  grbl_port:
+    address: "TCP port 23, plain text"
+    protocol: "Grbl 1.1 with laser mode on. S1000 is full power."
+    work_area_mm: [495, 279]
+    notes:
+      - "One client at a time. A new one pushes the old one out."
+      - "There is no login."
+      - "There are no end switches. Homing is by hand, or by Glowforge's cloud with its camera."
+      - "The first laser move of a job waits for the button, 300 seconds by default. Without a press the job ends with an alarm."
+  stock_machine:
+    verification: "reported"
+    summary: "How a machine with Glowforge's own firmware works. For reference. It has no local control."
+    sign_in: "POST https://app.glowforge.com/machines/sign_in with the machine's serial number and a password burned into its processor. The answer has two tokens. Every machine has its own password and it cannot be changed, so never publish one."
+    channel: "wss://status.glowforge.com/<token>, subprotocol glowforge. One or more JSON objects per message, one on each line."
+    actions: ["settings", "hunt", "motion", "print", "lid_image", "head_image", "lidar_image", "user_image", "factory_reset", "update_check", "head_firmware_update", "focus"]
+    events: "The action's name and :starting, :completed or :cancelled. Also lid:opened, lid:closed, button:pressed and button:released."
+    job_file:
+      header: "One byte, the text GF1, header length (uint32, low byte first, with these 8 bytes), then entries of four letters and a uint32. The file can be gzipped."
+      checks: "STfr is the step rate. MCsn must be the machine's serial number, or 0 for any machine. PDfm must be 0."
+      body: "One byte per step. High bit 0: bit 0 X step, 1 X direction, 2 Y step, 3 Y direction, 4 laser, 5 Z step, 6 Z direction. High bit 1: laser power in the other seven bits."
+      rate: "10,000 steps a second for prints, 28,160 for moves."
+    recovery: "Hold the button while switching on. The machine then has its own Wi-Fi network and a page to set Wi-Fi and to load firmware signed by Glowforge."
+
+remaining_unknowns:
+  - "How ForgeFIRM's Wi-Fi network is changed."
+  - "Everything can change, because ForgeFIRM is a beta."
+
+helpful_urls:
+  - {title: "ForgeFIRM documentation", url: "https://docs.forgefirm.org/", description: "Start with the safety page."}
+  - {title: "forgectrl", url: "https://github.com/openglow-org/forgectrl", description: "Source of the web panel and the HTTP interface."}
+
+cloud:
+  required: true
+  vendor_service: "Glowforge, for a machine with its own firmware"
+  hosts: ["app.glowforge.com", "status.glowforge.com"]
+  failure_mode: "A machine with its own firmware cannot cut without the cloud. With ForgeFIRM it can."
+
+local_access:
+  status: "firmware_replacement"
+  internet_block_safe: true
+  summary: "Only after ForgeFIRM is installed. It works without the internet, except for homing with Glowforge's cloud."
+  covers: ["State", "Cameras", "Jobs", "Moves"]
+  not_covered: ["A machine with Glowforge's own firmware", "Aura and Spark"]
+
+evidence:
+  documentation_review: "Read from ForgeFIRM's source, its documentation and Glowforge-Utilities."
+  open_questions:
+    - "No machine or capture of our own."

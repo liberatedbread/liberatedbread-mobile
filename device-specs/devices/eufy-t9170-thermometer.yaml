@@ -1,0 +1,108 @@
+# eufy T9170 ear thermometer — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only):
+#   - Static read of the vendor's old EufyLife app 1.0.2. No app code or names
+#     are reproduced.
+
+device:
+  name: "eufy Ear Thermometer T9170"
+  manufacturer: "eufy (Anker Innovations)"
+  manufacturer_status: "active"
+  model: "T9170"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "health"
+  category_hierarchy: ["measurement", "health", "thermometry"]
+  type: "ear-thermometer"
+  testing:
+    status: untested
+    notes: "Read from the vendor app only. No thermometer was used."
+  notes: >
+    A Bluetooth ear thermometer. It sends one reading after each measurement.
+  openness: {status: "undocumented", reverse_engineered: true}
+  safety_advisory:
+    severity: "warning"
+    summary: "Do not decide on treatment from a reading made with this spec."
+    detail: "The layout was read from an app and never compared with the thermometer's own display. Trust the display."
+    acknowledge_required: true
+  companion_apps:
+    - {name: "EufyLife", platform: "android", role: "primary", notes: "Version 1.0.2 was read. Newer versions may have dropped this model."}
+  identification:
+    local_names: ["eufy T9170"]
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "exact", value: "eufy T9170"}
+        notes: "Match the name. The service UUID is a generic one that many products use."
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "No account or login was seen on the Bluetooth side."
+    methods:
+      - type: "ble_direct"
+        description: "Connect while the device is on, then subscribe."
+        verified: false
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Turn on the thermometer.", actor: "user"}
+          - {action: "Connect at once and subscribe to the notify characteristic.", actor: "client", expect: "Notifications while it measures."}
+    factory_reset: {effect: "Not known.", applicable: "unknown", confidence: low, description: "No reset steps were found."}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "No login was seen in the app."}
+    credentials: {wifi_passphrase_protection: not_applicable, stored_on_device: []}
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "none"
+    bonding: "unknown"
+    notes: "The app sends no key before it reads."
+    exclusivity: {single_connection: true, single_bond: false, recovery: "Close the EufyLife app."}
+    enter_pairing_mode: {required: false}
+
+services:
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: "Thermometer"
+    notes: "Generic service. Do not identify the device by it."
+    characteristics:
+      - uuid: "0000fff3-0000-1000-8000-00805f9b34fb"
+        name: "Commands"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        commands:
+          power_off: {description: "Turn off the thermometer.", encoding: "bytes", value: [0xfd, 0x30], verification: "reported"}
+          stop_sending: {description: "Stop the notifications.", encoding: "bytes", value: [0xfd, 0x29], verification: "reported"}
+      - uuid: "0000fff4-0000-1000-8000-00805f9b34fb"
+        name: "Readings"
+        properties: ["notify"]
+        role: "notify"
+        notes: "FF starts a reading. EE starts an error, with the code next: 1 too low, 2 too high, 3 room too cold, 4 room too hot, 5 low battery, 6 fault. The names for 3 and 4 are our reading of the short codes EL and EH. F0 means it turned off."
+        format_match: {offset: 0, value: 255, notes: "A reading."}
+        format:
+          - {offset: 1, length: 1, name: "counter", type: "uint8", role: "framing"}
+          - {offset: 2, length: 2, name: "temperature", type: "uint16", endianness: "big", scale: 0.1, unit: "C", device_class: "temperature", notes: "The app treats the number as Celsius and converts it for display."}
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery level"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 1, name: "battery", type: "uint8", unit: "%", device_class: "battery"}
+
+entities:
+  - {platform: "sensor", name: "Temperature", unit: "C", device_class: "temperature", state_characteristic: "0000fff4-0000-1000-8000-00805f9b34fb", state_mapping: {value: "temperature"}}
+  - {platform: "sensor", name: "Battery", unit: "%", device_class: "battery", state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb", state_mapping: {value: "battery"}}
+
+evidence:
+  artifacts:
+    - {type: "app_static_analysis", artifact: "EufyLife 1.0.2", description: "The vendor's old app, read for interoperability."}
+  open_questions:
+    - "Does the number stay Celsius when the thermometer shows Fahrenheit?"
+
+remaining_unknowns:
+  - "Whether the display unit changes the number."
+  - "Whether stored readings can be read."

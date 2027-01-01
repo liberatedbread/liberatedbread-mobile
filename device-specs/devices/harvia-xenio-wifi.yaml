@@ -1,0 +1,199 @@
+# Harvia Xenio WiFi sauna control — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - MyHarvia Android app (first version), static reading
+
+device:
+  name: "Harvia Xenio WiFi sauna control"
+  manufacturer: "Harvia"
+  manufacturer_status: "active"
+  aliases: ["CX110", "CX001WIFI"]
+  testing:
+    status: "untested"
+    notes: "Read in the first MyHarvia app. Nothing was sent to a device."
+  protocol: "wifi"
+  transport: "http"
+  category: "climate"
+  type: "sauna-control"
+  notes: >-
+    A control panel for sauna heaters. Once set up, it works through Amazon's cloud with the MyHarvia
+    app. Setup is local: the panel opens its own Wi-Fi and takes short messages. They can read the device
+    type and change the Wi-Fi and the cloud address. Nothing local was found that heats the sauna. The
+    newer Fenix panel uses another app and is not covered.
+  openness: {status: "undocumented", reverse_engineered: true}
+  identification:
+    ssid_prefix: "HarviaXenio"
+    default_port: 80
+    default_scheme: "http"
+    notes: "Only in setup mode. The panel is then at 192.168.4.1."
+  companion_apps:
+    - {name: "MyHarvia", package: "com.harvia.myharvia", platform: "android"}
+  discovery:
+    none: >-
+      Look for a Wi-Fi name that starts with HarviaXenio. It is only there during setup.
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "softap_http"
+        name: "Panel hotspot"
+        verified: false
+        description: "Setup over the panel's own Wi-Fi."
+        steps:
+          - action: "Start the Wi-Fi setup on the panel and note the two codes."
+            actor: "user"
+          - action: >-
+              Join HarviaXenio and the first code. The password is pilvisauna and the second code.
+            actor: "client"
+          - {action: "Send get_device_type.", actor: "client"}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded in our research. Follow the manual."
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Wi-Fi password", "Cloud certificate and key"]
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode: {required: false}
+    notes: "The Wi-Fi password is made from a code on the panel."
+
+local_access:
+  status: "none_known"
+  internet_block_safe: false
+  summary: "Only setup is local. Heating needs the Harvia cloud."
+
+http_endpoints:
+  - method: "POST"
+    path: "/custom-config"
+    name: "Get device type"
+    description: "Read the device type."
+
+commands:
+  get_device_type:
+    description: "Read the device type."
+    transport: "http"
+    method: "POST"
+    path: "/custom-config"
+    verification: "reported"
+    headers: {Content-Type: "application/octet-stream"}
+    body: "08 03 12 0A 67 65 74 44 65 76 54 79 70 65"
+    body_encoding: "hex"
+  get_connection_state:
+    description: "Read the connection state."
+    transport: "http"
+    method: "POST"
+    path: "/custom-config"
+    verification: "reported"
+    headers: {Content-Type: "application/octet-stream"}
+    body: "08 03 12 0C 67 65 74 43 6F 6E 6E 53 74 61 74 65"
+    body_encoding: "hex"
+  get_mac:
+    description: "Read the MAC address."
+    transport: "http"
+    method: "POST"
+    path: "/custom-config"
+    body: "08 03 12 06 67 65 74 4D 41 43"
+    body_encoding: "hex"
+    notes: "Do not log it."
+    verification: "reported"
+    headers: {Content-Type: "application/octet-stream"}
+  get_serial_number:
+    description: "Read the serial number."
+    transport: "http"
+    method: "POST"
+    path: "/custom-config"
+    body: "08 03 12 09 67 65 74 53 65 72 4E 75 6D"
+    body_encoding: "hex"
+    notes: "Do not log it."
+    verification: "reported"
+    headers: {Content-Type: "application/octet-stream"}
+  scan_networks:
+    description: "Scan for Wi-Fi networks."
+    transport: "http"
+    method: "POST"
+    path: "/custom-config"
+    verification: "reported"
+    headers: {Content-Type: "application/octet-stream"}
+    body: "08 03 12 08 77 69 66 69 73 63 61 6E"
+    body_encoding: "hex"
+  get_network:
+    description: "Read the name of the saved Wi-Fi."
+    transport: "http"
+    method: "POST"
+    path: "/custom-config"
+    verification: "reported"
+    headers: {Content-Type: "application/octet-stream"}
+    body: "08 03 12 0A 67 65 74 53 74 61 53 53 49 44"
+    body_encoding: "hex"
+  get_cloud_address:
+    description: "Read the cloud address."
+    transport: "http"
+    method: "POST"
+    path: "/custom-config"
+    verification: "reported"
+    headers: {Content-Type: "application/octet-stream"}
+    body: "08 03 12 05 67 65 74 45 50"
+    body_encoding: "hex"
+  restart:
+    description: "Restart the panel."
+    transport: "http"
+    method: "POST"
+    path: "/custom-config"
+    advanced: true
+    advanced_reason: "The sauna control stops answering for a while."
+    verification: "reported"
+    headers: {Content-Type: "application/octet-stream"}
+    body: "08 03 12 06 72 65 62 6F 6F 74"
+    body_encoding: "hex"
+
+protocol_details:
+  message: >-
+    Protocol Buffers. Request: 1 version (3), 2 command text, 3 data text. Reply: 1 version, 2 status
+    (0 good, 1 failed), 3 result text.
+  scheme: >-
+    The app has a switch for https with a fixed certificate. The older way is http.
+  codes: >-
+    Each code has 4 digits. A first code that starts with 0 means the panel is already set up. The last
+    digit of the second code is a check like the one on shop barcodes.
+  write_commands: ["setStaSSID", "setStaPW", "setApSSID", "setApPW", "setEP", "setTN", "setGrp", "setName",
+    "setCert", "setKey", "reconnect"]
+  change_wifi: >-
+    The app sends setStaSSID with the name, setStaPW with the password as plain text, then reconnect.
+  own_cloud: >-
+    setEP, setCert and setKey set the MQTT server and its keys. A panel might work with a local server
+    this way. Nobody has tried it as far as we know.
+  example: {command: "getDevType", body: "0803120a67657444657654797065"}
+
+evidence:
+  artifacts:
+    - type: "apk"
+      artifact: "com.harvia.myharvia"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. Not redistributed."
+  open_questions: ["Does the panel accept another MQTT server?"]
+
+remaining_unknowns: ["MQTT topics and messages.", "Whether the panel checks the server certificate."]
+
+helpful_urls:
+  - title: "Harvia Xenio WiFi manual"
+    url: "https://www.manualslib.com/manual/2091160/Harvia-Xenio-Wifi.html"
+    kind: "manual"
+    description: "Manual of the Harvia Xenio WiFi."
+  - title: "ha-harvia-xenio-wifi"
+    url: "https://github.com/WiesiDeluxe/ha-harvia-sauna"
+    kind: "implementation"
+    description: "Cloud integration for Xenio and Fenix."
+  - title: "HarviaWiFi"
+    url: "https://github.com/SwiCago/HarviaWiFi"
+    kind: "implementation"
+    description: "Own hardware for the KIP heater."

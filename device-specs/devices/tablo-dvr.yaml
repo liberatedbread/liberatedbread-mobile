@@ -1,0 +1,287 @@
+# Tablo over-the-air DVR (legacy models) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: vendor app analysis and the open client tut. Nothing here was run by this project.
+
+device:
+  name: "Tablo over-the-air DVR (legacy models)"
+  manufacturer: "Nuvyyo"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "The vendor app, including the sample answers packed with it."
+  protocol: "wifi"
+  transport: "http"
+  category: "tv"
+  notes: >-
+    Network TV recorder for an antenna: Tablo 2-Tuner, 4-Tuner, Dual, Dual HDMI and Quad.
+    It serves channels, the guide and recordings over plain HTTP on the home network.
+    The 4th-generation Tablo works differently and is not covered.
+  safety_advisory:
+    severity: "caution"
+    summary: "Port 8885 has no login. Anyone on the network can use the recorder."
+  identification:
+    lan_protocols: ["tablo-udp"]
+    default_port: 8885
+    default_scheme: "http"
+    notes: "Answers a UDP broadcast. See discovery."
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 8881
+          broadcast_address: "255.255.255.255"
+          listen_port: 8882
+          probe_hex: "426e4772"
+          response_format: "binary"
+          identity_mapping:
+            stable_keys:
+              - source: "binary:server_id"
+                key: "server_id"
+            display:
+              source: "binary:hostname"
+        notes: >-
+          The probe is the text BnGr. Models with HDMI also answer HdMi. The vendor app sends
+          to 224.0.0.1, the open client to the broadcast address. The layout of the answer is in protocol_details.discovery_answer.
+        verification: "reported"
+    identity:
+      stable_keys: ["server_id"]
+      display: "hostname"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "A Tablo that is on the network can be used straight away."
+    methods:
+      - type: "none"
+        verified: false
+        description: "Find the Tablo and read from it."
+        steps:
+          - action: "Listen on UDP 8882 and broadcast the four letters BnGr to UDP 8881."
+            actor: "client"
+            expect: "A packet of 140 bytes with the name, address and server id."
+          - action: "GET /server/info on port 8885."
+            actor: "client"
+            expect: "JSON with the name, model and version."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not established."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "Port 8885 needs no login, as the open client shows. The vendor app uses port 8887 with signed requests. Anyone on the network can watch and delete."
+  variants:
+    - model: "Tablo 2-Tuner"
+    - model: "Tablo 4-Tuner"
+    - model: "Tablo Dual"
+    - model: "Tablo Dual HDMI"
+    - model: "Tablo Quad"
+
+http_endpoints:
+  - method: "GET"
+    path: "/server/info"
+    name: "Server"
+    description: "Name, model, version and server id."
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/server/tuners"
+    name: "Tuners"
+    description: "Each tuner and the channel it is on."
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/server/harddrives"
+    name: "Hard drives"
+    description: "Size and free space."
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/server/guide/status"
+    name: "Guide status"
+    description: "State of the guide data."
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/server/subscription"
+    name: "Subscription"
+    description: "State of the guide subscription."
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/server/update/info"
+    name: "Update"
+    description: "Whether new firmware is there."
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/settings/info"
+    name: "Settings"
+    description: "Device settings."
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/guide/channels"
+    name: "Channels"
+    description: "A list of channel paths."
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/guide/channels/{channel_id}"
+    name: "One channel"
+    description: "Name and number of one channel."
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/recordings/series"
+    name: "Recorded series"
+    description: "Recorded series. /recordings/movies, sports and programs exist too."
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/views/recordings/recent"
+    name: "Recent recordings"
+    description: "Recordings grouped for display. shows, movies and sports exist too."
+    response_body:
+      content_type: "application/json"
+
+commands:
+  read_server:
+    description: "Read name, model and version."
+    transport: "http"
+    method: "GET"
+    path: "/server/info"
+    verification: "reported"
+  read_tuners:
+    description: "Read what each tuner is doing."
+    transport: "http"
+    method: "GET"
+    path: "/server/tuners"
+    verification: "reported"
+  list_channels:
+    description: "List the channels."
+    transport: "http"
+    method: "GET"
+    path: "/guide/channels"
+    verification: "reported"
+  watch_channel:
+    description: "Ask for a live stream of a channel. The answer has playlist_url, an\
+      \ HLS address, and a token."
+    transport: "http"
+    method: "POST"
+    path: "/guide/channels/{channel_id}/watch"
+    parameters:
+      channel_id:
+        type: "string"
+        required: true
+        description: "The last part of a path from list_channels."
+    returns:
+      - name: "playlist_url"
+        type: "string"
+        description: "HLS playlist."
+      - name: "token"
+        type: "string"
+        description: "Names this stream."
+      - name: "expires"
+        type: "string"
+        description: "When it ends unless it is kept alive."
+      - name: "keepalive"
+        type: "number"
+        description: "How often to send keep_stream. May be missing."
+    notes: "It takes a tuner while it runs. The open client sends no body. The vendor app sends JSON with bandwidth."
+    verification: "reported"
+  keep_stream:
+    description: "Keep a live stream open."
+    transport: "http"
+    method: "POST"
+    path: "/player/sessions/{token}/keepalive"
+    parameters:
+      token: {type: "string", required: true, description: "The token from watch_channel."}
+    verification: "reported"
+  stop_stream:
+    description: "End a stream and free the tuner."
+    transport: "http"
+    method: "DELETE"
+    path: "/player/sessions/{token}"
+    parameters:
+      token: {type: "string", required: true, description: "The token from watch_channel."}
+    verification: "reported"
+  start_update:
+    description: "Start a firmware update."
+    transport: "http"
+    advanced: true
+    advanced_reason: "It writes firmware and stops recordings."
+    method: "POST"
+    path: "/server/update/start"
+    verification: "reported"
+
+local_access:
+  status: "native"
+  summary: "Channels and recordings are served on the home network. The guide data comes\
+    \ from the cloud."
+
+protocol_details:
+  ports:
+    8885: "JSON requests with no login. Used by the open client, and by the app on the recorder itself."
+    8887: "The same requests from the vendor phone app, each one signed."
+    80: "Video."
+  signed_requests: >-
+    On port 8887 send a Date header in GMT and the header Authorization: tablo:(access key):(signature). The signature is
+    the upper-case hex HMAC-MD5 of four lines: method, path, lower-case hex MD5 of the body (empty if there is no body)
+    and the date. The app holds one fixed pair of keys. It is not copied here, because port 8885 does not need it.
+  discovery_answer:
+    length: 140
+    text: "Each field is text that ends at the first zero byte."
+    fields:
+      - offset: 0
+        length: 4
+        name: "key"
+        value: "bNgR"
+      - offset: 4
+        length: 64
+        name: "hostname"
+      - offset: 68
+        length: 32
+        name: "ip"
+      - offset: 100
+        length: 20
+        name: "server_id"
+      - offset: 120
+        length: 10
+        name: "type"
+        value: "tablo"
+      - offset: 130
+        length: 10
+        name: "subtype"
+        values: ["dual", "quad", "duo", "uno", "gii", "giv", "hdmi", "hdmi4", "none"]
+  batch: "POST /batch reads many paths in one request."
+
+remaining_unknowns: ["Whether some firmware closes port 8885.", "The fields of each answer,\
+    \ per firmware."]
+
+evidence:
+  artifacts:
+    - type: "android_app"
+      artifact: "com.nuvyyo.TabloCordova"
+      description: "Discovery packet, paths, streams and signed requests."
+    - type: "public_repository"
+      artifact: "jessedp/tut"
+      url: "https://github.com/jessedp/tut"
+      description: "Open client that uses port 8885 with no login."

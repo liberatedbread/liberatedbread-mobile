@@ -1,0 +1,581 @@
+# Ampler e-bikes — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - Static analysis of the Ampler app 3.1.7 (Flutter, read as compiled ARM64).
+#     The services, telemetry and command shapes come from there.
+#   - Ampler owner's manuals.
+#   - The vendor is insolvent, so little may be verifiable in future.
+
+device:
+  name: "Ampler e-bike"
+  manufacturer: "Ampler Bikes"
+  manufacturer_status: "unsupported"
+  aliases: ["Ampler Curt", "Ampler Stout", "Ampler Stellar", "Ampler Axel", "Ampler Juna", "Ampler Nova", "Ampler Hawk", "Ampler Bilberry", "Ampler Pennon"]
+  testing:
+    status: untested
+    notes: >
+      Not tried on a bike by this project. Everything is read from the app's
+      compiled code. No bike, account, key or capture was used. The app is
+      written in Flutter, so the code was read as ARM64 assembly; small slips
+      in a byte or a constant are possible. Treat it all as a guide to confirm,
+      not as proven.
+  companion_apps:
+    - name: "Ampler Bikes"
+      package: "com.amplerbikes.mobile"
+      role: "primary"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.amplerbikes.mobile"
+    - name: "Ampler Bikes"
+      role: "primary"
+      platform: "ios"
+      url: "https://apps.apple.com/app/id1494465020"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "vehicle"
+  type: "ebike"
+  notes: >
+    A motor-assist bicycle. The app reads the battery, range and assist
+    settings over Bluetooth and can change the lights, the lock, the assist
+    level and more.
+
+    There are two generations. A newer one uses the fa5b81 services; an older
+    one uses the 340d15 services. The app tells them apart by which battery
+    characteristic it finds, not by the model name.
+
+    Every control needs the bike to be unlocked first with an owner key. The
+    newer bikes use the owner's Firebase account id; the older ones use an
+    8-byte key, and the app first tries a fixed one (eight bytes of 0xEE).
+    Without an accepted key, a control write is refused. The account id comes
+    from the vendor's account system, which may not outlast the company.
+
+  safety_advisory:
+    severity: "warning"
+    summary: "Some commands move the bike or change how much the motor helps."
+    detail: >
+      A motor calibration can spin the rear wheel. Changing the assist level
+      or the speed limit changes how the bike behaves on the road. Unlocking
+      lets the bike be ridden or taken. Send these only with the bike held
+      safely and with the owner's agreement.
+    acknowledge_required: true
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Nothing is published. The vendor is insolvent."
+
+  identification:
+    manufacturer_data:
+      company_id: 5120
+      company_id_hex: "0x1400"
+      description: "At least 8 bytes. The first 8, as lowercase hex, are the bike id."
+    service_uuids:
+      - "fa5b81a1-9b7b-452e-9a46-0a3313cbab03"
+      - "340d1523-a89e-4d4e-9078-06d21096ea36"
+    notes: >
+      Newer bikes advertise company 0x1400. The app also accepts company
+      0x041e and reads the whole payload as the id. Old bond names were
+      AMPLER, AMPLER2 and AMPLER3; they are not enough on their own.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 5120
+        verification: "reported"
+        notes: "Newer bikes. The app also watches for company 0x041e."
+      - type: "ble_scan"
+        ble:
+          service_uuids:
+            - "340d1523-a89e-4d4e-9078-06d21096ea36"
+        verification: "hypothesis"
+        notes: "Older bikes. Confirm by the services after you connect."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "low"
+    notes: >
+      The bike must be claimed to an owner account before any control works.
+      How a key is first issued is in the vendor's cloud and was not worked
+      out. Telemetry may be readable once unlocked.
+    methods:
+      - type: "ble_direct"
+        name: "Connect and unlock"
+        verified: false
+        basis: "The app's code."
+        description: "Connect, then send the owner key and wait for an acceptance word."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Turn the bike on with its power button."
+            actor: "user"
+          - action: "Connect and find the right generation by its battery characteristic."
+            actor: "client"
+          - action: "Write the owner key to the auth characteristic (see protocol_details.authentication)."
+            actor: "client"
+            expect: "A notification whose text contains owner ok, ok or AUTHORIZED."
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "On a newer bike, clears the bike. The app offers it only on newer bikes."
+      procedures:
+        - name: "Firmware restart (clears settings)"
+          verified: false
+          basis: "Ampler owner's manual and the app."
+          steps:
+            - action: "Press and hold the power button until the firmware restart symbol shows, then release it. Press it again to turn the bike on. The app can do the same. The manual says this puts the settings back."
+              actor: "user"
+        - name: "Factory reset from the app (newer bikes)"
+          verified: false
+          basis: "The app's code. It writes the word reset to the factory-reset characteristic."
+          steps:
+            - action: "Use the app's factory reset. There is no such command for older bikes."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect and unlock again."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["The owner's key or account id"]
+      issued_to_client: ["The owner key, from the vendor's account system"]
+      notes: "The key identifies the owner. Never record a real one."
+
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: false
+      notes: "No button sequence is needed. The check is the owner key on the auth characteristic."
+    notes: "The bike is unlocked by a key the app writes, not by Bluetooth bonding. The key is tied to the owner's account."
+
+  variants:
+    - model: "Newer bikes (G2)"
+      identification:
+        service_uuids: ["fa5b81a1-9b7b-452e-9a46-0a3313cbab03"]
+      notes: "fa5b81 services. The owner key is the Firebase account id."
+    - model: "Older bikes (G1)"
+      identification:
+        service_uuids: ["340d1523-a89e-4d4e-9078-06d21096ea36"]
+      notes: "340d15 services. Firmware updates use a Nordic bootloader."
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["mcuboot_smp", "nordic_secure_dfu"]
+      transport: "ble"
+      image:
+        signing: "unknown"
+        source: "vendor_cloud"
+      enter:
+        how: "unknown"
+        notes: "Newer bikes restart into update over their own characteristic; the exact entry was not worked out. Older bikes use a Nordic bootloader, named NRF in the app. Do not try this without a way to recover."
+      recovery:
+        interrupted: "unknown"
+      verification: "hypothesis"
+
+services:
+  - uuid: "fa5b81a0-9b7b-452e-9a46-0a3313cbab03"
+    name: "Authentication (newer)"
+    variants: ["Newer bikes (G2)"]
+    characteristics:
+      - uuid: "fa5b81d8-9b7b-452e-9a46-0a3313cbab03"
+        name: "Auth"
+        properties: ["write", "notify"]
+        role: "command"
+        notes: "Write the owner account id as UTF-8. Subscribe for the reply. See protocol_details.authentication."
+  - uuid: "fa5b81a1-9b7b-452e-9a46-0a3313cbab03"
+    name: "Bike (newer)"
+    variants: ["Newer bikes (G2)"]
+    characteristics:
+      - uuid: "fa5b81a6-9b7b-452e-9a46-0a3313cbab03"
+        name: "Battery"
+        properties: ["read", "notify"]
+        notes: "At least 7 bytes. Byte 6 is the percent. See payload_formats.BatteryG2."
+        format:
+          - {offset: 6, length: 1, name: "battery_percent", type: "uint8", unit: "%", device_class: "battery"}
+      - uuid: "fa5b81b1-9b7b-452e-9a46-0a3313cbab03"
+        name: "Range"
+        properties: ["read", "notify"]
+        notes: "Whole value as a little-endian unsigned integer, in km. Subscribe only if the notify property is present."
+      - uuid: "fa5b81ac-9b7b-452e-9a46-0a3313cbab03"
+        name: "Extended battery"
+        properties: ["read"]
+        notes: "At least 12 bytes. The app uses two little-endian 16-bit values, at bytes 0 and 10. The bytes between are not worked out."
+        format:
+          - {offset: 0, length: 2, name: "charge_cycles", type: "uint16", endianness: "little"}
+          - {offset: 10, length: 2, name: "battery_firmware", type: "uint16", endianness: "little"}
+      - uuid: "fa5b81a7-9b7b-452e-9a46-0a3313cbab03"
+        name: "Firmware version"
+        properties: ["read"]
+      - uuid: "fa5b81a4-9b7b-452e-9a46-0a3313cbab03"
+        name: "Assist levels"
+        properties: ["read", "write"]
+        notes: "Six bytes: speed, power, gain, speed, power, gain, for the Normal and Boost levels. See protocol_details.assist_levels."
+      - uuid: "fa5b81a5-9b7b-452e-9a46-0a3313cbab03"
+        name: "Lights"
+        properties: ["read", "write", "notify"]
+        role: "command"
+        commands:
+          set_lights:
+            description: "Turn the lights on or off."
+            encoding: "bytes"
+            template: [0x01, "{state}"]
+            parameters:
+              state: {type: "uint8", min: 0, max: 1, labels: ["off", "on"]}
+            verification: "reported"
+            notes: "Newer bikes. An older bike takes a single byte 0 or 1 instead."
+      - uuid: "fa5b81a3-9b7b-452e-9a46-0a3313cbab03"
+        name: "Assist mode"
+        properties: ["read", "write", "notify"]
+        role: "command"
+        commands:
+          set_assist_mode:
+            description: "Choose how much the motor helps."
+            encoding: "bytes"
+            template: ["{mode}"]
+            parameters:
+              mode: {type: "uint8", min: 0, max: 2, labels: ["off", "normal", "boost"]}
+            advanced: true
+            advanced_reason: "Changes how the bike behaves when pedalled."
+            verification: "reported"
+            notes: "One byte. The labels are a best guess from the app; confirm them."
+      - uuid: "fa5b81a8-9b7b-452e-9a46-0a3313cbab03"
+        name: "Lock"
+        properties: ["read", "write", "notify"]
+        role: "command"
+        commands:
+          set_lock:
+            description: "Lock or unlock the bike."
+            encoding: "bytes"
+            template: ["{locked}"]
+            parameters:
+              locked: {type: "uint8", min: 0, max: 1, labels: ["unlocked", "locked"]}
+            advanced: true
+            advanced_reason: "Unlocking lets the bike be ridden or taken."
+            verification: "reported"
+            notes: "One byte. It reads back the same way: the app takes 1 as locked."
+        format:
+          - {offset: 0, length: 1, name: "locked", type: "uint8"}
+      - uuid: "fa5b81a2-9b7b-452e-9a46-0a3313cbab03"
+        name: "GNSS setting"
+        properties: ["read", "write"]
+        role: "command"
+        commands:
+          set_gnss:
+            description: "Turn the bike's location tracking on or off."
+            encoding: "bytes"
+            template: ["{state}"]
+            parameters:
+              state: {type: "uint8", min: 0, max: 1, labels: ["off", "on"]}
+            advanced: true
+            advanced_reason: "Turns the bike's own tracking on or off."
+            verification: "reported"
+      - uuid: "fa5b81ad-9b7b-452e-9a46-0a3313cbab03"
+        name: "GSM setting"
+        properties: ["read", "write"]
+        notes: "On newer bikes only. One byte, like the GNSS setting."
+      - uuid: "fa5b81b6-9b7b-452e-9a46-0a3313cbab03"
+        name: "Time sync"
+        properties: ["write"]
+        notes: >
+          The app sets the clock here with 8 bytes: Unix time in seconds as a
+          little-endian uint32, then 00 00 80, then the offset from UTC in
+          quarter hours as one signed byte. The app builds the offset from
+          whole hours. What the 00 00 80 bytes mean is not known.
+      - uuid: "fa5b81b5-9b7b-452e-9a46-0a3313cbab03"
+        name: "Recaps"
+        properties: ["read", "notify"]
+        notes: "Ride summaries. The layout was not worked out."
+      - uuid: "fa5b81b0-9b7b-452e-9a46-0a3313cbab03"
+        name: "Motor metrics"
+        properties: ["read", "notify"]
+        notes: "From the motor controller. Not decoded."
+      - uuid: "fa5b81af-9b7b-452e-9a46-0a3313cbab03"
+        name: "Motor faults"
+        properties: ["read", "notify"]
+        notes: "Not decoded."
+  - uuid: "fa5b81c0-9b7b-452e-9a46-0a3313cbab03"
+    name: "Owner (newer)"
+    variants: ["Newer bikes (G2)"]
+    characteristics:
+      - uuid: "fa5b81c7-9b7b-452e-9a46-0a3313cbab03"
+        name: "IoT state"
+        properties: ["read", "notify"]
+        notes: "Not decoded."
+      - uuid: "fa5b81c3-9b7b-452e-9a46-0a3313cbab03"
+        name: "Factory reset / sleep"
+        properties: ["write"]
+        role: "command"
+        commands:
+          factory_reset:
+            description: "Clear the bike."
+            encoding: "bytes"
+            value: [0x72, 0x65, 0x73, 0x65, 0x74]
+            advanced: true
+            advanced_reason: "Erases the bike's settings and its owner link."
+            verification: "reported"
+          shutdown:
+            description: "Reset the bike and put it to sleep."
+            encoding: "bytes"
+            value: [0x73, 0x68, 0x75, 0x74, 0x64, 0x6f, 0x77, 0x6e]
+            advanced: true
+            advanced_reason: "Erases the bike and powers it down; it may need a charger to wake."
+            verification: "reported"
+      - uuid: "fa5b81c4-9b7b-452e-9a46-0a3313cbab03"
+        name: "State management"
+        properties: ["write"]
+        role: "command"
+        commands:
+          sleep:
+            description: "Put the bike to sleep."
+            encoding: "bytes"
+            value: [0x73, 0x68, 0x75, 0x74, 0x64, 0x6f, 0x77, 0x6e]
+            advanced: true
+            advanced_reason: "Powers the bike down; it may need a charger to wake."
+            verification: "reported"
+      - uuid: "fa5b81b2-9b7b-452e-9a46-0a3313cbab03"
+        name: "Reset (restart firmware)"
+        properties: ["write"]
+        role: "command"
+        commands:
+          restart_firmware:
+            description: "Restart the bike's firmware."
+            encoding: "bytes"
+            value: [0x72, 0x65, 0x73, 0x65, 0x74]
+            advanced: true
+            advanced_reason: "Restarts the bike and puts its settings back."
+            verification: "reported"
+            notes: "Newer bikes: the ASCII word reset. An older bike restarts by writing the byte 02 to 340d1548."
+      - uuid: "fa5b81d2-9b7b-452e-9a46-0a3313cbab03"
+        name: "Motor calibration"
+        properties: ["write"]
+        role: "command"
+        commands:
+          calibrate_motor:
+            description: "Calibrate the motor."
+            encoding: "bytes"
+            value: [0x01]
+            advanced: true
+            advanced_reason: "Can spin the rear wheel. Hold the bike with the wheel clear."
+            verification: "reported"
+            notes: "Newer bikes. An older bike calibrates the motor by writing 04 to 340d1548."
+          calibrate_sensor:
+            description: "Calibrate the torque sensor."
+            encoding: "bytes"
+            value: [0x00]
+            advanced: true
+            advanced_reason: "Changes how the motor responds to pedalling. Keep weight off the pedals."
+            verification: "reported"
+            notes: "Newer bikes. An older bike calibrates the sensor by writing 03 to 340d1548."
+      - uuid: "fa5b81c8-9b7b-452e-9a46-0a3313cbab03"
+        name: "Battery firmware status"
+        properties: ["read", "notify"]
+        notes: "Not decoded."
+      - uuid: "fa5b81c9-9b7b-452e-9a46-0a3313cbab03"
+        name: "Battery firmware progress"
+        properties: ["read", "notify"]
+        notes: "Not decoded."
+  - uuid: "340d1523-a89e-4d4e-9078-06d21096ea36"
+    name: "Bike (older)"
+    variants: ["Older bikes (G1)"]
+    characteristics:
+      - uuid: "340d1525-a89e-4d4e-9078-06d21096ea36"
+        name: "Auth"
+        properties: ["write", "notify"]
+        notes: "Write the owner key string. See protocol_details.authentication."
+      - uuid: "340d1528-a89e-4d4e-9078-06d21096ea36"
+        name: "Battery"
+        properties: ["read", "notify"]
+        notes: "At least 4 bytes, a little-endian integer, read as the percent. See payload_formats.BatteryG1."
+      - uuid: "340d1529-a89e-4d4e-9078-06d21096ea36"
+        name: "Diagnostics error"
+        properties: ["read", "notify"]
+        notes: "Not decoded."
+      - uuid: "340d1530-a89e-4d4e-9078-06d21096ea36"
+        name: "Motor metrics"
+        properties: ["read", "notify"]
+        notes: "Not decoded."
+      - uuid: "340d1535-a89e-4d4e-9078-06d21096ea36"
+        name: "Range"
+        properties: ["read", "notify"]
+        notes: "Little-endian integer, km, as on newer bikes."
+      - uuid: "340d1536-a89e-4d4e-9078-06d21096ea36"
+        name: "Assist"
+        properties: ["read", "write"]
+        notes: "The assist mode, one byte, the same as on newer bikes. The assist levels are on 340d1537."
+      - uuid: "340d1537-a89e-4d4e-9078-06d21096ea36"
+        name: "Assist levels"
+        properties: ["read", "write"]
+        notes: "Six bytes, like the newer bikes, but scaled against the motor limits; see protocol_details.assist_levels."
+      - uuid: "340d1538-a89e-4d4e-9078-06d21096ea36"
+        name: "Lights"
+        properties: ["read", "write", "notify"]
+        role: "command"
+        commands:
+          set_lights:
+            description: "Turn the lights on or off."
+            encoding: "bytes"
+            template: ["{state}"]
+            parameters:
+              state: {type: "uint8", min: 0, max: 1, labels: ["off", "on"]}
+            verification: "reported"
+      - uuid: "340d1544-a89e-4d4e-9078-06d21096ea36"
+        name: "Lock"
+        properties: ["read", "write", "notify"]
+        notes: "One byte, 1 for locked, as on newer bikes."
+      - uuid: "340d1543-a89e-4d4e-9078-06d21096ea36"
+        name: "Firmware version"
+        properties: ["read"]
+      - uuid: "340d1545-a89e-4d4e-9078-06d21096ea36"
+        name: "Time"
+        properties: ["write"]
+        notes: "The app sets the clock here: Unix time in seconds as a little-endian uint32."
+      - uuid: "340d1548-a89e-4d4e-9078-06d21096ea36"
+        name: "Maintenance"
+        properties: ["write"]
+        role: "command"
+        commands:
+          restart_firmware:
+            description: "Restart the bike's firmware."
+            encoding: "bytes"
+            value: [0x02]
+            advanced: true
+            advanced_reason: "Restarts the bike and puts its settings back."
+            verification: "reported"
+          calibrate_sensor:
+            description: "Calibrate the torque sensor."
+            encoding: "bytes"
+            value: [0x03]
+            advanced: true
+            advanced_reason: "Changes how the motor responds to pedalling. Keep weight off the pedals."
+            verification: "reported"
+          calibrate_motor:
+            description: "Calibrate the motor."
+            encoding: "bytes"
+            value: [0x04]
+            advanced: true
+            advanced_reason: "Can spin the rear wheel. Hold the bike with the wheel clear."
+            verification: "reported"
+      - uuid: "340d1546-a89e-4d4e-9078-06d21096ea36"
+        name: "Purpose not known"
+        properties: ["read"]
+        notes: "The app discovers it but does not say what it is."
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information"
+    variants: ["Older bikes (G1)"]
+    characteristics:
+      - uuid: "00002a26-0000-1000-8000-00805f9b34fb"
+        name: "Firmware Revision"
+        properties: ["read"]
+
+payload_formats:
+  BatteryG2:
+    description: "Newer bikes. At least 7 bytes."
+    fields:
+      - {index: 6, length: 1, name: "battery_percent", unit: "%"}
+    parse_rules:
+      - "Byte 6 is the percent. The app does not check the other bytes here."
+      - "A short value gives 0, so 0 can also mean a failed read."
+    example: "00 00 00 00 00 00 4b"
+  BatteryG1:
+    description: "Older bikes. At least 4 bytes."
+    fields:
+      - {index: 0, length: 4, name: "battery_percent", unit: "%"}
+    parse_rules:
+      - "A little-endian integer over the first 4 bytes, used as the percent."
+      - "A short value gives 0."
+    example: "4b 00 00 00"
+  Range:
+    description: "Both generations."
+    fields:
+      - {index: 0, length: 4, name: "range_km", unit: "km"}
+    parse_rules:
+      - "The app folds the whole value as a little-endian unsigned integer, in km. A real bike's width should be confirmed; 4 bytes is the example."
+    example: "4b 00 00 00"
+
+protocol_details:
+  authentication:
+    verification: "reported"
+    note: "Required before any control write. The exact bytes depend on the owner's key, which is not reproduced."
+    newer: "Write the owner's account id (a Firebase UID) as UTF-8 to the auth characteristic."
+    older: "Write a stored 8-byte key. With none stored, the app pairs by writing eight bytes of 0xEE, and on success keeps that as the key."
+    success: "A notification arrives. On newer bikes its text is owner ok. On older bikes the app accepts any text containing ok, or AUTHORIZED."
+  assist_levels:
+    verification: "reported"
+    note: >
+      Read from the app's compiled code, so the exact rounding may be off by
+      one. Each level is a speed, a power percentage and a gain percentage.
+    newer_bytes: "Six bytes: speed, power, gain for Normal, then the same three for Boost."
+    speed_from_byte: "km/h = round(byte / 17) + 10."
+    power_from_byte: "percent = round((byte / 1.7) / 150 * 60 + 40), held between 40 and 100."
+    gain_from_byte: "percent = round((byte / 2.55) / 100 * 60 + 40), held between 40 and 100."
+    older_note: "Older bikes use the same byte order but map 0-255 onto fixed motor limits: speed 10 to 35 km/h, power 160 to 400, gain 2 to 6. The app then shows power and gain as 40 to 100 percent of that range."
+
+entities:
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    variants: ["Newer bikes (G2)"]
+    state_characteristic: "fa5b81a6-9b7b-452e-9a46-0a3313cbab03"
+    state_mapping: {value: "battery_percent"}
+  - platform: "sensor"
+    name: "Range"
+    unit: "km"
+    device_class: "distance"
+    variants: ["Newer bikes (G2)"]
+    state_characteristic: "fa5b81b1-9b7b-452e-9a46-0a3313cbab03"
+    state_mapping: {value: "range_km"}
+  - platform: "switch"
+    name: "Lights"
+    variants: ["Newer bikes (G2)"]
+    command_characteristic: "fa5b81a5-9b7b-452e-9a46-0a3313cbab03"
+    commands: {turn_on: "set_lights", turn_off: "set_lights"}
+    notes: "Needs the bike unlocked first."
+  - platform: "binary_sensor"
+    name: "Lock state"
+    variants: ["Newer bikes (G2)"]
+    state_characteristic: "fa5b81a8-9b7b-452e-9a46-0a3313cbab03"
+    state_mapping: {value: "locked"}
+    notes: "Reads 1 for locked. Unlocking is an advanced command (set_lock) and is not bound to an entity here."
+
+cloud:
+  required: true
+  notes: "The owner key comes from the vendor's account system. Telemetry is local once unlocked, but getting a key is not."
+
+remaining_unknowns:
+  - "Whether a newer bike accepts a new owner now the vendor is insolvent, and whether an older bike that has an owner still accepts the fixed key."
+  - "The motor metrics, faults and recaps layouts, and most of the extended battery bytes."
+  - "Whether the control writes need a reply or a sequence number."
+  - "Which model and year is a newer bike and which is older."
+  - "The exact assist-level rounding."
+
+evidence:
+  artifacts:
+    - type: "android_app"
+      artifact: "com.amplerbikes.mobile 3.1.7 (672)"
+      description: "Advertising, both GATT families, telemetry decode, the unlock flow and the command shapes. Read as compiled ARM64."
+    - type: "vendor_documentation"
+      artifact: "Ampler owner's manuals"
+      description: "The power button, the firmware restart and that it puts settings back."
+  open_questions:
+    - "A GATT dump and a battery and range reading from one known bike, with the id, address and key removed."
+
+helpful_urls:
+  - title: "Ampler owner's guide"
+    url: "https://amplerbikes.com/pages/owners-guide"
+    kind: "vendor_support"
+    description: "Manuals and troubleshooting. It also states the company is insolvent."
+  - title: "Ampler Bikes on Google Play"
+    url: "https://play.google.com/store/apps/details?id=com.amplerbikes.mobile"
+    kind: "other"
+    description: "The app the facts were read from."

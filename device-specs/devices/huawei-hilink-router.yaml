@@ -1,0 +1,576 @@
+# Huawei HiLink routers and modems — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - HUAWEI HiLink Android app 9.0.1.323 and AI Life 11.0.2.305, static reading
+#   - Salamek/huawei-lte-api (LGPL-3.0), cross-check only
+
+device:
+  name: "Huawei HiLink routers and modems"
+  manufacturer: "Huawei"
+  manufacturer_status: "active"
+  aliases: ["B310", "B315", "B525", "B535", "B618", "B715", "B818", "H112", "H122", "E5576", "E5577",
+    "E5785", "E8372"]
+  testing:
+    status: "untested"
+    notes: >-
+      Read in two vendor apps and checked against an open library. Nothing was sent to a router.
+  protocol: "lan"
+  transport: "http"
+  category: "network"
+  type: "router"
+  admin_url: "http://{address}/"
+  notes: >-
+    Huawei 4G and 5G routers, mobile Wi-Fi units and USB sticks have a local web API in XML. A client
+    can read signal, traffic and text messages, and can switch mobile data. Huawei home routers (WS and
+    AX) use the same /api/ start with JSON and other paths. Both kinds are here, but the home kind only
+    in short.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/Salamek/huawei-lte-api"
+    license: "LGPL-3.0"
+  identification:
+    default_port: 80
+    default_scheme: "http"
+    notes: >-
+      The device is normally the default gateway. Ask /api/device/api-version. If that fails, ask /api/system/deviceinfo.
+  companion_apps:
+    - {name: "HUAWEI HiLink", package: "com.huawei.mw", platform: "android"}
+    - name: "HUAWEI AI Life"
+      package: "com.huaweioverseas.smarthome"
+      platform: "android"
+  discovery:
+    none: "No search packet. The app asks the default gateway."
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "none"
+        name: "Log in to a running router"
+        verified: false
+        description: "Use the admin password of the router."
+        steps:
+          - {action: "Connect to the router's own network.", actor: "user"}
+          - {action: "Call get_session and get_login_state, then login.", actor: "client"}
+        issues_credentials:
+          login_hash: {user_entered: true, notes: "Made from user name, password and token."}
+          csrf_token: {command: "get_session", reply_path: "TokInfo", notes: "Used up by every POST."}
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "Erases every setting."
+      procedures:
+        - name: "Over the web API"
+          verified: false
+          basis: "The vendor app."
+          steps:
+            - {action: "Log in and call factory_reset.", actor: "client"}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi password", "SIM PIN", "Text messages"]
+      issued_to_client: ["Session cookie", "Token"]
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    notes: "Admin password, or whichever login the router asks for."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "The router answers on its own network. No cloud is needed."
+
+http_endpoints:
+  - method: "GET"
+    path: "/api/device/api-version"
+    name: "Get api version"
+    description: >-
+      Read the API version. Works before login. Use it to tell that this is the XML kind.
+  - method: "GET"
+    path: "/api/webserver/SesTokInfo"
+    name: "Get session"
+    description: "Get a cookie and a token."
+  - method: "GET"
+    path: "/api/user/state-login"
+    name: "Get login state"
+    description: "Read which login the router wants."
+  - method: "POST"
+    path: "/api/user/login"
+    name: "Login"
+    description: "Log in with the hash."
+  - method: "POST"
+    path: "/api/user/session"
+    name: "Heartbeat"
+    description: "Keep the session open. The app sends it every 15 seconds."
+  - method: "GET"
+    path: "/api/device/basic_information"
+    name: "Get basic information"
+    description: "Read the model before login."
+  - method: "GET"
+    path: "/api/device/information"
+    name: "Get information"
+    description: "Read model, firmware and identity."
+  - method: "GET"
+    path: "/api/monitoring/status"
+    name: "Get status"
+    description: "Read connection state, signal bars and battery."
+  - method: "GET"
+    path: "/api/device/signal"
+    name: "Get signal"
+    description: "Read RSRP, RSRQ, SINR, band and cell."
+  - method: "GET"
+    path: "/api/monitoring/traffic-statistics"
+    name: "Get traffic"
+    description: "Read traffic counters."
+  - method: "GET"
+    path: "/api/net/current-plmn"
+    name: "Get operator"
+    description: "Read the operator."
+  - method: "GET"
+    path: "/api/net/net-mode"
+    name: "Get network mode"
+    description: "Read network mode and bands."
+  - method: "POST"
+    path: "/api/net/net-mode"
+    name: "Set network mode"
+    description: "Set network mode and bands."
+  - method: "GET"
+    path: "/api/dialup/mobile-dataswitch"
+    name: "Get mobile data"
+    description: "Read whether mobile data is on."
+  - method: "POST"
+    path: "/api/dialup/mobile-dataswitch"
+    name: "Mobile data on"
+    description: "Turn mobile data on."
+  - method: "POST"
+    path: "/api/dialup/mobile-dataswitch"
+    name: "Mobile data off"
+    description: "Turn mobile data off."
+  - method: "POST"
+    path: "/api/sms/sms-list"
+    name: "List sms"
+    description: "List text messages."
+  - method: "GET"
+    path: "/api/sms/sms-count"
+    name: "Get sms count"
+    description: "Count text messages."
+  - method: "POST"
+    path: "/api/sms/send-sms"
+    name: "Send sms"
+    description: "Send a text message."
+  - method: "GET"
+    path: "/api/wlan/host-list"
+    name: "Get hosts"
+    description: "List connected devices."
+  - method: "GET"
+    path: "/api/pin/status"
+    name: "Get sim state"
+    description: "Read the SIM PIN state."
+  - method: "POST"
+    path: "/api/device/control"
+    name: "Reboot"
+    description: "Restart the router."
+  - method: "POST"
+    path: "/api/device/control"
+    name: "Factory reset"
+    description: "Erase all settings."
+  - method: "POST"
+    path: "/api/device/control"
+    name: "Power off"
+    description: "Turn the device off."
+  - method: "GET"
+    path: "/api/system/deviceinfo"
+    name: "Home get device"
+    description: "Read a home router (WS and AX). Works before login."
+  - method: "GET"
+    path: "/api/system/HostInfo"
+    name: "Home get hosts"
+    description: "List devices on a home router."
+
+commands:
+  get_api_version:
+    description: >-
+      Read the API version. Works before login. Use it to tell that this is the XML kind.
+    transport: "http"
+    method: "GET"
+    path: "/api/device/api-version"
+    verification: "reported"
+  get_session:
+    description: "Get a cookie and a token."
+    transport: "http"
+    method: "GET"
+    path: "/api/webserver/SesTokInfo"
+    returns:
+      - {name: "SesInfo", type: "string", description: "Whole cookie text."}
+      - {name: "TokInfo", type: "string", description: "Token."}
+    verification: "reported"
+  get_login_state:
+    description: "Read which login the router wants."
+    transport: "http"
+    method: "GET"
+    path: "/api/user/state-login"
+    returns:
+      - {name: "State", type: "integer", description: "0 means logged in."}
+      - name: "password_type"
+        type: "integer"
+        description: "4 for the hash, 0 or 3 for plain Base64. Missing means 0."
+      - name: "extern_password_type"
+        type: "integer"
+        description: "1 for the challenge login."
+    verification: "reported"
+  login:
+    description: "Log in with the hash."
+    transport: "http"
+    method: "POST"
+    path: "/api/user/login"
+    headers: {__RequestVerificationToken: "{token}", Content-Type: "text/plain;charset=utf-8"}
+    body: >-
+      <?xml version="1.0" encoding="UTF-8"?><request><Username>{username}</Username><Password>{hash}</Password><password_type>4</password_type></request>
+    parameters:
+      token:
+        type: "string"
+        source: "credential:csrf_token"
+        description: "Newest token. See session."
+      username: {type: "string", source: "credential:username", description: "Usually admin."}
+      hash:
+        type: "string"
+        source: "credential:login_hash"
+        description: "See protocol_details.login.hash."
+    notes: "For password_type 4. The next tokens come in the reply header."
+    verification: "reported"
+  heartbeat:
+    description: "Keep the session open. The app sends it every 15 seconds."
+    transport: "http"
+    method: "POST"
+    path: "/api/user/session"
+    headers: {__RequestVerificationToken: "{token}", Content-Type: "text/plain;charset=utf-8"}
+    body: "<?xml version=\"1.0\" encoding=\"UTF-8\"?><request></request>"
+    parameters:
+      token:
+        type: "string"
+        source: "credential:csrf_token"
+        description: "Newest token. See session."
+    verification: "reported"
+  get_basic_information:
+    description: "Read the model before login."
+    transport: "http"
+    method: "GET"
+    path: "/api/device/basic_information"
+    verification: "reported"
+  get_information:
+    description: "Read model, firmware and identity."
+    transport: "http"
+    method: "GET"
+    path: "/api/device/information"
+    notes: "Contains serial number, IMEI and MAC. Do not log them."
+    verification: "reported"
+  get_status:
+    description: "Read connection state, signal bars and battery."
+    transport: "http"
+    method: "GET"
+    path: "/api/monitoring/status"
+    returns:
+      - {name: "SignalIcon", type: "integer", description: "Signal bars."}
+      - {name: "CurrentNetworkType", type: "integer", description: "Network type."}
+      - {name: "RoamingStatus", type: "integer", description: "Roaming."}
+      - name: "WanIPAddress"
+        type: "string"
+        description: "Address on the mobile network."
+      - {name: "CurrentWifiUser", type: "integer", description: "Wi-Fi clients."}
+    verification: "reported"
+  get_signal:
+    description: "Read RSRP, RSRQ, SINR, band and cell."
+    transport: "http"
+    method: "GET"
+    path: "/api/device/signal"
+    notes: "Known only from the community library. The vendor apps do not use it."
+    verification: "reported"
+  get_traffic:
+    description: "Read traffic counters."
+    transport: "http"
+    method: "GET"
+    path: "/api/monitoring/traffic-statistics"
+    verification: "reported"
+  get_operator:
+    description: "Read the operator."
+    transport: "http"
+    method: "GET"
+    path: "/api/net/current-plmn"
+    verification: "reported"
+  get_network_mode:
+    description: "Read network mode and bands."
+    transport: "http"
+    method: "GET"
+    path: "/api/net/net-mode"
+    verification: "reported"
+  set_network_mode:
+    description: "Set network mode and bands."
+    transport: "http"
+    method: "POST"
+    path: "/api/net/net-mode"
+    headers: {__RequestVerificationToken: "{token}", Content-Type: "text/plain;charset=utf-8"}
+    body: >-
+      <?xml version="1.0" encoding="UTF-8"?><request><NetworkMode>{mode}</NetworkMode><NetworkBand>{band}</NetworkBand><LTEBand>{lte_band}</LTEBand></request>
+    parameters:
+      token:
+        type: "string"
+        source: "credential:csrf_token"
+        description: "Newest token. See session."
+      mode: {type: "string", required: true, description: "As read from get_network_mode."}
+      band: {type: "string", required: true, description: "Bit mask in hex, as read."}
+      lte_band: {type: "string", required: true, description: "Bit mask in hex, as read."}
+    advanced: true
+    advanced_reason: "A wrong band mask can cut the connection."
+    verification: "reported"
+  get_mobile_data:
+    description: "Read whether mobile data is on."
+    transport: "http"
+    method: "GET"
+    path: "/api/dialup/mobile-dataswitch"
+    returns:
+      - {name: "dataswitch", type: "integer", description: "1 is on."}
+    verification: "reported"
+  mobile_data_on:
+    description: "Turn mobile data on."
+    transport: "http"
+    method: "POST"
+    path: "/api/dialup/mobile-dataswitch"
+    headers: {__RequestVerificationToken: "{token}", Content-Type: "text/plain;charset=utf-8"}
+    body: >-
+      <?xml version="1.0" encoding="UTF-8"?><request><dataswitch>1</dataswitch></request>
+    parameters:
+      token:
+        type: "string"
+        source: "credential:csrf_token"
+        description: "Newest token. See session."
+    advanced: true
+    advanced_reason: "Changes the network connection."
+    verification: "reported"
+  mobile_data_off:
+    description: "Turn mobile data off."
+    transport: "http"
+    method: "POST"
+    path: "/api/dialup/mobile-dataswitch"
+    headers: {__RequestVerificationToken: "{token}", Content-Type: "text/plain;charset=utf-8"}
+    body: >-
+      <?xml version="1.0" encoding="UTF-8"?><request><dataswitch>0</dataswitch></request>
+    parameters:
+      token:
+        type: "string"
+        source: "credential:csrf_token"
+        description: "Newest token. See session."
+    advanced: true
+    advanced_reason: "Changes the network connection."
+    verification: "reported"
+  list_sms:
+    description: "List text messages."
+    transport: "http"
+    method: "POST"
+    path: "/api/sms/sms-list"
+    headers: {__RequestVerificationToken: "{token}", Content-Type: "text/plain;charset=utf-8"}
+    body: >-
+      <?xml version="1.0" encoding="UTF-8"?><request><PageIndex>1</PageIndex><ReadCount>20</ReadCount><BoxType>1</BoxType><SortType>0</SortType><Ascending>0</Ascending><UnreadPreferred>0</UnreadPreferred></request>
+    parameters:
+      token:
+        type: "string"
+        source: "credential:csrf_token"
+        description: "Newest token. See session."
+    notes: "BoxType 1 is the inbox, 2 sent, 3 drafts. Messages are private."
+    verification: "reported"
+  get_sms_count:
+    description: "Count text messages."
+    transport: "http"
+    method: "GET"
+    path: "/api/sms/sms-count"
+    verification: "reported"
+  send_sms:
+    description: "Send a text message."
+    transport: "http"
+    method: "POST"
+    path: "/api/sms/send-sms"
+    headers: {__RequestVerificationToken: "{token}", Content-Type: "text/plain;charset=utf-8"}
+    body: >-
+      <?xml version="1.0" encoding="UTF-8"?><request><Index>-1</Index><Phones><Phone>{phone}</Phone></Phones><Sca></Sca><Content>{text}</Content><Length>{length}</Length><Reserved>1</Reserved><Date>{date}</Date></request>
+    parameters:
+      token:
+        type: "string"
+        source: "credential:csrf_token"
+        description: "Newest token. See session."
+      phone: {type: "string", required: true, description: "Number."}
+      text: {type: "string", required: true, description: "Text."}
+      length: {type: "integer", required: true, description: "Letters in the text."}
+      date: {type: "string", required: true, description: "YYYY-MM-DD HH:MM:SS."}
+    notes: "Then poll /api/sms/send-status."
+    advanced: true
+    advanced_reason: "Costs money on some plans."
+    verification: "reported"
+  get_hosts:
+    description: "List connected devices."
+    transport: "http"
+    method: "GET"
+    path: "/api/wlan/host-list"
+    verification: "reported"
+  get_sim_state:
+    description: "Read the SIM PIN state."
+    transport: "http"
+    method: "GET"
+    path: "/api/pin/status"
+    verification: "reported"
+  reboot:
+    description: "Restart the router."
+    transport: "http"
+    method: "POST"
+    path: "/api/device/control"
+    headers: {__RequestVerificationToken: "{token}", Content-Type: "text/plain;charset=utf-8"}
+    body: >-
+      <?xml version="1.0" encoding="UTF-8"?><request><Control>1</Control></request>
+    parameters:
+      token:
+        type: "string"
+        source: "credential:csrf_token"
+        description: "Newest token. See session."
+    advanced: true
+    advanced_reason: "Cuts the connection for a few minutes."
+    verification: "reported"
+  factory_reset:
+    description: "Erase all settings."
+    transport: "http"
+    method: "POST"
+    path: "/api/device/control"
+    headers: {__RequestVerificationToken: "{token}", Content-Type: "text/plain;charset=utf-8"}
+    body: >-
+      <?xml version="1.0" encoding="UTF-8"?><request><Control>2</Control></request>
+    parameters:
+      token:
+        type: "string"
+        source: "credential:csrf_token"
+        description: "Newest token. See session."
+    advanced: true
+    advanced_reason: "Erases every setting."
+    verification: "reported"
+  power_off:
+    description: "Turn the device off."
+    transport: "http"
+    method: "POST"
+    path: "/api/device/control"
+    headers: {__RequestVerificationToken: "{token}", Content-Type: "text/plain;charset=utf-8"}
+    body: >-
+      <?xml version="1.0" encoding="UTF-8"?><request><Control>4</Control></request>
+    parameters:
+      token:
+        type: "string"
+        source: "credential:csrf_token"
+        description: "Newest token. See session."
+    advanced: true
+    advanced_reason: "Somebody has to press the power button afterwards."
+    verification: "reported"
+  home_get_device:
+    description: "Read a home router (WS and AX). Works before login."
+    transport: "http"
+    method: "GET"
+    path: "/api/system/deviceinfo"
+    notes: "JSON kind. Contains the serial number."
+    verification: "reported"
+  home_get_hosts:
+    description: "List devices on a home router."
+    transport: "http"
+    method: "GET"
+    path: "/api/system/HostInfo"
+    verification: "reported"
+
+protocol_details:
+  two_kinds:
+    xml: >-
+      LTE and 5G routers, mobile Wi-Fi units and sticks. Errors come as <error><code>.
+    json: >-
+      WS and AX home routers. They may use https with a certificate of their own. Body: {"csrf":{"csrf_param":"","csrf_token":""},"data":{}}.
+      Replies can start with while(1); and comment marks, which you strip. errcode 0 is good.
+  session:
+    token: >-
+      Send the newest token in the header __RequestVerificationToken. A POST uses it up. The next one
+      is in the same header of the reply. Several tokens can come at once with # between them.
+    cookie: "SesInfo is the whole cookie. A new Set-Cookie makes old tokens useless."
+    errors:
+      "125001": "bad token; get one from /api/webserver/token"
+      "125002": "bad session; call get_session"
+      "125003": "bad session; call get_session"
+      "100003": "not logged in"
+  login:
+    hash: >-
+      password_type 4. Base64 of the hex of SHA-256 over: user name, then Base64 of the hex of SHA-256
+      of the password, then the token.
+    plain: >-
+      password_type 0 or 3 sends the password as Base64 only. Anyone on the network can read it.
+    challenge:
+      use: "extern_password_type 1. From the vendor app only."
+      first: >-
+        POST /api/user/challenge_login with username, firstnonce (64 hex digits) and mode 1. Reply: salt,
+        iterations, servernonce.
+      second: >-
+        POST /api/user/authentication_login with clientproof and finalnonce (the servernonce).
+      maths:
+        - "salted = PBKDF2 with HMAC-SHA256 of password and salt, 32 bytes"
+        - "auth = firstnonce,servernonce,servernonce"
+        - "client key = HMAC with key \"Client Key\" over salted"
+        - "signature = HMAC with key auth over SHA-256 of client key"
+        - "clientproof = hex of client key XOR signature"
+      warning: >-
+        Key and message of the HMAC are the other way round than in the SCRAM standard.
+  body_encryption:
+    when: >-
+      encrypt_enabled is 1 in /api/global/module-switch. Needed for Wi-Fi keys, SIM PIN, password change
+      and APN login.
+    how: >-
+      Base64 of the body, in parts of 245 letters, RSA with the key from /api/webserver/publickey, hex
+      of each part in a row. Content type text/plain;charset=UTF-8;enc.
+    padding: >-
+      rsapadingtype 1 means OAEP, otherwise PKCS 1 v1.5. The part size for OAEP is 214.
+  more_paths:
+    ussd: ["/api/ussd/send", "/api/ussd/get", "/api/ussd/status"]
+    sms: ["/api/sms/delete-sms", "/api/sms/set-read", "/api/sms/send-status"]
+    aiming: ["/api/monitoring/best-signal", "/api/monitoring/best-signal-position"]
+    wifi: ["/api/wlan/status-switch-settings", "/api/wlan/multi-basic-settings", "/api/wlan/guesttime-setting"]
+    sim: ["/api/pin/operate"]
+    connection: ["/api/dialup/connection", "/api/dialup/profiles"]
+    updates: ["/api/online-update/check-new-version", "/api/online-update/status"]
+    home: ["/api/system/user_login", "/api/system/user_login_nonce", "/api/system/user_login_proof", "/api/ntwk/guest_network",
+      "/api/ntwk/WlanBasic", "/api/service/reboot.cgi", "/api/service/restoredefcfg.cgi"]
+  examples:
+    note: "Worked out from the description with made-up values. Not captured."
+    username: "admin"
+    password: "example-password"
+    token: "ExampleToken0123456789"
+    login_hash: >-
+      YjE1NjJmMzBlZjRiZWEyYmY2ODVlNjBiNjYzNDc3MGRkOTc0Yjk0YjliNmM3M2RkNDljMzg0NGY0ZGYyYWRiZA==
+    firstnonce: "1111111111111111111111111111111111111111111111111111111111111111"
+    servernonce: "2222222222222222222222222222222222222222222222222222222222222222"
+    salt: "3333333333333333333333333333333333333333333333333333333333333333"
+    iterations: 100
+    clientproof: "8b6d939dc1a1f4cf29b2999f047e3b9b2ec9014cc6bc52490b7d5827f3c1fba3"
+
+evidence:
+  artifacts:
+    - type: "apk"
+      artifact: "com.huawei.mw 9.0.1.323"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. Not redistributed."
+    - type: "apk"
+      artifact: "com.huaweioverseas.smarthome 11.0.2.305"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. Not redistributed."
+  open_questions: ["Does a real router accept the challenge login as described?"]
+
+remaining_unknowns: ["Which login current models ask for.", "Exact reply fields per model."]
+
+helpful_urls:
+  - title: "Salamek/huawei-lte-api"
+    url: "https://github.com/Salamek/huawei-lte-api"
+    kind: "implementation"
+    description: "Python client for the XML kind. LGPL-3.0."

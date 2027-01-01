@@ -1,0 +1,184 @@
+# Zhsunyco WOLINK Bluetooth e-paper tags — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - eigger/hass-ble-esl, an open-source client (MIT).
+
+device:
+  name: "Zhsunyco WOLINK E-Paper Tag"
+  manufacturer: "Zhsunyco"
+  manufacturer_status: "active"
+  aliases: ["WOLINK", "Zhsunyco ESL", "WOLINK electronic shelf label"]
+  testing:
+    status: untested
+    notes: >
+      Not tried by this project. The protocol comes from one open-source client. Its
+      authors checked the 2.9 inch red and the 3.7 inch four-colour tag. The other sizes
+      are untested by anyone we know of.
+  protocol: "ble"
+  transport: "ble-gatt"
+  type: "electronic-shelf-label"
+  category: "display"
+  category_hierarchy: ["display", "screen"]
+  notes: >
+    Battery e-paper price tags. A client reads the model from the advertisement, answers
+    a challenge with a key that is the same on every tag, and sends one picture.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - {url: "https://github.com/eigger/hass-ble-esl", title: "eigger/hass-ble-esl", covers: "Advertisement, transfer and picture format."}
+
+  identification:
+    service_uuids: ["30323032-4c53-4545-4c42-4b4e494c4f57"]
+    manufacturer_data:
+      company_id: 48042
+      company_id_hex: "0xbbaa"
+      description: "At least ten bytes follow: five numbers of two bytes, high byte first."
+    notes: "The service number is the text WOLINKBLEESL2020 backwards, so nobody else is likely to use it."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {manufacturer_data: {company_id: 48042}}
+        verification: "reported"
+        notes: "Check that bytes 8 and 9 read as 1500 to 4200 mV, as the open-source client does."
+      - type: "ble_scan"
+        ble: {service_uuids: ["30323032-4c53-4545-4c42-4b4e494c4f57"]}
+        verification: "hypothesis"
+        notes: "Probably also matches. That the service is in the advertisement is not recorded."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Put the batteries in. There is nothing to join and no account."
+    methods:
+      - type: "ble_direct"
+        name: "Connect and send a picture"
+        verified: false
+        basis: "hass-ble-esl."
+        description: "Scan, read the model from the advertisement, connect, send the picture."
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Insert the batteries and keep the tag close.", actor: "user"}
+          - {action: "Read the model from the advertisement and look up the size and colours.", actor: "client"}
+          - {action: "Connect, answer the challenge and send the picture.", actor: "client", expect: "The screen flickers for some seconds and shows the picture."}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset is documented. The tag keeps no owner, so none is needed to change hands."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Any client can connect at any time."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["The last picture"]
+      issued_to_client: []
+      notes: "None."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    notes: "No Bluetooth pairing. The tag asks for an answer made with a key that is the same on every tag and is public."
+
+services:
+  - uuid: "30323032-4c53-4545-4c42-4b4e494c4f57"
+    name: "Picture transfer"
+    characteristics:
+      - uuid: "31323032-4c53-4545-4c42-4b4e494c4f57"
+        name: "Data"
+        properties: ["write"]
+        role: "bulk"
+        verification: "reported"
+        notes: "Picture data: 00 a5, offset (uint32, low byte first), then the bytes. See protocol_details.transfer."
+        commands:
+          refresh:
+            description: "Show the picture that was sent."
+            template: [0x02, 0xA5, "{size}"]
+            parameters:
+              size: {type: "uint32", endianness: "little", min: 1, max: 4294967295, description: "Number of compressed bytes sent."}
+            verification: "reported"
+      - uuid: "33323032-4c53-4545-4c42-4b4e494c4f57"
+        name: "Challenge"
+        properties: ["read", "write"]
+        verification: "reported"
+        notes: "Read 16 bytes, encrypt them, write them back. See protocol_details.unlock."
+      - uuid: "34323032-4c53-4545-4c42-4b4e494c4f57"
+        name: "Status"
+        properties: ["notify"]
+        role: "notify"
+        verification: "reported"
+        format:
+          - {offset: 0, length: 1, name: "state", type: "uint8", values: {0x00: "idle", 0xFF: "refresh done"}}
+          - {offset: 1, length: 1, name: "error", type: "uint8", values: {0: "none", 1: "screen start failed", 2: "screen write failed", 3: "decompression failed", 4: "firmware update failed", 5: "wrong answer to the challenge"}}
+
+entities:
+  - platform: "sensor"
+    name: "Tag State"
+    state_characteristic: "34323032-4c53-4545-4c42-4b4e494c4f57"
+    state_mapping: {value: "state"}
+  - platform: "sensor"
+    name: "Last Error"
+    state_characteristic: "34323032-4c53-4545-4c42-4b4e494c4f57"
+    state_mapping: {value: "error"}
+
+protocol_details:
+  verification: "reported"
+  advertisement:
+    layout: "Bytes after the company id. Two bytes each, high byte first."
+    fields: {0: "Product number", 2: "Firmware version", 4: "Hardware version", 6: "Screen version, which gives the model", 8: "Battery voltage in mV"}
+  unlock:
+    cipher: "AES-128-ECB, no padding"
+    key_hex: "9b609f28bc49e25729bd7b8df22b4420"
+    steps:
+      - "Do this first. The tag drops the connection if anything else comes before it."
+      - "Read 16 bytes from the challenge characteristic."
+      - "Encrypt them with the key and write the result back, with response."
+      - "Wait 0.5 seconds. A wrong answer drops the connection."
+  transfer:
+    chunk: "00 a5, offset (uint32, low byte first), data. Written with response."
+    chunk_size: "MTU less 9, at least 200 and at most 506 bytes."
+    finish: "02 a5 and the number of compressed bytes (uint32, low byte first). Then wait for a notification with state ff or 00. Subscribe after the unlock, not before."
+    refresh_time: "The client waits 30, 60 or 120 seconds, depending on the screen."
+  compression:
+    header: "a5 a6, number of blocks, 02"
+    block: "Block number from 1, size (uint16, low byte first), then raw DEFLATE data. Each block holds 8192 bytes of picture."
+  picture_formats:
+    four_colours: "Two bits a pixel: 0 black, 1 white, 2 yellow, 3 red. Rows are filled up with white."
+    red: "First a plane where 1 is not black, then a plane where 1 is red."
+  models:
+    notes: "Only the first two have a known screen version. Pick the others by hand."
+    by_screen_version:
+      "0x0303": {inches: 2.9, width: 296, height: 128, colours: "black white red", rotate: 270, checked_by_client_authors: true}
+      "0x0201": {inches: 3.5, width: 384, height: 184, colours: "black white red yellow", rotate: 270}
+    without_version:
+      "3.7": {width: 240, height: 416, colours: "black white red yellow", rotate: 90, checked_by_client_authors: true}
+      "5.83": {width: 648, height: 480}
+      "13.3": {verification: "hypothesis", notes: "Two sources disagree: the code has 1600x1200 with red, the same project's text has 960x680 with red and yellow."}
+      others: "1.54, 2.13, 2.66, 2.9, 4.2, 7.5 and 10.2 inch."
+  vectors:
+    unlock: {challenge: "00112233445566778899aabbccddeeff", answer: "eca15b72df0443615da8f3de3cacb943"}
+    refresh_4096_bytes: "02 a5 00 10 00 00"
+
+remaining_unknowns:
+  - "The screen version of most sizes."
+  - "The size of the 13.3 inch tag."
+  - "Whether the service is in the advertisement."
+
+helpful_urls:
+  - {title: "hass-ble-esl", url: "https://github.com/eigger/hass-ble-esl", description: "Home Assistant integration for several makes of Bluetooth tag."}
+
+evidence:
+  documentation_review: "Read from hass-ble-esl at commit 0bb246d. No other source was found."
+  open_questions:
+    - "No capture or tag of our own."

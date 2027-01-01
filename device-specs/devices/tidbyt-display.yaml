@@ -1,0 +1,114 @@
+# Tidbyt LED display — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: text in the vendor app and the maker's tidbyt/hdk and tidbyt/pixlet.
+# Nothing here was run by this project.
+
+device:
+  name: "Tidbyt LED display"
+  manufacturer: "Tidbyt"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "Text found in the vendor app, and the maker's open firmware (HDK) and picture\
+      \ tool (Pixlet)."
+  integration: "identify_only"
+  protocol: "wifi"
+  transport: "http"
+  category: "display"
+  category_hierarchy: ["display", "led_matrix"]
+  notes: >-
+    Small LED matrix display. With the maker's firmware the app sets it up over Bluetooth
+    and its pictures come from the cloud. The maker also published open firmware that
+    fetches a picture from any web address, which makes it fully local.
+  identification:
+    notes: >-
+      Nothing confirmed identifies it. The app holds the Bluetooth UUIDs listed in protocol_details,
+      but which one is advertised is not known.
+  discovery:
+    none: "No search is known. The advertised Bluetooth name and service are not recorded."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Setup with the maker's firmware needs the app."
+    methods:
+      - type: "ble_provisioning"
+        verified: false
+        description: "The app finds the display over Bluetooth and sends it the home network."
+        steps:
+          - action: "Set the display up with the vendor app. It wants a 2.4 GHz network."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not established."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Name and password of the home network"]
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: false
+    notes: "Not recorded."
+
+local_access:
+  status: "firmware_replacement"
+  summary: "Flash the maker's open HDK firmware with the address of your own server."
+  caveats: ["Flashing can damage the display. Keep a backup of the original firmware."]
+
+protocol_details:
+  open_firmware:
+    request: "HTTP GET of the address set at build time"
+    answer: "a WebP picture, 64 by 32 pixels"
+    interval_s: 10
+    server: "Pixlet can make and serve the picture."
+  bluetooth_uuids_role_unknown:
+    - "dd228287-e1c6-a186-b248-2eadd630eec1"
+    - "526a1cb7-c8a1-5219-6aef-dd961eb04d57"
+    - "2126bf54-49cd-8c94-164f-36f8a262287e"
+    - "2126bf54-49cd-8c94-164f-36f8a262287f"
+    - "7945c008-219d-37bc-4444-413eb6724679"
+    - "8fccf291-f038-563e-ab65-6e1ff402d5c8"
+    - "03ce1c26-5988-2ca3-044e-a2d8f1039d92"
+    - "5505bae1-9e6f-4caa-bc60-c9fe601cee27"
+    - "5505bae1-9e6f-4caa-bc60-c9fe601cee28"
+    - "8d90af6b-1943-e28c-d84d-73b55c6113f4"
+    - "49f60cff-3df7-fe97-854c-347fe5217bd3"
+    - "eccac3b2-ef38-49cc-8fe1-97781f0f0016"
+    - "9ae431a7-a0cc-c708-f2be-6e4bc146aa93"
+    - "6dbbcfd3-42aa-b9b2-a742-dc1f92d40b4b"
+    - "eecba0c7-63d4-e8b3-084e-969bf3a129d7"
+  setup_steps_named_in_app: ["list the Wi-Fi networks", "set the Wi-Fi network", "read\
+      \ the Wi-Fi MAC address"]
+
+remaining_unknowns: ["The role of each UUID.", "The setup messages.", "The advertised\
+    \ name."]
+
+helpful_urls:
+  - title: "Tidbyt HDK"
+    url: "https://github.com/tidbyt/hdk"
+    kind: "implementation"
+    description: "The maker's open firmware for both generations."
+  - title: "Pixlet"
+    url: "https://github.com/tidbyt/pixlet"
+    kind: "implementation"
+    description: "The maker's tool to draw and serve pictures."
+  - title: "Tidbyt questions"
+    url: "https://tidbyt.com/pages/faq"
+    description: "Says what needs the phone and the cloud."

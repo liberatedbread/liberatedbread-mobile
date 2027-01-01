@@ -1,0 +1,488 @@
+# Broadlink RM4 universal remotes — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only, no vendor app code):
+#   - Static analysis of the BroadLink Android app 1.8.40 and its native
+#     network library (envelope, checksum, cipher constants, command words)
+#   - mjg59/python-broadlink at 730853e5 (RM4 payloads, type codes, IR codes)
+#   - Broadlink RM4 mini and RM4 pro device leaflets (LED and reset button)
+#
+# NEVER COMMIT a real MAC, LAN address, client key or client id.
+
+device:
+  name: "Broadlink RM4 Universal Remotes (RM4 mini, RM4 pro, RM4C, RM4S)"
+  manufacturer: "Hangzhou BroadLink Technology"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. The packet envelope,
+      checksum, cipher constants, discovery and pairing words were read in the
+      vendor app's own native library and agree with python-broadlink. What
+      goes INSIDE the encrypted payload on an RM4 comes from python-broadlink
+      alone: the vendor app gets those bytes from a script it downloads from
+      the cloud, so the app does not confirm them.
+  protocol: "wifi"
+  transport: "udp"
+  category: "hub"
+  type: "ir-rf-blaster"
+  aliases: ["RM4 mini", "RM4 pro", "RM4C mini", "RM4C pro", "RM4S", "RM4 TV mate", "RM4C mate"]
+  companion_apps:
+    - name: "BroadLink"
+      package: "cn.com.broadlink.econtrol.international"
+      role: "primary"
+      platform: "android"
+      notes: "Needs a Broadlink account and a cloud-delivered script before it sends any LAN packet."
+  notes: >
+    Wi-Fi boxes that learn and replay infrared codes. The pro models also do
+    315 and 433 MHz radio. Everything is UDP on port 80 of the device: a clear
+    56-byte header, then an AES-128-CBC payload. The device hands each client
+    its own key over the LAN, so no account and no cloud are needed.
+
+    The newer RM5 plus and RM max are set up over Bluetooth and are not
+    covered here. Broadlink plugs, strips and bulbs share the envelope but not
+    the payloads.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Broadlink documents its app SDK and cloud API only. The LAN packet format is known from python-broadlink and from the app's native library."
+
+  identification:
+    lan_protocols: ["broadlink-udp"]
+    default_port: 80
+    notes: >
+      The 16-bit type code in the discovery reply names the model
+      (protocol_details.device_types). Every Broadlink product answers the
+      same probe, so a reply alone does not mean an RM4.
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 80
+          probe_hex: "000000000000000000000000ea0700001a040101000000000000000000000000c6bf0000000006000000000000000000"
+          response_format: "binary"
+          identity_mapping:
+            stable_keys:
+              - source: "binary:mac"
+                key: "mac"
+            display:
+              source: "binary:name"
+        notes: >
+          The fixed probe carries a made-up time (1 January 2026, UTC) and a
+          zero sender address and port. python-broadlink also sends a zero
+          address when it is not told one. Whether any firmware checks the
+          time is unknown. Reply layout: payload_formats.discovery_reply. A
+          LOCKED device may not answer the broadcast. Send the same packet
+          straight to its address instead.
+    identity:
+      stable_keys: ["mac"]
+      display: "name"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      2.4 GHz Wi-Fi only. The vendor app locks every device it adds. Ask the
+      owner to clear "lock device" in the app before relying on another
+      client.
+    methods:
+      - type: "softap_http"
+        name: "Join the device's own network and send one packet"
+        role: "primary"
+        verified: false
+        description: >
+          One unencrypted UDP packet carries the network name and password.
+          Not HTTP: the schema has no plain-UDP word with this security
+          layout, see commands.provision_wifi. Probably works on most units,
+          but current firmware may insist on the newer encrypted exchange
+          (commands 0x3a and 0x3c), whose bytes are not documented.
+        softap:
+          ssid_prefix: "BroadlinkProv"
+          open_network: true
+          port: 80
+        steps:
+          - action: "Hold the reset button about 5 seconds, until the light flashes intermittently (AP Setup)."
+            actor: "user"
+          - action: "Join the Wi-Fi network named BroadlinkProv."
+            actor: "user"
+          - action: "Broadcast the provision_wifi packet to 255.255.255.255 port 80."
+            actor: "client"
+            expect: "The device leaves its own network and joins yours. No reply format is known."
+      - type: "smartconfig"
+        name: "Vendor app, Smart Setup"
+        role: "alternative"
+        verified: false
+        description: "The app leaks the network name and password through packet lengths while the phone stays on home Wi-Fi. Three generations exist. The encoding is not documented here."
+        steps:
+          - action: "Hold the reset button about 10 seconds, until the light flashes about five times a second (Smart Setup)."
+            actor: "user"
+          - action: "Add the device in the BroadLink app."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Returns the device to Wi-Fi setup. Whether stored client keys and the lock flag are also cleared is not known."
+      procedures:
+        - name: "Reset button"
+          verified: false
+          basis: "Broadlink RM4 mini and RM4 pro leaflets"
+          hold_seconds: 5
+          indicator: "Intermittent flashing is AP Setup. Keep holding to 10 seconds for Smart Setup, a fast flash."
+          steps:
+            - action: "With the device powered, hold the reset button for 5 seconds."
+              actor: "user"
+    rejoin:
+      requires_factory_reset: true
+      in_place_supported: false
+      notes: "Put the device back into setup mode with the reset button. No over-the-network way to change Wi-Fi is known."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["WiFi credentials", "Per-client ids and keys", "Lock flag"]
+      issued_to_client: ["32-bit client id", "16-byte AES key"]
+      notes: "plaintext describes the old 0x14 packet. The newer exchange encrypts."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "required"
+    pin:
+      source: "fixed_default"
+      notes: "No PIN. Pairing is protected only by a key and IV that are the same on every Broadlink device."
+    exclusivity:
+      single_connection: false
+      single_bond: false
+      notes: "Each client gets its own id and key, so a new client and the vendor app can coexist."
+      recovery: "If commands fail with error -7 or -1, pair again."
+    enter_pairing_mode:
+      required: false
+      notes: "An unlocked device pairs at any time. Probably a locked device refuses new clients, but nobody in this research tested it."
+    unpair:
+      supported: "unknown"
+      notes: "No command that forgets a client is known."
+    notes: >
+      Send command 0x65 under the default key with client id 0. The decrypted
+      reply holds the new id and key (payload_formats.auth_reply). Use them
+      for every later command.
+
+protocol_handler: "broadlink_udp"
+
+protocol_details:
+  envelope:
+    description: >
+      All multi-byte numbers are little-endian. Build the header with both
+      checksums zero, fill 0x34, encrypt and append the payload, then fill
+      0x20 over the whole packet.
+    header:
+      - {offset: 0x00, length: 8, name: "magic", value: "5a a5 aa 55 5a a5 aa 55"}
+      - {offset: 0x18, length: 4, name: "client_ipv4", notes: "The vendor app fills this. python-broadlink leaves it zero and works."}
+      - {offset: 0x1c, length: 2, name: "client_port", notes: "As above."}
+      - {offset: 0x20, length: 2, name: "packet_checksum", notes: "Over the whole packet, ciphertext included."}
+      - {offset: 0x22, length: 2, name: "error", type: "int16", notes: "Replies only. 0 is success."}
+      - {offset: 0x24, length: 2, name: "device_type"}
+      - {offset: 0x26, length: 2, name: "command", notes: "0x65 pair, 0x6a everything else."}
+      - {offset: 0x28, length: 2, name: "sequence", notes: "Goes up by one. python-broadlink keeps the top bit set. Whether that matters is unknown."}
+      - {offset: 0x2a, length: 6, name: "device_mac", notes: "Last octet first. python-broadlink's protocol.md calls this the client's own MAC. Its code and the vendor app both send the device's."}
+      - {offset: 0x30, length: 4, name: "client_id", notes: "0 before pairing."}
+      - {offset: 0x34, length: 2, name: "payload_checksum", notes: "Over the payload BEFORE encryption and padding."}
+      - {offset: 0x36, length: 2, name: "zero"}
+      - {offset: 0x38, name: "payload", notes: "AES-128-CBC, zero-padded to a multiple of 16."}
+    checksum: "Start at 0xBEAF, add every byte, keep the low 16 bits. The checksum's own two bytes count as zero."
+    cipher:
+      algorithm: "AES-128-CBC"
+      padding: "zeros to a multiple of 16, none added when already aligned"
+      default_key: "097628343fe99e23765c1513accf8b02"
+      iv: "562e17996d093d28ddb3ba695a2e6f58"
+      notes: "Protocol constants, the same on every unit. The IV stays fixed after pairing. Only the key changes."
+  rm4_payload:
+    description: >
+      Inside a 0x6a command an RM4 payload is length, command, data. Length is
+      a uint16 that counts the 4 command bytes and the data. Command is a
+      uint32. Older RM2 and RM3 units leave the length out. A reply repeats
+      the length and a 4-byte word, so reply data starts at byte 6 and ends at
+      length + 2.
+    verification: "reported"
+  ir_code:
+    description: >
+      byte 0 kind, byte 1 repeat count (0 sends once), bytes 2-3 length of
+      what follows, then pulse lengths, on and off in turn. One byte per
+      pulse. A pulse over 255 ticks is 00 then two bytes, big-endian. One tick
+      is about 32.84 microseconds (269/8192 ticks per microsecond in the
+      older note, which gives 30.45).
+    kinds: {0x26: "infrared", 0xb2: "433 MHz radio", 0xd7: "315 MHz radio"}
+    notes: >
+      Two sources disagree on the tick: python-broadlink's code uses 32.84
+      microseconds, its protocol.md says 2^-15 s and 269/8192, which are both
+      about 30.5. Replaying a learned code does not depend on it. Building a
+      code from timings does. Learned infrared codes end in 00 0d 05, a long
+      gap.
+    verification: "reported"
+  device_types:
+    rm4_mini: [0x51da, 0x520c, 0x5216, 0x521c, 0x610e, 0x62bc, 0x648d, 0x653a]
+    rm4c_mini: [0x520d, 0x6070, 0x610f, 0x62be, 0x6539]
+    rm4s: [0x6364]
+    rm4_tv_mate: [0x5209, 0x5212]
+    rm4c_mate: [0x5211]
+    rm4_pro: [0x520b, 0x5213, 0x6026, 0x61a2, 0x649b, 0x653c]
+    rm4c_pro: [0x5218, 0x6184]
+    notes: "From python-broadlink. Only the pro types have radio. A missing code does not mean an unsupported unit."
+  error_codes:
+    -1: "authentication failed"
+    -2: "logged out"
+    -3: "device offline"
+    -4: "command not supported"
+    -5: "storage full (also seen while no code has been learned yet)"
+    -6: "malformed structure"
+    -7: "control key expired, pair again"
+    -8: "send error"
+    -9: "write error"
+    -10: "read error"
+    -11: "network name not found during setup"
+  ap_mode_commands:
+    0x14: "plain network name and password (commands.provision_wifi)"
+    0x1a: "list of networks the device sees"
+    0x38: "fault list"
+    0x3a: "device public key"
+    0x3c: "encrypted network settings, ECDH"
+    notes: "Command words read in the app's native library. Only 0x14 has a known body."
+  test_vectors:
+    notes: "Made-up MAC 00:00:5e:00:53:01, type 0x62bc, default key, client id 0."
+    pair_request:
+      sequence: 0x8001
+      payload: "0000000031313131313131313131313131313131000000000000000000000100000000000000000000000000000100005465737420310000000000000000000000000000000000000000000000000000"
+      packet: "5aa5aa555aa5aa5500000000000000000000000000000000000000000000000095ee0000bc62650001800153005e000000000000b2c30000453452e7f92eda958344930835ef9a6d93b0b6da60530408ebba79410b080296f9f7cd7779b46f2513e2c5bbd4450e907fa1ba8fc5e0169776e2620824fff3f85f6f64f7120b1f724ff1b048b76e3e30"
+    learn_ir:
+      sequence: 0x8002
+      payload: "040003000000"
+      packet: "5aa5aa555aa5aa5500000000000000000000000000000000000000000000000003cf0000bc626a0002800153005e000000000000b6be00006a8e41a8f86673ded20388d2286d6173"
+
+payload_formats:
+  discovery_reply:
+    description: "Clear reply to the discovery probe. Offsets are from the start of the datagram."
+    fields:
+      - {offset: 0x34, length: 2, name: "device_type", type: "uint16", endianness: "little", description: "Model code, protocol_details.device_types."}
+      - {offset: 0x3a, length: 6, name: "mac", type: "bytes", role: "identity", description: "MAC address, last octet first."}
+      - {offset: 0x40, length: 63, name: "name", type: "string", description: "UTF-8, ends at the first zero byte."}
+      - {offset: 0x7f, length: 1, name: "locked", type: "uint8", description: "Not 0 when the owner locked the device."}
+  auth_reply:
+    description: "Decrypted reply to pairing."
+    fields:
+      - {offset: 0, length: 4, name: "client_id", type: "uint32", endianness: "little", description: "Put this at header 0x30 from now on."}
+      - {offset: 4, length: 16, name: "client_key", type: "bytes", role: "key_material", description: "AES key from now on. Keep it secret."}
+  sensor_reply:
+    description: "Data part of the RM4 reply to command 0x24."
+    fields:
+      - {offset: 0, length: 1, name: "temperature_whole_c", type: "int8", unit: "C", description: "Whole degrees."}
+      - {offset: 1, length: 1, name: "temperature_hundredths", type: "int8", scale: 0.01, unit: "C", description: "Add to the whole degrees."}
+      - {offset: 2, length: 1, name: "humidity_whole", type: "uint8", unit: "%", description: "Whole percent."}
+      - {offset: 3, length: 1, name: "humidity_hundredths", type: "uint8", scale: 0.01, unit: "%", description: "Add to the whole percent."}
+  rf_frequency_reply:
+    description: "Data part of the reply to command 0x1a."
+    fields:
+      - {offset: 0, length: 1, name: "found", type: "bool", description: "1 when the sweep locked on."}
+      - {offset: 1, length: 4, name: "frequency", type: "uint32", endianness: "little", scale: 0.001, unit: "MHz", description: "Frequency in kHz."}
+
+# Every body below is the payload BEFORE encryption. protocol_details.envelope
+# wraps it, in a packet whose command word is `action`.
+commands:
+  pair:
+    description: "Ask for a client id and key. Send under the default key with client id 0."
+    transport: "udp"
+    action: "0x65"
+    body: "00 00 00 00 31 31 31 31 31 31 31 31 31 31 31 31 31 31 31 31 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 54 65 73 74 20 31 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"
+    body_encoding: "hex"
+    notes: "Bytes 4 to 19 name this client, any 16 bytes. The text at 0x30 is a client name, here \"Test 1\". Reply: payload_formats.auth_reply."
+    verification: "reported"
+  get_info:
+    description: "Name and lock flag. In the reply data the name starts at 0x48 and the lock byte is at 0x87."
+    transport: "udp"
+    action: "0x6a"
+    body: "04 00 01 00 00 00"
+    body_encoding: "hex"
+    verification: "reported"
+  send_code:
+    description: "Play one stored infrared or radio code."
+    transport: "udp"
+    action: "0x6a"
+    body: "{length} 02 00 00 00 {code}"
+    body_encoding: "hex"
+    parameters:
+      length: {type: "uint16", endianness: "little", required: true, description: "Length of code plus 4."}
+      code: {type: "bytes", required: true, min_length: 5, description: "A code as learned, or built as protocol_details.ir_code says."}
+    notes: "Radio codes need a pro model. What a code does depends on the appliance that hears it."
+    verification: "reported"
+  learn_ir:
+    description: "Wait for an infrared code. Point the old remote at the box and press a key, then poll read_learned_code."
+    transport: "udp"
+    action: "0x6a"
+    body: "04 00 03 00 00 00"
+    body_encoding: "hex"
+    verification: "reported"
+  read_learned_code:
+    description: "Fetch the code just learned. An error in the header means nothing has been learned yet."
+    transport: "udp"
+    action: "0x6a"
+    body: "04 00 04 00 00 00"
+    body_encoding: "hex"
+    notes: "The reply data is the whole code, ready for send_code."
+    verification: "reported"
+  rf_sweep:
+    description: "Pro models: look for the frequency of a radio remote. Hold its key while polling rf_check_frequency."
+    transport: "udp"
+    action: "0x6a"
+    body: "04 00 19 00 00 00"
+    body_encoding: "hex"
+    verification: "reported"
+  rf_check_frequency:
+    description: "Pro models: has the sweep found a frequency. Reply: payload_formats.rf_frequency_reply."
+    transport: "udp"
+    action: "0x6a"
+    body: "04 00 1a 00 00 00"
+    body_encoding: "hex"
+    verification: "reported"
+  rf_learn:
+    description: "Pro models: learn a radio code on the frequency just found. Press the remote's key briefly, then poll read_learned_code."
+    transport: "udp"
+    action: "0x6a"
+    body: "04 00 1b 00 00 00"
+    body_encoding: "hex"
+    verification: "reported"
+  rf_learn_at:
+    description: "Pro models: learn a radio code on a frequency you already know."
+    transport: "udp"
+    action: "0x6a"
+    body: "08 00 1b 00 00 00 {frequency_khz}"
+    body_encoding: "hex"
+    parameters:
+      frequency_khz: {type: "uint32", endianness: "little", required: true, unit: "kHz", description: "433920 for 433.92 MHz."}
+    verification: "reported"
+  rf_cancel:
+    description: "Pro models: stop the frequency sweep."
+    transport: "udp"
+    action: "0x6a"
+    body: "04 00 1e 00 00 00"
+    body_encoding: "hex"
+    verification: "reported"
+  read_sensors:
+    description: "Temperature and humidity. Needs the HTS2 sensor cable. Reply: payload_formats.sensor_reply."
+    transport: "udp"
+    action: "0x6a"
+    body: "04 00 24 00 00 00"
+    body_encoding: "hex"
+    notes: "What a unit without the cable answers is not known. Probably zeros."
+    verification: "reported"
+  get_firmware_version:
+    description: "Firmware version, a little-endian uint16 at bytes 4 and 5 of the decrypted reply."
+    transport: "udp"
+    action: "0x6a"
+    body: "68 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"
+    body_encoding: "hex"
+    notes: "Sent without the RM4 length prefix, as python-broadlink does for every model. Not separately reported for an RM4."
+    verification: "hypothesis"
+  set_name_and_lock:
+    description: "Write the device name and the lock flag together."
+    advanced: true
+    advanced_reason: "Setting lock hides the device from broadcast discovery and probably stops new clients pairing. Keep the client id and key you have, and send lock 0 with them to undo it."
+    transport: "udp"
+    action: "0x6a"
+    body: "00 00 00 00 {name} {lock} 00 00 00 00 00 00 00 00 00 00 00 00"
+    body_encoding: "hex"
+    parameters:
+      name: {type: "bytes", required: true, min_length: 63, max_length: 63, description: "UTF-8 name, zero-padded to 63 bytes. Send the present name to change only the lock."}
+      lock: {type: "uint8", required: true, min: 0, max: 1, values: {"0": "unlocked", "1": "locked"}}
+    notes: "No length prefix, 80 bytes in all, the lock byte at 0x43."
+    verification: "reported"
+  provision_wifi:
+    description: "Setup mode only. Hand over the Wi-Fi name and password."
+    transport: "udp"
+    action: "0x14"
+    notes: >
+      A bare 136-byte packet, not encrypted and without the magic. 0x14 at
+      0x26, network name at 0x44 (32 bytes), password at 0x64 (32 bytes), name
+      length at 0x84, password length at 0x85, security at 0x86 (0 none, 1
+      WEP, 2 WPA, 3 WPA2, 4 WPA or WPA2), checksum at 0x20. Probably refused
+      by units whose firmware wants the encrypted exchange.
+    verification: "hypothesis"
+  watchdog_ping:
+    description: "Keep a unit that is cut off from the internet from restarting. Send every 2 minutes."
+    transport: "udp"
+    action: "0x01"
+    body: "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00"
+    body_encoding: "hex"
+    response: {expected: false}
+    notes: "A bare 48-byte packet, no magic, no checksum, no encryption. python-broadlink says firmware 53 and later restarts without this or the cloud."
+    verification: "reported"
+
+entities:
+  - platform: "button"
+    name: "Learn Infrared"
+    icon: "mdi:remote"
+    commands: {press: "learn_ir"}
+  - platform: "button"
+    name: "Find Radio Frequency"
+    icon: "mdi:radio-tower"
+    commands: {press: "rf_sweep"}
+    notes: "Pro models only."
+  - platform: "button"
+    name: "Learn Radio"
+    icon: "mdi:remote"
+    commands: {press: "rf_learn"}
+    notes: "Pro models only, after a frequency was found."
+  - platform: "button"
+    name: "Cancel Radio Search"
+    icon: "mdi:close"
+    commands: {press: "rf_cancel"}
+    notes: "Pro models only."
+
+cloud:
+  required: false
+  vendor_service: "BroadLink"
+  hosts: ["main.broadlink.com.cn", "access.ibroadlink.com", "bizappmanage.ibroadlink.com", "rccode.ibroadlink.com"]
+  failure_mode: "The vendor app stops controlling anything, because it needs a login and a downloaded script. A LAN client keeps working. Firmware 53 and later may restart without the cloud unless it gets watchdog_ping."
+  notes: "The device's own host names start with a number taken from its type code. App hosts start with a region code. The app's library of air-conditioner codes is on rccode."
+
+local_access:
+  status: "native"
+  summary: "Discovery, pairing, learning and sending all work on the LAN with no account."
+  covers: ["Learning and sending infrared", "315 and 433 MHz radio on pro models", "Temperature and humidity with the sensor cable"]
+  not_covered: ["The vendor's code library", "Encrypted Wi-Fi setup", "RM5 plus and RM max"]
+  software:
+    - name: "python-broadlink"
+      url: "https://github.com/mjg59/python-broadlink"
+      role: "reference_implementation"
+      language: "Python"
+      license: "MIT"
+      verification: "reported"
+
+helpful_urls:
+  - title: "python-broadlink"
+    url: "https://github.com/mjg59/python-broadlink"
+    kind: "implementation"
+  - title: "RM4 mini device manual (PDF)"
+    url: "https://www.ibroadlink.com/filedownload/76379"
+    kind: "manual"
+    description: "RM4 mini leaflet: light patterns and the 5 and 10 second reset holds."
+  - title: "RM4 pro device manual (PDF)"
+    url: "https://www.ibroadlink.com/filedownload/76383"
+    kind: "manual"
+    description: "RM4 pro leaflet: the same, plus the radio bands."
+  - title: "HTS2 sensor cable quick start (PDF)"
+    url: "https://www.ibroadlink.com/filedownload/76385"
+    kind: "manual"
+    description: "The temperature and humidity cable for RM4 mini and RM4 pro."
+
+evidence:
+  sources:
+    - "Native library of the Android app 1.8.40: header offsets, 0xBEAF checksum, AES constants, command words 0x06, 0x65, 0x6a, 0x14, 0x1a, 0x38, 0x3a, 0x3c."
+    - "python-broadlink 730853e5: protocol.md, broadlink/device.py, broadlink/remote.py, broadlink/__init__.py."
+  conflicts:
+    - "Discovery time bytes. protocol.md says seconds, minutes, hours at 0x0e to 0x10. The code sends minutes, hours, two-digit year. The probe here follows the code."
+  open_questions:
+    - "Does a locked unit answer a pairing request from a new client."
+    - "Does current firmware still take the plain 0x14 Wi-Fi packet."
+remaining_unknowns:
+  - "No capture confirms the RM4 payload layout. It comes from python-broadlink."
+  - "Bodies of the encrypted setup commands 0x3a and 0x3c."
+  - "Meaning of the newly-configured flag the app reads from a discovery reply."

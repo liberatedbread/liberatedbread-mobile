@@ -1,0 +1,237 @@
+# Amazon Echo Dot — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only, no vendor app code):
+#   - Static analysis of the Amazon Alexa Android app 2.2.739222.0
+#   - The public IoT-23 network capture of an Echo Dot, 2018
+#   - Amazon Echo Dot (2nd generation) quick start guide
+#
+# NEVER COMMIT a real serial number, MAC, hostname, link code or password.
+
+device:
+  name: "Amazon Echo Dot"
+  manufacturer: "Amazon"
+  manufacturer_status: "active"
+  integration: "identify_only"
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. The setup protocol was read
+      from the Alexa app only. How an Echo looks on the network comes from one
+      public capture, probably of a 2nd generation Echo Dot.
+  protocol: "wifi"
+  transport: "http"
+  category: "speaker"
+  type: "smart-speaker"
+  aliases: ["Echo Dot", "Amazon Echo", "Echo Dot 2nd generation", "RS03QR"]
+  companion_apps:
+    - name: "Amazon Alexa"
+      package: "com.amazon.dee.app"
+      role: "primary"
+      platform: "android"
+  notes: >
+    An Echo works through Amazon's cloud. No way to play, speak or set the
+    volume on the local network is known. In setup mode it has a local service
+    that can read its details and put it on a Wi-Fi network. This spec covers
+    that service and how to recognise an Echo.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+
+  identification:
+    mac_prefixes: ["4C:EF:C0"]
+    default_port: 8080
+    default_scheme: "http"
+    ssid_prefix: "Amazon-"
+    notes: >
+      In setup mode the Wi-Fi network name contains Amazon-, Echo- or
+      DIRECT-dp-. On the home network the Echo in the capture asked for an
+      address with a host name that starts amazon- and used the mDNS name
+      linux.local. The MAC prefix belongs to Amazon and is one of many. Other
+      Amazon devices use it too.
+  discovery:
+    none: "No service announcement was seen. In setup mode, look for its Wi-Fi network."
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Needs an Amazon account. The setup service alone can only change Wi-Fi."
+    methods:
+      - type: "softap_http"
+        name: "Setup network"
+        role: "primary"
+        verified: false
+        description: "The Echo makes its own open Wi-Fi network. The Alexa app joins it and sends the home network."
+        steps:
+          - action: "Plug in the Echo and wait for an orange light ring."
+            actor: "user"
+          - action: "Use the Alexa app, or join the network that starts Amazon-."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "The steps differ by generation and were not in our sources."
+    rejoin:
+      requires_factory_reset: false
+      in_place_supported: true
+      notes: "Put the Echo in setup mode and give it the new network."
+    credentials:
+      wifi_passphrase_protection: "device_encrypted"
+      notes: "The Wi-Fi password is encrypted to the Echo's own certificate."
+
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode: {required: "unknown"}
+    notes: "The Echo is tied to an Amazon account. The setup service itself has no login."
+
+protocol_handler: "http"
+
+protocol_details:
+  setup_service:
+    description: "Apache Thrift, JSON protocol, over HTTP POST. Only while the Echo's own Wi-Fi network is up."
+    verification: "reported"
+    urls: ["http://10.201.126.241:8080/OOBE", "http://192.168.11.1:8080/OOBE"]
+    url_note: "The app tries one, then the other."
+    message: "[1, name, 1, number, arguments]. In the reply the third value is 2, or 3 for an error, and the answer is field 0."
+    values: "Each argument is its field number, then its type and value. Types: str text, i32 number, tf yes or no (1 or 0), rec structure, lst list."
+    connect_call: "connectToAP, with argument 1 a structure of connect_fields. connectToAPEx adds argument 2 with address (1), subnet (2) and gateway (3) as text, for a fixed address."
+    connect_fields: {1: "network name, text", 2: "security, number", 3: "password, a structure with text in field 1", 4: "EAP method, text", 5: "EAP identity, text", 6: "client certificate, text", 7: "private key, text", 8: "link code made in advance, like password", 9: "phone hotspot, yes or no"}
+    security: {1: "none", 2: "WPA", 3: "WPA2", 4: "WEP", 5: "WPA enterprise", 6: "WPA2 enterprise"}
+    password_encryption: >
+      CMS (PKCS 7) enveloped data, AES-256-CBC, for the certificate that
+      getDeviceDetails returns. Base64 between BEGIN PKCS7 and END PKCS7
+      lines.
+    connect_results: {0: "ok", 1: "unknown error", 2: "bad arguments", 3: "wrong password", 4: "timed out", 5: "server error", 6: "route conflict", 7: "captive portal", 8: "local network only", 9: "will connect later"}
+    details_fields: {1: "software version", 2: "MAC", 3: "current network", 4: "IP address", 5: "certificate, PEM text in field 1", 6: "serial number", 7: "hotspot supported", 8: "languages", 9: "countries", 11: "device type", 12: "link code source"}
+    network_fields: {1: "name", 2: "signal, unit not known", 3: "secured", 4: "security", 5: "supported", 6: "state", 7: "phone hotspot"}
+    other_calls: ["disconnectFromAP", "setLocaleAndEndpoints", "getLinkCode", "getOTADetails", "evaluateCaptivePortal"]
+    order: ["ping", "getDeviceDetails", "setLocaleAndEndpoints", "getScanList", "connectToAP", "getLinkCode (registers with Amazon)", "setupComplete"]
+    order_note: "Probably this order. Read from the app, not seen on the wire."
+  bluetooth_setup:
+    description: "Newer Amazon devices can be set up over Bluetooth. Other makers' devices that use Amazon's setup have this service too, so it does not prove an Echo."
+    verification: "reported"
+    service: "0000fe00-0000-1000-8000-00805f9b34fb"
+    status: "cf011df7-07ee-40b7-a71d-3f2eb6e0d040"
+    start_request: "cf011df8-07ee-40b7-a71d-3f2eb6e0d040"
+    start_response: "cf011df9-07ee-40b7-a71d-3f2eb6e0d040"
+    command: "cf011dfa-07ee-40b7-a71d-3f2eb6e0d040"
+    command_response: "cf011dfb-07ee-40b7-a71d-3f2eb6e0d040"
+    notification: "cf011dfc-07ee-40b7-a71d-3f2eb6e0d040"
+    messages: "Not known."
+  seen_after_joining:
+    source: "One 2018 capture"
+    verification: "reported"
+    checks: ["HEAD http://kindle-time.amazon.com/", "GET http://spectrum.s3.amazonaws.com/kindle-wifi/wifistub-echo.html"]
+    dhcp_client: "dhcpcd-5.5.6"
+    time_servers: ["2.android.pool.ntp.org", "ntp-g7g.amazon.com"]
+    update: "It downloaded about 353 MB over TLS right after joining. Probably a software update."
+
+commands:
+  ping:
+    description: "Check that the setup service answers."
+    transport: "http"
+    method: "POST"
+    path: "/OOBE"
+    headers: {Content-Type: "application/x-thrift"}
+    body: '[1,"ping",1,0,{}]'
+    body_encoding: "text"
+    verification: "reported"
+  get_device_details:
+    description: "Software version, MAC address, serial number, certificate and more."
+    transport: "http"
+    method: "POST"
+    path: "/OOBE"
+    headers: {Content-Type: "application/x-thrift"}
+    body: '[1,"getDeviceDetails",1,0,{}]'
+    body_encoding: "text"
+    verification: "reported"
+  get_scan_list:
+    description: "Wi-Fi networks the Echo can see."
+    transport: "http"
+    method: "POST"
+    path: "/OOBE"
+    headers: {Content-Type: "application/x-thrift"}
+    body: '[1,"getScanList",1,0,{}]'
+    body_encoding: "text"
+    verification: "reported"
+  get_known_list:
+    description: "Wi-Fi networks the Echo knows."
+    transport: "http"
+    method: "POST"
+    path: "/OOBE"
+    headers: {Content-Type: "application/x-thrift"}
+    body: '[1,"getKnownList",1,0,{}]'
+    body_encoding: "text"
+    verification: "reported"
+  get_registration_state:
+    description: "Whether the Echo is tied to an Amazon account."
+    transport: "http"
+    method: "POST"
+    path: "/OOBE"
+    headers: {Content-Type: "application/x-thrift"}
+    body: '[1,"getRegistrationState",1,0,{}]'
+    body_encoding: "text"
+    verification: "reported"
+  get_alexa_connection_state:
+    description: "Whether the Echo reached Alexa."
+    transport: "http"
+    method: "POST"
+    path: "/OOBE"
+    headers: {Content-Type: "application/x-thrift"}
+    body: '[1,"getAlexaConnectionState",1,0,{}]'
+    body_encoding: "text"
+    verification: "reported"
+  forget_network:
+    description: "Remove a Wi-Fi network from the Echo."
+    transport: "http"
+    method: "POST"
+    path: "/OOBE"
+    headers: {Content-Type: "application/x-thrift"}
+    body: '[1,"forgetAP",1,0,{"1":{"str":"{ssid}"}}]'
+    body_encoding: "text"
+    parameters:
+      ssid: {type: "string", required: true, description: "Network name."}
+    advanced: true
+    advanced_reason: "The Echo forgets this network and goes offline if it was using it. Set up Wi-Fi again in setup mode to recover."
+    verification: "reported"
+  finish_setup:
+    description: "Close setup mode."
+    transport: "http"
+    method: "POST"
+    path: "/OOBE"
+    headers: {Content-Type: "application/x-thrift"}
+    body: '[1,"setupComplete",1,0,{}]'
+    body_encoding: "text"
+    verification: "reported"
+
+cloud:
+  required: true
+  vendor_service: "Amazon Alexa"
+  failure_mode: "Voice, music and smart home control stop. We do not know what still works."
+
+local_access:
+  status: "none_known"
+  summary: "No local control. The local setup service only reads details and changes Wi-Fi."
+  not_covered: ["Play", "Speak", "Volume", "Voice"]
+
+helpful_urls:
+  - title: "Echo Dot (2nd generation) quick start guide (PDF)"
+    url: "https://d1ergij2b6wmg5.cloudfront.net/Alexa+Devices/Echo_Dot_2nd_Gen_QSG_US.pdf"
+    kind: "manual"
+    description: "For the 2nd generation Echo Dot, model RS03QR."
+
+evidence:
+  sources:
+    - "Amazon Alexa 2.2.739222.0, static analysis"
+    - "IoT-23 capture, Echo Dot, 2018-09-21"
+  open_questions:
+    - "Which Echo generations still offer the setup service?"
+    - "Does a registered Echo accept connectToAP without the Alexa app?"
+remaining_unknowns:
+  - "Any local control."
+  - "Reset steps for each generation."
+  - "Bluetooth setup messages."

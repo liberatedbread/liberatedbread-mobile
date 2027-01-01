@@ -1,0 +1,440 @@
+# CMF Buds 2a (Nothing) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: one Bluetooth capture that an owner attached to a public
+# Gadgetbridge issue, the Gadgetbridge source, our own static reading of the
+# Nothing X app 3.8.0 (opcodes and layouts only; no code is copied), and
+# Nothing's support articles. Nothing was paired or sent by this project.
+
+device:
+  name: "CMF Buds 2a"
+  manufacturer: "Nothing Technology"
+  manufacturer_status: "active"
+  aliases: ["CMF by Nothing Buds 2a", "Nothing B185", "Nothing X earbuds"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Nothing publishes no protocol. Gadgetbridge and other open-source clients support this family."
+  testing:
+    status: untested
+    notes: >
+      The frame, the reads and the noise control command are in an owner's
+      capture of the vendor app, and every checksum in it follows the rules
+      here. The other set commands come from app code or from Gadgetbridge
+      and were not captured. This project has not used the earbuds.
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  category: "earbuds"
+  companion_apps:
+    - {platform: "android", name: "Nothing X", package: "com.nothing.smartcenter"}
+  notes: >
+    True wireless earbuds with noise cancelling. Control runs over a private
+    Bluetooth serial service on the normal music connection. There is no
+    login and no encryption beyond Bluetooth's own.
+
+    Other Nothing and CMF earbuds (Ear (1), Ear (2), Ear (a), CMF Buds Pro 2
+    and more) use the same service and the same frame in Gadgetbridge. Their
+    options differ and were not checked here, so this spec matches only the
+    Buds 2a.
+
+    The chip is not certain. The Bluetooth controller says Bluetrum, but the
+    vendor app's device list says BES.
+  identification:
+    local_names: ["CMF Buds 2a"]
+    manufacturer_data:
+      company_id: 3275
+      company_id_hex: "0x0CCB"
+      description: "Nothing Technology. Data is 00 01, the model number b1 85, then the Bluetooth address with its bytes reversed."
+    service_data:
+      - {uuid: "0000fe2c-0000-1000-8000-00805f9b34fb", pattern: "70f8e3", notes: "Google Fast Pair model ID. Other colours use 509cae and ed5412."}
+    notes: "The manufacturer data is in the scan response and gives the model and the Classic address."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "exact", value: "CMF Buds 2a"}
+          manufacturer_data: {company_id: 3275, match: "prefix", pattern: "0001b185", description: "Model B185."}
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name: {match: "exact", value: "CMF Buds 2a"}
+          service_uuids: ["aeac4a03-dff5-498f-843a-34487cf133eb"]
+          requires_discoverable_mode: true
+        verification: "confirmed"
+        notes: "The name and the service are in the capture. Other Nothing products share the service, so keep the name."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Pair as normal earbuds. The app is not needed."
+    methods:
+      - type: "bt_classic_pairing"
+        name: "Pair as headphones"
+        verified: false
+        description: "Ordinary Bluetooth pairing, then the private serial service."
+        steps:
+          - {action: "Open the case and pick CMF Buds 2a in the phone's Bluetooth list. Hold the case button if they do not show up.", actor: "user"}
+          - {action: "Look up service aeac4a03-dff5-498f-843a-34487cf133eb by SDP and open it. It was channel 6 in the capture. Do not assume that.", actor: "client"}
+          - {action: "Ask for the firmware version, then the state.", actor: "client", request: {command: "get_firmware_version"}, expect: "A reply with the same sequence byte."}
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Clears the pairing. The article does not list what else."
+      procedures:
+        - name: "Case button"
+          verified: false
+          basis: "Nothing's support article on resetting CMF earbuds."
+          hold_seconds: 10
+          steps:
+            - {action: "Put both earbuds in the case and leave it open.", actor: "user"}
+            - {action: "Hold the button on the case for 10 seconds.", actor: "user", expect: "A red light flashes three times."}
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "After a reset, remove the old entry on the phone before pairing again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Bluetooth link keys"]
+      issued_to_client: []
+      notes: "No account is needed for control."
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "just_works"
+    bonding: "required"
+    exclusivity:
+      single_connection: false
+      single_bond: false
+      notes: "Two devices can be connected, but only one at a time can use the control app, by Nothing's article."
+    enter_pairing_mode:
+      required: "unknown"
+      notes: "No article gives the button time for pairing alone."
+  host_compatibility:
+    - stack: "android"
+      status: "compatible"
+      verification: "confirmed"
+      basis: "The capture is from an Android phone running the vendor app."
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause: {missing_api: "rfcomm"}
+      workaround: "none_known"
+      verification: "reported"
+      basis: "CoreBluetooth has no RFCOMM."
+      notes: "The earbuds say they also have a GATT table. No one has read it."
+
+bluetooth_classic:
+  dual_mode: true
+  ble_role: "discovery_only"
+  address_shared_with_ble: false
+  profiles:
+    - profile: "vendor"
+      uuid: "aeac4a03-dff5-498f-843a-34487cf133eb"
+      channel: 6
+      role: "control"
+      secure: true
+      verification: "confirmed"
+      notes: "All control traffic. Find the channel by SDP."
+    - {profile: "vendor", uuid: "df21fe2c-2515-4fdb-8886-f12c4d67927c", channel: 5, role: "undocumented", verification: "confirmed", notes: "Google Fast Pair message stream on other earbuds. Not opened in the capture."}
+    - {profile: "spp", uuid: "00001101-0000-1000-8000-00805f9b34fb", channel: 1, role: "undocumented", verification: "confirmed", notes: "Not opened in the capture. Probably for firmware updates."}
+    - {profile: "hfp", uuid: "0000111e-0000-1000-8000-00805f9b34fb", channel: 2, role: "telephony", verification: "confirmed"}
+    - {profile: "a2dp", uuid: "0000110b-0000-1000-8000-00805f9b34fb", role: "audio", verification: "confirmed"}
+  serial:
+    profile_uuid: "aeac4a03-dff5-498f-843a-34487cf133eb"
+    encoding: "binary"
+    correlation: "prefix"
+    framing:
+      length_prefix: true
+      length_offset: 5
+      length_size: 2
+      length_endianness: "little"
+      length_adjust: 10
+      checksum: "crc16_modbus"
+      tx_start_bytes: "55"
+      rx_start_bytes: ["55"]
+      resync: "scan_to_start_bytes"
+      notes: "55, control word, command, payload length, sequence byte, payload, CRC. All numbers are little-endian. The CRC you send covers the whole frame before it. The CRC the earbuds send covers the payload only, so an empty reply ends in ff ff."
+    unsolicited:
+      - name: "earbud_status"
+        prefix: "55 20 00 02 e0"
+        length: 15
+        verification: "confirmed"
+        notes: "Control word 0020. Bit meanings come from app code. In the capture both earbuds were in the case (81)."
+        format:
+          - {offset: 10, length: 1, name: "left_in_case", type: "uint8", mask: 0x01}
+          - {offset: 10, length: 1, name: "left_in_ear", type: "uint8", mask: 0x04}
+          - {offset: 10, length: 1, name: "left_connected", type: "uint8", mask: 0x80}
+          - {offset: 12, length: 1, name: "right_in_case", type: "uint8", mask: 0x01}
+          - {offset: 12, length: 1, name: "right_in_ear", type: "uint8", mask: 0x04}
+          - {offset: 12, length: 1, name: "right_connected", type: "uint8", mask: 0x80}
+  verification: "confirmed"
+
+commands:
+  get_firmware_version:
+    description: "Read the firmware version."
+    transport: "rfcomm"
+    template: [0x55, 0x60, 0x01, 0x42, 0xC0, 0x00, 0x00, "{fsn}", "{crc}"]
+    parameters:
+      fsn: {type: "uint8", auto: "sequence"}
+      crc: {type: "uint16", endianness: "little", auto: "crc16_modbus", checksum_start: 0}
+    response:
+      prefix: "55 60 01 42 40"
+      verification: "confirmed"
+      notes: "ASCII text from byte 8, such as 1.0.1.60. Its length is the length field."
+    verification: "confirmed"
+  get_battery:
+    description: "Read the battery of each earbud and the case."
+    transport: "rfcomm"
+    template: [0x55, 0x60, 0x01, 0x07, 0xC0, 0x00, 0x00, "{fsn}", "{crc}"]
+    parameters:
+      fsn: {type: "uint8", auto: "sequence"}
+      crc: {type: "uint16", endianness: "little", auto: "crc16_modbus", checksum_start: 0}
+    response:
+      prefix: "55 60 01 07 40"
+      verification: "confirmed"
+      notes: "Byte 8 is the entry count, then a device byte and a level byte for each. The capture had left, right, case in that order. Read the device byte (2 left, 3 right, 4 case) before trusting an offset."
+      format:
+        - {offset: 8, length: 1, name: "count", type: "uint8", role: "framing"}
+        - {offset: 10, length: 1, name: "left_level", type: "uint8", mask: 0x7F, unit: "%", device_class: "battery"}
+        - {offset: 10, length: 1, name: "left_charging", type: "uint8", mask: 0x80}
+        - {offset: 12, length: 1, name: "right_level", type: "uint8", mask: 0x7F, unit: "%", device_class: "battery"}
+        - {offset: 12, length: 1, name: "right_charging", type: "uint8", mask: 0x80}
+        - {offset: 14, length: 1, name: "case_level", type: "uint8", mask: 0x7F, unit: "%", device_class: "battery"}
+        - {offset: 14, length: 1, name: "case_charging", type: "uint8", mask: 0x80}
+    verification: "confirmed"
+  get_noise_control:
+    description: "Read the noise control mode."
+    transport: "rfcomm"
+    template: [0x55, 0x60, 0x01, 0x1E, 0xC0, 0x01, 0x00, "{fsn}", 0x03, "{crc}"]
+    parameters:
+      fsn: {type: "uint8", auto: "sequence"}
+      crc: {type: "uint16", endianness: "little", auto: "crc16_modbus", checksum_start: 0}
+    response:
+      prefix: "55 60 01 1e 40"
+      verification: "confirmed"
+      notes: "Three bytes per entry: type, value, 0. Type 2 is the last noise cancelling level, type 1 is the mode now. The capture always sent type 2 first. Check the type byte before reading the mode."
+      format:
+        - {offset: 9, length: 1, name: "last_anc_level", type: "uint8"}
+        - {offset: 12, length: 1, name: "mode", type: "uint8", values: {"1": "Noise cancelling, high", "2": "Noise cancelling, medium", "3": "Noise cancelling, low", "4": "Adaptive 1", "5": "Off", "6": "Comfort", "7": "Transparency", "8": "Adaptive 2"}}
+    notes: "Gadgetbridge sends this with no payload and expects the mode first, so it may not understand these earbuds."
+    verification: "confirmed"
+  set_noise_control:
+    description: "Set noise cancelling, transparency or off."
+    transport: "rfcomm"
+    template: [0x55, 0x60, 0x01, 0x0F, 0xF0, 0x03, 0x00, "{fsn}", 0x01, "{mode}", 0x00, "{crc}"]
+    parameters:
+      mode: {type: "uint8", required: true, allowed: [1, 2, 3, 4, 5, 6, 7, 8], labels: ["Noise cancelling, high", "Noise cancelling, medium", "Noise cancelling, low", "Adaptive 1", "Off", "Comfort", "Transparency", "Adaptive 2"]}
+      fsn: {type: "uint8", auto: "sequence"}
+      crc: {type: "uint16", endianness: "little", auto: "crc16_modbus", checksum_start: 0}
+    response: {prefix: "55 60 01 0f 70", length: 10, verification: "confirmed", notes: "Empty reply."}
+    notes: "1, 5 and 7 were captured. The other values are from the vendor app and may not exist on the Buds 2a."
+    verification: "confirmed"
+  get_ultra_bass:
+    description: "Read Ultra Bass."
+    transport: "rfcomm"
+    template: [0x55, 0x60, 0x01, 0x4E, 0xC0, 0x00, 0x00, "{fsn}", "{crc}"]
+    parameters:
+      fsn: {type: "uint8", auto: "sequence"}
+      crc: {type: "uint16", endianness: "little", auto: "crc16_modbus", checksum_start: 0}
+    response:
+      prefix: "55 60 01 4e 40"
+      verification: "confirmed"
+      length: 12
+      format:
+        - {offset: 8, length: 1, name: "enabled", type: "uint8"}
+        - {offset: 9, length: 1, name: "level", type: "uint8", notes: "Raw. Probably twice the level in the app, so 6 is level 3 of 5."}
+    verification: "confirmed"
+  set_ultra_bass:
+    description: "Set Ultra Bass. Not captured."
+    transport: "rfcomm"
+    template: [0x55, 0x60, 0x01, 0x51, 0xF0, 0x02, 0x00, "{fsn}", "{enabled}", "{level}", "{crc}"]
+    parameters:
+      enabled: {type: "uint8", required: true, min: 0, max: 1}
+      level: {type: "uint8", required: true, min: 2, max: 10, description: "Raw. Probably twice the level shown in the app, 1 to 5."}
+      fsn: {type: "uint8", auto: "sequence"}
+      crc: {type: "uint16", endianness: "little", auto: "crc16_modbus", checksum_start: 0}
+    response: {prefix: "55 60 01 51 70", length: 10, verification: "reported", notes: "Empty reply."}
+    verification: "reported"
+  get_eq_preset:
+    description: "Read the equaliser preset."
+    transport: "rfcomm"
+    template: [0x55, 0x60, 0x01, 0x50, 0xC0, 0x00, 0x00, "{fsn}", "{crc}"]
+    parameters:
+      fsn: {type: "uint8", auto: "sequence"}
+      crc: {type: "uint16", endianness: "little", auto: "crc16_modbus", checksum_start: 0}
+    response:
+      prefix: "55 60 01 50 40"
+      verification: "confirmed"
+      length: 11
+      format:
+        - {offset: 8, length: 1, name: "preset", type: "uint8", values: {"1": "Rock", "2": "Electronic", "3": "Pop", "4": "Enhance vocals", "5": "Classical", "7": "Dirac"}}
+    verification: "confirmed"
+  set_eq_preset:
+    description: "Set the equaliser preset. Not captured."
+    transport: "rfcomm"
+    template: [0x55, 0x60, 0x01, 0x1D, 0xF0, 0x02, 0x00, "{fsn}", "{preset}", 0x00, "{crc}"]
+    parameters:
+      preset: {type: "uint8", required: true, allowed: [1, 2, 3, 4, 5, 7], labels: ["Rock", "Electronic", "Pop", "Enhance vocals", "Classical", "Dirac"]}
+      fsn: {type: "uint8", auto: "sequence"}
+      crc: {type: "uint16", endianness: "little", auto: "crc16_modbus", checksum_start: 0}
+    response: {prefix: "55 60 01 1d 70", length: 10, verification: "reported", notes: "Empty reply."}
+    notes: "Names and numbers are from Gadgetbridge. The vendor app calls the value a 2-byte little-endian number."
+    verification: "reported"
+  get_gestures:
+    description: "Read what each gesture does."
+    transport: "rfcomm"
+    template: [0x55, 0x60, 0x01, 0x18, 0xC0, 0x00, 0x00, "{fsn}", "{crc}"]
+    parameters:
+      fsn: {type: "uint8", auto: "sequence"}
+      crc: {type: "uint16", endianness: "little", auto: "crc16_modbus", checksum_start: 0}
+    response:
+      prefix: "55 60 01 18 40"
+      verification: "confirmed"
+      notes: "Byte 8 is the entry count. Each entry is device, button, gesture, action. See protocol_details.gestures."
+    verification: "confirmed"
+  set_gesture:
+    description: "Set one gesture. The payload is from the vendor app: 01, device, button, gesture, action."
+    transport: "rfcomm"
+    template: [0x55, 0x60, 0x01, 0x03, 0xF0, 0x05, 0x00, "{fsn}", 0x01, "{device}", 0x01, "{gesture}", "{action}", "{crc}"]
+    notes: "Not in the public capture."
+    parameters:
+      device: {type: "uint8", required: true, allowed: [2, 3], labels: ["Left", "Right"]}
+      gesture: {type: "uint8", required: true, allowed: [2, 3, 7, 9], labels: ["Double tap", "Triple tap", "Tap and hold", "Double tap and hold"]}
+      action: {type: "uint8", required: true, allowed: [1, 2, 8, 9, 10, 11, 18, 19, 20, 21, 22, 31], labels: ["None", "Play or pause", "Previous", "Next", "Noise control, all modes", "Voice assistant", "Volume up", "Volume down", "Noise control without off", "Noise control without transparency", "Noise cancelling or transparency", "News"]}
+      fsn: {type: "uint8", auto: "sequence"}
+      crc: {type: "uint16", endianness: "little", auto: "crc16_modbus", checksum_start: 0}
+    response: {prefix: "55 60 01 03 70", length: 10, verification: "hypothesis", notes: "Empty reply."}
+    verification: "reported"
+  get_configuration:
+    description: "Read versions, serial number and Bluetooth address."
+    transport: "rfcomm"
+    template: [0x55, 0x60, 0x01, 0x06, 0xC0, 0x00, 0x00, "{fsn}", "{crc}"]
+    parameters:
+      fsn: {type: "uint8", auto: "sequence"}
+      crc: {type: "uint16", endianness: "little", auto: "crc16_modbus", checksum_start: 0}
+    response:
+      prefix: "55 60 01 06 40"
+      verification: "confirmed"
+      notes: "Byte 8 can be ignored. After it is text, one line each: device,type,value. Type 2 is software version, 4 is serial number, 6 is the Bluetooth address with its bytes reversed."
+    notes: "The reply identifies the unit. Keep it out of shared logs."
+    verification: "confirmed"
+  set_time:
+    description: "Set the clock."
+    transport: "rfcomm"
+    template: [0x55, 0x60, 0x01, 0x0A, 0xF0, 0x08, 0x00, "{fsn}", "{time_ms}", "{crc}"]
+    parameters:
+      time_ms: {type: "bytes", required: true, min_length: 8, max_length: 8, description: "UTC in milliseconds since 1970, as 8 bytes, big-endian. Older app code uses 4 bytes of seconds, little-endian. The capture shows 8."}
+      fsn: {type: "uint8", auto: "sequence"}
+      crc: {type: "uint16", endianness: "little", auto: "crc16_modbus", checksum_start: 0}
+    response: {prefix: "55 60 01 0a 70", length: 10, verification: "confirmed", notes: "Empty reply."}
+    verification: "confirmed"
+  factory_reset:
+    description: "Probably restores factory settings. Only the opcode is known."
+    transport: "rfcomm"
+    template: [0x55, 0x60, 0x01, 0x3D, 0xF0, 0x00, 0x00, "{fsn}", "{crc}"]
+    parameters:
+      fsn: {type: "uint8", auto: "sequence"}
+      crc: {type: "uint16", endianness: "little", auto: "crc16_modbus", checksum_start: 0}
+    response:
+      prefix: "55 60 01 3d 70"
+      verification: "hypothesis"
+      notes: "No reply was seen."
+    advanced: true
+    advanced_reason: "Clears the settings and perhaps the pairings."
+    verification: "hypothesis"
+
+entities:
+  - {platform: "sensor", name: "Left Earbud Battery", device_class: "battery", unit: "%", state_command: "get_battery", state_field: "get_battery.left_level"}
+  - {platform: "sensor", name: "Right Earbud Battery", device_class: "battery", unit: "%", state_command: "get_battery", state_field: "get_battery.right_level"}
+  - {platform: "sensor", name: "Case Battery", device_class: "battery", unit: "%", state_command: "get_battery", state_field: "get_battery.case_level"}
+  - platform: "select"
+    name: "Noise Control"
+    icon: "mdi:ear-hearing"
+    commands: {select_option: "set_noise_control"}
+    state_command: "get_noise_control"
+    state_field: "get_noise_control.mode"
+  - platform: "select"
+    name: "Equaliser Preset"
+    icon: "mdi:equalizer"
+    commands: {select_option: "set_eq_preset"}
+    state_command: "get_eq_preset"
+    state_field: "get_eq_preset.preset"
+    notes: "Reading it was captured. Setting it was not."
+  - {platform: "sensor", name: "Ultra Bass Level", icon: "mdi:speaker", state_command: "get_ultra_bass", state_field: "get_ultra_bass.level", notes: "Raw number."}
+
+protocol_details:
+  control_word:
+    requests_and_replies: "0160 (bytes 60 01)"
+    events: "0020 (bytes 20 00)"
+    bits: {"0-4": "result code, 0 is good", "5": "a CRC follows", "6": "several frames, or a counter; sources disagree", "8-11": "device type, 1 is earbuds"}
+  reply_rule: "A reply has the request's command with its top bit cleared, and the same sequence byte."
+  device_codes: {2: "left", 3: "right", 4: "case"}
+  examples:
+    get_battery_request: "55 60 01 07 c0 00 00 17 2d 11"
+    get_battery_reply: "55 60 01 07 40 07 00 17 03 02 5f 03 5f 04 37 ce af"
+    get_noise_control_request: "55 60 01 1e c0 01 00 18 03 97 19"
+    get_noise_control_reply: "55 60 01 1e 40 06 00 18 02 01 00 01 05 00 6e a9"
+    set_transparency_request: "55 60 01 0f f0 03 00 1c 01 07 00 fc 1b"
+    set_transparency_reply: "55 60 01 0f 70 00 00 1c ff ff"
+  examples_origin: "From the public capture. None holds an address or a serial number."
+  gestures:
+    verification: "confirmed"
+    entry: "device, button (always 1), gesture, action"
+    factory_table: "08 02 01 02 09 02 01 03 08 02 01 07 16 02 01 09 01 03 01 02 09 03 01 03 08 03 01 07 16 03 01 09 01"
+    gesture_codes: {2: "double tap", 3: "triple tap", 7: "tap and hold", 9: "double tap and hold"}
+    allowed_actions:
+      double_tap: [2, 8, 9, 11, 31, 1]
+      triple_tap: [8, 9, 11, 31, 1]
+      tap_and_hold: [10, 11, 31, 1]
+      double_tap_and_hold: [18, 19, 11, 31, 1]
+    notes: "The factory table uses action 22 for tap and hold, though the app's list for it has 10 and not 22."
+  opcodes_without_payloads:
+    verification: "reported"
+    notes: "Names from app code. None was captured. Do not send the update ones."
+    list:
+      f002: "find earbuds. Probably plays a loud sound. Do not use while the earbuds are worn."
+      f010: "set EQ mode"
+      c01f: "get EQ mode"
+      f041: "set custom EQ (3 bands: 140 Hz, 980 Hz, 6900 Hz)"
+      c044: "get custom EQ"
+      f040: "set low lag mode"
+      c041: "get low lag mode"
+      c00e: "get in-ear detection"
+      c001: "get protocol version"
+      e001: "event: battery changed"
+      e003: "event: noise control changed"
+      f044: "update: find"
+      f045: "update: downloaded"
+      f046: "update: stop error"
+      e010: "event: update start"
+      e011: "event: update stop"
+  usage_log: "Commands fc21 and fc22 fetch a usage log for the vendor. It is not needed for control."
+  connect_order: "The app sends c042, f00a, c006, c007, c01e, c04e, c050, c018."
+
+evidence:
+  capture: "One public capture: 29 frames from the phone and 31 from the earbuds. All 60 checksums fit."
+  app: "Nothing X 3.8.0 gives the opcode names, noise modes, gestures and bit meanings."
+  cross_check: "Gadgetbridge uses the same service, frame, checksum and opcodes."
+  open_questions:
+    - "Whether the set commands for EQ, bass and gestures work as written."
+  artifacts:
+    - {type: "android_app", artifact: "com.nothing.smartcenter 3.8.0", description: "Opcodes and payload layouts."}
+    - {type: "capture", artifact: "HCI log from Gadgetbridge issue 6028", url: "https://codeberg.org/Freeyourgadget/Gadgetbridge/issues/6028", description: "Vendor app session with a CMF Buds 2a."}
+
+remaining_unknowns:
+  - "Which noise cancelling levels the Buds 2a has."
+  - "How the Ultra Bass number maps to the app's level."
+  - "What the first two manufacturer data bytes mean."
+  - "Which other Nothing models take these exact commands."
+  - "What is in the GATT table the earbuds announce."
+
+helpful_urls:
+  - {title: "Gadgetbridge: Nothing earbuds", url: "https://gadgetbridge.org/gadgets/headphones/nothing/", kind: "implementation", description: "Open-source Android app with support for this family."}
+  - {title: "Gadgetbridge issue 6028", url: "https://codeberg.org/Freeyourgadget/Gadgetbridge/issues/6028", kind: "forum", description: "Source of the capture."}
+  - {title: "debarkak/nothingx-pc", url: "https://github.com/debarkak/nothingx-pc", kind: "implementation", description: "Open-source desktop client."}
+  - {title: "oneydef/EarA-linux", url: "https://github.com/oneydef/EarA-linux", kind: "implementation", description: "Open-source Linux client."}
+  - {title: "How do I reset CMF earbuds?", url: "https://support.nothing.tech/hc/en-us/articles/34007565918225-How-do-I-reset-CMF-earbuds", kind: "vendor_support", description: "Nothing's reset steps."}
+  - {title: "Does CMF Buds 2a support dual connection?", url: "https://support.nothing.tech/hc/en-us/articles/34007644198161-Does-CMF-Buds-2a-support-dual-connection", kind: "vendor_support", description: "Two connections, one app."}

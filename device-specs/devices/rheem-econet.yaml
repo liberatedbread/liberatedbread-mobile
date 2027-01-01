@@ -1,0 +1,242 @@
+# Rheem EcoNet (BLE onboarding + local-mode HTTP) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static analysis of the vendor EcoNet Android app (package com.rheem.econetconsumerandroid):
+#     its BLE onboarding service/characteristics, the chunked JSON framing, and the
+#     device's own local-mode HTTP interface.
+#   - Rheem EcoNet Smart Thermostat and tankless Wi-Fi quick-start documentation.
+# Nothing here was run on a Rheem device by this project. Byte- and endpoint-level
+# detail recovered from a decompiled app is "reported", not "confirmed".
+
+device:
+  name: "Rheem EcoNet connected water heaters and HVAC"
+  manufacturer: "Rheem"
+  manufacturer_status: "active"
+  aliases: ["EcoNet", "Rheem EcoNet", "Ruud EcoNet"]
+  protocol: "wifi"
+  category: "climate"
+  type: "water-heater-hvac-controller"
+  integration: "identify_only"
+  companion_apps:
+    - name: "Rheem EcoNet"
+      package: "com.rheem.econetconsumerandroid"
+      role: "primary"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.rheem.econetconsumerandroid"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: >
+      Two local surfaces were recovered from the app: a BLE onboarding service used while
+      adding a unit, and a small HTTP "local mode" interface the unit serves on its own
+      Wi-Fi network. Neither is a published Rheem protocol. Set-point control (temperature, modes)
+      runs through Rheem's cloud, not either local surface, so this spec is identify/onboarding
+      only.
+  testing:
+    status: untested
+    notes: >
+      Read from the decompiled EcoNet app. The BLE service and characteristic UUIDs, the
+      chunked JSON framing with its "###END###" terminator, and the local HTTP paths were
+      transcribed from its code. No unit was used.
+  notes: >
+    EcoNet covers Rheem/Ruud connected electric and heat-pump water heaters, tankless water
+    heaters with the EcoNet Wi-Fi add-on, and some HVAC. A unit is added over Bluetooth (the
+    phone hands it the home Wi-Fi credentials and a set of cloud parameters), after which it
+    talks to Rheem's cloud. Separately, a unit in local mode has its own open Wi-Fi network, whose
+    name starts with "EcoNet-", and answers a handful of HTTP requests there for status, alerts and re-provisioning. Temperature/mode control is not in
+    the local surface that was recovered.
+  identification:
+    service_uuids: ["00000c56-0000-1000-8000-00805f9b34fb"]
+    notes: >
+      While a unit is in onboarding it advertises vendor GATT service 0x0c56. The app scans
+      for that service alone and does not look at the name, so 0x0c56 is the matcher here.
+  discovery:
+    none: >
+      Bluetooth: scan for service 0x0c56 while the unit is being added. Local mode: join the
+      unit's own Wi-Fi network, whose name starts with "EcoNet-"; the unit is then at
+      192.168.10.1. The app does not look for it on the home network.
+    identity:
+      stable_keys: ["mac"]
+      display: "name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      A factory-fresh unit is added over Bluetooth: the phone performs a handshake, optionally
+      asks the unit to scan for Wi-Fi networks, then writes the chosen network credentials and a
+      block of cloud parameters. The unit then joins Wi-Fi and reaches Rheem's cloud.
+    methods:
+      - type: "ble_provisioning"
+        name: "Add a unit over Bluetooth"
+        role: "primary"
+        verified: false
+        basis: "Recovered from the EcoNet app's BLE onboarding code; not run on a unit."
+        description: >
+          Connect to the unit's onboarding GATT service, subscribe to the read characteristic,
+          and exchange newline-free JSON messages. Each message is sent as 20-byte chunks
+          followed by a literal "###END###" terminator; the reader joins chunks and splits on
+          that terminator. The app's sequence is: Handshake, then optionally Scan (the unit
+          replies with a network list), then a network-credentials write, then a cloud-credentials
+          write.
+        ble:
+          service_uuid: "00000c56-0000-1000-8000-00805f9b34fb"
+          pairing_required: false
+          notes: >
+            Write characteristic 0000157b-0000-1000-8000-00805f9b34fb, read/notify characteristic
+            0000157c-0000-1000-8000-00805f9b34fb, CCCD 0x2902. The app did not require OS-level
+            pairing before writing.
+        steps:
+          - action: "Put the unit into its Wi-Fi onboarding mode (see the unit's quick-start guide)."
+            actor: "user"
+          - action: "Connect, subscribe to 157c, and write a Handshake JSON message."
+            actor: "client"
+            expect: "A reply on 157c terminated by ###END###."
+          - action: "Optionally write a Scan message; read the returned Wi-Fi network list."
+            actor: "client"
+          - action: "Write the chosen SSID and passphrase, then the cloud-parameter block."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: >
+        Differs by product. On the thermostat, Menu > Settings, hold Installer for five seconds,
+        then Defaults: restores all settings. Whether that clears Wi-Fi is not stated. Water
+        heater steps were not recovered.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: >
+        On its own Wi-Fi network the unit takes new network credentials (POST /sys/network)
+        without a physical reset, and the app has a "BLE reprovisioning" path.
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Home Wi-Fi SSID and passphrase", "Rheem cloud keys/secret"]
+      issued_to_client: []
+      notes: >
+        The Wi-Fi passphrase is written to the unit inside the onboarding JSON. No transport
+        encryption beyond the BLE link itself was observed in the recovered code.
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    notes: >
+      The local-mode HTTP interface has no authentication in the recovered code, and the unit's own
+      Wi-Fi network is open. BLE onboarding does not bond; it relies on physical access during the add window.
+    enter_pairing_mode:
+      required: false
+
+http_endpoints:
+  - method: "GET"
+    path: "/sys"
+    name: "Device status (local mode)"
+    description: >
+      Returns the unit's local-mode status, including its connection state. Served by the unit on
+      its own Wi-Fi network at 192.168.10.1. JSON: connection, with sys-ver and station
+      (mac_addr, configured, status, failure).
+  - method: "GET"
+    path: "/sys/scan"
+    name: "Scan for Wi-Fi networks"
+    description: "Returns the Wi-Fi networks the unit can see: JSON with networks, a list of rows."
+  - method: "GET"
+    path: "/lm/alerts"
+    name: "Local-mode alert count"
+    description: "Per-device alert counts in local mode."
+  - method: "GET"
+    path: "/lm/alerts/{econetAddress}"
+    name: "Alert list for one device"
+    description: "Alarm history and current alarms for the addressed sub-device. Generation 6 units want POST /lm/alerts/ with {\"sysid\": ...} instead."
+  - method: "POST"
+    path: "/lm/alerts/clr/{econetAddress}"
+    name: "Clear alerts for one device"
+    advanced: true
+    advanced_reason: "Clears fault messages a repairer may need."
+    description: "Generation 6 units want POST /lm/alerts/clr/ with the address as the body."
+  - method: "POST"
+    path: "/sys/network"
+    name: "Set network credentials"
+    advanced: true
+    advanced_reason: >
+      Changes the Wi-Fi network the unit joins. A wrong SSID or passphrase takes the unit off the
+      network; recovering it means re-onboarding over Bluetooth. Body: ssid, key, security (0 open, 1 WEP,
+      3 WPA, 4 WPA2, 5 WPA3), and optional bssid, channel, username and static-IP fields.
+    description: "Writes the home-network credentials to the unit."
+  - method: "POST"
+    path: "/cred"
+    name: "Set cloud credentials"
+    advanced: true
+    advanced_reason: >
+      Overwrites the unit's cloud identity (keys, URLs, ports). Wrong values sever the unit from
+      Rheem's cloud. Recover by re-onboarding.
+    description: >
+      Writes the cloud-parameter block (active key, auth/cloud URLs and ports, system key/secret,
+      device name). JSON keys: ACTIVE-KEY, AUTH_URL, CLOUDURL, SAUTHPOR, SCLODPOR, SYSTEM-KEY,
+      SYSTEM-SECRET, DEVICE-NAME, IDENTITY. They differ from the Bluetooth ones. These are per-account values fetched during onboarding; do not invent them.
+  - method: "POST"
+    path: "/lm/exit"
+    name: "Exit local mode"
+    description: "Tells the unit to leave local mode. Body: {\"to\": \"cloud\"}, or \"prov\" to go to setup."
+
+cloud:
+  required: true
+  vendor_service: "Rheem EcoNet cloud"
+  failure_mode: >
+    Temperature and mode control go through the cloud. With the cloud unreachable, the recovered
+    local surface still answers status, alerts and re-provisioning, but does not expose set-point
+    control.
+
+protocol_details:
+  ble_onboarding:
+    verification: "reported"
+    service_uuid: "00000c56-0000-1000-8000-00805f9b34fb"
+    write_characteristic: "0000157b-0000-1000-8000-00805f9b34fb"
+    read_characteristic: "0000157c-0000-1000-8000-00805f9b34fb"
+    cccd: "00002902-0000-1000-8000-00805f9b34fb"
+    framing: >
+      Messages are JSON objects with no embedded newlines. The sender splits a message into
+      20-byte chunks and appends a chunk whose content is the literal string "###END###". The
+      receiver buffers chunks and splits on "###END###", then extracts the brace-balanced JSON
+      object(s). A 50 ms delay between chunk writes was used.
+    actions:
+      - 'Handshake: {"Action":"Handshake","SerialID":"0123456789ABCDEF0123456789ABCDEF"} (the app always sends this value) -> reply with DevType, MAC and PairStatus'
+      - 'Scan: {"Action":"Scan"} -> reply {"Action":...,"Networks":[{"SSID","RSSI","Security"}...],"Result":bool}'
+      - 'Home network: {"Action":"Connection","SSID":...,"Password":...}'
+      - 'Cloud settings: {"Action":"Credentials", plus the keys listed under cloud_credentials_keys}'
+    cloud_credentials_keys: >
+      The cloud block is a JSON object keyed ACTKEY, AUTURL, RCAPIURL, RCAPIAUT, CLOURL, SAUTHPOR,
+      SCLODPOR, SYSKEY, SYSSEC, DEVNAME, ID, PREFER. Values are per-account and fetched from the
+      cloud during onboarding.
+  local_mode_http:
+    verification: "reported"
+    setup_endpoint: "192.168.10.1"
+    base_url: "https://192.168.10.1/ (the app's default; it accepts any certificate) or http://192.168.10.1/"
+    network: "The unit's own open Wi-Fi network. Its name starts with EcoNet-."
+    auth: "None observed."
+    note: >
+      econetAddress is a small integer addressing a sub-device on the unit's internal bus.
+
+evidence:
+  open_questions:
+    - "Whether set-point/mode control exists on any local surface (only status/alerts/provisioning were found)."
+    - "The order of the fields in the /sys/scan network rows."
+  artifacts:
+    - type: "app_decompile"
+      artifact: "com.rheem.econetconsumerandroid"
+      description: "BLE onboarding service/characteristics, chunked-JSON framing, local HTTP paths."
+
+remaining_unknowns:
+  - "Factory-reset procedure per model."
+  - "Whether the unit also answers these requests on the home network. The app only asks on the unit's own network."
+
+helpful_urls:
+  - title: "EcoNet Smart Thermostat quick start guide"
+    url: "https://files.rheem.com/blobazrheem/wp-content/uploads/sites/2/RHM5429.1_Rheem_EcoNet_QuickStartGuide-r3-PressQuality.pdf"
+    kind: "manual"
+    description: "Model RETST800SYS: installation, Wi-Fi and app linking."
+  - title: "IKONIC tankless quick start connection guide"
+    url: "https://files.rheem.com/blobazrheem/wp-content/uploads/sites/2/RH-RTGHSR-WiFi-IKONIC_InstallationBrochure_Rev4_11-25b.pdf"
+    kind: "manual"
+    description: "S and SR series condensing tankless water heaters: Wi-Fi setup from the keypad."

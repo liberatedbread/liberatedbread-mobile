@@ -338,6 +338,25 @@ The public implementation notes that a device may send only deltas after a serve
 change. Do not reboot or factory-reset a thermostat merely to manufacture a full
 upload; that is outside this read-only profile.
 
+## Control, outside this profile
+
+The profile above is read-only. `protocol_details.outside_this_profile` also
+records how the community reference and the NLE server control a thermostat, so
+that the facts can be found. Nobody on this project has tried them.
+
+| Use | Bucket | Field |
+|-----|--------|-------|
+| Set temperature, °C | `shared.{serial}` | `target_temperature`, or `_low` and `_high` in range mode |
+| Mode | `shared.{serial}` | `target_temperature_type` |
+| Fan timer | `device.{serial}` | `fan_timer_timeout`, Unix seconds |
+| Eco | `structure.{structure_id}` | `manual_eco_all`, `manual_eco_timestamp` |
+| Schedule | `schedule.{serial}` | the whole object |
+
+These values run real heating and cooling. A wrong one can freeze pipes or
+overheat a home. Send only the fields that change. Two sources disagree on the
+numbers of `touched_by`. Older firmware (4.3.3) uses protocol v3, which is laid
+out differently.
+
 ## Factory reset and rebinding
 
 Factory-reset applicability and effects are **unknown** for this bounded work.

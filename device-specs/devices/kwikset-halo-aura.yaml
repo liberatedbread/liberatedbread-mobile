@@ -1,0 +1,148 @@
+# Kwikset Halo and Aura smart locks — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The Kwikset Android app (static analysis).
+#   - Kwikset's installation guides.
+# Nothing here was run on a device by this project.
+
+device:
+  name: "Kwikset Halo / Aura"
+  aliases: ["Kwikset Halo Touch", "Kwikset Halo Select", "Kwikset Aura", "Kwikset Aura Reach"]
+  manufacturer: "Kwikset"
+  manufacturer_status: "active"
+  openness: {status: "undocumented", reverse_engineered: true}
+  testing:
+    status: untested
+    notes: "Services and layouts were read from the vendor app. No lock was used."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "lock"
+  type: "smart-lock"
+  companion_apps:
+    - {name: "Kwikset", package: "com.kwikset.blewifi", role: "primary", platform: "android"}
+  notes: >
+    Halo locks have Wi-Fi and Bluetooth. Aura has Bluetooth. Aura Reach and Halo Select also have Matter,
+    which is the better local way. Kwikset Kevo is an older and different product, see kwikset-kevo.
+  safety_advisory:
+    severity: "warning"
+    summary: "This is a door lock. Keep the key, and test with the door open."
+    detail: "Only test a lock you own, with the door open, and keep the key or code that opens it by hand. A lock left open gives no protection, and a lock that stops answering can shut you out."
+  identification:
+    service_uuids: ["4d050010-766c-42c4-8944-42bc98fc2d09", "4d050080-766c-42c4-8944-42bc98fc2d09"]
+    notes: "Numbers of this maker only. Which one is advertised was not seen. The app finds a lock by its manufacturer data instead, see protocol_details.advertisement."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuid: "4d050080-766c-42c4-8944-42bc98fc2d09"}
+        verification: "hypothesis"
+        notes: "Probably for a lock that is not set up yet."
+      - type: "ble_scan"
+        ble: {service_uuid: "4d050010-766c-42c4-8944-42bc98fc2d09"}
+        verification: "hypothesis"
+        notes: "Probably for a lock in use."
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Taken from the sources named below. We have not done it."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "The vendor app and the guides."
+        description: "Use the Kwikset app. It proves itself to the lock with keys from the account. For Matter models, add the lock to a Matter controller with its code."
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "Deletes all codes, schedules and Wi-Fi settings and resets the lock settings. Other models may differ, so follow their guide."
+      procedures:
+        - name: "Programming button"
+          verified: false
+          basis: "The Aura Reach installation guide."
+          steps:
+            - action: "Take the batteries out."
+              actor: "user"
+            - action: "Press and hold the programming button."
+              actor: "user"
+            - action: "Put the batteries in while you hold it, and hold for 30 seconds."
+              actor: "user"
+            - action: "Follow the last step for your model in its guide."
+              actor: "user"
+    rejoin:
+      requires_factory_reset: false
+      notes: "Bluetooth only, as far as this spec goes. No network to rejoin."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The app keeps a list of bonded phones on the lock, so bonding is likely. It then opens an encrypted channel."
+services:
+  - uuid: "4d050010-766c-42c4-8944-42bc98fc2d09"
+    name: "Lock"
+    characteristics:
+      - {uuid: "4d050011-766c-42c4-8944-42bc98fc2d09", name: "Information", properties: ["read"], notes: "The first 8 bytes are the serial number as text. Versions follow."}
+      - uuid: "4d050012-766c-42c4-8944-42bc98fc2d09"
+        name: "State"
+        properties: ["read", "notify"]
+        role: "notify"
+        notes: "14, 16 or 17 bytes, by model. It may need the vendor's keys."
+        format:
+          - {offset: 0, length: 1, name: "bolt", type: "uint8", values: {0: "unknown", 1: "locked", 2: "unlocked", 3: "locking", 4: "unlocking", 81: "locked by itself", 82: "unlocked by itself", 225: "locked by NFC", 226: "unlocked by NFC"}}
+          - {offset: 1, length: 1, name: "jam", type: "uint8", values: {0: "no", 1: "jammed"}}
+          - {offset: 2, length: 1, name: "door", type: "uint8", values: {0: "unknown", 1: "open", 2: "closed"}}
+          - {offset: 3, length: 1, name: "secure_mode", type: "uint8", values: {0: "off, not allowed", 1: "off", 3: "on"}}
+          - {offset: 4, length: 4, name: "code_list_counter", type: "uint32", endianness: "little", notes: "Changes when the list of access codes changes."}
+          - {offset: 8, length: 4, name: "event_log_counter", type: "uint32", endianness: "little", notes: "Changes when the event log grows."}
+          - {offset: 12, length: 1, name: "battery", type: "uint8", unit: "%"}
+          - {offset: 13, length: 1, name: "battery_alarm", type: "uint8", values: {0: "none", 1: "low", 2: "very low", 3: "too low", 4: "not quite low", 7: "too low to report", 255: "unknown"}}
+      - {uuid: "4d050013-766c-42c4-8944-42bc98fc2d09", name: "Settings", properties: ["read"]}
+      - {uuid: "4d050014-766c-42c4-8944-42bc98fc2d09", name: "Access codes", properties: ["read"], notes: "Secret. Do not log it."}
+      - {uuid: "4d050015-766c-42c4-8944-42bc98fc2d09", name: "Event log", properties: ["read"]}
+      - {uuid: "4d050017-766c-42c4-8944-42bc98fc2d09", name: "To the lock", properties: ["write"], role: "command", notes: "Encrypted messages. See protocol_details.messages."}
+      - {uuid: "4d050018-766c-42c4-8944-42bc98fc2d09", name: "Connection", properties: ["read"]}
+      - {uuid: "4d050019-766c-42c4-8944-42bc98fc2d09", name: "From the lock", properties: ["notify"], role: "notify", notes: "Encrypted answers."}
+  - uuid: "4d050080-766c-42c4-8944-42bc98fc2d09"
+    name: "First set-up"
+    notes: "81 makes the lock show itself, 82 authentication, 83 set-up information, 84 set-up state. The full numbers follow the same pattern as the service."
+  - uuid: "4d050090-766c-42c4-8944-42bc98fc2d09"
+    name: "Bluetooth"
+    notes: "91 bonded phones, 92 advertising settings."
+  - uuid: "4d0500a0-766c-42c4-8944-42bc98fc2d09"
+    name: "Update"
+    notes: "a1 and a2. Older firmware has 70 and 71. The update itself uses the Texas Instruments or the Silicon Labs method. Do not write here."
+entities:
+  - {platform: "sensor", name: "Bolt", state_characteristic: "4d050012-766c-42c4-8944-42bc98fc2d09", state_mapping: {value: "bolt"}}
+  - {platform: "sensor", name: "Door", state_characteristic: "4d050012-766c-42c4-8944-42bc98fc2d09", state_mapping: {value: "door"}}
+  - {platform: "sensor", name: "Battery", device_class: "battery", unit: "%", state_characteristic: "4d050012-766c-42c4-8944-42bc98fc2d09", state_mapping: {value: "battery"}}
+protocol_details:
+  advertisement:
+    verification: "reported"
+    counting: "Positions count from 0 in the whole manufacturer data, with the two bytes of the company number as 0 and 1."
+    halo_and_aura: "17 bytes, or 21 on newer Halo models. Bytes 0 to 8: serial number. Bytes 9 and 10: 56 03. So the place of the company number holds the start of the serial number, and a scanner shows a different company for each lock."
+    aura_reach: "17 bytes. Bytes 0 and 1: 56 03. Bytes 2 to 10: serial number."
+    all: "Byte 11: model. Byte 12: status. Byte 13: protocol version. Byte 14: pairing flag. Bytes 15 and 16: counters that change when the lock has news."
+    models: {"1": "Aura", "4": "Halo keypad", "5": "Halo Touchscreen", "6": "Halo Touch (fingerprint)", "7": "Aura Reach", "8": "Halo Select", "9": "Halo Select Plus"}
+    warning: "The serial number names one lock. Do not publish it."
+  property_note: "Read, write and notify follow from how the app uses each number. No lock was asked."
+  messages:
+    verification: "reported"
+    layout: "Type, length and value in one byte each for type and length, as in HomeKit. The whole is encrypted after a certificate exchange (types 96 to 99)."
+    types: {"1": "set clock and region", "2": "settings", "3": "lock or unlock", "4": "set a code", "5": "delete a code", "6": "clear the log", "10": "delete all codes", "32": "read codes", "33": "read the log", "64": "name", "65": "remove a bonded phone", "66": "identify", "80": "deactivate", "100": "list Wi-Fi networks", "101": "join a network", "128": "update"}
+    access: "The keys come from the maker's cloud for the account that owns the lock. A third party client cannot make them."
+local_access: {status: "native", internet_block_safe: true, summary: "Models with Matter work locally through a Matter controller. The vendor's Bluetooth channel needs keys from the cloud."}
+evidence:
+  app_static_analysis: "UUID table, state parser and message numbers."
+  manual: "Reset steps and the list of models."
+  open_questions: ["Can 4d050012 be read without the encrypted channel?"]
+remaining_unknowns: ["Advertised name.", "The key exchange in detail."]
+helpful_urls:
+  - {title: "Aura Reach installation guide", url: "https://fccid.co/api/files/s2/fccids/NUL-AURA2/files/cadb853c_Users_Manual.pdf", kind: "manual", description: "Guide for the Kwikset Aura Reach."}
+  - {title: "Halo Touch (959) installation guide", url: "https://kwiksetprodstorage.blob.core.windows.net/documents/kw_ig_5066856_959_eng_.pdf", kind: "manual", description: "Guide for the Kwikset Halo Touch 959."}

@@ -1,0 +1,158 @@
+# D-Link DCS-930L and DCS-935L cameras — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - IoT Sentinel captures, Aalto University (D-LinkCam and D-LinkDayCam)
+#   - D-Link DCS-930L and DCS-932L manuals
+
+device:
+  name: "D-Link DCS-930L and DCS-935L cameras"
+  manufacturer: "D-Link"
+  manufacturer_status: "unsupported"
+  aliases: ["DCS-930L", "DCS-935L", "DCS-932L"]
+  testing:
+    status: "untested"
+    notes: "Not tried by this project. The discovery facts come from public recordings of both cameras\
+      \ being set up, so they were seen on a real network, but not by us."
+  protocol: "wifi"
+  transport: "http"
+  category: "camera"
+  integration: "identify_only"
+  notes: "Two small indoor Wi-Fi cameras. They announce themselves in several ways, so a network scan\
+    \ can find them."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No vendor protocol document was found."
+  identification:
+    mdns_service_type: "_dhnap._tcp.local."
+    mac_prefixes: ["b0:c5:54"]
+    default_port: 80
+    default_scheme: "http"
+    notes: "b0:c5:54 is a D-Link prefix, used on many of its products."
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_dhnap._tcp.local."
+          identity_mapping:
+            stable_keys:
+              - source: "txt:mac"
+                key: "mac"
+            display:
+              source: "txt:model_number"
+        verification: "reported"
+        notes: "DCS-935L, port 80. The TXT record also has hardware_ver, version and mydlink. The host name is DCS-935L-\
+          \ and the MAC address."
+      - type: "mdns"
+        mdns:
+          service_type: "_http._tcp.local."
+          identity_mapping:
+            stable_keys:
+              - source: "hostname"
+                key: "hostname"
+            display:
+              source: "name"
+        verification: "reported"
+        notes: "Both, port 80. Keep only names that start with DCS-930L or D-Link DCS-935L. The DCS-935L announces\
+          \ several host names, and only some hold an ID."
+    identity:
+      stable_keys: ["mac", "hostname"]
+      display: "hostname"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Set the camera up with the vendor's wizard. The manual gives 192.168.0.20 as the address when\
+      \ no router answers."
+    methods:
+      - type: "device_ui"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        basis: "IoT Sentinel captures, Aalto University (D-LinkCam and D-LinkDayCam)"
+        description: "Put the camera on the network with the vendor's wizard."
+        steps:
+          - action: "Put the camera on the network with the vendor's wizard."
+            actor: "user"
+          - action: "Listen for its announcements."
+            actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "All settings go back to the factory ones."
+      procedures:
+        - name: "Reset button"
+          verified: false
+          basis: "D-Link's DCS-932L manual. The DCS-930L manual shows the same button without a time."
+          hold_seconds: 3
+          steps:
+            - action: "With the camera plugged in, hold the RESET button with a paperclip for at least 3 seconds."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably. Nothing in the sources says a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi passphrase"]
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "The web pages ask for the admin password the owner set. The manual gives the first sign-in\
+      \ as admin with no password."
+
+protocol_details:
+  hnap:
+    path: "/HNAP1/"
+    port: 80
+    https_port: 443
+    method: "POST"
+    variant: "DCS-935L"
+    verification: "reported"
+    note: "The recorded setup used plain HTTP on port 80. SSDP gives an https address."
+    header: 'SOAPACTION: "http://purenetworks.com/HNAP1/<action>", with the quotes. The body is a SOAP message in XML.'
+    actions_seen: ["Login", "GetDeviceSettings", "GetDeviceSettings2", "SetDeviceSettings", "SetDeviceSettings2", "GetmydlinkRegInfo", "SetmydlinkReg"]
+    sign_in:
+      basis: "Worked out again from five recorded sign-ins and fifteen signed requests. All matched with an empty password."
+      hash: "H(key, text) is HMAC-MD5, written as capital hex letters."
+      steps:
+        - "Send Login with Action request, Username admin and an empty LoginPassword. The answer has Challenge, Cookie and PublicKey."
+        - "session key = H(PublicKey + password, Challenge)."
+        - "Send Login with Action login and LoginPassword = H(session key, Challenge), and the header Cookie: uid=<Cookie>."
+        - "On each later request send HNAP_AUTH: H(session key, time + SOAPACTION value with its quotes), a space, and the same time in seconds."
+  ssdp_servers:
+    DCS-935L: "Linux, UPnP/1.0 DCS-935L/1.0"
+    DCS-930L: "Cellvision UPnP/1.0"
+  broadcast_62976:
+    port: 62976
+    address: "255.255.255.255"
+    variant: "DCS-935L"
+    verification: "reported"
+    layout: "ff ff, a counter in 1 byte, 00 a0 00, MAC address in 6 bytes, IP address in 4 bytes. The text Wireless Internet Camera starts at byte 22. The DCS-930L sends shorter ones that start with fd fd and hold no address."
+  startup_broadcast:
+    source_port: 62976
+    port: 12345
+    address: "255.255.255.255"
+    variant: "DCS-930L B1"
+  fixed_addresses:
+    - ap_ip: "192.168.0.20"
+      note: "Fixed by the product."
+
+remaining_unknowns:
+  - "Picture and video addresses."
+  - "What the broadcast to UDP 12345 is for."
+  - "Whether a DCS-932L announces itself the same way."
+
+evidence:
+  artifacts:
+    - type: "network_capture"
+      artifact: "IoT Sentinel (2017), Aalto University, DOI 10.24342/285a9b06-de31-4d8b-88e9-5bdba46cc161"
+      url: "https://research.aalto.fi/en/datasets/iot-devices-captures/"
+      description: "Setup traffic of both cameras."

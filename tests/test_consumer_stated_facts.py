@@ -30,6 +30,7 @@ NO_TOKEN = {
     "furbo-dog-camera": "a P2P probe nobody has seen answered",
     "synology-diskstation": "no probe is established, so nothing can answer it",
     "unifi-protect-camera": "answers the probe ubiquiti-unifi-device owns, which carries the token",
+    "petlibro-lite-feeders": "a generic Tuya beacon; no PETLIBRO-specific reply distinguishes it, so it does not claim the shared tuya-udp token",
 }
 
 
@@ -120,7 +121,12 @@ def test_a_json_body_is_a_document_that_nothing_wraps():
             blanks = {b[1:-1] for b in PLACEHOLDER.findall(command["body"])}
             assert blanks == set(command.get("parameters") or {}), f"{name} {command_name}"
             assert isinstance(json.loads(PLACEHOLDER.sub("0", command["body"])), dict | list)
-    assert declared == {"anova-precision-oven", "sengled-wifi-bulb", "wiz-wifi-light"}
+    assert declared == {
+        "anova-precision-oven", "dometic-cfx3-cooler", "ecovacs-deebot-setup", "elegoo-sdcp-printer",
+        "flashforge-3d-printers", "gardena-smart-gateway", "intex-spa", "jibo-robot",
+        "norman-shadeauto-hub", "qolsys-iq-panel", "sengled-wifi-bulb", "sony-alpha-camera",
+        "thingino-cameras", "wiz-wifi-light",
+    }
 
 
 def test_every_sengled_and_wiz_command_says_its_body_is_json():

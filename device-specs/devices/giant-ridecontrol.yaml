@@ -1,0 +1,583 @@
+# Giant and Liv e-bikes with RideControl — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - RideControl Android app 1.34.0.15, static reading
+
+device:
+  name: "Giant and Liv e-bikes with RideControl"
+  manufacturer: "Giant"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: >-
+      Everything comes from reading the RideControl app. Nothing was sent to a bike. The sample frames
+      were calculated, not captured.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "vehicle"
+  type: "e-bike"
+  notes: >-
+    Giant and Liv e-bikes have a handlebar unit (RideControl Charge, One, EVO, Ergo or Smart Gateway)
+    that talks Bluetooth. A client can read speed, power, cadence, battery and range while riding, and
+    can press the unit's buttons. Most messages are encrypted with one of 16 fixed keys that are the same
+    for every bike, so no account is needed.
+  openness: {status: "undocumented", reverse_engineered: true}
+  identification:
+    service_uuids: ["4d500001-4745-5630-3031-e50e24dcca9e"]
+    notes: >-
+      The advertised name is binary, not text: it packs the frame number into at least five bytes. Do
+      not show it. It identifies one bike.
+  companion_apps:
+    - name: "RideControl"
+      package: "com.GiantGroup.app.RideControl2"
+      platform: "android"
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["4d500001-4745-5630-3031-e50e24dcca9e"]}
+        notes: "The app looks for this service."
+    identity: {stable_keys: ["address"], display: "device.name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        description: "Connect, subscribe and open the session."
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Switch the bike on.", actor: "user"}
+          - action: "Connect and subscribe to 4d500003-4745-5630-3031-e50e24dcca9e."
+            actor: "client"
+          - action: >-
+              Write connect to 4d500002-4745-5630-3031-e50e24dcca9e, then enable_riding_data.
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded in our research. Follow the manual."
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Assist tuning", "Frame number"]
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    enter_pairing_mode: {required: false}
+    notes: >-
+      The fixed keys are the only protection we found. We do not know if the bike also asks for a bond.
+
+services:
+  - uuid: "4d500001-4745-5630-3031-e50e24dcca9e"
+    name: "RideControl"
+    characteristics:
+      - uuid: "4d500002-4745-5630-3031-e50e24dcca9e"
+        name: "Command"
+        properties: ["write"]
+        role: "command"
+        notes: "20-byte frames. See protocol_details.encrypted_frame."
+        commands:
+          connect:
+            description: >-
+              Open the session. Send this first. The reply carries 1 when it is accepted. Plain bytes:
+              02 00, key 0.
+            encoding: "bytes"
+            value: [0xfb, 0x21, 0x6a, 0x42, 0x4d, 0x2c, 0xdc, 0x39, 0xd8, 0xd0, 0x46, 0x68, 0x06, 0xb7,
+              0x6f, 0x92, 0x5a, 0x55, 0x00, 0x13]
+            verification: "reported"
+          disconnect:
+            description: "Close the session. Plain bytes: 21 00, key 0."
+            encoding: "bytes"
+            value: [0xfb, 0x21, 0x8b, 0xd4, 0xfb, 0x38, 0x39, 0x45, 0x2b, 0x4c, 0xe2, 0x82, 0x12, 0x72,
+              0x80, 0x1d, 0x09, 0x43, 0x00, 0x8a]
+            verification: "reported"
+          enable_riding_data:
+            description: "Ask for live riding data. Not encrypted."
+            encoding: "bytes"
+            value: [0xfb, 0x22, 0x01, 0xd8]
+            verification: "reported"
+          disable_riding_data:
+            description: "Stop the live riding data. Not encrypted."
+            encoding: "bytes"
+            value: [0xfb, 0x22, 0x00, 0xd9]
+            verification: "reported"
+          get_ui_version:
+            description: >-
+              Read the Bluetooth firmware version of the handlebar unit. Not encrypted. The reply is fc
+              11, day, month, year, revision.
+            encoding: "bytes"
+            value: [0xfb, 0x11, 0xea]
+            verification: "reported"
+          get_factory:
+            description: >-
+              Read factory data: speed limit, wheel size and frame number. Plain bytes: 03 00, key 0.
+            encoding: "bytes"
+            value: [0xfb, 0x21, 0xc0, 0xa7, 0xa8, 0x6c, 0x43, 0x29, 0x4f, 0xdc, 0x3a, 0x6f, 0xaf, 0xc8,
+              0x83, 0x93, 0x8e, 0x48, 0x00, 0x64]
+            verification: "reported"
+          get_riding_data:
+            description: >-
+              Read the riding data once. The reply is encrypted and spans two packets. Plain bytes: 1b
+              00, key 0.
+            encoding: "bytes"
+            value: [0xfb, 0x21, 0xdb, 0xb0, 0xeb, 0xa7, 0x51, 0x7c, 0xcd, 0xbe, 0x44, 0x2b, 0x63, 0xc1,
+              0xa5, 0x57, 0xca, 0x7b, 0x00, 0x2d]
+            verification: "reported"
+          get_ranges:
+            description: >-
+              Read the remaining range for each assist mode. Plain bytes: 11 00, key 0.
+            encoding: "bytes"
+            value: [0xfb, 0x21, 0x54, 0x2c, 0xc2, 0xf5, 0xc4, 0xc6, 0xaf, 0x2b, 0xef, 0xf8, 0x23, 0xf9,
+              0xe6, 0xc7, 0xe9, 0xbb, 0x00, 0xad]
+            verification: "reported"
+          get_odometer:
+            description: "Read the odometer and total hours. Plain bytes: 12 00, key 0."
+            encoding: "bytes"
+            value: [0xfb, 0x21, 0x4f, 0x95, 0x95, 0x1c, 0x62, 0x21, 0x01, 0x22, 0x79, 0xe0, 0x1e, 0x0a,
+              0x87, 0xfe, 0xcb, 0x90, 0x00, 0x46]
+            verification: "reported"
+          get_battery:
+            description: >-
+              Read battery charge, battery health and last full capacity. Plain bytes: 13 00, key 0.
+            encoding: "bytes"
+            value: [0xfb, 0x21, 0x6b, 0xd6, 0x86, 0x16, 0xc7, 0x9e, 0x3f, 0xb0, 0xbd, 0x40, 0x65, 0x26,
+              0x4a, 0x09, 0xd4, 0x4e, 0x00, 0x46]
+            verification: "reported"
+          get_battery_cycles:
+            description: "Read charge cycles and number of charges. Plain bytes: 0e 00, key 0."
+            encoding: "bytes"
+            value: [0xfb, 0x21, 0x2e, 0xcd, 0x15, 0x97, 0x89, 0x62, 0xbd, 0x4a, 0x27, 0x3d, 0x74, 0x60,
+              0xd1, 0xa1, 0x55, 0xe3, 0x00, 0x6f]
+            verification: "reported"
+          get_tuning:
+            description: "Read the five assist tuning levels. Plain bytes: 2c 00, key 0."
+            encoding: "bytes"
+            value: [0xfb, 0x21, 0x37, 0xbf, 0x95, 0x5d, 0xa5, 0x59, 0x50, 0x18, 0x3a, 0x45, 0x0d, 0x45,
+              0x73, 0xf8, 0xaa, 0xd8, 0x00, 0xe0]
+            verification: "reported"
+          light_toggle:
+            description: "Press the light button. Plain bytes: 1c 03 08 00 00, key 3."
+            encoding: "bytes"
+            value: [0xfb, 0x21, 0xcc, 0x8d, 0x61, 0x1c, 0x9a, 0x76, 0x16, 0xf2, 0x7a, 0x59, 0x78, 0x27,
+              0x73, 0x63, 0xdb, 0x40, 0x03, 0x1a]
+            verification: "reported"
+          assist_up:
+            description: "Press the assist up button. Plain bytes: 1c 03 02 00 00, key 3."
+            encoding: "bytes"
+            value: [0xfb, 0x21, 0x22, 0x0b, 0xfc, 0xf1, 0x74, 0x03, 0xda, 0x9f, 0xca, 0x2c, 0x60, 0xaf,
+              0x70, 0x62, 0x62, 0xca, 0x03, 0x5c]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Changes how much the motor helps while someone may be riding."
+          assist_down:
+            description: "Press the assist down button. Plain bytes: 1c 03 01 00 00, key 3."
+            encoding: "bytes"
+            value: [0xfb, 0x21, 0x55, 0x4e, 0xae, 0x3d, 0x54, 0xe0, 0x77, 0xd3, 0x56, 0xcb, 0x07, 0x83,
+              0x7b, 0x32, 0x6b, 0xcc, 0x03, 0xb6]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Changes how much the motor helps while someone may be riding."
+          power_button:
+            description: "Press the power button. Plain bytes: 1c 03 00 08 00, key 3."
+            encoding: "bytes"
+            value: [0xfb, 0x21, 0x08, 0x1e, 0x4d, 0xa1, 0xfb, 0x62, 0xee, 0x92, 0x37, 0xc5, 0x3a, 0x93,
+              0xa2, 0xec, 0x70, 0x73, 0x03, 0xd0]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Switches the drive system off or on, possibly while riding."
+          notify_call:
+            description: "Show an incoming call on the display. Plain bytes: 1e 02 04 00, key 2."
+            encoding: "bytes"
+            value: [0xfb, 0x21, 0x37, 0x01, 0x7e, 0x31, 0x6a, 0x82, 0xe5, 0xd4, 0x61, 0xbf, 0x47, 0x3f,
+              0x01, 0xb5, 0x9b, 0x79, 0x02, 0x88]
+            verification: "reported"
+          notify_sms:
+            description: "Show a text message mark. Plain bytes: 1e 02 02 00, key 2."
+            encoding: "bytes"
+            value: [0xfb, 0x21, 0x66, 0xd0, 0xa6, 0x98, 0xaa, 0x58, 0xfc, 0x3f, 0xf5, 0x85, 0x5f, 0xfa,
+              0xe6, 0xa8, 0xfb, 0xbd, 0x02, 0xbc]
+            verification: "reported"
+          notify_mail:
+            description: "Show a mail mark. Plain bytes: 1e 02 01 00, key 2."
+            encoding: "bytes"
+            value: [0xfb, 0x21, 0x96, 0x46, 0x78, 0x06, 0x6a, 0x0d, 0x3a, 0x3d, 0xf4, 0xaa, 0x46, 0x50,
+              0x23, 0xb3, 0x52, 0xc5, 0x02, 0x59]
+            verification: "reported"
+          show_speed:
+            description: "Switch the display to the speed page. Plain bytes: 1e 02 00 08, key 2."
+            encoding: "bytes"
+            value: [0xfb, 0x21, 0xd9, 0x94, 0xd9, 0x9b, 0x21, 0xf8, 0x8c, 0x5a, 0xe0, 0xd7, 0xd2, 0x8e,
+              0x71, 0x3e, 0x56, 0x7f, 0x02, 0xd5]
+            verification: "reported"
+          show_distance:
+            description: >-
+              Switch the display to the distance page. Plain bytes: 1e 02 00 04, key 2.
+            encoding: "bytes"
+            value: [0xfb, 0x21, 0xd7, 0x89, 0x24, 0x68, 0x1c, 0x14, 0xdd, 0x17, 0x9e, 0xc6, 0xad, 0x20,
+              0xf6, 0xf8, 0xdf, 0xed, 0x02, 0xe1]
+            verification: "reported"
+          show_time:
+            description: "Switch the display to the time page. Plain bytes: 1e 02 00 02, key 2."
+            encoding: "bytes"
+            value: [0xfb, 0x21, 0x8d, 0x8c, 0x39, 0x9f, 0x91, 0xeb, 0x78, 0x9a, 0xd2, 0x5e, 0xe0, 0x76,
+              0x98, 0x9b, 0x65, 0xf8, 0x02, 0x63]
+            verification: "reported"
+          show_heart_rate:
+            description: >-
+              Switch the display to the heart rate page. Plain bytes: 1e 02 00 01, key 2.
+            encoding: "bytes"
+            value: [0xfb, 0x21, 0xcf, 0x50, 0x98, 0x79, 0xf4, 0xfd, 0xd2, 0x52, 0x8a, 0xed, 0xae, 0xfe,
+              0xe4, 0x5c, 0x2f, 0x70, 0x02, 0xff]
+            verification: "reported"
+          mode_fitness:
+            description: >-
+              Tell the bike that the app is in fitness mode. Plain bytes: 1a 01 01, key 1.
+            encoding: "bytes"
+            value: [0xfb, 0x21, 0x43, 0x13, 0x51, 0x7c, 0x76, 0xe3, 0xdd, 0x8b, 0xd3, 0x12, 0x0f, 0x4b,
+              0x71, 0xe1, 0xc1, 0x4d, 0x01, 0xfc]
+            verification: "reported"
+          mode_navigation:
+            description: >-
+              Tell the bike that the app is in navigation mode. Plain bytes: 1a 01 02, key 1.
+            encoding: "bytes"
+            value: [0xfb, 0x21, 0xb3, 0x62, 0x82, 0xf2, 0x3c, 0x21, 0xd1, 0xfa, 0x62, 0xbb, 0xaf, 0x3f,
+              0x9f, 0x27, 0xd1, 0x08, 0x01, 0x64]
+            verification: "reported"
+      - uuid: "4d500003-4745-5630-3031-e50e24dcca9e"
+        name: "Reply and riding data"
+        properties: ["notify"]
+        role: "notify"
+        notes: >-
+          Packets that start with fc 21 are encrypted replies. Packets that start with fc 23 are live
+          riding data and are not encrypted.
+        format:
+          - offset: 2
+            length: 2
+            name: "speed"
+            type: "uint16"
+            unit: "km/h"
+            scale: 0.1
+            endianness: "little"
+            device_class: "speed"
+          - offset: 4
+            length: 2
+            name: "torque"
+            type: "uint16"
+            unit: "Nm"
+            scale: 0.1
+            endianness: "little"
+          - offset: 6
+            length: 2
+            name: "cadence"
+            type: "uint16"
+            unit: "rpm"
+            scale: 0.1
+            endianness: "little"
+          - offset: 8
+            length: 2
+            name: "current"
+            type: "uint16"
+            unit: "A"
+            scale: 0.01
+            endianness: "little"
+            notes: >-
+              Probably hundredths of an amp. The vendor app never shows this one correctly.
+          - offset: 10
+            length: 2
+            name: "distance"
+            type: "uint16"
+            unit: "km"
+            scale: 0.1
+            endianness: "little"
+            notes: "Trip distance."
+          - offset: 12
+            length: 2
+            name: "ride_time"
+            type: "uint16"
+            endianness: "little"
+            notes: "Riding time. Unit not known."
+          - offset: 14
+            length: 2
+            name: "power"
+            type: "uint16"
+            unit: "W"
+            scale: 0.1
+            endianness: "little"
+            device_class: "power"
+          - {offset: 16, length: 1, name: "remaining_range", type: "uint8", unit: "km"}
+          - offset: 17
+            length: 1
+            name: "battery"
+            type: "uint8"
+            unit: "%"
+            device_class: "battery"
+          - offset: 18
+            length: 1
+            name: "error"
+            type: "uint8"
+            notes: "Error number. 0 means none."
+        format_match: {offset: 1, value: 0x23}
+  - uuid: "83c80001-4a61-60b9-3a2b-1300855e588c"
+    name: "Alarm, type A"
+    notes: "Bike alarm unit. See protocol_details.alarm."
+    characteristics:
+      - uuid: "83c80002-4a61-60b9-3a2b-1300855e588c"
+        name: "Alarm command"
+        properties: ["write"]
+      - uuid: "83c80003-4a61-60b9-3a2b-1300855e588c"
+        name: "Alarm reply"
+        properties: ["notify"]
+  - uuid: "84c80001-4a61-60b9-3a2b-1300855e588c"
+    name: "Alarm, type B"
+    characteristics:
+      - uuid: "84c80002-4a61-60b9-3a2b-1300855e588c"
+        name: "Alarm command"
+        properties: ["write"]
+      - uuid: "84c80003-4a61-60b9-3a2b-1300855e588c"
+        name: "Alarm reply"
+        properties: ["notify"]
+  - uuid: "f0ba3012-6cac-4c99-9089-4b0a1df45002"
+    name: "Bike computer, Continuum"
+    notes: >-
+      Giant bike computers, not e-bikes. The messages are not decoded, and the directions are taken from
+      the names only.
+    characteristics:
+      - uuid: "f0ba5201-6cac-4c99-9089-4b0a1df45002"
+        name: "Transmit"
+        properties: ["notify"]
+      - uuid: "f0ba5202-6cac-4c99-9089-4b0a1df45002"
+        name: "Receive"
+        properties: ["write"]
+      - uuid: "f0ba5203-6cac-4c99-9089-4b0a1df45002"
+        name: "Pass-through"
+        properties: ["write", "notify"]
+      - uuid: "f0ba5204-6cac-4c99-9089-4b0a1df45002"
+        name: "Main unit update"
+        properties: ["write"]
+        notes: "Firmware. Do not write."
+  - uuid: "f0ba3013-6cac-4c99-9089-4b0a1df45002"
+    name: "Bike computer, NeosSync"
+    characteristics:
+      - uuid: "f0ba5201-6cac-4c99-9089-4b0a1df45002"
+        name: "Transmit"
+        properties: ["notify"]
+      - uuid: "f0ba5202-6cac-4c99-9089-4b0a1df45002"
+        name: "Receive"
+        properties: ["write"]
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery level"
+        properties: ["read"]
+        format:
+          - offset: 0
+            length: 1
+            name: "battery"
+            type: "uint8"
+            unit: "%"
+            device_class: "battery"
+
+entities:
+  - platform: "sensor"
+    name: "Speed"
+    unit: "km/h"
+    device_class: "speed"
+    state_characteristic: "4d500003-4745-5630-3031-e50e24dcca9e"
+    state_mapping: {value: "speed"}
+  - platform: "sensor"
+    name: "Power"
+    unit: "W"
+    device_class: "power"
+    state_characteristic: "4d500003-4745-5630-3031-e50e24dcca9e"
+    state_mapping: {value: "power"}
+  - platform: "sensor"
+    name: "Cadence"
+    unit: "rpm"
+    state_characteristic: "4d500003-4745-5630-3031-e50e24dcca9e"
+    state_mapping: {value: "cadence"}
+  - platform: "sensor"
+    name: "Torque"
+    unit: "Nm"
+    state_characteristic: "4d500003-4745-5630-3031-e50e24dcca9e"
+    state_mapping: {value: "torque"}
+  - platform: "sensor"
+    name: "Battery"
+    unit: "%"
+    device_class: "battery"
+    state_characteristic: "4d500003-4745-5630-3031-e50e24dcca9e"
+    state_mapping: {value: "battery"}
+  - platform: "sensor"
+    name: "Remaining range"
+    unit: "km"
+    state_characteristic: "4d500003-4745-5630-3031-e50e24dcca9e"
+    state_mapping: {value: "remaining_range"}
+  - platform: "sensor"
+    name: "Trip distance"
+    unit: "km"
+    state_characteristic: "4d500003-4745-5630-3031-e50e24dcca9e"
+    state_mapping: {value: "distance"}
+  - platform: "sensor"
+    name: "Error"
+    state_characteristic: "4d500003-4745-5630-3031-e50e24dcca9e"
+    state_mapping: {value: "error"}
+  - platform: "button"
+    name: "Light"
+    command_characteristic: "4d500002-4745-5630-3031-e50e24dcca9e"
+    commands: {press: "light_toggle"}
+
+protocol_details:
+  encrypted_frame:
+    layout: "fb 21, 16 encrypted bytes, key number, check byte. 20 bytes in all."
+    plaintext: "Command, data length, data, then zeros up to 16 bytes."
+    cipher: "AES-128-ECB, no padding."
+    check_byte: "XOR of all bytes before it."
+    reply: >-
+      fc 21, 16 encrypted bytes, key number, check byte. The plain reply starts with the same command
+      number, then the length, then the data.
+    keys:
+      "0": "39fad4c39342ae4142a9a77789a113af"
+      "1": "30ec00bd96f72145d846b09a8729a637"
+      "2": "6e0de7e304ae672fe4a0bc3ff5044d21"
+      "3": "b0b9c47a626767d09d40e482e2d765ee"
+      "4": "5d2cb8e004b06357b07592f4b26184c1"
+      "5": "0d5e2f33968a63ee5ef1fe060e29cef6"
+      "6": "58ed11d1f8828222e88622635bc888c1"
+      "7": "13ef0a9851fff35521f206c0aad5d606"
+      "8": "8718a0efea5ab735ecbf1da1a239198b"
+      "9": "a64cd4197ae3994c191ecc9826b9708d"
+      "10": "faac80644bf846dddf7cd0fa1985ac0b"
+      "11": "2898f98144b6c30964067ebf27156b2b"
+      "12": "17cb163614ab6aa3e84d26874c0fd347"
+      "13": "2af55769ae8ac80d3b45adaf35edaa06"
+      "14": "e7c22e96b074719ccf19161c694179f0"
+      "15": "96b5f68aabdfe4b87d6e656751cdf39e"
+    key_note: >-
+      Built into the app and the same for every bike. The sender picks the key and names it in the frame.
+  plain_frames: >-
+    fb 22 and fb 11 commands are not encrypted. They end in the same XOR byte. Replies start with fc 22
+    and fc 11.
+  reply_data:
+    note: >-
+      Offsets count from the first data byte of the decrypted reply. Two-byte numbers are little-endian.
+    factory_3: >-
+      Speed limit u8, wheel circumference in mm u16, frame number 5 bytes, category, hardware version.
+    ranges_17: >-
+      One byte each, km: eco, normal, power, boost+, boost, power+, climb+, climb, normal+, tour+, tour,
+      smart.
+    odometer_18: "Odometer u16, total hours u16."
+    battery_19: "Charge %, health %, last full capacity u16 in tenths (unit not stated)."
+    cycles_14: "Charge cycles u16, number of charges u16, discharge %."
+    storage_16: >-
+      Longest time without charging in days u16, cycles u16, capacity u16 in tenths.
+    other_pages: >-
+      5 handlebar unit versions, 6 share of use per mode, 7, 8, 11, 12 and 15 error history, 9 motor firmware
+      text, 10 service tool counts, 13 battery version. All take no data and use key 0.
+  tuning:
+    read: >-
+      Command 44. Five half-bytes: byte 0 low, byte 0 high, byte 1 low, byte 1 high, byte 2 low. Each
+      is the level minus 1.
+    write: >-
+      Command 45, three data bytes in the same order, key 3. Not offered as a command because it changes
+      how the motor helps.
+  navigation:
+    command: >-
+      Command 29, key 8, eight data bytes: manoeuvre (2 bytes), distance to the next turn u16, distance
+      to the end u16, time u16. Numbers are little-endian. Units are not known.
+    manoeuvres:
+      "01 00": "left"
+      "02 00": "right"
+      "04 00": "sharp left"
+      "08 00": "sharp right"
+      "10 00": "slight left"
+      "20 00": "slight right"
+      "40 00": "U-turn left"
+      "80 00": "U-turn right"
+      "00 01": "straight"
+      "00 02": "roundabout left"
+      "00 04": "roundabout right"
+      "00 08": "fork left"
+      "00 10": "fork right"
+      "00 20": "ramp left"
+      "00 40": "ramp right"
+      "00 80": "merge"
+  motor_types: >-
+    The first three letters of the motor firmware name the motor family: 0SC, 0PA, 0SE, 1RA, 1RB, 0SG,
+    0PB.
+  handlebar_unit_types: ["Charge", "Charge S5", "EVO JPN", "One", "EVO", "EVO Pro", "EVO S5", "EVO 45",
+    "One BLE ANT+", "One JPN"]
+  alarm:
+    frame: "24, type, data, XOR of the bytes before it, 2a."
+    types:
+      "0x10": "passkey"
+      "0x11": "arm"
+      "0x12": "disarm"
+      "0x14": "check mode"
+      "0x15": "mute"
+      "0x16": "panic"
+      "0x18": "reset"
+      "0x20": "state report"
+      "0x40": "alarm settings"
+      "0x42": "panic settings"
+      "0x44": "fall settings"
+      "0x89": "version"
+    scrambling: >-
+      Before sending: pick r from 1 to the frame length, rotate the frame left by r, and add r. Pick k
+      from 1 to 254, XOR every byte with k, and add k. Undo in reverse.
+    note: "The passkey step is not decoded, so no alarm commands are offered."
+  firmware_update: >-
+    The Nordic legacy update service 00001530-1212-efde-1523-785feabcd123 is used for the handlebar unit.
+    Not described.
+
+evidence:
+  artifacts:
+    - type: "apk"
+      artifact: "com.GiantGroup.app.RideControl2 1.34.0.15"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. Not redistributed."
+  open_questions: ["Does the bike accept commands without a bond?", "Which handlebar units answer which\
+      \ pages?"]
+
+remaining_unknowns: ["Unit of the ride time.", "Workout goal commands exist but are not decoded.", "Alarm\
+    \ passkey.", "Bike computer messages."]
+
+helpful_urls:
+  - title: "RideControl app"
+    url: "https://www.giant-bicycles.com/global/ridecontrol-app"
+    kind: "vendor_support"
+    description: "What the app does and which bikes it works with."
+  - title: "rpad300/KROMI_BIKECONTROL"
+    url: "https://github.com/rpad300/KROMI_BIKECONTROL"
+    kind: "implementation"
+    description: "Community e-bike app with Giant support."
+  - title: "hilli/giant-esp32"
+    url: "https://github.com/hilli/giant-esp32"
+    kind: "implementation"
+    description: "ESP32 project for Giant e-bikes."
+  - title: "bobmorane83/Giant-CanBus"
+    url: "https://github.com/bobmorane83/Giant-CanBus"
+    kind: "protocol_writeup"
+    description: "The CAN bus inside the bike. A different link from this spec."
+  - title: "RideControl app manual"
+    url: >-
+      https://static.giant-bicycles.com/Manuals/RideControlAppUserManual_2026V10_1776072011.pdf
+    kind: "manual"
+    description: "Giant manual for the RideControl app, 2026."
+  - title: "Giant e-bike manual"
+    url: >-
+      https://static.giant-bicycles.com/Manuals/E-Bike_manual_v80_EN_1622473866.pdf
+    kind: "manual"
+    description: "Giant e-bike owner manual, version 80."
+  - title: "Smart Gateway manual"
+    url: >-
+      https://static.giant-bicycles.com/Manuals/E-bikeUsermanualSmartGateway20V11_en-EN_1774874236.pdf
+    kind: "manual"
+    description: "Giant Smart Gateway 2.0 manual."

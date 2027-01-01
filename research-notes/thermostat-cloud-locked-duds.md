@@ -41,7 +41,6 @@ targets; reasons and narrow exceptions noted.
 
 ## Also checked
 - **Sensibo Sky/Air** — cloud-only API; rejected.
-- **Mitsubishi Kumo Cloud (PAC-USWHS002/003)** — cloud-only for the
-  official module; local control exists only via third-party hardware
-  (ESPhome MHI-AC-Ctrl, ClimaControl), which is a hardware-mod path, not a
-  protocol spec. Rejected for this category.
+- **Mitsubishi Kumo Cloud (PAC-USWHS002/003)** — not a dud after all. The
+  official module answers a local HTTP API once two secrets have been fetched
+  from the account. See `device-specs/devices/mitsubishi-kumo.yaml`.

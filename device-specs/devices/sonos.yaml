@@ -1,0 +1,331 @@
+# Sonos speakers, soundbars and amplifiers (local network API) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+
+device:
+  name: "Sonos speakers, soundbars and amplifiers (local network API)"
+  manufacturer: "Sonos"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not run against hardware by this project, and no traffic was captured.
+      The facts come from static analysis of the two Sonos Android apps (S1 and
+      S2). Well-known community clients use the same UPnP interface, but we did
+      not copy or compare their details here.
+  protocol: "wifi"
+  category: "speaker"
+  transport: "soap"
+  aliases: ["Sonos S1", "Sonos S2", "ZonePlayer"]
+  companion_apps:
+    - {name: "Sonos", package: "com.sonos.acr2", role: "primary", platform: "android", notes: "Current systems (S2)."}
+    - {name: "Sonos S1 Controller", package: "com.sonos.acr", role: "variant", platform: "android", notes: "Older systems (S1)."}
+  notes: >
+    Sonos players answer on the local network in two ways. The old one is UPnP:
+    SOAP over plain HTTP on port 1400, with no login. The new one is a JSON API
+    over HTTPS and WebSocket, port 1443, which wants an API key in a header.
+    Sonos documents only its cloud API. The JSON API uses the same names as
+    that cloud API.
+    A group of players has one coordinator. Volume belongs to each player, but
+    play, pause and skip must go to the coordinator of the group.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - url: "https://docs.sonos.com/docs/control"
+        title: "Sonos Control API"
+        covers: "The cloud version of the JSON commands. Not the local address or login."
+
+  identification:
+    default_port: 1400
+    default_scheme: "http"
+    mdns_service_type: "_sonos._tcp.local."
+    ssdp_search_targets: ["urn:schemas-upnp-org:device:ZonePlayer:1"]
+    ssdp_match:
+      - {field: "deviceType", match: "exact", value: "urn:schemas-upnp-org:device:ZonePlayer:1", description: "Only Sonos players use this type."}
+    notes: "Player ids have the form RINCON_<12 hex digits>01400, where the digits are the MAC address."
+
+  discovery:
+    methods:
+      - type: "ssdp"
+        ssdp:
+          search_targets: ["urn:schemas-upnp-org:device:ZonePlayer:1"]
+          response_mapping:
+            location:
+              url: "LOCATION"
+              action: "fetch_xml"
+              parse:
+                device_identity:
+                  stable_keys: [{source: "xml://root/device/UDN", key: "udn"}]
+                  display: {source: "xml://root/device/friendlyName"}
+                parse_rules:
+                  - "The file is /xml/device_description.xml on port 1400. It nests a MediaServer and a MediaRenderer device. Read the service lists of all three."
+                  - "Take controlURL and eventSubURL from there. Do not guess them."
+        notes: "Replies can carry X-RINCON-HOUSEHOLD, X-RINCON-BOOTSEQ, X-RINCON-WIFIMODE and X-RINCON-VARIANT. Players with the same household belong together."
+      - type: "mdns"
+        mdns:
+          service_type: "_sonos._tcp.local."
+          identity_mapping:
+            stable_keys: [{source: "xml://root/device/UDN", key: "udn"}]
+        notes: "The current app listens for this too. TXT keys: uuid (player id), location (address of the description file), info (path of the JSON information), infohash, bootseq, sslport (port of the JSON API) and mhhid (household). The service name is the player id, @ and the room name."
+    identity:
+      stable_keys: ["udn"]
+      display: "friendlyName"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: "We start from a system that already works. The app does the first setup over Bluetooth or Wi-Fi and wants a Sonos account."
+    methods:
+      - type: "cloud_account"
+        name: "Sonos app"
+        role: "primary"
+        verified: false
+        description: "The vendor's own setup."
+        cloud:
+          provider: "Sonos"
+          local_alternative: "No setup without the app is known. Once set up, the UPnP interface needs no account."
+        steps:
+          - {action: "Set up the player with the Sonos app and account.", actor: "user"}
+          - {action: "Search for the player on the network.", actor: "client", expect: "A reply with the ZonePlayer type."}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Steps differ by model and are not in our sources."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "The app can change the network. We have no steps."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi credentials", "Household", "Music service accounts"]
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    notes: "UPnP on port 1400 has no login in the S1 app. Owners of current systems can turn UPnP off in the Sonos app. Then nothing on port 1400 can control the player."
+
+commands:
+  get_volume:
+    description: "Read the volume of one player."
+    transport: "soap"
+    service: "urn:schemas-upnp-org:service:RenderingControl:1"
+    action: "GetVolume"
+    arguments: {InstanceID: "0", Channel: "Master"}
+    returns: [{name: "CurrentVolume", type: "integer", unit: "%"}]
+    verification: "reported"
+  set_volume:
+    description: "Set the volume of one player."
+    transport: "soap"
+    service: "urn:schemas-upnp-org:service:RenderingControl:1"
+    action: "SetVolume"
+    arguments: {InstanceID: "0", Channel: "Master", DesiredVolume: "{volume}"}
+    parameters:
+      volume: {type: "integer", required: true, min: 0, max: 100, unit: "%"}
+    notes: "Change it in small steps. A jump can be very loud."
+    verification: "reported"
+  get_mute:
+    description: "Read whether one player is muted."
+    transport: "soap"
+    service: "urn:schemas-upnp-org:service:RenderingControl:1"
+    action: "GetMute"
+    arguments: {InstanceID: "0", Channel: "Master"}
+    returns: [{name: "CurrentMute", type: "integer", description: "1 muted, 0 not."}]
+    verification: "reported"
+  mute_on:
+    description: "Mute one player."
+    transport: "soap"
+    service: "urn:schemas-upnp-org:service:RenderingControl:1"
+    action: "SetMute"
+    arguments: {InstanceID: "0", Channel: "Master", DesiredMute: "1"}
+    verification: "reported"
+  mute_off:
+    description: "Unmute one player."
+    transport: "soap"
+    service: "urn:schemas-upnp-org:service:RenderingControl:1"
+    action: "SetMute"
+    arguments: {InstanceID: "0", Channel: "Master", DesiredMute: "0"}
+    verification: "reported"
+  get_play_state:
+    description: "Read what the group is doing."
+    transport: "soap"
+    service: "urn:schemas-upnp-org:service:AVTransport:1"
+    action: "GetTransportInfo"
+    arguments: {InstanceID: "0"}
+    returns: [{name: "CurrentTransportState", type: "string", description: "PLAYING, PAUSED_PLAYBACK, STOPPED or TRANSITIONING."}]
+    verification: "reported"
+  play:
+    description: "Start playback."
+    transport: "soap"
+    service: "urn:schemas-upnp-org:service:AVTransport:1"
+    action: "Play"
+    arguments: {InstanceID: "0", Speed: "1"}
+    notes: "Send it to the coordinator of the group."
+    verification: "reported"
+  pause:
+    transport: "soap"
+    service: "urn:schemas-upnp-org:service:AVTransport:1"
+    notes: "Send it to the coordinator of the group."
+    verification: "reported"
+    description: "Pause playback."
+    action: "Pause"
+    arguments: {InstanceID: "0"}
+  next_track:
+    transport: "soap"
+    service: "urn:schemas-upnp-org:service:AVTransport:1"
+    notes: "Send it to the coordinator of the group."
+    verification: "reported"
+    description: "Skip to the next track."
+    action: "Next"
+    arguments: {InstanceID: "0"}
+  previous_track:
+    transport: "soap"
+    service: "urn:schemas-upnp-org:service:AVTransport:1"
+    notes: "Send it to the coordinator of the group."
+    verification: "reported"
+    description: "Go back a track."
+    action: "Previous"
+    arguments: {InstanceID: "0"}
+  get_groups:
+    description: "Read all rooms, groups and coordinators as XML text."
+    transport: "soap"
+    service: "urn:schemas-upnp-org:service:ZoneGroupTopology:1"
+    action: "GetZoneGroupState"
+    arguments: {}
+    returns: [{name: "ZoneGroupState", type: "string", description: "Escaped XML. We have not seen a real one."}]
+    verification: "reported"
+  get_room_name:
+    description: "Read the room name."
+    transport: "soap"
+    service: "urn:schemas-upnp-org:service:DeviceProperties:1"
+    action: "GetZoneAttributes"
+    arguments: {}
+    returns: [{name: "CurrentZoneName", type: "string"}]
+    verification: "reported"
+
+soap_common:
+  path: "{control_url}"
+  method: "POST"
+  headers:
+    Content-Type: 'text/xml; charset="utf-8"'
+    SOAPAction: '"{service}#{action}"'
+  envelope: |
+    <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:{action} xmlns:u="{service}">{arguments}</u:{action}></s:Body></s:Envelope>
+  notes: >
+    Port 1400. Take the control address from the description file. The usual ones
+    are /MediaRenderer/AVTransport/Control, /MediaRenderer/RenderingControl/Control,
+    /ZoneGroupTopology/Control and /DeviceProperties/Control.
+
+entities:
+  - platform: "number"
+    name: "Volume"
+    unit: "%"
+    min: 0
+    max: 100
+    step: 1
+    state_command: "get_volume"
+    state_mapping: {value: "CurrentVolume"}
+    commands: {set_value: "set_volume"}
+  - platform: "switch"
+    name: "Mute"
+    key: "mute"
+    state_command: "get_mute"
+    state_mapping: {is_on: "CurrentMute", on_when: "nonzero"}
+    commands: {turn_on: "mute_on", turn_off: "mute_off"}
+  - platform: "sensor"
+    name: "Playback State"
+    state_command: "get_play_state"
+    state_mapping: {value: "CurrentTransportState"}
+  - {platform: "button", name: "Play", key: "play", commands: {press: "play"}}
+  - {platform: "button", name: "Pause", key: "pause", commands: {press: "pause"}}
+  - {platform: "button", name: "Next", key: "next", commands: {press: "next_track"}}
+  - {platform: "button", name: "Previous", key: "previous", commands: {press: "previous_track"}}
+
+protocol_details:
+  upnp_services:
+    player: ["DeviceProperties:1", "ZoneGroupTopology:1", "SystemProperties:1", "AlarmClock:1", "MusicServices:1", "AudioIn:1", "GroupManagement:1", "HTControl:1"]
+    renderer: ["AVTransport:1", "RenderingControl:1", "GroupRenderingControl:1", "ConnectionManager:1", "VirtualLineIn:1", "urn:schemas-sonos-com:service:Queue:1"]
+    server: ["ContentDirectory:1"]
+    note: "Names are from the apps. Which device holds which service is our reading. The description file decides."
+    other_actions:
+      GroupRenderingControl: ["GetGroupVolume", "SetGroupVolume", "SetRelativeVolume"]
+      AVTransport: ["SetAVTransportURI", "GetMediaInfo", "GetPositionInfo", "GetRemainingSleepTimerDuration", "SetPlayMode (NewPlayMode)", "BecomeCoordinatorOfStandaloneGroup"]
+      DeviceProperties: ["SetZoneAttributes", "GetLEDState", "SetLEDState", "GetButtonLockState", "SetButtonLockState", "GetZoneInfo"]
+      RenderingControl: ["SetEQ (EQType, DesiredValue): NightMode, DialogLevel, SubGain, SurroundLevel and others"]
+    verification: "reported"
+  upnp_events:
+    summary: "SUBSCRIBE to eventSubURL with CALLBACK: <http://you:port/path>, NT: upnp:event and TIMEOUT: Second-<n>. Renew with the SID you get back. End with UNSUBSCRIBE."
+    verification: "reported"
+  json_api:
+    summary: "The newer interface. The command names match the public cloud API."
+    base: "https://<player>:1443/api/v1/"
+    header: "X-Sonos-Api-Key. We do not publish the apps' keys. Whether a key from the Sonos developer site works is not known."
+    websocket: >
+      The player's information holds a websocketUrl. Open it with the
+      subprotocol v1.api.smartspeaker.audio. Players on software 89.0 or so and
+      later also take v3.api.smartspeaker.audio.
+    frame: '[{"namespace":"playerVolume","command":"setVolume","householdId":"<household>","playerId":"RINCON_00005E00530101400"},{"volume":20}]'
+    frame_note: "A list of two objects: first the header, then the body. The ids are made up."
+    paths:
+      - "households/{household}/groups : groups and players"
+      - "groups/{group}/playback/play, pause, skipToNextTrack, skipBack, seek"
+      - "groups/{group}/groupVolume, /mute, /relative"
+      - "players/{player}/playerVolume, /mute, /relative"
+      - "households/local/players/{player}/audioClip : play a short sound"
+      - "households/local/players/{player}/management/factoryReset : erases the player. Do not send it by accident."
+    bodies: {setVolume: '{"volume":20}', setMute: '{"muted":true}', setRelativeVolume: '{"volumeDelta":-5}'}
+    tls: "The certificate comes from a Sonos authority that the app carries."
+    notes: "Two path styles appear: the S1 app puts households/local/ in front, the S2 app does not."
+    verification: "hypothesis"
+  bluetooth:
+    summary: "For setup, and for the Sonos Ace headphones. Framing was not worked out. No control is known."
+    service: "0000fe07-0000-1000-8000-00805f9b34fb, assigned to Sonos. The app searches for it."
+    players:
+      control_and_network_setup: "c44f42b1-f5cf-479b-b515-9f1bb0099c98 and c44f42b1-f5cf-479b-b515-9f1bb0099c99"
+      light_setup: "c44f42b1-f5cf-479b-b515-9f1bb0099ca7 and c44f42b1-f5cf-479b-b515-9f1bb0099ca8"
+    headphones:
+      control: "c44f42b1-f5cf-479b-b515-9f1bb0099c9a and c44f42b1-f5cf-479b-b515-9f1bb0099c9b"
+      data: "c44f42b1-f5cf-479b-b515-9f1bb0099c9c and c44f42b1-f5cf-479b-b515-9f1bb0099c9d"
+      setup: "c44f42b1-f5cf-479b-b515-9f1bb0099c9e and c44f42b1-f5cf-479b-b515-9f1bb0099c9f"
+      microphone: "c44f42b1-f5cf-479b-b515-9f1bb0099ca5 and c44f42b1-f5cf-479b-b515-9f1bb0099ca6"
+      firmware: "Probably the Qualcomm GAIA service 00001100-d102-11e1-9b23-00025b00a5a5, which many brands use."
+    notes: "In each pair the first is probably for writing and the second for notifications."
+    verification: "hypothesis"
+
+local_access:
+  status: "native"
+  summary: "UPnP control on port 1400 needs no account once the system is set up."
+  covers: ["Volume and mute", "Play state", "Rooms and groups", "Play, pause and skip"]
+  not_covered: ["First setup", "Headphones", "Login for the JSON API", "Music service browsing"]
+  software:
+    - {name: "SoCo", role: "reference_implementation", url: "https://github.com/SoCo/SoCo", language: "Python"}
+    - {name: "Home Assistant Sonos", role: "controller", url: "https://www.home-assistant.io/integrations/sonos/", language: "Python"}
+cloud:
+  required: false
+  vendor_service: "Sonos account, for setup, music services, updates and the public Control API."
+  failure_mode: "We have not tested how much works without it. UPnP control does not use it."
+
+evidence:
+  artifacts:
+    - {type: "vendor_app_static_analysis", artifact: "Sonos S1 Controller for Android", description: "UPnP service and action names, SOAP envelope, events, port 1400 and the 1443 paths."}
+    - {type: "vendor_app_static_analysis", artifact: "Sonos for Android (S2)", description: "Search methods, WebSocket subprotocol, JSON commands and Bluetooth ids."}
+    - {type: "vendor_documentation", artifact: "Sonos Control API pages", url: "https://docs.sonos.com/docs/control", description: "Meaning of groups, players and commands."}
+  open_questions: >
+    No player was contacted. The key for the JSON API, the
+    Bluetooth frames and the reset steps are missing.
+
+helpful_urls:
+  - {title: "Sonos Control API", url: "https://docs.sonos.com/docs/control", kind: "standard", description: "The cloud version of the JSON commands."}
+  - {title: "sonos-api-docs", url: "https://sonos.svrooij.io/", kind: "protocol_writeup", description: "Community list of every local UPnP service and action."}
+  - {title: "SoCo", url: "https://github.com/SoCo/SoCo", kind: "implementation", description: "Python client for the UPnP interface."}
+
+remaining_unknowns:
+  - "What exactly still answers when the owner has turned UPnP off."
+  - "What API key the JSON interface accepts."
+  - "Bluetooth framing for players and headphones."
+  - "Factory reset steps per model."

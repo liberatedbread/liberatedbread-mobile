@@ -1,0 +1,362 @@
+# Growatt inverters (Modbus and ShineWiFi stick) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - Growatt "Single Device Control via Growatt Modbus TCP"
+#   - Growatt Inverter Modbus RTU Protocol II V1.24
+#   - ShineTools Android app, static reading
+
+device:
+  name: "Growatt inverters (Modbus and ShineWiFi stick)"
+  manufacturer: "Growatt"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: >-
+      Registers come from Growatt documents. The stick frame comes from the installer app. Nothing was
+      sent to an inverter.
+  protocol: "wifi"
+  transport: "tcp"
+  category: "energy"
+  type: "solar-inverter"
+  notes: >-
+    Growatt solar and storage inverters. Growatt's own documents give a full register list over Modbus.
+    A ShineWiFi-X stick with new firmware passes Modbus TCP on to the inverter. The installer app also
+    talks to the stick over Bluetooth and over the stick's own Wi-Fi, in an encrypted frame with one key
+    for all sticks.
+  openness: {status: "documented_api", reverse_engineered: true}
+  identification:
+    default_port: 502
+    notes: >-
+      Port 502 is the usual Modbus port. The Growatt guide does not print it in its text. Read input register
+      0 to check.
+  companion_apps:
+    - {name: "ShinePhone", package: "com.growatt.new_shinephone", platform: "android"}
+    - {name: "ShineTools", package: "com.growatt.shinetools", platform: "android"}
+  discovery:
+    none: >-
+      No announcement is known. Look for the stick in the router and connect to port 502.
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "device_ui"
+        name: "Modbus TCP through the stick"
+        role: "primary"
+        verified: false
+        description: "Needs a ShineWiFi-X with new firmware and a fixed address."
+        steps:
+          - action: >-
+              In ShinePhone, set up the stick in hotspot mode and give it a fixed address in the advanced
+              settings.
+            actor: "user"
+          - {action: "Connect to port 502 and call read_live.", actor: "client"}
+      - type: "softap_http"
+        name: "Stick hotspot"
+        role: "alternative"
+        verified: false
+        description: "For setup and service."
+        steps:
+          - action: "Press the button on the stick until it opens its own Wi-Fi."
+            actor: "user"
+          - action: >-
+              Connect to TCP 192.168.10.100 port 5280 and send frames as in protocol_details.stick_frame.
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded in our research. Follow the manual."
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi password"]
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    notes: >-
+      Modbus has no password. The Bluetooth link starts with a fixed key message.
+
+protocol_handler: "modbus_tcp"
+
+services:
+  - uuid: "000000ff-0000-1000-8000-00805f9b34fb"
+    name: "ShineWiFi stick"
+    notes: "Common UUIDs. They do not identify the stick."
+    characteristics:
+      - uuid: "0000ff01-0000-1000-8000-00805f9b34fb"
+        name: "Frames, both ways"
+        properties: ["write", "notify"]
+        role: "command"
+        notes: "See protocol_details.stick_frame."
+        commands:
+          send_key:
+            description: "First message. The stick answers with function 18 and result 0."
+            encoding: "bytes"
+            value: [0x00, 0x48, 0x00, 0x06, 0x00, 0x34, 0x01, 0x18, 0x02, 0xdc, 0x6d, 0xad, 0x19, 0xf2,
+              0x45, 0xf8, 0x34, 0xf3, 0xb5, 0x3a, 0xb5, 0x2c, 0xfe, 0x44, 0xb0, 0x4b, 0x2e, 0x15, 0x41,
+              0xb7, 0x45, 0x84, 0x86, 0x6c, 0x88, 0x3a, 0x89, 0x5e, 0xd7, 0xfa, 0xf9, 0x40, 0x7b, 0xe0,
+              0x30, 0x8b, 0x03, 0xb6, 0x89, 0xc8, 0xdd, 0xb6, 0xef, 0xeb, 0x46, 0xc7, 0x8e, 0x6c, 0x6d,
+              0x03, 0xe3, 0xad, 0x7b, 0x91, 0x97, 0x1e, 0x41, 0x9a, 0x4a, 0xa3, 0x0d, 0xf5, 0x15, 0xf0]
+            verification: "hypothesis"
+            notes: >-
+              Worked out from the app code. It carries a fixed key that all sticks share.
+      - uuid: "0000ff03-0000-1000-8000-00805f9b34fb"
+        name: "Key message on one stick type"
+        properties: ["write"]
+        notes: "One kind of stick takes the first message here."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: >-
+    Modbus TCP through the stick, or RS485 at the inverter. No cloud is needed.
+
+commands:
+  read_live:
+    description: "Live values: 125 input registers from 0."
+    body: "{transaction_id}0000{length}{unit_id}040000007D"
+    parameters:
+      transaction_id:
+        type: "uint16"
+        auto: "sequence"
+        description: "Chosen by the client and repeated in the reply."
+      length:
+        type: "uint16"
+        auto: "packet_length"
+        description: "6: the bytes after this field."
+      unit_id:
+        type: "uint8"
+        default: 1
+        min: 1
+        max: 254
+        description: "Address of the inverter."
+    returns:
+      - {name: "LiveBlock", type: "payload_format"}
+    example_body: "00010000000601040000007D"
+    verification: "reported"
+  read_settings:
+    description: "Settings: 125 holding registers from 0. Read only."
+    body: "{transaction_id}0000{length}{unit_id}030000007D"
+    parameters:
+      transaction_id:
+        type: "uint16"
+        auto: "sequence"
+        description: "Chosen by the client and repeated in the reply."
+      length:
+        type: "uint16"
+        auto: "packet_length"
+        description: "6: the bytes after this field."
+      unit_id:
+        type: "uint8"
+        default: 1
+        min: 1
+        max: 254
+        description: "Address of the inverter."
+    example_body: "00010000000601030000007D"
+    verification: "reported"
+    notes: "Some of these set grid protection. Do not write them."
+
+payload_formats:
+  LiveBlock:
+    description: >-
+      Reply to read_live. Offsets count 16-bit registers from 0. In 32-bit values the high word comes
+      first.
+    fields:
+      - name: "state"
+        offset: 0
+        type: "uint16"
+        endianness: "big"
+        description: "0 waiting, 1 normal, 3 fault."
+      - name: "pv_power"
+        offset: 1
+        type: "uint32"
+        endianness: "big"
+        unit: "W"
+        scale: 0.1
+      - name: "pv1_voltage"
+        offset: 3
+        type: "uint16"
+        endianness: "big"
+        unit: "V"
+        scale: 0.1
+      - name: "pv1_current"
+        offset: 4
+        type: "uint16"
+        endianness: "big"
+        unit: "A"
+        scale: 0.1
+      - name: "pv1_power"
+        offset: 5
+        type: "uint32"
+        endianness: "big"
+        unit: "W"
+        scale: 0.1
+      - name: "pv2_voltage"
+        offset: 7
+        type: "uint16"
+        endianness: "big"
+        unit: "V"
+        scale: 0.1
+      - name: "pv2_current"
+        offset: 8
+        type: "uint16"
+        endianness: "big"
+        unit: "A"
+        scale: 0.1
+      - name: "pv2_power"
+        offset: 9
+        type: "uint32"
+        endianness: "big"
+        unit: "W"
+        scale: 0.1
+      - name: "output_power"
+        offset: 35
+        type: "uint32"
+        endianness: "big"
+        unit: "W"
+        scale: 0.1
+      - name: "grid_frequency"
+        offset: 37
+        type: "uint16"
+        endianness: "big"
+        unit: "Hz"
+        scale: 0.01
+      - name: "voltage_1"
+        offset: 38
+        type: "uint16"
+        endianness: "big"
+        unit: "V"
+        scale: 0.1
+      - name: "current_1"
+        offset: 39
+        type: "uint16"
+        endianness: "big"
+        unit: "A"
+        scale: 0.1
+      - name: "voltage_2"
+        offset: 42
+        type: "uint16"
+        endianness: "big"
+        unit: "V"
+        scale: 0.1
+      - name: "current_2"
+        offset: 43
+        type: "uint16"
+        endianness: "big"
+        unit: "A"
+        scale: 0.1
+      - name: "voltage_3"
+        offset: 46
+        type: "uint16"
+        endianness: "big"
+        unit: "V"
+        scale: 0.1
+      - name: "current_3"
+        offset: 47
+        type: "uint16"
+        endianness: "big"
+        unit: "A"
+        scale: 0.1
+      - name: "energy_today"
+        offset: 53
+        type: "uint32"
+        endianness: "big"
+        unit: "kWh"
+        scale: 0.1
+      - name: "energy_total"
+        offset: 55
+        type: "uint32"
+        endianness: "big"
+        unit: "kWh"
+        scale: 0.1
+      - name: "temperature"
+        offset: 93
+        type: "uint16"
+        endianness: "big"
+        unit: "C"
+        scale: 0.1
+      - {name: "fault_code", offset: 105, type: "uint16", endianness: "big"}
+
+entities:
+  - platform: "sensor"
+    name: "Output power"
+    unit: "W"
+    device_class: "power"
+    state_command: "read_live"
+    state_mapping: {value: "output_power"}
+  - platform: "sensor"
+    name: "Energy today"
+    unit: "kWh"
+    device_class: "energy"
+    state_command: "read_live"
+    state_mapping: {value: "energy_today"}
+
+protocol_details:
+  serial:
+    line: "RS485, 9600 baud, 8 data bits, no parity, 1 stop bit."
+    speed_register: "Holding register 22: 0 for 9600, 1 for 38400."
+    address_register: "Holding register 30, 1 to 254."
+  pv_strings: >-
+    Strings 3 to 8 follow at registers 11, 15, 19, 23, 27 and 31: voltage, current, power.
+  stick_frame:
+    layout: >-
+      Length u16, 00 06, length of plain data plus 2 (u16), 01, function, encrypted data, CRC u16. Big-endian.
+      The first length counts every byte before the CRC, its own two bytes included.
+    crc: "Modbus CRC-16 over all before it, high byte first."
+    encryption: >-
+      AES-128 in CBC mode with PKCS padding. Key growatt_aes16key, start value growatt_aes16Ivs. The same
+      for every stick.
+    version_7: "Some sticks use 00 07 in place of 00 06. The layout is the same, but the two part numbers in firmware messages are four bytes long."
+    functions:
+      "0x17": >-
+        pass a Modbus RTU message to the inverter: ten zeros as letters, length u16, then the whole RTU message
+        with its own CRC. This is how the app reads inverter values over Bluetooth
+      "0x18": >-
+        write settings: stick serial number (10 letters), count u16, length u16, then number u16, length
+        u16 and text for each
+      "0x19": "read settings: serial number, then the numbers"
+      "0x26": "send firmware"
+    first_message: >-
+      Setting 54 with the text growatt_iot_device_common_key_01 and serial number 0000000000.
+    example: >-
+      004800060034011802dc6dad19f245f834f3b53ab52cfe44b04b2e1541b74584866c883a895ed7faf9407be0308b03b689c8ddb6efeb46c78e6c6d03e3ad7b91971e419a4aa30df515f0
+
+evidence:
+  artifacts:
+    - type: "apk"
+      artifact: "com.growatt.shinetools"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. Not redistributed."
+    - type: "other"
+      artifact: "Growatt Modbus RTU protocol II V1.24"
+      description: "Register list by Growatt."
+  open_questions: ["Which stick firmware has Modbus TCP?"]
+
+remaining_unknowns: ["Advertised name of the stick."]
+
+helpful_urls:
+  - title: "Growatt: Single Device Control via Modbus TCP"
+    url: >-
+      https://community.growatt.com//upload/file/Single_Device_Control_via_Growatt_Modbus_TCP.pdf
+    kind: "manual"
+    description: "Growatt guide for Modbus TCP through the ShineWiFi-X stick."
+  - title: "Growatt Modbus RTU protocol II, V1.24"
+    url: >-
+      https://raw.githubusercontent.com/johanmeijer/grott/master/documentatie/Growatt-Inverter-Modbus-RTU-Protocol-II-V1-24-English-new.pdf
+    kind: "standard"
+    description: "Growatt register list. Copy kept by the grott project."
+  - title: "johanmeijer/grott"
+    url: "https://github.com/johanmeijer/grott"
+    kind: "implementation"
+    description: "Reads what the stick sends to the Growatt server."
+  - title: "OpenInverterGateway"
+    url: "https://github.com/OpenInverterGateway/OpenInverterGateway"
+    kind: "implementation"
+    description: "Replacement firmware for the ShineWiFi stick."

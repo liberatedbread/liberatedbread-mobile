@@ -1,0 +1,699 @@
+# AwoX SmartLIGHT mesh and EGLO connect Bluetooth lights — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: a static reading of the AwoX Smart Control Android app 7.1.9, the
+# python-awox-mesh-light client, and AwoX and EGLO user guides. No light was
+# driven. Every key, random and address below is invented.
+
+device:
+  name: "AwoX SmartLIGHT mesh / EGLO connect lights, plugs and remotes"
+  manufacturer: "AwoX / EGLO"
+  manufacturer_status: "active"
+  aliases: ["EGLO connect", "EGLO connect.z (Bluetooth side)", "AwoX SmartLIGHT Mesh", "Keria SmartLIGHT Mesh", "SMLm-c9", "ESMLm-c9", "ERCUm", "EPIRm"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/Leiaz/python-awox-mesh-light"
+    license: "MIT"
+    notes: "The mesh is Telink's older, private one. AwoX publishes no protocol."
+  testing:
+    status: untested
+    notes: >
+      The basic light control is well supported: the vendor app and the open
+      python-awox-mesh-light client agree, and that client is used on real
+      lights. Alarms, schedules, the motion sensor and the plug meter come
+      from the app alone.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "light"
+  type: "telink-ble-mesh-lighting"
+  integration: "identify_only"
+  companion_apps:
+    - {platform: "android", name: "AwoX Smart Control", package: "com.awox.smart.control", notes: "Version 7.1.9 was read."}
+  notes: >
+    Bulbs, panels, ceiling lights, strips, plugs, remotes and a motion sensor
+    on a Telink Bluetooth mesh. A phone connects to one node and that node
+    passes commands to the rest. No hub is needed.
+
+    The mesh has a name, a password and a third long-term key. The vendor
+    cloud makes them, not the phone. A phone that is already signed in keeps
+    working without the cloud. A new client needs the same values, or must
+    reset each light and give it new ones.
+
+    The commands below are the plain contents from the destination onward.
+    protocol_handler telink_mesh names the code that must add the sequence,
+    the check bytes and the encryption. Nothing here can be written raw.
+
+    Newer models (product numbers from 2000 hex) also speak Zigbee. Over
+    Bluetooth they use the same login and the same characteristics, but the
+    commands inside are different: see protocol_details.zigbee_over_ble.
+  identification:
+    manufacturer_data:
+      company_id: 352
+      company_id_hex: "0x0160"
+      description: "AwoX's own company number. Bytes 60 01 on the air. The product number follows: protocol_details.advertisement."
+    mac_prefixes:
+      - prefix: "A4:C1:38"
+        confidence: "low"
+        notes: "Telink's prefix. Many other products use it."
+    notes: "The Bluetooth name is the mesh name. A light nobody has set up is called unpaired."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 352
+            company_id_hex: "0x0160"
+        verification: "reported"
+        notes: "The app reads the product number from this record."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+      notes: "Any node opens the whole mesh. Inside the mesh, the node address tells lights apart."
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From the app and the vendor guides. Not run here."
+    methods:
+      - type: "cloud_account"
+        name: "Use the mesh values of an existing AwoX home"
+        role: "primary"
+        verified: false
+        description: "The mesh name, password and long-term key are stored in the owner's AwoX account and in the phone that is signed in. The open Home Assistant integration fetches them with the owner's login."
+        cloud:
+          provider: "AwoX"
+          local_alternative: "Reset each light and give it values of your own. The vendor app then no longer sees it."
+        issues_credentials:
+          mesh_name: {user_entered: true, notes: "At most 16 bytes."}
+          mesh_password: {user_entered: true, notes: "At most 16 bytes. Keep it secret."}
+        steps:
+          - action: "Get the mesh name and password from your own AwoX account."
+            actor: "user"
+          - action: "Connect to any light whose Bluetooth name is the mesh name and log in."
+            actor: "client"
+      - type: "ble_provisioning"
+        name: "Take over a reset light without an account"
+        role: "alternative"
+        verified: false
+        description: "Log in with the factory values unpaired and 1234, then write a new name, password and key. The app does this with the cloud's values; the light takes any."
+        steps:
+          - action: "Reset the light."
+            actor: "user"
+            expect: "It is called unpaired."
+          - action: "Log in with unpaired and 1234. Then follow protocol_details.set_network."
+            actor: "client"
+            expect: "The read gives 07."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "The light leaves the mesh. Its name is unpaired again."
+      description: "Switch a bulb on and off in a set rhythm, or send the mesh command reset_node to a node a client can reach."
+      procedures:
+        - name: "Bulb: three short and two long switch-ons"
+          verified: false
+          basis: "AwoX mesh bulb user guide 2.1, section 7.5.1."
+          power_state: "off"
+          press_count: 5
+          indicator: "The bulb flashes green, then turns red."
+          steps:
+            - action: "If you can, set the bulb to white. Then switch it off at the wall."
+              actor: "user"
+            - action: "Switch it on for 1 second and off for 6 seconds. Do this 3 times."
+              actor: "user"
+            - action: "Switch it on for 12 seconds and off for 6 seconds. Do this 2 times."
+              actor: "user"
+            - action: "Switch it on."
+              actor: "user"
+              expect: "The bulb flashes green, then turns red."
+        - name: "Remote: on and color cycle"
+          verified: false
+          basis: "AwoX mesh bulb user guide 2.1, section 7.5.2."
+          duration_seconds: 4
+          steps:
+            - action: "Hold ON and COLOR CYCLE on the remote together for 4 seconds."
+              actor: "user"
+              expect: "The remote's light flashes."
+        - name: "Send reset_node"
+          verified: false
+          basis: "AwoX Smart Control 7.1.9, and python-awox-mesh-light."
+          steps:
+            - action: "Log in to the mesh and send reset_node to the light's address."
+              actor: "client"
+              expect: "The light advertises the name unpaired."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No Wi-Fi is involved. A client with the mesh values can always log in."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Mesh name, password and long-term key", "Node address and groups"]
+      issued_to_client: ["mesh_name", "mesh_password"]
+      notes: "If the cloud goes away, save these from the signed-in phone first. They cannot be read over Bluetooth."
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: false
+      recovery: "Connect to another node of the mesh."
+    enter_pairing_mode:
+      required: false
+      notes: "A light in a mesh takes a login at any time."
+    notes: "There is no Bluetooth pairing. The login proves the mesh name and password and makes a key for the session."
+
+protocol_handler: "telink_mesh"
+
+initialization:
+  - characteristic: "00010203-0405-0607-0809-0a0b0c0d1914"
+    description: "Log in. Write 0c, 8 random bytes and an 8-byte proof. Read back: 0d and 8 bytes from the light is success, 0e is a wrong name or password. See protocol_details.login."
+  - characteristic: "00010203-0405-0607-0809-0a0b0c0d1911"
+    write: [0x01]
+    notes: "Turns status reports on."
+  - characteristic: "00010203-0405-0607-0809-0a0b0c0d1911"
+    subscribe: true
+
+services:
+  - uuid: "00010203-0405-0607-0809-0a0b0c0d1910"
+    name: "Telink mesh"
+    notes: "Shared by every light on this Telink mesh. It does not identify AwoX."
+    characteristics:
+      - uuid: "00010203-0405-0607-0809-0a0b0c0d1911"
+        name: "Status"
+        properties: ["read", "write", "notify"]
+        role: "notify"
+        encryption: {algorithm: "aes-128-ctr", key_derivation: "handshake"}
+        notes: "20 bytes, encrypted. Check the two check bytes before using one."
+      - uuid: "00010203-0405-0607-0809-0a0b0c0d1912"
+        name: "Command"
+        properties: ["write"]
+        role: "command"
+        encryption: {algorithm: "aes-128-ctr", key_derivation: "handshake"}
+        notes: "The handler pads each command to 15 bytes, adds sequence and check bytes, and encrypts. The app leaves 200 ms between writes."
+        commands:
+          power_on:
+            description: "Switch on."
+            encoding: "bytes"
+            template: ["{node_address}", 0xd0, 0x60, 0x01, 0x01]
+            parameters:
+              node_address: {type: "uint16", endianness: "little", min: 0, max: 65535, description: "Who should act: one node, 32768 plus a group number, or 65535 for all."}
+            verification: "reported"
+          power_off:
+            description: "Switch off."
+            encoding: "bytes"
+            template: ["{node_address}", 0xd0, 0x60, 0x01, 0x00]
+            parameters:
+              node_address: {type: "uint16", endianness: "little", min: 0, max: 65535, description: "Who should act: one node, 32768 plus a group number, or 65535 for all."}
+            verification: "reported"
+          set_white_brightness:
+            description: "White brightness."
+            encoding: "bytes"
+            template: ["{node_address}", 0xf1, 0x60, 0x01, "{level}"]
+            parameters:
+              node_address: {type: "uint16", endianness: "little", min: 0, max: 65535, description: "Who should act: one node, 32768 plus a group number, or 65535 for all."}
+              level: {type: "uint8", min: 1, max: 127, description: "Raw level. 127 is full."}
+            verification: "reported"
+          set_white_temperature:
+            description: "White temperature. 0 is the coolest and 127 the warmest, as the open client uses it."
+            encoding: "bytes"
+            template: ["{node_address}", 0xf0, 0x60, 0x01, "{temperature}"]
+            parameters:
+              node_address: {type: "uint16", endianness: "little", min: 0, max: 65535, description: "Who should act: one node, 32768 plus a group number, or 65535 for all."}
+              temperature: {type: "uint8", min: 0, max: 127, description: "Raw position on the white range."}
+            verification: "reported"
+            notes: "The open Home Assistant client spreads 6500 K to 2700 K over 0 to 127 for every model. The real range of a model is not known."
+          set_color:
+            description: "Color. The light goes to color mode."
+            encoding: "bytes"
+            template: ["{node_address}", 0xe2, 0x60, 0x01, 0x04, "{red}", "{green}", "{blue}"]
+            parameters:
+              node_address: {type: "uint16", endianness: "little", min: 0, max: 65535, description: "Who should act: one node, 32768 plus a group number, or 65535 for all."}
+              red: {type: "uint8", min: 0, max: 255, description: "Red."}
+              green: {type: "uint8", min: 0, max: 255, description: "Green."}
+              blue: {type: "uint8", min: 0, max: 255, description: "Blue."}
+            verification: "reported"
+          set_color_brightness:
+            description: "Brightness in color mode."
+            encoding: "bytes"
+            template: ["{node_address}", 0xf2, 0x60, 0x01, "{level}"]
+            parameters:
+              node_address: {type: "uint16", endianness: "little", min: 0, max: 65535, description: "Who should act: one node, 32768 plus a group number, or 65535 for all."}
+              level: {type: "uint8", min: 10, max: 100, description: "Level 10 to 100."}
+            verification: "reported"
+          set_mode_white:
+            description: "Go to white mode."
+            encoding: "bytes"
+            template: ["{node_address}", 0x33, 0x60, 0x01, 0x00]
+            parameters:
+              node_address: {type: "uint16", endianness: "little", min: 0, max: 65535, description: "Who should act: one node, 32768 plus a group number, or 65535 for all."}
+            verification: "reported"
+          set_mode_color:
+            description: "Go to color mode."
+            encoding: "bytes"
+            template: ["{node_address}", 0x33, 0x60, 0x01, 0x01]
+            parameters:
+              node_address: {type: "uint16", endianness: "little", min: 0, max: 65535, description: "Who should act: one node, 32768 plus a group number, or 65535 for all."}
+            verification: "reported"
+          color_sequence:
+            description: "Run a color sequence."
+            encoding: "bytes"
+            template: ["{node_address}", 0xc8, 0x60, 0x01, "{preset}"]
+            parameters:
+              node_address: {type: "uint16", endianness: "little", min: 0, max: 65535, description: "Who should act: one node, 32768 plus a group number, or 65535 for all."}
+              preset: {type: "uint8", min: 0, max: 6, description: "0 all colors, 1 red, 2 yellow, 3 green, 4 cyan, 5 blue, 6 magenta."}
+            verification: "reported"
+          candle_mode:
+            description: "Flicker like a candle."
+            encoding: "bytes"
+            template: ["{node_address}", 0xc9, 0x60, 0x01, 0x00]
+            parameters:
+              node_address: {type: "uint16", endianness: "little", min: 0, max: 65535, description: "Who should act: one node, 32768 plus a group number, or 65535 for all."}
+            verification: "reported"
+          store_scene:
+            description: "Save the present look as a scene."
+            encoding: "bytes"
+            template: ["{node_address}", 0xff, 0x60, 0x01, "{scene}"]
+            parameters:
+              node_address: {type: "uint16", endianness: "little", min: 0, max: 65535, description: "Who should act: one node, 32768 plus a group number, or 65535 for all."}
+              scene: {type: "uint8", min: 0, max: 255, description: "Scene number. The range is not known."}
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Overwrites a saved scene."
+          load_scene:
+            description: "Show a saved scene."
+            encoding: "bytes"
+            template: ["{node_address}", 0xef, 0x60, 0x01, "{scene}"]
+            parameters:
+              node_address: {type: "uint16", endianness: "little", min: 0, max: 65535, description: "Who should act: one node, 32768 plus a group number, or 65535 for all."}
+              scene: {type: "uint8", min: 0, max: 255, description: "Scene number."}
+            verification: "reported"
+          get_status:
+            description: "Ask for the state. The answer is a db packet."
+            encoding: "bytes"
+            template: ["{node_address}", 0xda, 0x60, 0x01, 0x10]
+            parameters:
+              node_address: {type: "uint16", endianness: "little", min: 0, max: 65535, description: "Who should act: one node, 32768 plus a group number, or 65535 for all."}
+            verification: "reported"
+          get_groups:
+            description: "Ask for the groups. The answer is a d4 packet with 8 group numbers; ff is an empty place."
+            encoding: "bytes"
+            template: ["{node_address}", 0xdd, 0x60, 0x01, 0x10, 0x01]
+            parameters:
+              node_address: {type: "uint16", endianness: "little", min: 0, max: 65535, description: "Who should act: one node, 32768 plus a group number, or 65535 for all."}
+            verification: "reported"
+          group_add:
+            description: "Put the node in a group."
+            encoding: "bytes"
+            template: ["{node_address}", 0xd7, 0x60, 0x01, 0x01, "{group}", 0x80]
+            parameters:
+              node_address: {type: "uint16", endianness: "little", min: 0, max: 65535, description: "Who should act: one node, 32768 plus a group number, or 65535 for all."}
+              group: {type: "uint8", min: 0, max: 254, description: "Group number."}
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Changes the group setup."
+          group_remove:
+            description: "Take the node out of a group."
+            encoding: "bytes"
+            template: ["{node_address}", 0xd7, 0x60, 0x01, 0x00, "{group}", 0x80]
+            parameters:
+              node_address: {type: "uint16", endianness: "little", min: 0, max: 65535, description: "Who should act: one node, 32768 plus a group number, or 65535 for all."}
+              group: {type: "uint8", min: 0, max: 254, description: "Group number."}
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Changes the group setup."
+          set_node_address:
+            description: "Give the node a new mesh address. The answer is an e1 packet."
+            encoding: "bytes"
+            template: ["{node_address}", 0xe0, 0x60, 0x01, "{new_address}"]
+            parameters:
+              node_address: {type: "uint16", endianness: "little", min: 0, max: 65535, description: "Who should act: one node, 32768 plus a group number, or 65535 for all."}
+              new_address: {type: "uint16", endianness: "little", min: 1, max: 32767, description: "New mesh address."}
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Two nodes with one address cannot be told apart."
+          reset_node:
+            description: "Take the node out of the mesh. It goes back to the name unpaired."
+            encoding: "bytes"
+            template: ["{node_address}", 0xe3, 0x60, 0x01, 0x00]
+            parameters:
+              node_address: {type: "uint16", endianness: "little", min: 0, max: 65535, description: "Who should act: one node, 32768 plus a group number, or 65535 for all."}
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Factory reset. The light leaves the mesh and every client loses it."
+      - uuid: "00010203-0405-0607-0809-0a0b0c0d1913"
+        name: "Firmware"
+        properties: ["write"]
+        role: "bulk"
+        notes: "Firmware blocks. Never write it from a control client."
+      - uuid: "00010203-0405-0607-0809-0a0b0c0d1914"
+        name: "Login"
+        properties: ["read", "write"]
+        role: "command"
+        notes: "Login and set-network records."
+      - uuid: "00010203-0405-0607-0809-0a0b0c0d1915"
+        name: "Fast firmware"
+        properties: ["write_without_response"]
+        role: "bulk"
+        notes: "Only on the Zigbee and Bluetooth models."
+
+payload_formats:
+  Packet:
+    description: "The 20 bytes, before encryption."
+    fields:
+      - {index: 0, name: "sequence", description: "3 bytes, low byte first. In clear. Use a new one each time."}
+      - {index: 3, name: "check_or_source", description: "Sending: the two check bytes. Receiving: the address of the node that speaks, low byte first."}
+      - {index: 5, name: "destination_or_check", description: "Sending: the destination address, low byte first. Receiving: the two check bytes."}
+      - {index: 7, name: "opcode", description: "See protocol_details.opcodes."}
+      - {index: 8, name: "vendor", description: "60 01."}
+      - {index: 10, name: "parameters", description: "10 bytes, filled with 00."}
+  Status_DB:
+    description: "Answer to get_status. Opcode db."
+    fields:
+      - {index: 10, name: "flags", description: "Bit 0: on. Bit 1: color mode."}
+      - {index: 11, name: "white_brightness", description: "1 to 127."}
+      - {index: 12, name: "white_temperature", description: "0 to 127."}
+      - {index: 13, name: "color_brightness", description: "10 to 100."}
+      - {index: 14, name: "color", description: "Red, green, blue."}
+  Status_DC:
+    description: "Sent by itself when a node changes. Opcode dc."
+    fields:
+      - {index: 10, name: "node_low", description: "Low byte of the node's address. The high byte is at 19."}
+      - {index: 11, name: "online", description: "0 means the node is away."}
+      - {index: 12, name: "flags", description: "Bit 0: on. Bit 1: color mode."}
+      - {index: 13, name: "white_brightness", description: "1 to 127."}
+      - {index: 14, name: "white_temperature", description: "0 to 127."}
+      - {index: 15, name: "color_brightness", description: "10 to 100."}
+      - {index: 16, name: "color", description: "Red, green, blue."}
+      - {index: 19, name: "node_high", description: "High byte of the node's address."}
+
+protocol_details:
+  telink_aes: "TE(key, data): reverse the 16 bytes of both, run AES-128-ECB, reverse the result. Fill short inputs with 00 first."
+  login:
+    np: "mesh name XOR mesh password, each filled to 16 bytes with 00."
+    write: "0c, R (8 random bytes), then the first 8 bytes of TE(R, np)."
+    reply: {"0d": "Success. 8 bytes D follow.", "0e": "Wrong name or password.", "07": "New network values accepted."}
+    session_key: "TE(np, R then D)"
+    timeout_s: 5
+    factory_values: {mesh_name: "unpaired", mesh_password: "1234"}
+  packet_crypto:
+    address: "The address of the node this connection is to, last byte first. Call it A."
+    send_nonce: "A[0:4], 01, sequence (3 bytes)"
+    receive_nonce: "A[0:3], then packet bytes 0 to 4"
+    check: "TE(key, TE(key, nonce then the length 0f, filled with 00) XOR contents), first two bytes. Received contents are 13 bytes, so the length is 0d."
+    stream: "TE(key, 00 then nonce, filled with 00). XOR it with the contents."
+  set_network:
+    verification: "reported"
+    steps:
+      - "Log in with the values the light has now."
+      - "Write 04 and TE(session key, new name)."
+      - "Write 05 and TE(session key, new password)."
+      - "Write 06 and TE(session key, new long-term key)."
+      - "Read. 07 means the light took them."
+    warning: "A light with values you lose can only be reset."
+  addressing: {node: "1 to 32767", group: "32768 plus the group number", all: "65535"}
+  advertisement:
+    verification: "reported"
+    short_record:
+      when: "Under 29 bytes"
+      fields: {"0-1": "60 01", "2-7": "Bluetooth address, last byte first", "8-9": "product number, low byte first", "10-12": "firmware version", "13": "bit 0: on. Remotes and the sensor: battery percent", "14-16": "second firmware version on the Wi-Fi plugs; on remotes 14-15 is the hardware version", "18-19": "hardware version on lights"}
+    long_record:
+      when: "29 bytes or more"
+      fields: {"2-3": "product number", "4-7": "last four bytes of the address", "8-10": "firmware version", "11-12": "node address, low byte first", "13-28": "flags"}
+      note: "The places after byte 13 are from the app's code only."
+      zigbee_state: "Byte 20 from firmware 2.0.27, byte 21 before, byte 15 on switches. 20 hex: not secured. 60: AwoX network. a0: another Zigbee network, so Bluetooth mesh control is off. e0: remote."
+    paired_accessory_names: {"R-": "remote", "G-": "three-group remote", "I-": "motion sensor", "W-": "wall switch", "S-": "Schneider dimmer", "P-": "smart pebble"}
+  opcodes:
+    verification: "reported"
+    basis: "The vendor app. Those with no command above were not tried in an open client."
+    table:
+      "d0 ee": "Extra settings: sub-number, value. 1d power-loss recovery, 17 plug lamp, 1c plug reset sequence, 1b disco, 01 rescue pebble, 12 all eight groups at once."
+      "f5": "Color time in a sequence. 4 bytes, low first, milliseconds."
+      "f6": "Fade time in a sequence. 4 bytes, low first, milliseconds."
+      "e4": "Set the clock, sent to all: year (2 bytes, low first), month, day, hour, minute, second."
+      "e8": "Read the clock. Answer e9 in the same form."
+      "e5": "Set an alarm: action, number, flags, month, day or weekdays, hour, minute, 0, fade / 10, 0. Actions 1, 3 and 4 delete, enable and disable."
+      "e6": "Read alarms. Answer e7."
+      "de": "Set a schedule. 9 packed bytes: night light, dawn, timer, plug plan or presence. Byte 0: type in bits 0-2 (1 night light, 2 dawn, 3 timer, 4 plug plan, 6 presence) and number in bits 3 up. Byte 1: weekdays, with bit 7 for off. The rest packs start, length, mode, brightness and scene; the exact bits are not worked out here."
+      "c0": "Read scenes with 10. Answer c1: number, brightness, red, green, blue, mode, temperature, power, count."
+      "ea": "Ask with 10 and a sub-number. Answer d8, or eb from older firmware for the node list."
+      "f7": "Set the motion sensor: 00 and 9 bytes. The 9 bytes are not explained."
+    ea_sub_numbers:
+      "00": "node list: 00, product number, last four bytes of the address"
+      "01": "sequence color time"
+      "02": "sequence fade time"
+      "07": "one schedule"
+      "08": "presence plan"
+      "11": "motion sensor settings"
+      "12": "motion sensor light level"
+      "13": "plug meter now: two bytes, high first. The app shows it times 100 as power. The unit is not confirmed."
+      "14": "plug use by hour, five values, high byte first, unit not confirmed"
+      "15": "plug use by day, five values, high byte first, unit not confirmed"
+      "16": "one plug plan"
+      "1c": "power-loss setting"
+  zigbee_over_ble:
+    verification: "hypothesis"
+    note: "Probably right in outline. From the app only, and not studied to the end."
+    applies_to: "Product numbers 2000, 6000 and 6100 hex and up."
+    layout: "type, an 8-bit check, then: length, destination (high first), endpoint 1, cluster (high first), Zigbee cluster data."
+    check: "CRC-8, polynomial 6c, reflected. Start value not recorded."
+  product_numbers:
+    note: "From the vendor app. Bit 4 of the first byte is cleared before the lookup. 005d is a factory number the app skips."
+    color_lights:
+      "0013": "SMLm-c9"
+      "0015": "SMLm-c13"
+      "0017": "SMLm-c15"
+      "0022": "SSMLm-c9"
+      "0023": "ESMLm-c9"
+      "0024": "KSMLm-c9"
+      "0025": "EPanel_300"
+      "0026": "EPanel_600"
+      "0027": "EMod_Ceil"
+      "0029": "ESMLm-c13g"
+      "002a": "KSMLm-c13g"
+      "002b": "SMLm-c13g"
+      "0030": "EPanel_120"
+      "0032": "ESpot_120"
+      "0033": "ESpot_170"
+      "0034": "ESpot_225"
+      "0035": "ECeil_G30"
+      "0036": "ECeil_G38"
+      "0037": "SMLm-c5-GU10"
+      "0038": "SMLm-c5-E14"
+      "003a": "KSMLm-c5-GU10"
+      "003b": "KSMLm-c5-E14"
+      "003c": "ESMLm-c5-GU10"
+      "003d": "ESMLm-c5-E14"
+      "003f": "EFueva_225r"
+      "0040": "EFueva_225s"
+      "0041": "EFueva_300r"
+      "0042": "EFueva_300s"
+      "0043": "SMLm-c9s"
+      "0044": "SMLm-c13gs"
+      "0045": "ESMLm-c9s"
+      "0046": "ESMLm-c13gs"
+      "0047": "KSMLm-c9s"
+      "0048": "KSMLm-c13gs"
+      "004b": "ECeiling_30"
+      "004c": "EPendant_30"
+      "004d": "EPendant_20"
+      "004e": "EStrip_3m"
+      "004f": "EStrip_5m"
+      "0051": "ETriSpot_85"
+      "0053": "SMLm-c9i"
+      "0054": "ESMLm-c9i"
+      "0055": "KSMLm-c9i"
+      "0056": "EPanel_620"
+      "0057": "EPanel_450"
+      "0059": "SMLm-c13gi"
+      "005a": "ESMLm-c13gi"
+      "005b": "KSMLm-c13gi"
+      "005c": "SSMLm-c9i"
+      "0069": "ECeil_G60"
+      "0077": "ESpot-c5"
+      "0078": "EFraioli-c17"
+      "0079": "EFrattina-c18"
+      "007a": "EFrattina-c27"
+      "007b": "EPanel-r300"
+      "007c": "EPanel-r450"
+      "007d": "EPanel-r600"
+      "007e": "EPanel-120-10"
+      "0088": "ECeil_G80"
+      "0092": "EPanel-36W-square"
+      "0096": "EGLO-RGB-TW"
+      "0099": "EGLO-RGB-TW"
+      "00a1": "ELedRelax"
+      "00a2": "ELedStripe"
+      "00a3": "ELedPlus"
+      "00a8": "ECeiling-24W-square"
+      "00a9": "EGLO-RGB-TW-IPSU"
+      "00ac": "EPanel-Frameless"
+    white_lights:
+      "0014": "SMLm-w13"
+      "0016": "SMLm-w15"
+      "0021": "SSMLm-w9"
+      "0049": "ESMLm-w9w"
+      "004a": "ESMLm-w9n"
+      "0050": "EOutdoor_w14w"
+      "0064": "SMLm-w9"
+      "006f": "ESMLFm-w6-G80"
+      "0071": "ESMLFm-w6-ST64"
+      "0073": "ESMLFm-w6-A60"
+      "0075": "ESMLFm-w6-G95"
+      "0080": "EPanel-w-round"
+      "0081": "EPanel-w-square"
+      "0082": "EPanel-w-rect"
+      "0083": "ECeiling-w"
+      "0087": "EDoubleWhite"
+      "0089": "EMarchesa-C"
+      "008a": "EFrancari-C"
+      "0093": "ESMLFm-w6w-A60"
+      "0094": "ESMLFm-w6w-ST64"
+      "0095": "ESMLFm-w6w-G95"
+      "0097": "EGLO-TW"
+      "0098": "EGLO-Dimmable"
+      "009a": "JBT-Gen-CCT-1"
+      "009b": "JBT-Gen-Dim-1"
+      "00a4": "ELedPlus-TW"
+      "00a5": "ELedPlus-Dimm"
+      "00a6": "ESMLFm-w6-TW"
+      "00a7": "ESMLFm-w6-Dimm"
+      "00aa": "EGLO-TW-IPSU"
+      "00ab": "EGLO-Dimmable-IPSU"
+      "00ad": "EDoubleWhite-ipsu"
+    plugs:
+      "0062": "ESMP-Bm10-FR"
+      "0063": "ESMP-Bm10-GE"
+      "0067": "SMPWBm10FR"
+      "0068": "SMPWBm10GE"
+      "0084": "SMPWBm10FRa"
+      "0085": "SMPWBm10GEa"
+      "0086": "BridgeUSB"
+      "008b": "ESMP-Bm10-AUS"
+      "008c": "ESMP-Bm10-UK"
+      "008d": "ESMP-Bm10-CH"
+      "008e": "SMPWBm10AUS"
+      "008f": "SMPWBm10UK"
+      "0090": "SMPWBm10CH"
+      "009c": "SMPWBm10FRb"
+      "009d": "SMPWBm10GEb"
+      "009e": "SMPWBm10AUSb"
+      "009f": "SMPWBm10UKb"
+      "00a0": "SMPWBm10CHb"
+    remotes_and_sensors:
+      "0020": "RCUm"
+      "0028": "ERCUm"
+      "0058": "EPIRm"
+      "006d": "ERCU-Wm"
+    zigbee_over_ble:
+      "2000": "GENLzm"
+      "2023": "ESMLzm-c9"
+      "2028": "ERCU-Zm"
+      "202c": "ERCU-3groups-Zm"
+      "202d": "ERCU-WS-Zm"
+      "203c": "ESMLzm-c5-GU10"
+      "203d": "ESMLzm-c5-E14"
+      "203e": "ESMLzm-TW-GU10"
+      "2058": "EPIR-Zm"
+      "205a": "ESMLzm-c13g"
+      "2096": "EGLO-ZM-RGB-TW"
+      "2097": "EGLO-ZM-TW"
+      "2098": "EGLO-ZM-Dimmable"
+      "20a2": "EGLO-ZM-RGBTW-CLP"
+      "20a4": "EGLO-ZM-TW-CLP"
+      "20a6": "ESMLFzm-w6-TW"
+      "20a7": "ESMLFzm-w6-Dimm"
+      "20b0": "EBF-RGB-Zm"
+      "20b2": "EBF-RGB-Zm-CLP"
+      "20c0": "EGLO-ZM-RGB-W"
+      "6000": "GENH2zm"
+      "6096": "EGLO-ZMB-RGB-TW"
+      "6097": "EGLO-ZMB-TW"
+      "6098": "EGLO-ZMB-Dimmable"
+      "60a2": "EGLO-ZMB-RGB-TW-CLP"
+      "60a4": "EGLO-ZMB-TW-CLP"
+      "60c0": "EGLO-ZMB-RGB-W"
+      "6196": "EGLO-ZMB-RGB-TW-I2C"
+      "6197": "EGLO-ZMB-TW-I2C"
+      "6198": "EGLO-ZMB-Dimmable-I2C"
+      "61c0": "EGLO-ZMB-RGB_W-I2C"
+  firmware_transfer:
+    verification: "reported"
+    packet: "Index (2 bytes, low first), 16 image bytes, CRC-16 (2 bytes, low first). The last part is filled with ff."
+    crc16: "Polynomial a001 reflected, start ffff, no final XOR, over the first 18 bytes."
+    end_packet: "Two sources disagree: this app seems to send ff ff and a CRC; the same scheme on GE Cync sends the packet count and a CRC."
+    pause_ms: 50
+    signature: "None seen. The app picks the file by product number and hardware version."
+    warning: "A wrong image can leave a light dead. This is not a control."
+  other_awox_products: "The app also holds an older non-mesh AwoX light, Revogi plugs and Wi-Fi lamps. They are not covered."
+  test_vectors:
+    note: "Invented values built from the rules above. Not captures."
+    mesh_name: "unpaired"
+    mesh_password: "1234"
+    connected_mac: "a4:c1:38:00:53:01"
+    client_random_hex: "0123456789abcdef"
+    device_random_hex: "fedcba9876543210"
+    login_write_hex: "0c0123456789abcdef9b62ea23e96ce3b4"
+    session_key_hex: "a6ac2627ce3117b530fb2e1197dad33d"
+    commands:
+      power_on: {plain_hex: "01000000005301d0600101000000000000000000", wire_hex: "010000776180a2ea3b21b32dea187747bb717112"}
+      set_color_ff8000: {plain_hex: "02000000005301e2600104ff8000000000000000", wire_hex: "02000023cf2092389f01b17c43a9d9e03c75ab7e"}
+      white_brightness_64_all: {plain_hex: "0300000000fffff1600140000000000000000000", wire_hex: "030000371cb096983765e5bfe7adc5004323b155"}
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["telink_ota"]
+      transport: "ble"
+      image: {signing: "unknown", source: "bundled_in_app", notes: "The Android app carries the images."}
+      enter: {how: "in_place", notes: "After the mesh login, on the firmware characteristic."}
+      recovery: {interrupted: "unknown", notes: "Not known."}
+      verification: "reported"
+      notes: "No signature check was seen in the app. Whether the light checks more is unknown."
+
+entities:
+  - platform: "light"
+    name: "Light"
+    state_characteristic: "00010203-0405-0607-0809-0a0b0c0d1911"
+    commands:
+      turn_on: "power_on"
+      turn_off: "power_off"
+      set_brightness: "set_white_brightness"
+      set_color_temperature: "set_white_temperature"
+      set_color: "set_color"
+    notes: "One for each node. State comes from Status_DB and Status_DC. White lights have no color. Plugs have only on and off."
+  - platform: "button"
+    name: "Candle"
+    commands: {press: "candle_mode"}
+
+local_access:
+  status: "native"
+  summary: "Full light control over Bluetooth once the mesh values are known."
+  covers: ["Power, white, color, groups, scenes and status"]
+  not_covered: ["Schedules and the motion sensor in full", "The Wi-Fi side of the bridge plugs", "The Zigbee side of connect.z lights"]
+
+evidence:
+  app: "AwoX Smart Control 7.1.9 for Android, static reading."
+  client: "python-awox-mesh-light supplies the encryption, which sits in a native library in the app."
+  guides: "AwoX mesh user guide 2.1 and EGLO connect guides."
+  open_questions: "How does the white range of each model map to kelvin?"
+  artifacts:
+    - {type: "android_app", artifact: "com.awox.smart.control 7.1.9", description: "Vendor app, build 247."}
+    - {type: "public_implementation", artifact: "Leiaz/python-awox-mesh-light", url: "https://github.com/Leiaz/python-awox-mesh-light", description: "Python client."}
+    - {type: "public_implementation", artifact: "fsaris/home-assistant-awox", url: "https://github.com/fsaris/home-assistant-awox", description: "Home Assistant integration."}
+
+remaining_unknowns:
+  - "The real kelvin range of each model. Firmware 2.0.27 changed something about temperature."
+  - "The units of the plug meter."
+  - "The advertisement after byte 13 in the long form."
+  - "The last firmware packet."
+  - "Most of the Zigbee-over-Bluetooth commands."
+
+helpful_urls:
+  - {title: "python-awox-mesh-light", url: "https://github.com/Leiaz/python-awox-mesh-light", kind: "implementation", description: "Python client for the mesh."}
+  - {title: "home-assistant-awox", url: "https://github.com/fsaris/home-assistant-awox", kind: "implementation", description: "Home Assistant integration."}
+  - {title: "AwoX mesh bulb user guide 2.1", url: "https://www.awox.com/wp-content/uploads/2016/07/EN_UserGuideMESH_v2.1.pdf", kind: "manual", description: "AwoX SMLm mesh bulbs (C9, W9, C13g, C5) and remotes: setup, groups and reset."}
+  - {title: "AwoX SMLm-C9 leaflet", url: "https://www.awox.com/wp-content/uploads/2016/08/User_Guide_SMLm-C9_E27.pdf", kind: "manual", description: "AwoX SMLm-C9 E27 bulb: setup and remote."}
+  - {title: "AwoX SMLm-c5 leaflet", url: "https://www.awox.com/wp-content/uploads/2017/10/User_Guide_SMLm-c5_E14_GU10.pdf", kind: "manual", description: "AwoX SMLm-c5 E14 and GU10 bulbs: setup."}
+  - {title: "EGLO ESMLm-w9w leaflet", url: "https://www.awox.com/wp-content/uploads/2017/09/User_Guide_ESMLm-w9w-E27_100Hx250L_v4.pdf", kind: "manual", description: "EGLO ESMLm-w9w E27 bulb with remote."}

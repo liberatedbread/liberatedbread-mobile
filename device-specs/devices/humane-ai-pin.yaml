@@ -1,0 +1,208 @@
+# Humane Ai Pin with PenumbraOS — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - PenumbraOS/center, open source: src/api/client.ts, discovery.ts and types.ts
+
+device:
+  name: "Humane Ai Pin with PenumbraOS"
+  manufacturer: "Humane"
+  manufacturer_status: "shutdown"
+  testing:
+    status: "untested"
+    notes: "Read in the open source of PenumbraOS. Nothing was sent to a device."
+  protocol: "lan"
+  transport: "http"
+  category: "wearable"
+  type: "ai-pin"
+  notes: >-
+    A wearable assistant whose cloud closed in February 2025. The community software PenumbraOS gives
+    it a local web API. A Pin with the original software has no local API.
+  openness:
+    status: "open_by_design"
+    reverse_engineered: true
+    source_code: "https://github.com/PenumbraOS/center"
+  identification:
+    dhcp_hostnames: ["penumbra", "penumbra-1", "penumbra-2"]
+    default_port: 8080
+    default_scheme: "http"
+    notes: "Only after PenumbraOS is installed. The Pin answers as penumbra.local."
+  discovery:
+    none: >-
+      Ask /api/health at penumbra.local, penumbra-1.local and penumbra-2.local. The project does the same.
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "wired"
+        name: "Install PenumbraOS"
+        verified: false
+        description: "Needed once, over USB."
+        steps:
+          - action: >-
+              Install PenumbraOS from a browser with USB support, as the project describes.
+            actor: "user"
+          - {action: "Ask http://penumbra.local:8080/api/health.", actor: "client"}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded in our research. Follow the manual."
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Contacts", "Photos", "Wi-Fi password"]
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode: {required: false}
+    notes: "The client code sends no password over the local network."
+
+local_access:
+  status: "firmware_replacement"
+  internet_block_safe: true
+  summary: "The API runs on the Pin. The Humane cloud is gone."
+
+http_endpoints:
+  - method: "GET"
+    path: "/api/health"
+    name: "Get health"
+    description: "Read name and version. Use it to check that the server is there."
+  - method: "GET"
+    path: "/api/device"
+    name: "Get device"
+    description: "Read display name, language model and software versions."
+  - method: "GET"
+    path: "/api/settings"
+    name: "Get settings"
+    description: "Read the settings."
+  - method: "GET"
+    path: "/api/memories"
+    name: "List memories"
+    description: "List photos, videos and notes."
+  - method: "GET"
+    path: "/api/contacts"
+    name: "List contacts"
+    description: "List contacts."
+  - method: "GET"
+    path: "/api/cellular/service-status"
+    name: "Get cellular status"
+    description: "Read the mobile network state."
+  - method: "GET"
+    path: "/api/esim/state"
+    name: "Get esim state"
+    description: "Read the eSIM state."
+  - method: "PUT"
+    path: "/api/wifi/set-enabled"
+    name: "Set wifi"
+    description: "Turn Wi-Fi on or off."
+  - method: "PUT"
+    path: "/api/cellular/set-enabled"
+    name: "Set cellular"
+    description: "Turn mobile data on or off."
+
+commands:
+  get_health:
+    description: "Read name and version. Use it to check that the server is there."
+    transport: "http"
+    method: "GET"
+    path: "/api/health"
+    returns:
+      - {name: "status", type: "string", description: "Server state."}
+      - {name: "name", type: "string", description: "Display name."}
+      - {name: "version", type: "string", description: "Server version."}
+    verification: "reported"
+  get_device:
+    description: "Read display name, language model and software versions."
+    transport: "http"
+    method: "GET"
+    path: "/api/device"
+    verification: "reported"
+  get_settings:
+    description: "Read the settings."
+    transport: "http"
+    method: "GET"
+    path: "/api/settings"
+    verification: "reported"
+  list_memories:
+    description: "List photos, videos and notes."
+    transport: "http"
+    method: "GET"
+    path: "/api/memories"
+    notes: "Can contain places and private pictures. Do not log it."
+    verification: "reported"
+  list_contacts:
+    description: "List contacts."
+    transport: "http"
+    method: "GET"
+    path: "/api/contacts"
+    notes: "Private. Do not log it."
+    verification: "reported"
+  get_cellular_status:
+    description: "Read the mobile network state."
+    transport: "http"
+    method: "GET"
+    path: "/api/cellular/service-status"
+    verification: "reported"
+  get_esim_state:
+    description: "Read the eSIM state."
+    transport: "http"
+    method: "GET"
+    path: "/api/esim/state"
+    verification: "reported"
+  set_wifi:
+    description: "Turn Wi-Fi on or off."
+    transport: "http"
+    method: "PUT"
+    path: "/api/wifi/set-enabled"
+    headers: {Content-Type: "application/json"}
+    body: "{\"enabled\":{enabled}}"
+    parameters:
+      enabled: {type: "boolean", required: true, description: "true or false."}
+    advanced: true
+    advanced_reason: "Turning Wi-Fi off cuts the client off."
+    verification: "reported"
+  set_cellular:
+    description: "Turn mobile data on or off."
+    transport: "http"
+    method: "PUT"
+    path: "/api/cellular/set-enabled"
+    headers: {Content-Type: "application/json"}
+    body: "{\"enabled\":{enabled}}"
+    parameters:
+      enabled: {type: "boolean", required: true, description: "true or false."}
+    advanced: true
+    advanced_reason: "Can cut the Pin off or cost money."
+    verification: "reported"
+
+protocol_details:
+  usb: "The same web API runs over an ADB stream to localabstract:penumbra_http."
+  more_paths: ["/api/conversations", "/api/memories/<uuid>/files/<file>", "/api/memories/<uuid>/thumbnail/<number>",
+    "/api/events", "/api/logs/<kind>", "/api/esim/get-profiles", "/api/contacts/<id>"]
+
+evidence:
+  artifacts:
+    - type: "other"
+      artifact: "PenumbraOS center, open source"
+      description: "src/api/client.ts, discovery.ts and types.ts."
+
+remaining_unknowns: ["Whether the API has a login in newer versions."]
+
+helpful_urls:
+  - title: "PenumbraOS center"
+    url: "https://github.com/PenumbraOS/center"
+    kind: "implementation"
+    description: "Web page that talks to the Pin. Source of this spec."
+  - title: "PenumbraOS documents"
+    url: "https://github.com/PenumbraOS/docs"
+    kind: "protocol_writeup"
+    description: "Community notes on the Pin."
+  - title: "PenumbraOS"
+    url: "https://penumbraos.com"
+    kind: "other"
+    description: "Project page."

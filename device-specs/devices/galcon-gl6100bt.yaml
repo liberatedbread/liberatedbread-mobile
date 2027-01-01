@@ -1,0 +1,391 @@
+# Galcon GL6100BT — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - nightime7/py-galcon-bt-control at c1906f58 (BLUETOOTH_PROTOCOL.md)
+#   - ItayKravitz/galcon-6100bt-esphome
+#   - Static read of the vendor app com.galcon.bt. No app code is reproduced.
+
+device:
+  name: Galcon GL6100BT (6100BT DC4)
+  manufacturer: Galcon
+  manufacturer_status: active
+  protocol: ble
+  transport: ble-gatt
+  category: irrigation
+  testing:
+    status: untested
+    notes: From two open clients. The author of one tested it on a real DC4 controller. This project did
+      not.
+  notes: |
+    A battery irrigation controller with up to four zones on the tested model. An Android app talks to it over Bluetooth, with no account. Other controllers from Galcon are not covered.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: irrigation-controller
+  model: GL6100BT
+  companion_apps:
+    - {name: Galcon BT, package: com.galcon.bt, platform: android, role: primary}
+  identification:
+    local_name_prefix: GL6100
+    service_uuids: ["20900100-bdee-493a-aa74-a8137c9d43f0"]
+  discovery:
+    methods:
+      - type: ble_scan
+        ble:
+          local_name: {match: prefix, value: GL6100}
+        notes: It advertises rarely. Scan for 45 to 60 seconds. Close the app first, because it can hold
+          the connection.
+    identity:
+      stable_keys: [ble_address]
+      display: local_name
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: medium
+    notes: The open client was used on a controller that had been paired with the vendor app first. Whether
+      that step is needed is not known.
+    methods:
+      - type: ble_direct
+        name: Connect over Bluetooth
+        role: primary
+        description: Connect directly over Bluetooth.
+        verified: false
+        steps:
+          - {action: Close the Galcon app on every phone nearby., actor: user}
+          - {action: 'Scan for a name that starts with GL6100, and connect.', actor: client}
+          - {action: 'Turn on notifications for the schedule and status characteristics, then write 02
+              00 to the session characteristic.', actor: client, expect: A 20-byte status that is not
+              all zeros.}
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: Not known.
+      description: No reset steps were found.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Nothing ties the device to one phone as far as we know.
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: [A 4-digit PIN]
+  pairing:
+    required: false
+    confidence: medium
+    security_mode: app_layer
+    bonding: unknown
+    notes: A 4-digit PIN can be written as four raw digits. Control worked without it on the tested unit,
+      once the vendor app had paired.
+    exclusivity:
+      single_connection: true
+      single_bond: unknown
+      recovery: Close the vendor app. It can hold the only connection.
+    enter_pairing_mode:
+      required: unknown
+services:
+  - uuid: "20900100-bdee-493a-aa74-a8137c9d43f0"
+    name: Irrigation control
+    characteristics:
+      - uuid: "20900101-bdee-493a-aa74-a8137c9d43f0"
+        name: Schedule of the selected zone
+        properties: [read, write, write_without_response, notify]
+        notes: '20 bytes. Select the zone first with select_schedule, wait 300 ms, and check that byte
+          0 is the zone you asked for. Never write a short value here. 01 02 is not a wake-up command:
+          it changed the watering time of zone 1 in a test. Read, change and write back all 20 bytes.'
+        verification: reported
+        format:
+          - {offset: 0, length: 1, name: zone, type: uint8}
+          - {offset: 1, length: 1, name: duration_hours, type: uint8, unit: h}
+          - {offset: 2, length: 1, name: duration_minutes, type: uint8, unit: min}
+          - {offset: 3, length: 1, name: duration_seconds, type: uint8, unit: s}
+          - {offset: 4, length: 1, name: days, type: uint8, notes: 'Bit 0 Sunday to bit 6 Saturday. Bit
+              7 set means every N days, and the other bits are clear.'}
+          - {offset: 5, length: 1, name: start_1_hour, type: uint8, notes: 0xff means this start is not
+              used.}
+          - {offset: 6, length: 1, name: start_1_minute, type: uint8, notes: 'Plain number, 0 to 59.'}
+          - {offset: 7, length: 1, name: start_2_hour, type: uint8, notes: 0xff means this start is not
+              used.}
+          - {offset: 8, length: 1, name: start_2_minute, type: uint8, notes: 'Plain number, 0 to 59.'}
+          - {offset: 9, length: 1, name: start_3_hour, type: uint8, notes: 0xff means this start is not
+              used.}
+          - {offset: 10, length: 1, name: start_3_minute, type: uint8, notes: 'Plain number, 0 to 59.'}
+          - {offset: 11, length: 1, name: start_4_hour, type: uint8, notes: '0xff means this start is not
+              used. In every-N-days mode, only bytes 5 and 6 are a start. Bytes 7 and 8 open, and 9 and
+              10 close, the hours in which watering may run.'}
+          - {offset: 12, length: 1, name: start_4_minute, type: uint8, notes: 'Plain number, 0 to 59.'}
+          - {offset: 13, length: 1, name: start_in_days, type: uint8, notes: 0x80 plus the days. 0x80
+              in weekly mode.}
+          - {offset: 14, length: 1, name: every_days, type: uint8, notes: 0xc0 plus the days. 0 in weekly
+              mode.}
+      - uuid: "20900102-bdee-493a-aa74-a8137c9d43f0"
+        name: Status
+        properties: [read, notify]
+        notes: All zeros until you ask with poll_status. Ask again after 400 ms.
+        verification: reported
+        format:
+          - {offset: 0, length: 1, name: active_zones, type: uint8, notes: 'Two hex digits, each an open
+              zone minus 1, or f for none. See protocol_details.status_byte_0.'}
+          - {offset: 1, length: 1, name: remaining_hours, type: uint8, unit: h, notes: Zone in the low
+              digit of byte 0.}
+          - {offset: 2, length: 1, name: remaining_minutes, type: uint8, unit: min, notes: Same zone.}
+          - {offset: 3, length: 1, name: remaining_seconds, type: uint8, unit: s, notes: Same zone.}
+          - {offset: 4, length: 1, name: second_zone_hours, type: uint8, unit: h, notes: Zone in the high
+              digit of byte 0.}
+          - {offset: 5, length: 1, name: second_zone_minutes, type: uint8, unit: min}
+          - {offset: 6, length: 1, name: second_zone_seconds, type: uint8, unit: s}
+          - {offset: 7, length: 1, name: queued_zones, type: uint8, notes: Bit 0 to bit 7 mean zone 1 to
+              zone 8 waits for its turn.}
+          - {offset: 8, length: 1, name: queue_and_start_flags, type: uint8, notes: 'Bits 0 to 3: zones
+              9 to 12 wait. Bit 6: the zone in the low digit was opened by hand, not by a program. Bit
+              7: the same for the high digit. One ESPHome project reads bits 1 to 6 as open valves, which
+              the vendor app does not.'}
+          - {offset: 9, length: 1, name: accessory_flags, type: uint8, notes: 'Bit 0 sensor wet, bit 1
+              master valve open, bit 2 fertiliser, bit 3 AC. Reported, no change was seen.'}
+          - {offset: 10, length: 2, name: battery_raw, type: uint16, endianness: little, notes: 'A raw
+              converter count, not volts and not a percentage. Low at 3123 or less on a 9 V unit, and
+              2947 or less on an 18 V unit, according to the app analysis.'}
+          - {offset: 12, length: 1, name: rain_off_days, type: uint8, notes: Days left.}
+          - {offset: 13, length: 1, name: valve_count_code, type: uint8, mask: 7, notes: '0 to 7 mean
+              0, 1, 2, 4, 6, 9, 12, 12 valves. Bit 3 of the same byte is set for a battery unit,
+              bit 6 for 18 V input (9 V if clear).'}
+          - {offset: 14, length: 1, name: firmware_version, type: uint8}
+          - {offset: 15, length: 1, name: rssi, type: int8, unit: dBm}
+          - {offset: 16, length: 1, name: seasonal_adjustment, type: uint8, unit: '%'}
+          - {offset: 17, length: 2, name: shorted_valves, type: uint16, endianness: little, notes: 'Bit
+              0: master valve. Bit 1 up: zone 1 up.'}
+      - uuid: "20900103-bdee-493a-aa74-a8137c9d43f0"
+        name: Valves and device settings
+        properties: [read, write, write_without_response]
+        role: command
+        notes: Every command is 20 bytes.
+        verification: reported
+        commands:
+          open_zone_1_30_min:
+            description: Open zone 1. It closes by itself after 30 minutes.
+            value: [0x00, 0x81, 0x00, 0x00, 0x1e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+              0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            verification: reported
+          close_zone_1:
+            description: Close zone 1.
+            value: [0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+              0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            notes: The status can stay stale for about a second.
+            verification: reported
+          open_zone_2_30_min:
+            description: Open zone 2. It closes by itself after 30 minutes.
+            value: [0x00, 0x82, 0x00, 0x00, 0x1e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+              0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            verification: reported
+          close_zone_2:
+            description: Close zone 2.
+            value: [0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+              0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            notes: The status can stay stale for about a second.
+            verification: reported
+          open_zone_3_30_min:
+            description: Open zone 3. It closes by itself after 30 minutes.
+            value: [0x00, 0x83, 0x00, 0x00, 0x1e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+              0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            verification: reported
+          close_zone_3:
+            description: Close zone 3.
+            value: [0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+              0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            notes: The status can stay stale for about a second.
+            verification: reported
+          open_zone_4_30_min:
+            description: Open zone 4. It closes by itself after 30 minutes.
+            value: [0x00, 0x84, 0x00, 0x00, 0x1e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+              0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            verification: reported
+          close_zone_4:
+            description: Close zone 4.
+            value: [0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+              0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            notes: The status can stay stale for about a second.
+            verification: reported
+          open_zone:
+            description: Open any zone for a chosen time.
+            template: [0x00, '{zone}', 0x00, '{hours}', '{minutes}', '{seconds}', 0x00, 0x00, 0x00, 0x00,
+              0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            parameters:
+              zone: {type: uint8, min: 129, max: 132, labels: [Zone 1, Zone 2, Zone 3, Zone 4], description: 0x80
+                  plus the zone number.}
+              hours: {type: uint8, min: 0, max: 12, unit: h, description: 'The top of the range is our
+                  choice, not a known limit.'}
+              minutes: {type: uint8, min: 0, max: 59, unit: min}
+              seconds: {type: uint8, min: 0, max: 59, unit: s, default: 0}
+            verification: reported
+          rain_off:
+            description: Pause the watering programs for some days. 0 ends the pause.
+            template: [0x00, 0x00, 0x01, 0x00, 0x00, 0x00, '{days}', 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+              0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            parameters:
+              days: {type: uint8, min: 0, max: 99, description: Whole days. The real upper limit is not
+                  known.}
+            verification: reported
+          seasonal_adjustment:
+            description: Scale every programmed watering time. 100 is normal.
+            template: [0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, '{percent}', 0x00, 0x00, 0x00, 0x00,
+              0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+            parameters:
+              percent: {type: uint8, min: 10, max: 200, unit: '%', description: 10 to 110 were seen. The
+                  real limits are not known.}
+            verification: reported
+      - uuid: "20900104-bdee-493a-aa74-a8137c9d43f0"
+        name: Clock
+        properties: [read, write, write_without_response]
+        notes: Century, year, month, day, hour, minute, second, weekday. Plain numbers. Weekday
+          0 is Sunday and 6 is Saturday.
+        verification: reported
+        format:
+          - {offset: 0, length: 1, name: century, type: uint8}
+          - {offset: 1, length: 1, name: year, type: uint8}
+          - {offset: 2, length: 1, name: month, type: uint8}
+          - {offset: 3, length: 1, name: day, type: uint8}
+          - {offset: 4, length: 1, name: hour, type: uint8}
+          - {offset: 5, length: 1, name: minute, type: uint8}
+          - {offset: 6, length: 1, name: second, type: uint8}
+          - {offset: 7, length: 1, name: weekday, type: uint8}
+      - uuid: "20900105-bdee-493a-aa74-a8137c9d43f0"
+        name: PIN
+        properties: [read, write, write_without_response]
+        notes: Four raw digits, for example 01 02 03 04 for 1234.
+        verification: reported
+        commands:
+          send_pin:
+            description: Send the PIN.
+            template: ['{d1}', '{d2}', '{d3}', '{d4}']
+            parameters:
+              "d1": {type: uint8, min: 0, max: 9, description: Digit 1 of the PIN.}
+              "d2": {type: uint8, min: 0, max: 9, description: Digit 2 of the PIN.}
+              "d3": {type: uint8, min: 0, max: 9, description: Digit 3 of the PIN.}
+              "d4": {type: uint8, min: 0, max: 9, description: Digit 4 of the PIN.}
+            advanced: true
+            advanced_reason: It may store a new PIN and lock other phones out. This was not tested.
+            notes: Not needed in the tests. It is not known if writing another PIN changes the stored
+              one.
+            verification: reported
+      - uuid: "20900106-bdee-493a-aa74-a8137c9d43f0"
+        name: Session and zone select
+        properties: [read, write, write_without_response]
+        verification: reported
+        commands:
+          poll_status:
+            description: Ask for a fresh status. Also the safe way to start a session.
+            value: [0x02, 0x00]
+            verification: reported
+          select_schedule:
+            description: Choose the zone whose schedule is read next.
+            template: [0x01, '{zone}']
+            parameters:
+              zone: {type: uint8, min: 1, max: 4}
+            verification: reported
+entities:
+  - platform: button
+    name: Water zone 1
+    commands:
+      press: open_zone_1_30_min
+    notes: Waters for 30 minutes.
+  - platform: button
+    name: Stop zone 1
+    commands:
+      press: close_zone_1
+    notes: Closes the valve.
+  - platform: button
+    name: Water zone 2
+    commands:
+      press: open_zone_2_30_min
+    notes: Waters for 30 minutes.
+  - platform: button
+    name: Stop zone 2
+    commands:
+      press: close_zone_2
+    notes: Closes the valve.
+  - platform: button
+    name: Water zone 3
+    commands:
+      press: open_zone_3_30_min
+    notes: Waters for 30 minutes.
+  - platform: button
+    name: Stop zone 3
+    commands:
+      press: close_zone_3
+    notes: Closes the valve.
+  - platform: button
+    name: Water zone 4
+    commands:
+      press: open_zone_4_30_min
+    notes: Waters for 30 minutes.
+  - platform: button
+    name: Stop zone 4
+    commands:
+      press: close_zone_4
+    notes: Closes the valve.
+  - platform: sensor
+    name: Time left (minutes part)
+    unit: min
+    state_characteristic: "20900102-bdee-493a-aa74-a8137c9d43f0"
+    state_mapping:
+      value: remaining_minutes
+    notes: Zero until poll_status has been sent.
+  - platform: sensor
+    name: Battery raw count
+    state_characteristic: "20900102-bdee-493a-aa74-a8137c9d43f0"
+    state_mapping:
+      value: battery_raw
+    notes: Not volts and not a percentage.
+  - platform: sensor
+    name: Rain pause days
+    state_characteristic: "20900102-bdee-493a-aa74-a8137c9d43f0"
+    state_mapping:
+      value: rain_off_days
+protocol_details:
+  status_byte_0:
+    '0xff': No zone is open.
+    0xf0 to 0xf3: 'One zone: low digit plus 1. Time left is in bytes 1 to 3.'
+    two different digits 0 to 3: 'Two zones. Time left is in bytes 1 to 3 for the low digit and 4 to 6
+      for the high digit. This is how the vendor app reads it. The Python client pairs them the other way
+      round for this case only, so check it on a device.'
+    0x0f 0x1f 0x2f 0x3f: 'One zone: high digit plus 1. Time left is in bytes 4 to 6.'
+    two equal digits: Probably one open zone, digit plus 1.
+  schedule_modes:
+    weekly_to_every_n_days: Set byte 4 to 0x80, the first start in bytes 5 and 6, byte 13 to 0x80 plus
+      the start day, byte 14 to 0xc0 plus the interval.
+    every_n_days_to_weekly: In one write, set byte 4 to the day bits and bytes 11 to 14 to ff 00 80 00.
+      The controller silently ignores the write if these do not match.
+    check: Read the schedule back. A write can report success and still be refused.
+  test_vectors:
+    - {operation: open zone 2 for 7 min, hex: "00 82 00 00 07 00 00 00 00 00 00 00 00 00 00 00 00 00 00\
+        \ 00"}
+    - {operation: open zone 4 for 1 h 5 min, hex: "00 84 00 01 05 00 00 00 00 00 00 00 00 00 00 00 00\
+        \ 00 00 00"}
+    - {operation: close zone 2, hex: "02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"}
+    - {operation: 'rain off, 3 days', hex: "00 00 01 00 00 00 03 00 00 00 00 00 00 00 00 00 00 00 00 00"}
+    - {operation: seasonal adjustment 110 %, hex: "00 00 02 00 00 00 00 6e 00 00 00 00 00 00 00 00 00\
+        \ 00 00 00"}
+  schedule_vectors:
+    - {meaning: 'zone 2, 1 h, every day, 07:00', hex: "02 01 00 00 7f 07 00 ff 00 ff 00 ff 00 80 00 00\
+        \ 00 00 00 00"}
+    - {meaning: 'zone 2, 12 min, 09:15, first in 2 days, every 3 days', hex: "02 00 0c 00 80 09 0f ff\
+        \ 00 ff 00 00 00 82 c3 00 00 00 00 00"}
+helpful_urls:
+  - title: nightime7/py-galcon-bt-control
+    url: https://github.com/nightime7/py-galcon-bt-control
+    kind: implementation
+    description: Python client with a full protocol document, tested on a DC4 controller.
+  - title: ItayKravitz/galcon-6100bt-esphome
+    url: https://github.com/ItayKravitz/galcon-6100bt-esphome
+    kind: implementation
+    description: ESPHome configuration. Reads open valves from a different status byte.
+evidence:
+  artifacts:
+    - {type: reference_implementation, artifact: nightime7/py-galcon-bt-control, revision: "c1906f58f68b2c300d4ea7f67135158311e55587",
+      files: [BLUETOOTH_PROTOCOL.md, control_galcon.py]}
+  open_questions:
+    - With two zones open, which one owns bytes 1 to 3? The vendor app and the Python client differ.
+remaining_unknowns:
+  - Zones above 4. The valve-count code allows up to 12, but only 1 to 4 were tried.
+  - Schedule bytes 15 to 19. Copy them unchanged.
+  - How to reset the controller.

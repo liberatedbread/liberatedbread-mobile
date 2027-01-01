@@ -1,0 +1,168 @@
+# Furrion Chill app thermostat (FACW12APZA) - what is known of its Bluetooth link
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: the quick start guide, and static reading of the Furrion Control app,
+# which is a Tuya app with no code of Furrion's own. No thermostat was used.
+
+device:
+  name: "Furrion Chill App Thermostat"
+  manufacturer: "Furrion (Lippert)"
+  manufacturer_status: "active"
+  integration: "identify_only"
+  testing:
+    status: untested
+    notes: >
+      No advertisement and no traffic was seen. The pairing steps are from the
+      vendor guide. The Bluetooth services are worked out: the only app for it
+      is a Tuya app, so it must speak one of Tuya's two Bluetooth layouts.
+      Control is not known.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "climate"
+  type: "rv-thermostat"
+  aliases: ["FACW12APZA", "Furrion Control", "Lippert 2022068580", "Furrion Chill Multizone Thermostat"]
+  notes: >
+    A wall thermostat for Furrion Chill rooftop air conditioners in RVs. A phone
+    reaches it over Bluetooth only. It runs on 12 V and joins the rooftop units
+    by four wires at 9600 baud. What travels on those wires is not known.
+
+    This spec cannot control it. It records how it pairs, what to look for, and
+    what is missing. A similar model, FACW12CBZA, uses the RV-C bus and has no
+    Bluetooth.
+  openness:
+    status: "undocumented"
+    reverse_engineered: false
+    notes: "Nobody has published its messages."
+  variants:
+    - {model: "FACW12APZA", notes: "Bluetooth, this spec."}
+    - {model: "FACW12CBZA", notes: "RV-C bus, no app. Not covered."}
+    - {model: "FACW12ZA-BL", notes: "The older model with no app. Not covered."}
+  identification:
+    notes: >
+      No name and no product number is recorded. Service data under fd50 would
+      say only that it is some Tuya product. Do not pick this spec by itself.
+      Ask the user to confirm the model on the label.
+  discovery:
+    none: "The advertisement has not been seen. Tuya's service number is shared by thousands of products."
+  setup:
+    required: true
+    confidence: "low"
+    notes: "From the quick start guide. The app needs an account, and Tuya's service issues the keys at this point."
+    methods:
+      - type: "cloud_account"
+        name: "Furrion Control app"
+        cloud:
+          local_alternative: "None known."
+        role: "primary"
+        verified: false
+        description: "From the quick start guide."
+        steps:
+          - action: "Hold SLEEP/APP for 2 seconds."
+            actor: "user"
+            expect: "The pairing icon blinks. It stops after 5 minutes."
+          - action: "Turn on Bluetooth on the phone and choose the thermostat in the app."
+            actor: "user"
+            expect: "The icon stops blinking."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Holding the button again removes the paired phone."
+      description: "Holding SLEEP/APP for 2 seconds removes a paired phone. No full reset is in the guide."
+    rejoin:
+      requires_factory_reset: false
+      notes: "It joins no Wi-Fi. For a new phone, hold SLEEP/APP for 2 seconds again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Bluetooth keys"]
+      issued_to_client: []
+      notes: "No Wi-Fi. Tuya's service issues the Bluetooth keys to the app."
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: true
+      notes: "Hold SLEEP/APP for 2 seconds."
+    unpair:
+      notes: "Hold SLEEP/APP for 2 seconds again."
+    notes: "Tuya products encrypt with keys that Tuya's service hands out when the product is added to an account. Without them a client can connect but cannot read or set anything."
+
+local_access:
+  status: "none_known"
+  notes: "Probably possible over Bluetooth once the keys and the list of data points are known. The wires to the rooftop unit are another way in that nobody has described."
+
+cloud:
+  required: true
+  vendor_service: "Tuya, behind the Furrion Control app"
+  failure_mode: "A new phone cannot be added. The buttons on the thermostat keep working."
+
+services:
+  - uuid: "0000fd50-0000-1000-8000-00805f9b34fb"
+    name: "Tuya link, version 4 and later (probable)"
+    notes: "Probably this one or 1910, not both. The same on every recent Tuya product."
+    characteristics:
+      - uuid: "00000001-0000-1001-8001-00805f9b07d0"
+        name: "To the device"
+        properties: ["write_without_response"]
+        verification: "hypothesis"
+        notes: "Probably encrypted Tuya frames. The write type is not recorded."
+      - uuid: "00000002-0000-1001-8001-00805f9b07d0"
+        name: "From the device"
+        properties: ["notify"]
+        verification: "hypothesis"
+        notes: "Probably encrypted Tuya frames."
+      - uuid: "00000003-0000-1001-8001-00805f9b07d0"
+        name: "Third characteristic"
+        properties: ["read"]
+        verification: "hypothesis"
+        notes: "In the app code. Purpose and properties not known; read is a guess."
+  - uuid: "00001910-0000-1000-8000-00805f9b34fb"
+    name: "Tuya link, before version 4 (probable)"
+    notes: "The older layout."
+    characteristics:
+      - uuid: "00002b11-0000-1000-8000-00805f9b34fb"
+        name: "To the device"
+        properties: ["write_without_response"]
+        verification: "hypothesis"
+        notes: "Probably encrypted Tuya frames. The write type is not recorded."
+      - uuid: "00002b10-0000-1000-8000-00805f9b34fb"
+        name: "From the device"
+        properties: ["notify"]
+        verification: "hypothesis"
+        notes: "Probably encrypted Tuya frames."
+
+protocol_details:
+  tuya_frames:
+    verification: "hypothesis"
+    envelope: "One flag byte, a 16-byte IV, then AES-128-CBC data padded with zeros. The key is an MD5 over the keys from Tuya's service and a random value from the device."
+    messages: {"0000": "device information", "0001": "pair", "0002": "set data points", "0003": "ask for the state", "0005": "unbind", "0006": "reset", "8001": "data point report", "8006": "data point report, newer"}
+    data_point: "Id (1 byte), type (1), length (uint16 big-endian), value."
+    see_also: "adaprox-fingerbot describes the same family of frames, version 3, in full."
+  expected_functions:
+    verification: "reported"
+    notes: "The store page lists a set point of 60 to 86 F, three fan speeds and automatic, sleep mode, and several zones. Their data point numbers are not known. Do not guess them."
+  wiring:
+    verification: "reported"
+    notes: "12 V DC, four wires, 9600 baud, from the guide. The level, the pins and the messages are not given."
+
+evidence:
+  documentation_review: "Pairing, power and baud rate are from the vendor's quick start guide."
+  app_static_analysis: "The app holds Tuya's own code and nothing of Furrion's. It downloads the thermostat's page and its list of data points when it runs."
+  open_questions: "Product number, protocol version and data points."
+
+remaining_unknowns:
+  - "The advertisement: name, product number and protocol version. One scan would give all three."
+  - "The data point numbers for power, mode, set point, fan and zone."
+  - "The messages on the four wires to the rooftop unit."
+
+helpful_urls:
+  - title: "FACW12APZA quick start guide"
+    url: "https://lci-support-doc.s3.amazonaws.com/Furrion/ccd-0006003.pdf"
+    kind: "manual"
+    description: "For the FACW12APZA."
+  - title: "Furrion support"
+    url: "https://support.lci1.com/furrion"
+    kind: "vendor_support"
+    description: "Lippert's pages for Furrion products."

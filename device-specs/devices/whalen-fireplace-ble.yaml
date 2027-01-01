@@ -1,0 +1,205 @@
+# Whalen Bluetooth electric fireplace — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Whalen fireplace remote for Android, static analysis.
+#   - SF127B-33AI user manual, from the FCC filing.
+
+device:
+  name: "Whalen Bluetooth electric fireplace"
+  manufacturer: "Whalen Furniture"
+  manufacturer_status: "active"
+  aliases: ["Whalen SF127B-33AI", "Quantum Flame", "Bayside Furnishings electric fireplace"]
+  testing: {status: "untested", notes: "The app both builds and reads this state, and its ranges match\
+      \ the manual. Nothing was tried on a fireplace."}
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "climate"
+  type: "electric-fireplace"
+  companion_apps:
+    - {name: "Whalen fireplace remote", package: "com.fireplace.android.whalen", role: "primary",
+      platform: "android"}
+    - name: "Bayside fireplace remote"
+      package: "com.bayside.bayside"
+      role: "alternative"
+      platform: "android"
+      notes: "From the same maker. It builds and reads the same frames, and looks for BLE003U."
+  notes: >-
+    An electric fireplace insert with a 1500 W heater. A phone can set the flame, the glowing logs,
+    the thermostat and a timer over Bluetooth LE. Every command sends the whole state at once.
+  safety_advisory:
+    severity: "danger"
+    summary: >-
+      This is a 1500 W heater. Do not switch it on when nobody is in the room, and keep everything
+      away from the front.
+    detail: >-
+      Only the off command is offered as a button. Turning the unit on from a script also turns the
+      heater on if the thermostat bit is set.
+    acknowledge_required: true
+  openness: {status: "undocumented", reverse_engineered: true, notes: "No open client was found."}
+  identification:
+    local_name_prefixes: ["BLE003U", "SAMS01FP"]
+    notes: >-
+      The service ffe0 belongs to a common serial module, so match the name. The app connects by itself
+      only to BLE003U.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "prefix", values: ["BLE003U", "SAMS01FP"]}
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    confidence: "medium"
+    notes: "Turn Bluetooth on at the fireplace, then connect."
+    methods:
+      - type: "ble_direct"
+        description: "Connect over Bluetooth."
+        verified: false
+        basis: "SF127B-33AI user manual, and the app."
+        steps:
+          - action: >-
+              Hold the flame button on the fireplace for 5 seconds until the display shows bt. On
+              the remote, hold BTSync for 3 seconds.
+            actor: "user"
+          - {action: "Connect to the device named BLE003U.", actor: "client"}
+    required: false
+    factory_reset: {applicable: "unknown", confidence: "low", effect: "Not recorded."}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Nothing to rejoin: there\
+        \ is no network setup."}
+    credentials: {wifi_passphrase_protection: "not_applicable", stored_on_device: [], issued_to_client: []}
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: true
+      procedures:
+        - name: "Flame button"
+          verified: false
+          basis: "SF127B-33AI user manual."
+          steps:
+            - {action: "Hold the flame button for 5 seconds until the display shows bt.", actor: "user"}
+    notes: "The app does not bond. Anyone in range can connect while Bluetooth is on."
+
+services:
+  - uuid: "0000ffe0-0000-1000-8000-00805f9b34fb"
+    name: "Serial port"
+    characteristics:
+      - uuid: "0000ffe1-0000-1000-8000-00805f9b34fb"
+        name: "State"
+        properties: ["read", "write", "notify"]
+        role: "command"
+        notes: "Write 12 bytes, receive 13. The checksum is the sum of every byte between the first\
+          \ and the last."
+        commands:
+          query: {description: "Ask for the state.", value: [0xAA, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
+              0x00, 0x00, 0x00, 0x00, 0x01], verification: "reported"}
+          power_off:
+            description: "Turn everything off. It also sets the thermostat to 72 °F and clears the\
+              \ timer."
+            value: [0xAA, 0x03, 0x10, 0x00, 0x00, 0x48, 0x00, 0x00, 0x00, 0x00, 0x00, 0x5B]
+            verification: "reported"
+            notes: "Built from the app's rule, not captured."
+          set_state:
+            description: "Send the whole state."
+            template: [0xAA, 0x03, "{flags}", "{levels}", 0x00, "{setpoint}", "{timer_hours}", "{timer_minutes}",
+              0x00, 0x00, 0x00, "{checksum}"]
+            parameters:
+              flags: {type: "uint8", description: "80 on, 10 use °F, 08 thermostat on (this is what\
+                  \ lets the heater run), 04 flames off."}
+              levels: {type: "uint8", description: "High half flame 0 to 4, low half logs 0 to 4.\
+                  \ The app sends both halves the same while the flames are on."}
+              setpoint: {type: "uint8", description: "62 to 82 in °F or 17 to 27 in °C. 210 (°F) or\
+                  \ 155 (°C) means always on."}
+              timer_hours: {type: "uint8", default: 0, description: "0 for no timer. Otherwise 40\
+                  \ plus the hours, or 60 plus the hours while changing it."}
+              timer_minutes: {type: "uint8", default: 0, min: 0, max: 59}
+              checksum: {type: "uint8", auto: "checksum", checksum_start: 1}
+            advanced: true
+            advanced_reason: "It can start a 1500 W heater. Be in the room. Send power_off to stop\
+              \ it."
+            verification: "reported"
+        format_match: {offset: 0, value: 0xAA}
+        format:
+          - {offset: 0, length: 1, name: "header", type: "uint8", role: "framing"}
+          - {offset: 1, length: 1, name: "message_type", type: "uint8", role: "framing", notes: "Not\
+              \ checked by the app."}
+          - offset: 2
+            length: 1
+            name: "power"
+            type: "uint8"
+            mask: 0x80
+            values: {0: "off", 1: "on"}
+          - {offset: 2, length: 1, name: "fahrenheit", type: "uint8", mask: 0x10}
+          - offset: 2
+            length: 1
+            name: "thermostat"
+            type: "uint8"
+            mask: 0x08
+            values: {0: "off", 1: "on"}
+          - {offset: 2, length: 1, name: "flames_off", type: "uint8", mask: 0x04}
+          - {offset: 3, length: 1, name: "flame_level", type: "uint8", mask: 0xF0, notes: "0 to 4."}
+          - {offset: 3, length: 1, name: "log_level", type: "uint8", mask: 0x0F, notes: "0 to 4."}
+          - {offset: 5, length: 1, name: "setpoint", type: "uint8", notes: "In °F when fahrenheit\
+              \ is set, otherwise °C. 210 and 155 mean always on."}
+          - {offset: 6, length: 1, name: "timer_on", type: "uint8", mask: 0x40}
+          - {offset: 6, length: 1, name: "timer_hours", type: "uint8", mask: 0x3F, unit: "h"}
+          - {offset: 7, length: 1, name: "timer_minutes", type: "uint8", unit: "min"}
+          - {offset: 8, length: 1, name: "sensor_fault", type: "uint8", notes: "Probably 0 when the\
+              \ temperature sensor is fine."}
+          - {offset: 9, length: 1, name: "control_fault", type: "uint8", notes: "Probably 0 when all\
+              \ is well."}
+          - offset: 10
+            length: 1
+            name: "heating"
+            type: "uint8"
+            mask: 0x01
+            values: {0: "off", 1: "on"}
+          - {offset: 11, length: 1, name: "unknown_11", type: "uint8", role: "framing"}
+          - {offset: 12, length: 1, name: "checksum", type: "uint8", role: "framing", notes: "Sum\
+              \ of bytes 1 to 11."}
+
+entities:
+  - platform: "binary_sensor"
+    name: "Power"
+    state_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "power"}
+  - platform: "binary_sensor"
+    name: "Heating"
+    device_class: "heat"
+    state_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "heating"}
+  - platform: "sensor"
+    name: "Flame Level"
+    state_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "flame_level"}
+  - platform: "button"
+    name: "Turn Off"
+    command_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    commands: {press: "power_off"}
+
+local_access: {status: "native", internet_block_safe: true, summary: "Bluetooth only. No account."}
+
+protocol_details:
+  test_vectors: {notes: "Built from the app's rule. No capture exists.", frames: ["aa0100000000000000000001",
+      "aa031000004800000000005b"]}
+
+evidence:
+  artifacts:
+    - {type: "android_app", artifact: "com.fireplace.android.whalen", description: "State layout,\
+        \ both checksums, advertised names."}
+    - type: "fcc_filing"
+      artifact: "2AAHD-SF127B-33AI user manual"
+      url: "https://fccid.co/api/files/s1/2aahd_sf127b_33ai_usersmanual_5223256_e3f0f69b4c.pdf"
+      description: "Bluetooth button, temperature range, heater power."
+  open_questions: ["Byte 11."]
+
+helpful_urls:
+  - title: "SF127B-33AI user manual"
+    url: "https://fccid.co/api/files/s1/2aahd_sf127b_33ai_usersmanual_5223256_e3f0f69b4c.pdf"
+    kind: "manual"
+    description: "User manual of the 33 inch SF127B-33AI insert."
+
+remaining_unknowns: ["Byte 11 of the answer.", "The fault numbers."]

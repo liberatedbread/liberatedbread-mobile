@@ -1,0 +1,198 @@
+# Xbox One and Series consoles (SmartGlass) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only, no vendor app code):
+#   - OpenXbox/xbox-smartglass-core-python (open source) and its test packets
+#   - Microsoft's Xbox support pages
+#   - Text strings in the Xbox Android app 2609.2.1
+#
+# NEVER COMMIT a real Xbox Live device id, console certificate, token or MAC.
+
+device:
+  name: "Microsoft Xbox Console (SmartGlass)"
+  manufacturer: "Microsoft"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. Everything about SmartGlass
+      comes from one open-source project, OpenXbox. It was written for the Xbox
+      One. It is not known which newer consoles and updates still answer.
+  protocol: "wifi"
+  transport: "udp"
+  category: "hub"
+  type: "game-console"
+  aliases: ["Xbox One", "Xbox One S", "Xbox One X", "Xbox Series X", "Xbox Series S", "Xbox SmartGlass"]
+  companion_apps:
+    - name: "Xbox"
+      package: "com.microsoft.xboxone.smartglass"
+      role: "primary"
+      platform: "android"
+      notes: "Once named Xbox SmartGlass. We saw no sign of the SmartGlass protocol in version 2609.2.1, which seems to use the cloud for remote control."
+  notes: >
+    Find and wake an Xbox on the local network, and, after an encrypted
+    connection, press buttons, control media, type, start apps and turn it off.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Microsoft gave the details only to partners."
+
+  identification:
+    default_port: 5050
+    lan_protocols: ["xbox-smartglass-udp"]
+    notes: "A discovery reply starts DD 01. It gives the console's name, a UUID and a certificate. The certificate's subject name is the Live ID, which wake needs."
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 5050
+          broadcast_address: "255.255.255.255"
+          probe_hex: "dd00000a000000000000000800000002"
+          passive_ok: false
+          response_format: "binary"
+          identity_mapping:
+            stable_keys:
+              - {source: "binary:uuid", key: "uuid"}
+            display: {source: "binary:name"}
+        notes: "OpenXbox also sends it to multicast 239.255.255.250. The reply layout is in protocol_details.discovery_reply."
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "First setup needs the internet and a Microsoft account."
+    methods:
+      - type: "device_ui"
+        name: "On the console"
+        role: "primary"
+        verified: false
+        description: "Follow the setup on the TV screen."
+        steps:
+          - action: "Turn on the console and follow the steps on the TV."
+            actor: "user"
+      - type: "softap_http"
+        name: "Xbox app"
+        role: "alternative"
+        verified: false
+        description: >
+          The phone joins the console's own Wi-Fi network after you enter the
+          code on the TV. The app holds the address http://192.168.137.1:10248.
+          What it sends is not known.
+        steps:
+          - action: "In the Xbox app choose Set up a console and enter the code on the TV."
+            actor: "user"
+          - action: "Let the phone join the console's Wi-Fi network."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Erases accounts, saved games and settings. You can keep games and apps."
+      procedures:
+        - name: "Console menu"
+          verified: false
+          basis: "Xbox support page"
+          steps:
+            - action: "Open Settings, System, Console info, Reset console."
+              actor: "user"
+            - action: "Choose whether to keep games and apps."
+              actor: "user"
+    rejoin:
+      requires_factory_reset: false
+      in_place_supported: true
+      notes: "Change the network in the console's settings."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    notes: >
+      Find and wake need no login. Other commands need the encrypted
+      connection. The console may also want an Xbox Live login, unless
+      connections from any device are allowed in its settings.
+
+protocol_handler: "xbox_smartglass"
+
+protocol_details:
+  source_note: "All of this is from OpenXbox. Numbers are big-endian. A text is a 2-byte length, the bytes, then one zero byte that the length does not count."
+  verification: "reported"
+  port: 5050
+  packet_types: {"DD00": "discovery request", "DD01": "discovery reply", "DD02": "power on", "CC00": "connect request", "CC01": "connect reply", "D00D": "message"}
+  simple_header: "Type (2), length of the plain part (2), length of the encrypted part (2, in CC00 and CC01 only), version (2)."
+  discovery_request: "Flags (4), client type (2, 8 is Android), lowest version (2), highest version (2)."
+  discovery_reply: "Flags (4), device type (2, 1 is Xbox One), name (text), UUID (text), last error (4), certificate (2-byte length, then DER)."
+  discovery_flags: {1: "console users may connect", 2: "signed-in users may connect", 4: "anyone may connect", 8: "certificate not ready"}
+  power_on:
+    layout: "DD02, length, version 0, then the Live ID as text."
+    example_live_id: "FD00112233FFEE66"
+    example: "dd020013000000104644303031313232333346464545363600"
+    how: "Send twice or more, 0.1 s apart, to broadcast, to multicast 239.255.255.250 and to the console's last address."
+    needs: "Sleep power mode on the console. In Shutdown mode it does not wake."
+    live_id: "Read it from the certificate once while the console is on, and keep it."
+  encryption:
+    key_exchange: "ECDH with the public key in the console's certificate, on the same curve (P-256, P-384 or P-521)."
+    derive: "SHA-512 of D637F1AAE2F0418C + shared secret + A8F81A574E228AB7 (both hex)."
+    split: "Bytes 0 to 15 AES-128-CBC key, 16 to 31 IV key, 32 to 63 HMAC-SHA-256 key."
+    message_iv: "Encrypt the first 16 bytes of the message header with the IV key, AES-128, one block. Connect packets carry their own IV."
+    padding: "PKCS7 style, and none when the length is already a multiple of 16."
+    signature: "HMAC-SHA-256 of everything before it, 32 bytes at the end."
+  connect_request: "Plain: client UUID (16), key type (2; 0, 1, 2 for the three curves), public key without its first byte (64, 96 or 132), IV (16). Encrypted: user hash (text), Xbox Live token (text), number, first and last part (4 each). Leave the two texts empty to connect with no login. Split a long token so each packet stays near 1024 bytes."
+  connect_reply: "Plain: IV (16). Encrypted: result (2), paired (2), participant id (4)."
+  connect_results: {0: "ok", 1: "wait", 2: "error", 3: "login needed", 4: "too many devices", 5: "SmartGlass is off", 6: "login failed", 7: "sign in failed", 8: "sign in timed out", 9: "sign in on the console first"}
+  message_header: "D00D, encrypted length (2), sequence (4), target id (4), source id (4), flags (2), channel (8). Flags from the top: version 2 (2 bits), wants an answer (1), is a part (1), message type (12)."
+  after_connect: "Send local join (type 3). Open a channel for input or media with type 38. Answer messages that ask for it with type 1. Send an empty one that asks for an answer every 3 seconds to keep the connection."
+  message_types: {1: "acknowledge", 3: "local join", 27: "navigate", 28: "JSON", 30: "console status, with the running apps", 35: "start an app", 38: "open channel", 39: "channel opened", 40: "close channel", 42: "disconnect", 54: "paired state changed", 56: "record the last minutes of a game", 57: "power off", 3841: "media command", 3843: "media state", 3850: "gamepad", 3884: "type text"}
+  channel_services:
+    input: "fa20b8ca-66fb-46e0-adb6-0b978a59d35f"
+    tv_remote: "d451e3b3-60bb-4c71-b3db-f994b1aca3a7"
+    media: "48a9ca24-eb6d-4e12-8c43-d57469edd3cd"
+    text: "7af3e6a2-488b-40cb-a931-79c04b7da3a0"
+    broadcast: "b6a117d8-f5e2-45d7-862e-8fd8e3156476"
+  gamepad: "Time (8), buttons (2), then six 4-byte floats: left and right trigger, left stick x and y, right stick x and y. Send the button, then 0 to let go."
+  gamepad_buttons: {1: "enroll", 2: "xbox button", 4: "menu", 8: "view", 16: "a", 32: "b", 64: "x", 128: "y", 256: "up", 512: "down", 1024: "left", 2048: "right", 4096: "left shoulder", 8192: "right shoulder", 16384: "left stick", 32768: "right stick"}
+  media_commands: {2: "play", 4: "pause", 8: "play or pause", 16: "stop", 32: "record", 64: "next", 128: "previous", 256: "fast forward", 512: "rewind", 1024: "channel up", 2048: "channel down", 4096: "back", 8192: "view", 16384: "menu", 32768: "seek"}
+  power_off: "Type 57 with the Live ID as text. It can end a running game, and unsaved progress may be lost."
+
+cloud:
+  required: false
+  vendor_service: "Xbox network"
+  failure_mode: "Find and wake are local. A connection with a login needs a token from the Xbox network."
+
+local_access:
+  status: "native"
+  summary: "Find and wake with no login. Buttons, media, text and power off over an encrypted local connection."
+  covers: ["Find", "Wake", "Buttons", "Media", "Text", "Running app", "Power off"]
+  not_covered: ["Game streaming"]
+  software:
+    - name: "xbox-smartglass-core-python"
+      url: "https://github.com/OpenXbox/xbox-smartglass-core-python"
+      role: "controller"
+      language: "Python"
+      verification: "reported"
+
+helpful_urls:
+  - title: "OpenXbox xbox-smartglass-core-python"
+    url: "https://github.com/OpenXbox/xbox-smartglass-core-python"
+    kind: "implementation"
+  - title: "Xbox: about power options"
+    url: "https://support.xbox.com/en-US/help/hardware-network/power/learn-about-power-modes"
+    kind: "vendor_support"
+    description: "For Xbox One and Xbox Series X and S."
+  - title: "Xbox console and accessory manuals"
+    url: "https://support.xbox.com/en-US/help/hardware-network/console/manuals-specs"
+    kind: "vendor_support"
+    description: "Lists guides for Xbox 360, One S, One X and Series X and S."
+
+evidence:
+  sources:
+    - "OpenXbox: packer, crypto, packet and enum modules, and two test packets"
+    - "Xbox support pages"
+  open_questions:
+    - "Which consoles and system updates still answer on UDP 5050?"
+    - "Does a connection with no login still work on current updates?"
+remaining_unknowns:
+  - "The app's setup messages to 192.168.137.1 port 10248."
+  - "The console's Wi-Fi network name during setup."

@@ -52,6 +52,7 @@ device:
     This is the Digi XBee 3 BLE protocol, not an XBee Series 2 / "XBee2"
     profile. Communications Kit 2 is a separate product boundary whose GATT
     services and credentials are not established and are not covered here.
+    What is known about it is in protocol_details.communications_kit_2.
 
   identification:
     local_name_prefixes:
@@ -297,6 +298,19 @@ services:
 # Vendor-specific protocol detail this schema does not model. Namespaced so the
 # top level can stay closed; nothing here is a declared contract.
 protocol_details:
+  communications_kit_2:
+    model: "COMMS-KIT-02"
+    used_with: "IQ Battery 5P and IQ System Controller 3 / 3G. IQ Combiner 5 / 5C has it built in."
+    radio: "FCC ID MCQ-XBEE3, Canada IC 1846A-XBEE3. Bluetooth LE transmit power 8 dBm."
+    basis: "Enphase's data sheet for the kit."
+    bluetooth_protocol: >
+      Probably the same Digi XBee 3 service as the batteries, because it has the
+      same kind of radio. Nobody has checked. Do not assume that the battery
+      password works on it.
+  radio_settings:
+    basis: "Digi's XBee 3 user guide. What Enphase sets was not read."
+    BT: "Bluetooth on or off. Digi's default is 0, off, so Enphase must turn it on."
+    BI: "The advertised Bluetooth name."
   unlock_passwords:
     ensemble_provisioning_link_key_verification_and_live_data: "030609"
     generic_library_default: "password"

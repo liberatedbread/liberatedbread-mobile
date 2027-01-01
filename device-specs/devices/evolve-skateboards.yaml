@@ -1,0 +1,104 @@
+# Evolve electric skateboards — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - Explore by Evolve Android app 3.11.13 (text in the program)
+
+device:
+  name: Evolve electric skateboards
+  manufacturer: Evolve Skateboards
+  manufacturer_status: active
+  protocol: ble
+  transport: ble-gatt
+  category: vehicle
+  testing:
+    status: untested
+    notes: From the text inside the Explore by Evolve app 3.11.13. This project used no device.
+  notes: |
+    Identification only. The app reads battery, voltage and temperatures over Bluetooth, but we do not know how. Models in the app: GT, GTR, GTX, Hadean, Stoke, Stoke X, Diablo and Renegade.
+
+    Do not send anything to a board that someone stands on.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: electric-skateboard
+  companion_apps:
+    - {name: Explore by Evolve, platform: android, role: primary, package: au.com.evolveskateboards.app,
+      notes: Version 3.11.13 was read.}
+  integration: identify_only
+  safety_advisory:
+    severity: warning
+    summary: A wrong message can move the board
+    detail: Test only with the wheels off the ground and nobody on it.
+    acknowledge_required: true
+  identification:
+    service_uuids: ["07f30001-2864-41b5-b8c6-02081f7bfa46", "bab70001-a0dc-4b70-896c-41ee5c796fec"]
+    notes: Probably. Numbers that end in 01 are often the service, and the others its characteristics.
+      Nobody has checked this on a board.
+  discovery:
+    methods:
+      - type: ble_scan
+        ble:
+          service_uuids: ["07f30001-2864-41b5-b8c6-02081f7bfa46", "bab70001-a0dc-4b70-896c-41ee5c796fec"]
+        notes: A guess. See identification.
+    identity:
+      stable_keys: [ble_address]
+      display: local_name
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: low
+    notes: No account or login was seen on the Bluetooth side.
+    methods:
+      - type: ble_direct
+        name: Connect over Bluetooth
+        role: primary
+        description: Connect directly over Bluetooth.
+        verified: false
+        steps:
+          - {action: 'Turn off the remote, then turn on the board.', actor: user}
+          - {action: Connect and list the services., actor: client}
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: Not known.
+      description: No reset steps were found.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Nothing ties the device to one phone as far as we know.
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+  pairing:
+    required: unknown
+    confidence: low
+    security_mode: "none"
+    bonding: unknown
+    notes: Not known.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: unknown
+protocol_details:
+  uuids_in_the_app:
+    - "07f30001-2864-41b5-b8c6-02081f7bfa46"
+    - "07f30031-2864-41b5-b8c6-02081f7bfa46"
+    - "07f30041-2864-41b5-b8c6-02081f7bfa46"
+    - "07f300a1-2864-41b5-b8c6-02081f7bfa46"
+    - "07f300c1-2864-41b5-b8c6-02081f7bfa46"
+    - "bab70001-a0dc-4b70-896c-41ee5c796fec"
+    - "bab70031-a0dc-4b70-896c-41ee5c796fec"
+  update: The app also has the Nordic update service fe59. It is not special to this product.
+evidence:
+  artifacts:
+    - {type: app_static_analysis, artifact: Explore by Evolve 3.11.13, description: 'The vendor''s Android
+        app, read for interoperability.'}
+  open_questions: ['Which UUID belongs to which model?']
+remaining_unknowns:
+  - The role of each UUID.
+  - The message format. The Hadean has its own check value.
+  - The scan names. The app holds the texts Evolve GTR, Evolve STOKE, Evolve STOKE2 and Evolve HADEAN
+    apart from its model labels. They may be the names it looks for.

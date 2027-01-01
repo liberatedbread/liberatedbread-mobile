@@ -1,0 +1,322 @@
+# EyezOn EnvisaLink (EVL-3 / EVL-4 / DUO / UNO) alarm-panel bridge, local TPI — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: the vendor's own Third Party Interface (TPI) programmer documents
+#   - EnvisaLink-TPI-DSC-1-08.pdf (DSC, 2017-02-10)
+#   - EnvisaLink-TPI-ADEMCO-1-03.pdf (Honeywell/Vista, 2017-02-10)
+# cross-checked against the open clients Cinntax/pyenvisalink and the Home Assistant
+# envisalink_new integration. The vendor Android app (EyezON Mobile, Flutter) carries
+# NO local protocol: it is a cloud login plus a WebView of the EyezOn portal. The UNO
+# dialect is community-sourced only. Nothing here was run against hardware by this project.
+
+device:
+  name: "EyezOn EnvisaLink alarm-panel bridge"
+  manufacturer: "Envisacor Technologies (EyezOn)"
+  manufacturer_status: "active"
+  aliases: ["EnvisaLink", "EVL-3", "EVL-4", "EnvisaLink EVL4", "EnvisaLink DUO", "EnvisaLink UNO", "IP170D", "EVL-2DS"]
+  companion_apps:
+    - {name: "EyezON Mobile", package: "com.eyez_onAppV2", role: "primary", platform: "android", notes: "v2.11.0. Cloud + WebView only; no local TPI code."}
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    source_code: "https://github.com/Cinntax/pyenvisalink"
+    upstream_docs:
+      - {url: "https://github.com/MdotO/PyISY/raw/master/EnvisaLink-TPI-DSC-1-08.pdf", title: "EnvisaLink TPI programmer's document, DSC v1.08", covers: "DSC dialect framing, login, command and event tables."}
+    notes: "The local TPI is vendor-authored (TPI PDFs). The Android app is a cloud client and adds nothing local."
+  testing:
+    status: untested
+    notes: >
+      Not run against hardware by this project. The DSC and Vista command tables are
+      from vendor TPI documents; an independent, maintained open client (pyenvisalink)
+      implements them with mock servers. UNO is community-sourced only.
+  protocol: "wifi"
+  transport: "tcp"
+  category: "hub"
+  type: "alarm-panel-bridge"
+  notes: >
+    A wired-Ethernet board that enrols on an alarm panel's keypad bus (DSC Keybus or
+    Honeywell ECP) and exposes a local Third Party Interface on TCP 4025. One board runs
+    one of three firmware personalities (DSC, Honeywell/Vista, or UNO standalone),
+    selected on the EyezOn portal; the TPI dialect follows the firmware, not the hardware.
+
+    The TPI accepts ONE client at a time and refuses later connections. The board reboots
+    after 20 minutes without EnvisAlerts cloud contact UNLESS a local client polls it
+    (DSC command 000 / Vista ^00,$) often enough; pyenvisalink keeps alive every 30 s.
+
+    Commissioning (choosing the firmware personality), UNO programming and the local
+    password reset all depend on the EyezOn cloud; an already-commissioned EVL is fully
+    local for status and control.
+  safety_advisory:
+    severity: "warning"
+    summary: "This controls a security alarm. Arming, disarming and keypad emulation change the state of a real intrusion system."
+    detail: >
+      Arbitrary keystrokes can drive a DSC panel into installer mode, which locks out most
+      TPI commands until the panel is power-cycled (DSC TPI §3.6). Expose only high-level
+      actions, never raw keystroke sequences to untrusted input. Disarm silences an alarm;
+      treat every command as consequential. This spec is not affiliated with EyezOn or the
+      panel makers, whose manuals govern the alarm system.
+
+  identification:
+    default_port: 4025
+    lan_protocols: ["envisalink-tpi"]
+    dhcp_hostnames: ["envisalink", "duo"]
+    notes: >
+      The board answers to NetBIOS name ENVISALINK (DUO: "duo"), resolved case-insensitively;
+      that is the only
+      documented discovery. There is no mDNS, SSDP or UDP beacon. A local web UI on
+      TCP 80 (HTTP Basic) shows the firmware, MAC and which client IP holds the TPI.
+      The board MAC starts 00:1C (Envisacor); the exact OUI was not verified.
+
+  discovery:
+    none: >
+      No multicast or broadcast discovery is documented. Find the board by its NetBIOS
+      name ENVISALINK (nbtstat / nmblookup) or by a user-entered IP. Community clients
+      take the host from the user.
+    identity:
+      stable_keys: ["mac"]
+      display: "mac"
+      notes: "MAC and firmware are read from the board's web pages /2 and /3 on TCP 80."
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      An EVL for a DSC panel ships ready for DSC. Switching the personality to Honeywell
+      or UNO requires the EyezOn portal, which makes the board download the matching
+      firmware (up to 10 minutes). A new EVL4 bought for a Vista panel cannot be
+      commissioned without EyezOn's servers.
+    methods:
+      - type: "cloud_account"
+        name: "EyezOn portal commissioning"
+        role: "primary"
+        verified: false
+        description: "Register the board on the EyezOn portal, choose the panel type, and the board downloads that firmware personality. Also sets the local TPI password."
+        cloud:
+          provider: "EyezOn"
+          local_alternative: "None for commissioning. Once commissioned, TPI control is fully local."
+        steps:
+          - action: "Wire the board onto the panel's keypad bus."
+            actor: "user"
+          - action: "Activate it on the EyezOn portal and choose the panel type."
+            actor: "user"
+      - type: "device_ui"
+        name: "Local web UI"
+        role: "alternative"
+        verified: false
+        description: "TCP 80 HTTP Basic UI for status, keypad addresses and the TPI password, once the board is on the LAN."
+        steps:
+          - action: "Browse to http://<board-ip>/ and log in (user 'user')."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Password reset and remote reboot are EyezOn portal functions. No local factory-reset procedure was established."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "The board is wired Ethernet; move it to a new network by its web UI."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["TPI / web-UI password", "Panel personality firmware"]
+      issued_to_client: []
+      notes: >
+        From EVL4 fw 1.0.102 / EVL3 1.12.180 the TPI refuses connections from outside the
+        board's own subnet while the web user keeps the FACTORY password. Setting any other
+        password of >= 4 characters lifts that block. The factory default web password is
+        derived from the MAC on 2018+ units.
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: >
+      No Bluetooth. The TPI password (the web-UI password; the TPI has no username) is the
+      only credential. Only one client may hold TCP 4025 at a time, so a probe connection
+      must be closed before the real session opens. Whoever holds the EyezOn cloud account
+      can reset the local password and reboot the board.
+
+commands:
+  # --- DSC dialect (TPI v1.08). 3-digit command + data + 2-hex checksum + CRLF. ---
+  dsc_login:
+    description: "DSC: authenticate. The board sends 505 with data '3'; reply within 10 s. Board answers 505 '1' accepted, '0' bad (socket closes), '2' timeout (closes)."
+    transport: "tcp-json"
+    body: "005{password}"
+    verification: "reported"
+    notes: "Frame = '005' + password, then the 2-hex checksum and CRLF. See protocol_details.dsc_framing."
+  dsc_poll:
+    description: "DSC: poll (command 000). Also resets the 20-minute watchdog. Send at least every ~30 s or the board reboots."
+    transport: "tcp-json"
+    body: "000"
+    verification: "reported"
+  dsc_status_report:
+    description: "DSC: full status report (command 001): zone, partition and trouble state."
+    transport: "tcp-json"
+    body: "001"
+    verification: "reported"
+  dsc_arm_away:
+    description: "DSC: arm a partition away (command 030 + 1-digit partition)."
+    transport: "tcp-json"
+    body: "030{partition}"
+    parameters:
+      partition: {type: "string", description: "Partition digit 1-8."}
+    advanced: true
+    advanced_reason: "Arms a live intrusion alarm. An armed system will sound on a triggered zone; make sure the premises are clear."
+    verification: "reported"
+  dsc_arm_stay:
+    description: "DSC: arm a partition stay (command 031 + partition)."
+    transport: "tcp-json"
+    body: "031{partition}"
+    parameters:
+      partition: {type: "string", description: "Partition digit 1-8."}
+    advanced: true
+    advanced_reason: "Arms a live intrusion alarm."
+    verification: "reported"
+  dsc_disarm:
+    description: "DSC: disarm and silence (command 040 + partition + user code)."
+    transport: "tcp-json"
+    body: "040{partition}{user_code}"
+    parameters:
+      partition: {type: "string", description: "Partition digit 1-8."}
+      user_code: {type: "string", description: "The owner's 4-6 digit user code."}
+    advanced: true
+    advanced_reason: "Disarms the intrusion alarm. Holds a user code; treat the command and its log as credential-bearing."
+    verification: "reported"
+  dsc_send_code:
+    description: "DSC: answer a 900 'code required' prompt with a user code (command 200). Must be sent inside the panel's time window or it returns error 26."
+    transport: "tcp-json"
+    body: "200{user_code}"
+    parameters:
+      user_code: {type: "string", description: "4-6 digit code."}
+    advanced: true
+    advanced_reason: "Supplies an alarm user code."
+    verification: "reported"
+  # --- Honeywell / Vista dialect (TPI v1.03). ^CC,DATA$ frames, no checksum. ---
+  vista_login:
+    description: "Vista: the board sends 'Login:'; send the password + CR within 10 s. Board answers OK / FAILED / Timed Out."
+    transport: "tcp-json"
+    body: "{password}\r"
+    verification: "reported"
+  vista_poll:
+    description: "Vista: poll (^00,$). Same 20-minute watchdog reset as DSC 000."
+    transport: "tcp-json"
+    body: "^00,$"
+    verification: "reported"
+  vista_keypress:
+    description: "Vista: send keystrokes to a partition (^03,partition,keys$). Arming is keypad emulation: the user code then the function key, queued as one unit."
+    transport: "tcp-json"
+    body: "^03,{partition},{keys}$"
+    parameters:
+      partition: {type: "string", description: "Partition 1-8."}
+      keys: {type: "string", description: "Keys 0-9, A-D, *, #. Arming = user code + off/away/stay/max/night function key."}
+    advanced: true
+    advanced_reason: "Drives the alarm keypad directly; can arm, disarm or reach installer functions. Never forward raw keystrokes from untrusted input."
+    verification: "reported"
+
+entities:
+  - platform: "switch"
+    name: "Partition armed (DSC away)"
+    commands:
+      turn_on: "dsc_arm_away"
+      turn_off: "dsc_disarm"
+    notes: >
+      DSC dialect. turn_on arms a partition away (partition digit); turn_off disarms (partition +
+      user code). This binds a security action to a switch: a consumer MUST surface it as an alarm
+      control, not a light-style toggle, and confirm before disarming. Vista/UNO panels arm by
+      keypad emulation (vista_keypress) instead and are not bound here.
+
+protocol_details:
+  single_client: "The TPI serves ONE TCP client on 4025. A probe connection blocks the real one; close it first. No sequence numbers, so keep one command outstanding at a time."
+  dsc_framing:
+    summary: >
+      Same frame both directions: a 3-digit ASCII decimal command, ASCII data, a 2-char
+      hex checksum (uppercase), then CR LF.
+    checksum: "Sum the byte values of all command+data characters, truncate to 8 bits, write as 2 uppercase hex ASCII characters."
+    vectors:
+      - {input: "654 data 3 -> checksum D2", note: "vendor example, TPI DSC p.2"}
+      - {input: "505 data 3 (login prompt) -> full line 5053CD", note: "checksum CD"}
+    timestamp: "After command 055, frames carry an 8-char 'HH:MM:SS ' prefix that is NOT in the checksum."
+    acks: "Every command is answered by 500 + echoed command, 501 (bad checksum) or 502 + 3-digit error. Errors 1 and 15-18 are retryable."
+    key_events:
+      "510/511": "keypad LED state / flash, 1 hex byte; bits 0 READY,1 ARMED,2 MEMORY,3 BYPASS,4 TROUBLE,5 PROGRAM,6 FIRE,7 BACKLIGHT."
+      "550": "time broadcast (off by default, command 056)."
+      "601-610": "zone alarm/tamper/fault/open/restored: 1-digit partition + 3-digit zone, or zone alone."
+      "615": "zone-timer dump: 64 x u16 little-endian hex, counting down from 0xFFFF in 5 s ticks."
+      "616": "bypass bitfield, 8 bytes, zone 1 = LSB of byte 0 (EVL3 needs fw >= 1.12.182)."
+      "650-674": "partition ready/armed(mode 0-3 away/stay/zero-away/zero-stay)/in-alarm/disarmed/exit-delay/entry-delay/lockout/chime/invalid-code/busy."
+      "900": "code required -> answer with 200 + user code inside the window."
+    verification: "reported"
+  vista_framing:
+    summary: >
+      EVL->app: %CC,DATA$ (CC 2 hex). app->EVL: ^CC,DATA$ answered ^CC,EE$. The comma is
+      mandatory even with no data. NO checksum. Frames are not line-based: split on '$'
+      over a byte buffer, not on CR LF.
+    commands: {"00": "poll", "01": "change default partition 1-8", "02": "dump zone timers", "03": "keypress partition,key"}
+    response_codes: {"00": "accepted", "01": "buffer overrun (retry)", "02": "unknown command", "03": "syntax error", "04": "buffer overflow", "05": "state machine timeout"}
+    events:
+      "%00": "virtual keypad: partition, icons (4 hex = 16 bits), user/zone, beep, 32-char alpha text."
+      "%01": "zone bitfield 8 bytes (EVL4 16), byte 0 first, zone 1 = LSB of byte 0."
+      "%02": "partition status 8 bytes, codes 00-10 (01 ready, 04 armed stay, 05 armed away, 07 exit delay, 08 in alarm...)."
+      "%03": "real-time Contact ID: 10 digits qualifier+CID+partition+zone/user."
+      "%FF": "zone-timer dump as DSC 615 (EVL4 128 timers)."
+    icon_bits: "%00 icons: 15 armed stay, 14 low battery, 13 fire, 12 ready, 9 check/trouble, 8 fire-zone alarm, 7 armed zero-entry, 5 chime, 4 bypass, 3 AC present, 2 armed away, 1 alarm in memory, 0 alarm."
+    quirks: >
+      Vista panels report only faults, never restores, and nothing while armed; the EVL
+      infers restores heuristically with 60 s+ lag. pyenvisalink derives zone/partition
+      state from %00 icon bits and alpha text rather than %01/%02, which suggests those
+      proved unreliable on Vista. The user/zone field is parsed as decimal (the document
+      calls it hex).
+    verification: "reported"
+  uno_dialect:
+    summary: "UNO firmware keeps the Vista framing and adds direct commands. COMMUNITY-SOURCED ONLY; no vendor document."
+    commands: {"^04/^05": "bypass/unbypass zone (3-digit)", "^08/^09": "stay/away arm (partition)", "^0C": "initial state dump", "^0D": "host info", "^11": "panic 1,<type 0-2>", "^12": "disarm partition,code"}
+    events: {"%04": "zone-bypass bitfield", "%05": "host info MAC,type,version", "%06": "one major-trouble byte per partition"}
+    verification: "hypothesis"
+    notes: "Probably correct per pyenvisalink's uno_client, but unverified against a vendor doc."
+
+local_access:
+  status: "native"
+  internet_block_safe: false
+  summary: >
+    TPI control is fully local once commissioned, but the board reboots every 20 minutes
+    without cloud contact unless a local client polls it. Commissioning, UNO reprogramming
+    and password reset all need the EyezOn cloud.
+  covers: ["Arm / disarm (with the owner's user code)", "Zone, partition and trouble status", "Keypad emulation"]
+  not_covered: ["Commissioning the firmware personality", "Password reset", "UNO zone/PGM programming"]
+  software:
+    - name: "pyenvisalink"
+      role: "reference_implementation"
+      url: "https://github.com/Cinntax/pyenvisalink"
+      language: "Python"
+      verification: "reported"
+
+cloud:
+  required: false
+  vendor_service: "EnvisAlerts (api.eyez-on.com / www.eyez-on.com): portal, push, remote access, commissioning."
+  failure_mode: >
+    A commissioned board keeps serving the local TPI. Without cloud contact it reboots
+    every 20 minutes unless a local client polls (000 / ^00,$). Re-commissioning,
+    password reset and UNO programming are impossible offline.
+
+evidence:
+  artifacts:
+    - {type: "vendor_documentation", artifact: "EnvisaLink-TPI-DSC-1-08.pdf", description: "DSC dialect framing, checksum, login, command and event tables."}
+    - {type: "vendor_documentation", artifact: "EnvisaLink-TPI-ADEMCO-1-03.pdf", description: "Honeywell/Vista dialect framing and events."}
+    - {type: "source_code", artifact: "Cinntax/pyenvisalink", url: "https://github.com/Cinntax/pyenvisalink", description: "Independent implementation of all three dialects with mock servers."}
+  open_questions: >
+    Whether current firmware still matches TPI v1.08 (e.g. 832/833 low-battery events);
+    whether Vista %01 is sent with 16 bytes and is reliable; whether the DUO exposes a TPI;
+    the real OUI behind the '001C' MAC prefix.
+
+remaining_unknowns:
+  - "Whether a DUO board exposes a local TPI."
+  - "Current-firmware differences from the 2017 TPI documents."
+  - "The factory-reset / local password-reset procedure off-cloud."
+
+helpful_urls:
+  - {title: "pyenvisalink (Python client, mock servers)", url: "https://github.com/Cinntax/pyenvisalink", kind: "implementation", description: "Independent implementation of the DSC, Vista and UNO TPI dialects."}
+  - {title: "Home Assistant envisalink_new integration", url: "https://github.com/tnewman/envisalink_new", kind: "implementation", description: "Maintained HA integration using pyenvisalink."}

@@ -1,0 +1,251 @@
+# Gicisky / PickSmart Bluetooth e-paper tags — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Open-source clients: fpoli/gicisky-tag, eigger/hass-gicisky, eigger/hass-ble-esl,
+#     OpenEPaperLink (ESP32 access point).
+#   - PickSmart's own protocol table and user manual.
+
+device:
+  name: "Gicisky / PickSmart Bluetooth E-Paper Tag"
+  manufacturer: "PickSmart (Gicisky)"
+  manufacturer_status: "active"
+  aliases: ["PICKSMART", "Gicisky ESL", "NEMR e-paper tag", "PE29RV4BLE", "PickSmart electronic shelf label"]
+  testing:
+    status: untested
+    notes: >
+      Not tried by this project. The protocol comes from four open-source clients that
+      agree with each other. The authors of hass-ble-esl say they checked several sizes
+      on real tags.
+  protocol: "ble"
+  transport: "ble-gatt"
+  type: "electronic-shelf-label"
+  category: "display"
+  category_hierarchy: ["display", "screen"]
+  companion_apps:
+    - {name: "BLE TAG", package: "com.app.ble", role: "primary", platform: "android", notes: "Sends pictures to the Bluetooth tags."}
+    - {name: "WIFI TAG", package: "com.picksmart.wifiProject", role: "alternative", platform: "android", notes: "For PickSmart's Wi-Fi picture frames. See protocol_details.wifi_frames."}
+  notes: >
+    Battery e-paper price tags, 2.1 to 10.2 inches, sold under many names. A client
+    reads the size and colours from the advertisement, connects, and sends one picture.
+    There is no password.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - {url: "https://github.com/fpoli/gicisky-tag", title: "fpoli/gicisky-tag", covers: "Advertisement, transfer, compression."}
+      - {url: "https://github.com/eigger/hass-ble-esl", title: "eigger/hass-ble-esl", covers: "Model list, transfer, picture formats."}
+      - {url: "https://github.com/OpenEPaperLink/OpenEPaperLink", title: "OpenEPaperLink", covers: "The same transfer from an ESP32."}
+      - {url: "https://github.com/atc1441/ATC_GICISKY_ESL", title: "atc1441/ATC_GICISKY_ESL", covers: "Replacement firmware for the Telink-based tags."}
+
+  identification:
+    service_uuids: ["0000fef0-0000-1000-8000-00805f9b34fb"]
+    local_name_prefixes: ["PICKSMART", "NEMR"]
+    require_name_and_service: true
+    manufacturer_data:
+      company_id: 20563
+      company_id_hex: "0x5053"
+      description: "Five bytes follow the company id. See protocol_details.advertisement."
+    notes: >
+      The name is PICKSMART just after power-up, then NEMR and eight hex digits. The
+      number on the tag's barcode is the end of its Bluetooth address, after FF:FF. A
+      tag advertises the company id on its own too; some tags may use another 16-bit
+      service.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {manufacturer_data: {company_id: 20563}}
+        verification: "reported"
+        notes: "Five bytes must follow. This is what the open-source clients look for."
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["0000fef0-0000-1000-8000-00805f9b34fb"]
+          local_name: {match: "regex", value: "^(PICKSMART|NEMR[0-9A-Fa-f]{8})$"}
+          require_name_and_service: true
+        verification: "hypothesis"
+        notes: "Probably also matches. That the service is in the advertisement is not recorded."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Put the batteries in. There is nothing to join and no account."
+    methods:
+      - type: "ble_direct"
+        name: "Connect and send a picture"
+        verified: false
+        basis: "The open-source clients."
+        description: "Scan, read the type number, connect, send the picture."
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Insert the batteries and keep the tag close.", actor: "user"}
+          - {action: "Read the type number from the advertisement and look up the size and colours.", actor: "client"}
+          - {action: "Connect, subscribe to the command characteristic and send the picture.", actor: "client", expect: "The screen flickers for some seconds and shows the picture."}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset is documented. The tag keeps no owner, so none is needed to change hands."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Any client can connect at any time."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["The last picture"]
+      issued_to_client: []
+      notes: "None."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    notes: "No pairing and no password. Anyone in range can change the picture."
+
+  security_advisory:
+    severity: "reported"
+    summary: "Anyone in Bluetooth range can replace the picture."
+    detail: "The tag asks for no password, and the open-source clients send none."
+
+services:
+  - uuid: "0000fef0-0000-1000-8000-00805f9b34fb"
+    name: "Picture transfer"
+    characteristics:
+      - uuid: "0000fef1-0000-1000-8000-00805f9b34fb"
+        name: "Command"
+        properties: ["write", "notify"]
+        role: "command"
+        verification: "reported"
+        notes: "Answers are notifications that repeat the command byte. See protocol_details.transfer for the order."
+        commands:
+          get_block_size:
+            description: "Ask for the packet size. Reply: 01, then uint16 low byte first. 244 is usual."
+            value: [0x01]
+            verification: "reported"
+          announce_size:
+            description: "Say how many picture bytes follow. Reply: 02 and a status, 0 for OK."
+            template: [0x02, "{length}", 0x00, 0x00, 0x00]
+            parameters:
+              length: {type: "uint32", endianness: "little", min: 1, max: 4294967295, description: "Total picture bytes, without packet numbers."}
+            verification: "reported"
+          announce_size_compressed:
+            description: "The same for tags that take QuickLZ data."
+            template: [0x02, "{length}", 0x01]
+            parameters:
+              length: {type: "uint32", endianness: "little", min: 1, max: 4294967295, description: "Total compressed bytes."}
+            verification: "reported"
+          start_transfer:
+            description: "Start. Reply: 05, a status and the number of the packet to send."
+            value: [0x03]
+            verification: "reported"
+          cancel_transfer:
+            description: "Stop a transfer. Reply: 04 and a status."
+            value: [0x04]
+            verification: "reported"
+      - uuid: "0000fef2-0000-1000-8000-00805f9b34fb"
+        name: "Picture data"
+        properties: ["write_without_response"]
+        role: "bulk"
+        verification: "reported"
+        notes: "Packet number (uint32, low byte first), then up to 240 picture bytes."
+
+protocol_details:
+  verification: "reported"
+  advertisement:
+    layout: "Bytes after the company id."
+    bytes:
+      0: "Low byte of the type number."
+      1: "Battery voltage in 0.1 V."
+      2: "Software version. The clients read bytes 2 and 3 as one firmware number, high byte first."
+      3: "Hardware version."
+      4: "High byte of the type number."
+    type_number: "((byte 4 << 8) | byte 0) & 0x3fff. If bit 0x4000 is set, the tag takes no compressed data."
+    battery: "Voltage only. The clients guess a percentage as a straight line from 2.5 V (empty) to 2.9 V (full)."
+    type_bits_guess:
+      verification: "hypothesis"
+      notes: >
+        Probably: bit 0 mirror, bits 1-2 colours (0 black and white, 1 with red, 2 with
+        yellow, 3 with both), bits 3-4 screen maker, bits 5 and up size. PickSmart's own
+        tables do not agree with each other on the codes, so use the model list.
+  models:
+    notes: >
+      rotate and mirror say how to turn an upright picture before packing. They come
+      from hass-ble-esl and hass-gicisky. For 0x00a0 the same source says black and
+      white in one place and with red in another.
+    by_type:
+      "0x000b": {inches: 2.1, width: 212, height: 104, colours: "black white red", rotate: 270, mirror: "x"}
+      "0x0028": {inches: 2.9, width: 296, height: 128, colours: "black white", rotate: 90}
+      "0x002e": {inches: 2.9, width: 296, height: 128, colours: "black white red yellow", rotate: 90}
+      "0x0033": {inches: 2.9, width: 296, height: 128, colours: "black white red", rotate: 90}
+      "0x004b": {inches: 4.2, width: 400, height: 300, colours: "black white red"}
+      "0x004e": {inches: 4.2, width: 400, height: 300, colours: "black white red yellow"}
+      "0x008b": {inches: 10.2, width: 960, height: 640, colours: "black white red", compression: "quicklz"}
+      "0x00a0": {inches: 2.1, width: 250, height: 132, colours: "black white (disputed)", rotate: 90, mirror: "x", panel: "tft", notes: "An LCD. Resize the picture to 125 x 264 before turning it."}
+      "0x010b": {inches: 2.13, width: 250, height: 128, visible_height: 122, colours: "black white red", rotate: 270, mirror: "x"}
+      "0x012b": {inches: 7.5, width: 800, height: 480, colours: "black white red", mirror: "y", compression: "quicklz", notes: "Black and white are swapped. Firmware 0x8101 wants the line format."}
+      "0x022b": {inches: 3.7, width: 240, height: 416, colours: "black white red", rotate: 180, mirror: "x", compression: "lines"}
+  transfer:
+    steps:
+      - "Subscribe to fef1."
+      - "Write 01 and read the packet size from the reply."
+      - "Write 02 with the picture length. Status 0 means go on."
+      - "Write 03. The reply is 05, a status and a packet number (uint32, low byte first)."
+      - "While the status is 0, write that packet to fef2 and wait for the next 05."
+      - "Status 8 means the tag has the whole picture."
+    packet: "Packet number (uint32, low byte first) and up to 240 bytes. 240 is the packet size less 4."
+  picture_formats:
+    planes: "First the black-and-white plane, 1 is white. Then the colour plane, 1 is red. One bit a pixel, first pixel in the high bit, row by row."
+    four_colours: "Two bits a pixel, first pixel in the high bits. 0 black, 1 white, 2 yellow, 3 red."
+    quicklz: >
+      The number of bytes in one plane (uint32, low byte first), then the black plane and
+      the red plane, each cut into pieces of 64 bytes. A piece is 75, total length, plain
+      length and QuickLZ level 1 data made with a 64-entry hash. A piece that does not
+      shrink is sent as 74, n+3, n and the n plain bytes, so a client needs no compressor.
+    lines: "Total length (uint32, low byte first), then for each line: 75, n+7, n, 00 00 00 00 and n bytes. All lines of the black plane, then all lines of the red plane."
+  other_services:
+    verification: "hypothesis"
+    notes: >
+      Probably other tag versions. The vendor app also knows services fbf0, fcf0 and
+      fdf0 with the same pattern of 1 for commands and 2 for data. hass-gicisky takes
+      any such service and uses its two lowest characteristics.
+  unexplained_commands:
+    verification: "hypothesis"
+    notes: "One client has 0x19 to set the address, 0x40 to write settings and 0x50 to leave settings. Nobody explains the data. A wrong address could make a tag hard to find, so they are not offered as commands."
+  other_firmware:
+    notes: "ATC_GICISKY_ESL replaces the firmware of tags with a Telink chip. That removes the protocol described here."
+  wifi_frames:
+    verification: "hypothesis"
+    models: ["PW73-E6, 7.3 inch, 800x480, six colours", "PW75R", "PW102R", "PW133R"]
+    setup:
+      - "Hold K until the light is green, then press R. Keep K down until the light flashes green quickly, and let go. A slow flash means set-up mode."
+      - "Join the frame's network PW001. The password in the manual is 1234567890. The app also spells the name PWO01."
+      - "The app opens /setting.html at ap_ip, with the home network in the address."
+    ap_ip: "10.0.0.1"
+    after_setup: "Pictures then go through PickSmart's cloud, a.picksmart.cn. No local way to send one is known."
+  vectors:
+    announce_9472_bytes: "02 00 25 00 00 00 00 00"
+    advertisement_example: {bytes: "33 1d 81 01 00", type: "0x0033", battery_v: 2.9}
+
+remaining_unknowns:
+  - "Type numbers outside the list. hass-gicisky has a longer list that its author does not support."
+  - "What the meaning of each bit in the type number is for every size."
+  - "Whether the service is in the advertisement."
+  - "A local way to send pictures to the Wi-Fi frames."
+
+helpful_urls:
+  - {title: "gicisky-tag", url: "https://github.com/fpoli/gicisky-tag", description: "Python client for these tags."}
+  - {title: "hass-ble-esl", url: "https://github.com/eigger/hass-ble-esl", description: "Home Assistant integration for several makes of Bluetooth tag."}
+  - {title: "PE29RV4BLE user manual", url: "https://fccid.co/api/files/s2/fccids/2BCKG-PE29RV4BLE/files/f63f8a00_User_manual.pdf", kind: "manual", description: "Manual for the PickSmart PE29RV4BLE 2.9 inch Bluetooth tag."}
+  - {title: "PWF73-E6 user manual", url: "https://fccid.co/api/files/s2/fccids/2BCKG-PWF73-E6-V1/files/c74621e5_User_manual.pdf", kind: "manual", description: "Manual for the PickSmart PW73-E6 7.3 inch Wi-Fi frame, not for the Bluetooth tags."}
+
+evidence:
+  documentation_review: "Read from the open-source clients, PickSmart's table and manuals, and the vendor app."
+  open_questions:
+    - "No capture or tag of our own."

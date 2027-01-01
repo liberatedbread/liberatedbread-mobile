@@ -1,0 +1,535 @@
+# VIOFO and other Novatek Wi-Fi dashcams — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static reading of three Android apps: VIOFO 3.2.23, VIOFO Dashcam 2.2.03 and Roadcam 1.4.9.
+#   - viofosync and dashcam-transporter, two open tools that people use with VIOFO cameras.
+#   - VIOFO's A129 Duo manual.
+# No camera was used by this project, and no traffic was captured.
+
+device:
+  name: "Novatek Wi-Fi Dashcam (VIOFO and others)"
+  manufacturer: "VIOFO and white-label brands"
+  manufacturer_status: "active"
+  aliases:
+    - "VIOFO A119 Mini"
+    - "VIOFO A129"
+    - "VIOFO A139"
+    - "VIOFO A149"
+    - "VIOFO A229"
+    - "VIOFO A329"
+    - "VIOFO T130"
+    - "VIOFO VS1"
+    - "VIOFO WM1"
+    - "Zenfox T3"
+    - "Nexar dashcam on Novatek"
+    - "Roadcam"
+  companion_apps:
+    - {name: "VIOFO", package: "com.viofo.viofo", role: "primary", platform: "android", url: "https://play.google.com/store/apps/details?id=com.viofo.viofo"}
+    - {name: "VIOFO Dashcam", package: "com.viofo.dashcam", role: "alternative", platform: "android", url: "https://play.google.com/store/apps/details?id=com.viofo.dashcam"}
+    - {name: "Roadcam", package: "com.lg.aroadcams", role: "variant", platform: "android", url: "https://play.google.com/store/apps/details?id=com.lg.aroadcams", notes: "For many brands."}
+  type: "dashcam"
+  protocol: "wifi"
+  transport: "http"
+  category: "camera"
+  pictogram: "ip-camera"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Novatek's web interface is the same in many brands. No maker documents it, but three apps and two open tools agree on the core."
+  testing:
+    status: untested
+    notes: "From three separately built apps and two open tools. This project used no camera and has no capture."
+  notes: >
+    A car camera on a Novatek chip. It makes its own Wi-Fi network and answers web requests at
+    192.168.1.254: GET /?custom=1&cmd=NUMBER. Live video is RTSP. No account and no cloud.
+
+    The numbers below 5000 are Novatek's own and the same on every camera we know. Numbers from
+    7000 up belong to the brand and change from model to model. Read the model with cmd 3012
+    before you use one.
+
+    Any dashcam with this interface should match, not only VIOFO. BlackVue, Thinkware and 70mai
+    are different. VIOFO's BP100 battery speaks Bluetooth and is not covered.
+  security_advisory:
+    severity: "reported"
+    summary: "No login. Anyone on the camera's Wi-Fi can read and delete files, format the card or send firmware. The factory Wi-Fi password is the same for every camera of a kind."
+    detail: "Command 3029 also gives out the Wi-Fi password in clear text."
+    mitigation:
+      summary: "Change the Wi-Fi password, with the camera's app or cmd 3004, and turn the camera's Wi-Fi off when you don't need it."
+
+  identification:
+    ssid_prefix: "VIOFO-"
+    default_port: 80
+    default_scheme: "http"
+    notes: "The A129 manual gives VIOFO-A129- and five characters. Other brands use other names, so the network name only finds VIOFO. To be sure, ask cmd 3012 and look for XML with a Status tag."
+
+  discovery:
+    none: >
+      No discovery protocol. Join the camera's network and use http://192.168.1.254/. A camera
+      that joined a home network has an address from your router. Cameras that join a phone's
+      hotspot are expected at 192.168.43.22 by the Roadcam app. Check with
+      GET /?custom=1&cmd=3012.
+    identity:
+      stable_keys: ["ssid"]
+      display: "firmware_version"
+      notes: "No serial number is known in the interface. The firmware text from cmd 3012 names the model."
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Turn on Wi-Fi on the camera, in its menu or with its Wi-Fi button."
+    methods:
+      - type: "softap_http"
+        name: "Join the camera's network"
+        role: "primary"
+        verified: false
+        basis: "Three apps and the A129 manual."
+        description: "Nothing is stored on the camera."
+        softap:
+          ssid_prefix: "VIOFO-"
+          open_network: false
+          passphrase_source: "The camera shows it on its screen while Wi-Fi is on. The manual prints the factory default."
+          gateway_ip: "192.168.1.254"
+          port: 80
+        steps:
+          - action: "Turn on Wi-Fi on the camera."
+            actor: "user"
+            expect: "The screen shows the network name and password."
+          - action: "Join that network. It has no internet, so keep the phone from leaving it."
+            actor: "user"
+          - action: "Send cmd 3023, then cmd 3012."
+            actor: "client"
+            expect: "XML with Status 0 and the firmware name. cmd 3023 throws out any other client."
+      - type: "softap_http"
+        name: "Put the camera on your own network"
+        role: "alternative"
+        verified: false
+        basis: "VIOFO's app has the command. viofosync says you need special firmware from VIOFO support to keep this on."
+        description: "For tools that fetch recordings when the car is at home."
+        softap:
+          ssid_prefix: "VIOFO-"
+          open_network: false
+          gateway_ip: "192.168.1.254"
+          port: 80
+        steps:
+          - action: "Send cmd 3032 with str=NAME:PASSWORD of your network. The app puts + for a space in the name."
+            actor: "client"
+          - action: "Switch the Wi-Fi mode with cmd 3033. Which number means which mode is not known."
+            actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "Probably puts all settings back, and the Wi-Fi password with them. Nobody recorded if the card is erased."
+      procedures:
+        - name: "Reset command"
+          verified: false
+          basis: "Command 3011 in all three apps."
+          description: "Most cameras also have a reset entry in their menu."
+          steps:
+            - action: "Send GET /?custom=1&cmd=3011."
+              actor: "client"
+              expect: "Status 0."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Its own network needs nothing. For your network, send cmd 3032 again."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Its own Wi-Fi password", "Yours, after cmd 3032"]
+      issued_to_client: []
+      notes: "Requests are plain HTTP."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    exclusivity:
+      single_connection: true
+      recovery: "cmd 3023 removes the other client. That client gets event 7."
+    enter_pairing_mode:
+      required: false
+
+protocol_handler: "novatek_cgi"
+
+camera:
+  enable_required: true
+  enable_notes: "Send cmd 3001 par=1, then 2015 par=1, then 2019. Play the link from that answer. Newer firmware may ask for RTSP over TCP, with a requireTcp tag."
+  feed_host_source: "gateway_ip"
+  streams:
+    - name: "Live view, VIOFO"
+      transport: "rtsp"
+      url_template: "rtsp://{host}/xxx.mov"
+      default_port: 554
+      served_by: "device"
+      auth: "none"
+      notes: "Used only when cmd 2019 gives no link."
+    - name: "Live view, Roadcam"
+      transport: "rtsp"
+      url_template: "rtsp://{host}/hello.mov"
+      default_port: 554
+      served_by: "device"
+      auth: "none"
+      notes: "Same, for other brands."
+    - name: "Live view, MJPEG"
+      transport: "mjpeg"
+      url_template: "http://{host}:8192"
+      default_port: 8192
+      served_by: "device"
+      auth: "none"
+      notes: "Roadcam uses it. VIOFO's app names it but does not use it."
+
+commands:
+  get_info:
+    description: "Ask for the firmware name and version. It names the model."
+    transport: "http"
+    method: "GET"
+    path: "/?custom=1&cmd=3012"
+    returns:
+      - {name: "String", type: "string", description: "Firmware text."}
+    verification: "reported"
+  take_over:
+    description: "Throw out any other client and become the one in control."
+    transport: "http"
+    method: "GET"
+    path: "/?custom=1&cmd=3023"
+    verification: "reported"
+  heartbeat:
+    description: "Keep the session. Send every 5 seconds during live view."
+    transport: "http"
+    method: "GET"
+    path: "/?custom=1&cmd=3016"
+    verification: "reported"
+  get_settings:
+    description: "Read all settings."
+    transport: "http"
+    method: "GET"
+    path: "/?custom=1&cmd=3014"
+    notes: "The answer is a row of Cmd and Status pairs. Status holds the chosen option, not an error."
+    verification: "reported"
+  start_recording:
+    description: "Start recording."
+    transport: "http"
+    method: "GET"
+    path: "/?custom=1&cmd=2001&par=1"
+    verification: "reported"
+  stop_recording:
+    description: "Stop recording. The app does this before it opens the file list."
+    transport: "http"
+    method: "GET"
+    path: "/?custom=1&cmd=2001&par=0"
+    advanced: true
+    advanced_reason: "The camera no longer records the drive until you start it again."
+    verification: "reported"
+  take_snapshot:
+    description: "Save a still picture while recording."
+    transport: "http"
+    method: "GET"
+    path: "/?custom=1&cmd=2017"
+    verification: "reported"
+  audio_on:
+    description: "Record sound."
+    transport: "http"
+    method: "GET"
+    path: "/?custom=1&cmd=2007&par=1"
+    verification: "reported"
+  audio_off:
+    description: "Do not record sound."
+    transport: "http"
+    method: "GET"
+    path: "/?custom=1&cmd=2007&par=0"
+    verification: "reported"
+  set_mode:
+    description: "Change the mode. Movie for live view and settings, playback for files."
+    transport: "http"
+    method: "GET"
+    path: "/?custom=1&cmd=3001&par={mode}"
+    parameters:
+      mode: {type: "integer", enum: [0, 1, 2], description: "0 photo, 1 movie, 2 playback."}
+    verification: "reported"
+  live_view_on:
+    description: "Start the live view."
+    transport: "http"
+    method: "GET"
+    path: "/?custom=1&cmd=2015&par=1"
+    verification: "reported"
+  live_view_off:
+    description: "Stop the live view."
+    transport: "http"
+    method: "GET"
+    path: "/?custom=1&cmd=2015&par=0"
+    verification: "reported"
+  get_live_url:
+    description: "Ask for the address of the live video."
+    transport: "http"
+    method: "GET"
+    path: "/?custom=1&cmd=2019"
+    returns:
+      - {name: "MovieLiveViewLink", type: "string", description: "RTSP address."}
+      - {name: "PhotoLiveViewLink", type: "string", description: "The same for photo mode."}
+      - {name: "requireTcp", type: "string", description: "Newer firmware. Use RTSP over TCP."}
+    verification: "reported"
+  list_files:
+    description: "List the files on the card. Allow 100 seconds on a big card."
+    transport: "http"
+    method: "GET"
+    path: "/?custom=1&cmd=3015"
+    notes: "Playback mode first. viofosync adds par=1."
+    verification: "reported"
+  get_free_space:
+    description: "Ask for the free space on the card. The unit is not recorded; probably bytes."
+    transport: "http"
+    method: "GET"
+    path: "/?custom=1&cmd=3017"
+    returns:
+      - {name: "Value", type: "integer", description: "Raw value."}
+    verification: "reported"
+  get_card_state:
+    description: "Ask if a card is in the camera."
+    transport: "http"
+    method: "GET"
+    path: "/?custom=1&cmd=3024"
+    returns:
+      - {name: "Value", type: "integer", description: "0 no card, 1 card, 2 locked, 3 not supported. 3024 to 3029 are file system states."}
+    verification: "reported"
+  set_date:
+    description: "Set the date."
+    transport: "http"
+    method: "GET"
+    path: "/?custom=1&cmd=3005&str={date}"
+    parameters:
+      date: {type: "string", description: "Like 2026-01-31."}
+    verification: "reported"
+  set_time:
+    description: "Set the time."
+    transport: "http"
+    method: "GET"
+    path: "/?custom=1&cmd=3006&str={time}"
+    parameters:
+      time: {type: "string", description: "Like 13:45:00."}
+    verification: "reported"
+  set_wifi_password:
+    description: "Change the password of the camera's own network."
+    transport: "http"
+    method: "GET"
+    path: "/?custom=1&cmd=3004&str={password}"
+    parameters:
+      password: {type: "string", description: "8 characters or more, as in any WPA2 network."}
+    advanced: true
+    advanced_reason: "Changes the Wi-Fi password. cmd 3018 restarts the Wi-Fi so it takes effect."
+    verification: "reported"
+  delete_file:
+    description: "Delete one file."
+    transport: "http"
+    method: "GET"
+    path: "/?custom=1&cmd=4003&str={path}"
+    parameters:
+      path: {type: "string", description: "The FPATH of the file, with its drive letter and backslashes."}
+    advanced: true
+    advanced_reason: "Deletes a recording."
+    verification: "reported"
+  delete_all:
+    description: "Delete all files."
+    transport: "http"
+    method: "GET"
+    path: "/?custom=1&cmd=4004"
+    advanced: true
+    advanced_reason: "Deletes all recordings."
+    verification: "reported"
+  format_card:
+    description: "Format the memory card."
+    transport: "http"
+    method: "GET"
+    path: "/?custom=1&cmd=3010&par=1"
+    advanced: true
+    advanced_reason: "Erases the card."
+    verification: "reported"
+  factory_reset:
+    description: "Put the settings back to the factory state."
+    transport: "http"
+    method: "GET"
+    path: "/?custom=1&cmd=3011"
+    advanced: true
+    advanced_reason: "Loses all settings."
+    verification: "reported"
+
+entities:
+  - platform: "button"
+    name: "Snapshot"
+    commands:
+      press: "take_snapshot"
+  - platform: "button"
+    name: "Start recording"
+    commands:
+      press: "start_recording"
+
+payload_formats:
+  Reply:
+    description: "XML. The root is probably Function, or LIST for lists."
+    fields:
+      - {name: "Cmd", description: "The number you sent."}
+      - {name: "Status", description: "0 is good. Below zero is an error, see protocol_details.errors."}
+      - {name: "Value", description: "A number, for some commands."}
+      - {name: "String", description: "A text, for some commands."}
+    parse_rules:
+      - "A bare & can appear. Change it to &amp; before you parse."
+      - "A wrong path gives an HTML page in place of XML."
+    example: "<?xml version=\"1.0\" encoding=\"UTF-8\" ?><Function><Cmd>3016</Cmd><Status>0</Status></Function>"
+  FileList:
+    description: "LIST, ALLFile, File. One File for each recording."
+    fields:
+      - {name: "NAME", description: "File name. A letter F, R, I or T near the end is front, rear, inside or tele."}
+      - {name: "FPATH", description: "Path with a drive letter and backslashes."}
+      - {name: "SIZE", description: "Bytes."}
+      - {name: "TIMECODE", description: "A number for the time."}
+      - {name: "TIME", description: "YYYY/MM/DD HH:MM:SS"}
+      - {name: "ATTR", description: "32 normal, 33 locked."}
+    parse_rules:
+      - "For a download, drop the drive letter and turn backslashes into slashes."
+
+cloud:
+  required: false
+  vendor_service: "www.viofo.com and www.viofotech.com, for firmware only"
+  failure_mode: "Nothing stops, apart from the app's check for new firmware."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Web requests and RTSP on the camera's own Wi-Fi."
+  covers: ["live view", "downloads", "settings", "recording"]
+  not_covered: ["a full list of each model's own numbers"]
+  software:
+    - {name: "viofosync", role: "controller", url: "https://github.com/RobXYZ/viofosync", language: "Python", covers: "Downloads and settings, over a home network"}
+    - {name: "dashcam-transporter", role: "controller", url: "https://github.com/steve192/dashcam-transporter", language: "TypeScript", covers: "Downloads"}
+
+protocol_details:
+  innovv:
+    verification: "reported"
+    notes: "INNOVV K and N series cameras use the same interface at 192.168.1.254. See innovv-dashcam."
+  request:
+    verification: "reported"
+    form: "GET /?custom=1&cmd=NUMBER, then &par=NUMBER or &str=TEXT. A few new commands take more pairs."
+    rules:
+      - "One request at a time. The camera closes the connection after each."
+      - "A setting is written as par=OPTION. Read it back with cmd 3014; it may lag a little."
+      - "What an option number means depends on the model and is not listed here."
+      - "It is not known how the camera reads %xx in str."
+  errors:
+    verification: "reported"
+    values:
+      -1: "no such file"
+      -2: "EXIF error"
+      -3: "no buffer"
+      -4: "file is locked"
+      -5: "file error"
+      -6: "could not delete"
+      -7: "card full"
+      -8: "write failed"
+      -9: "card too slow"
+      -10: "battery low"
+      -11: "card full"
+      -12: "folder full"
+      -13: "failed"
+      -14: "firmware update errors, down to -20"
+      -21: "wrong parameter"
+      -256: "this model does not know the command"
+  core_numbers:
+    verification: "reported"
+    notes: "Same on every model we know. Those with a command above are left out."
+    values:
+      1001: "take a photo, in photo mode"
+      1002: "photo size"
+      1003: "photos that still fit"
+      2002: "movie size. Some models use another number."
+      2003: "length of one file"
+      2004: "HDR or WDR"
+      2005: "exposure"
+      2006: "motion detection"
+      2008: "date on the picture"
+      2009: "longest recording time"
+      2011: "G-sensor"
+      2012: "record by itself at start"
+      2013: "recording bitrate"
+      2014: "live view bitrate"
+      2016: "time of the current recording"
+      3002: "list of known commands. Not used by VIOFO's apps."
+      3003: "name of the camera's network"
+      3007: "switch off after"
+      3008: "language"
+      3009: "TV standard"
+      3018: "restart Wi-Fi"
+      3019: "battery level"
+      3028: "which lens the live view shows. Some models take -1 for the next one. A139 and T130 use 8202."
+      3029: "read the network name and password"
+      3030: "list of movie sizes"
+      3031: "str=all: the camera describes its own menu. Only Roadcam uses it."
+      3032: "join a network, str=NAME:PASSWORD. On 38 of 42 models."
+      3033: "Wi-Fi mode"
+      8058: "GPS state. On 31 of 42 models."
+  model_numbers:
+    verification: "reported"
+    notes: "Examples of numbers that change with the model. A wrong one should give Status -256, but one model's number could mean something else on another. Check cmd 3012 first."
+    number_plate: {9422: "A119, A229, A329 and similar", 8218: "A139, T130", 8090: "MT1", 9980: "Zenfox T3", 7001: "an unnamed brand"}
+    restart: {9095: "default", 9423: "A129", 8230: "A139", 8093: "MT1"}
+    parking_mode: {9421: "default", 8205: "A139", 9988: "Zenfox T3"}
+    number_of_lenses: {8234: "T130, A119 Mini, A129", 8250: "A139, A139 Pro. Screen saver on A229, A329 and T130.", 8260: "A149, A229, A329, VS1"}
+    live_view_lens: {3028: "A119 Mini, A129, MT1", 8202: "A139, T130"}
+    file_lists: {9360: "quick list", 9327: "choose storage for playback (0 SD card, 1 SSD); send after 3001 and before 3015", 9328: "by page"}
+    privacy_mode:
+      numbers: {9330: "A139 Pro, A149, A229, A329, T330, T340, VS1, VS2, K20P", 9467: "A119 Mini 2, A119M Pro, A119 V4, A129 Plus"}
+      meaning: "Keeps only the last few recordings on the card."
+      caution: "Turning it on erases the card. VIOFO Dashcam formats first with cmd 3010; the older app sends only this command and warns that the card is formatted. Who does the formatting is not settled."
+      notes: "Only works when recordings go to the card, not to an SSD. Turning it off is par=0 and erases nothing."
+  recording_state:
+    verification: "hypothesis"
+    text: "Two sources disagree: VIOFO's app reads it from pair 2016 in the answer to cmd 3014, and viofosync from pair 2001. Events 1 and 2 are safer."
+  files:
+    verification: "reported"
+    download: "GET http://192.168.1.254/ and the path. Range works, by viofosync."
+    thumbnail: "The file's address with ?custom=1&cmd=4001. 4002 gives a bigger picture."
+    folders: ["/DCIM/Movie", "/DCIM/Movie/Parking", "/DCIM/Movie/RO (locked)", "/CARDV/MOVIE and /CARDV/PHOTO on other brands"]
+    folder_page: "A GET on a folder gives an HTML list. viofosync finds it faster than cmd 3015."
+  events:
+    verification: "reported"
+    transport: "TCP port 3333. Connect and read; send nothing."
+    framing: "XML documents one after another, without a length. Cut after each </Function>."
+    form: "Cmd 3020 with the event number in Status."
+    encoding: "UTF-8 in one app, GBK in another. The content is probably plain ASCII."
+    values:
+      1: "recording started"
+      2: "recording stopped"
+      3: "a client left the Wi-Fi"
+      4: "sound on"
+      5: "sound off"
+      6: "the camera switches off"
+      7: "another client took over"
+      8: "VIOFO: a lens was plugged or unplugged. Roadcam: camera error."
+      9: "card in"
+      10: "card out"
+    above_10: "Different in each brand. VIOFO: 16 rear camera in, 17 out. Roadcam: 15 file closed, 30 to 33 card trouble."
+  firmware_update:
+    caution: "Not declared as a command. No login, and only an MD5 is checked as far as the apps show."
+    old: "POST the file to /."
+    new: "cmd 9310 str=ready gives a path. POST the file there, then cmd 9310 str=start&md5=HEX."
+
+evidence:
+  artifacts:
+    - {type: "app", artifact: "com.viofo.viofo 3.2.23", obtained_via: "APK mirror"}
+    - {type: "app", artifact: "com.viofo.dashcam 2.2.03", obtained_via: "APK mirror"}
+    - {type: "app", artifact: "com.lg.aroadcams 1.4.9", obtained_via: "APK mirror"}
+  open_questions:
+    - "What exactly arrives on port 3333?"
+    - "Does VIOFO firmware answer cmd 3002 and 3031? Then a client could learn the numbers from the camera."
+    - "Which pair shows if it is recording, 2001 or 2016?"
+
+remaining_unknowns:
+  - "Option numbers of each setting on each model."
+  - "Unit of the free space."
+  - "Network names of brands other than VIOFO."
+
+helpful_urls:
+  - {title: "viofosync", url: "https://github.com/RobXYZ/viofosync", kind: "implementation", description: "Downloads and settings."}
+  - {title: "dashcam-transporter", url: "https://github.com/steve192/dashcam-transporter", kind: "implementation", description: "Downloads."}
+  - {title: "FCC listing of the A229 Pro", url: "https://fccid.co/fcc/2AMBW-A229PRO", kind: "other", description: "Radio test papers."}

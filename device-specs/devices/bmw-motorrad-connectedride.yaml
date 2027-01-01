@@ -1,0 +1,225 @@
+# BMW Motorrad ConnectedRide cradle and heated jacket — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - BMW Motorrad Connected Ride Android app (static analysis)
+
+device:
+  name: "BMW Motorrad ConnectedRide cradle and heated jacket"
+  manufacturer: "BMW Motorrad"
+  manufacturer_status: "active"
+  aliases: ["ConnectedRide Cradle", "BMW heated jacket"]
+  testing:
+    status: "untested"
+    notes: "Not tried by this project. UUIDs, roles and message layouts were read from the Android app. The byte order of the jacket fields was not resolved, and nothing was run on hardware."
+  companion_apps:
+    - name: "BMW Motorrad Connected Ride"
+      package: "com.bmw.ConnectedRide"
+      role: "primary"
+      platform: "android"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "vehicle"
+  integration: "identify_only"
+  notes: "Accessories for BMW motorcycles. The ConnectedRide Cradle holds a phone and passes on the handlebar\
+    \ wheel. The heated jacket is set from the phone."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No vendor protocol document was found."
+  identification:
+    service_uuids:
+      - "0000cade-0000-1000-8000-00805f9b34fb"
+      - "00002bde-0000-1000-8000-0242ac130003"
+      - "0000ecfe-0000-1000-8000-00805f9b34fc"
+    notes: "The app knows an accessory by the service list it offers once connected, not by a scan filter,\
+      \ so a scan by these UUIDs is a guess. The jacket's UUIDs end in 34fc, not the usual 34fb."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["0000cade-0000-1000-8000-00805f9b34fb"]
+        verification: "hypothesis"
+        notes: "Cradle. The app matches by the service list, so scanning by this UUID is not confirmed."
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["00002bde-0000-1000-8000-0242ac130003"]
+        verification: "hypothesis"
+        notes: "Second cradle electronics."
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["0000ecfe-0000-1000-8000-00805f9b34fc"]
+        verification: "hypothesis"
+        notes: "Heated jacket."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Use the vendor app."
+    methods:
+      - type: "cloud_account"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        basis: "BMW Motorrad Connected Ride Android app (static analysis)"
+        description: "Pair the accessory in the Connected Ride app."
+        cloud:
+          local_alternative: "None known."
+        steps:
+          - action: "Pair the accessory in the Connected Ride app."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably. Nothing in the sources says a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The sources do not say whether a bond is needed."
+
+helpful_urls:
+  - title: "ConnectedRide Cradle manual"
+    url: "https://manuals.bmw-motorrad.com/manuals/BA-Extern-Ausstattung/IN/BA-INTERNET-COM/PDF/X_0998_UM_0622_ConnectedRideCrad_01.pdf"
+
+services:
+  - uuid: "0000cade-0000-1000-8000-00805f9b34fb"
+    name: "Cradle"
+    characteristics:
+      - uuid: "0000cd0e-0000-1000-8000-00805f9b34fb"
+        name: "Live handlebar and LIN data"
+        properties: ["notify"]
+        notes: "Notifies the handlebar wheel and LIN bus data. The electronics service uses 2d0e the same way."
+      - uuid: "0000cd1e-0000-1000-8000-00805f9b34fb"
+        name: "Device information"
+        properties: ["read"]
+      - uuid: "0000cd2e-0000-1000-8000-00805f9b34fb"
+        name: "Software update"
+        properties: ["write_without_response", "notify"]
+      - uuid: "0000cd3e-0000-1000-8000-00805f9b34fb"
+        name: "Extended information"
+        properties: ["notify"]
+      - uuid: "0000cdae-0000-1000-8000-00805f9b34fb"
+        name: "Login"
+        properties: ["indicate", "write"]
+        notes: "Indicates an 8-byte challenge. Write the 8-byte answer with response. See protocol_details.login."
+      - uuid: "0000cdce-0000-1000-8000-00805f9b34fb"
+        name: "Commands"
+        properties: ["write"]
+  - uuid: "00002bde-0000-1000-8000-0242ac130003"
+    name: "Cradle electronics"
+    characteristics:
+      - uuid: "00002d0e-0000-1000-8000-0242ac130003"
+        name: "Live handlebar and LIN data"
+        properties: ["notify"]
+      - uuid: "00002d1e-0000-1000-8000-0242ac130003"
+        name: "Device information"
+        properties: ["read"]
+      - uuid: "00002d2e-0000-1000-8000-0242ac130003"
+        name: "Software update"
+        properties: ["write_without_response", "notify"]
+      - uuid: "00002d3e-0000-1000-8000-0242ac130003"
+        name: "Extended commands"
+        properties: ["write"]
+      - uuid: "00002dae-0000-1000-8000-0242ac130003"
+        name: "Login"
+        properties: ["indicate", "write"]
+        notes: "As the cradle's cdae."
+      - uuid: "00002dce-0000-1000-8000-0242ac130003"
+        name: "Commands"
+        properties: ["write"]
+  - uuid: "0000ecfe-0000-1000-8000-00805f9b34fc"
+    name: "Heated jacket"
+    characteristics:
+      - uuid: "0000ec0e-0000-1000-8000-00805f9b34fc"
+        name: "Device information"
+        properties: ["read", "notify"]
+        notes: "At least 25 bytes. See payload_formats.JacketInfo."
+      - uuid: "0000ec1e-0000-1000-8000-00805f9b34fc"
+        name: "Software update"
+        properties: ["write", "notify"]
+      - uuid: "0000ec2e-0000-1000-8000-00805f9b34fc"
+        name: "Login"
+        properties: ["indicate", "write"]
+        notes: "As the cradle's cdae. See protocol_details.login."
+      - uuid: "0000ec3e-0000-1000-8000-00805f9b34fc"
+        name: "Settings"
+        properties: ["read", "write", "notify"]
+        notes: "20 bytes. See payload_formats.JacketSettings."
+      - uuid: "0000ec4e-0000-1000-8000-00805f9b34fc"
+        name: "Log"
+        properties: ["write", "notify"]
+        notes: "One byte."
+
+protocol_details:
+  mtu: "The app asks for an MTU of 185 for the cradle and 136 for the cradle electronics."
+  login:
+    note: >-
+      The login characteristic indicates an 8-byte challenge. The answer is built and written with response.
+      The app's own constants for the cradle and electronics were not extracted, and they reverse the byte
+      order of both the challenge and the answer; the jacket uses the maths below without reversing.
+    steps:
+      - "Read the 8-byte challenge as a 64-bit number, high byte first."
+      - "For the jacket, k is (NOT a) XOR b, with a = 0x5813F204E07F10F1 and b = 0xAEB918320FDC338A."
+      - "x = challenge; x = (x XOR 61) XOR (x >> 16); x = x + (x << 3); x = x XOR (x >> 4); x = x * k; x = x XOR (x >> 15)."
+      - "Send x as 8 bytes, high byte first."
+  heat:
+    note: "Setting the heat is in the jacket settings below. It is a heater, so treat it as advanced."
+    advanced: true
+  display_uuids:
+    note: "In the app, for the motorcycle's display. Probably Bluetooth Classic services."
+    values:
+      - "a96f9e76-ab2e-869c-40e3-1da0c086a07a"
+      - "c707050e-efae-1449-3913-c191e5bb32dc"
+      - "dc32bbe5-91c1-1339-4914-aeef0e0507c7"
+    verification: "hypothesis"
+
+payload_formats:
+  JacketSettings:
+    description: "20 bytes, written to and read from ec3e. All ff means leave unchanged."
+    fields:
+      - {index: 0, length: 1, name: "zero", type: "uint8"}
+      - {index: 1, length: 1, name: "heat", type: "uint8", values: {0: "off", 1: "low", 2: "medium", 3: "high"}}
+      - {index: 2, length: 1, name: "venting", type: "uint8"}
+      - {index: 3, length: 1, name: "pump", type: "uint8"}
+      - {index: 4, length: 1, name: "light_mode", type: "uint8", description: "Low bits: 0 off, 1 on, 2 blink. The light slot is in the high bits."}
+      - {index: 5, length: 3, name: "rgb_slot0", type: "bytes"}
+      - {index: 8, length: 1, name: "favourite_capacitive", type: "uint8", values: {0: "ignore", 1: "heating", 2: "venting", 3: "pump", 4: "lights", 5: "app", 6: "random hue", 7: "blink"}}
+      - {index: 9, length: 1, name: "favourite_mechanical", type: "uint8", description: "Same values as the capacitive switch."}
+      - {index: 10, length: 1, name: "charging_strategy", type: "uint8", values: {0: "ignore", 1: "heating", 2: "power bank", 3: "USB"}}
+      - {index: 11, length: 3, name: "rgb_slot1", type: "bytes"}
+      - {index: 14, length: 3, name: "rgb_slot2", type: "bytes"}
+      - {index: 17, length: 3, name: "rgb_slot3", type: "bytes"}
+  JacketInfo:
+    description: "At least 25 bytes, read from ec0e. The byte order of the numbers was not resolved."
+    fields:
+      - {index: 0, length: 2, name: "flags", type: "bytes"}
+      - {index: 2, length: 1, name: "hardware_version", type: "uint8", description: "Divide by 10."}
+      - {index: 3, length: 3, name: "software_version", type: "bytes"}
+      - {index: 6, length: 5, name: "part_number", type: "bytes"}
+      - {index: 23, length: 1, name: "switch_press", type: "uint8"}
+      - {index: 24, length: 1, name: "error", type: "uint8", values: {1: "overheat", 2: "short circuit"}}
+
+remaining_unknowns: ["The cradle and electronics login constants, and their byte order.", "The layout of the\
+    \ handlebar-wheel and LIN data.", "The byte order of the jacket information fields."]
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "com.bmw.ConnectedRide"
+      description: "Read from the Android app. No device was contacted."

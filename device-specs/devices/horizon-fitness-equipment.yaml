@@ -1,0 +1,434 @@
+# Horizon Fitness treadmills and bikes (Johnson Health Tech) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - csacca/horizon-74-at-ble, commit b929fb5c: a Bluetooth recording of a
+#     7.4 AT and its message notes. All recorded messages were decoded again
+#     here, and the checksum was worked out from them.
+#   - cagnulein/qdomyos-zwift, commit afd4f90d (GPL-3.0).
+#   - Static analysis of AFG Pro Fitness 1.6.1 and atZone 3.4.8.
+#   - Horizon 7.4 AT owner's guide.
+
+device:
+  name: "Horizon Fitness treadmill / bike"
+  manufacturer: "Horizon Fitness (Johnson Health Tech)"
+  manufacturer_status: "active"
+  aliases: ["Horizon 7.4 AT", "Horizon 7.8 AT", "Horizon 7.0 AT", "Horizon Paragon X", "Horizon GR7", "TM746B", "TM499B", "AFG Pro Fitness", "atZone"]
+  testing:
+    status: untested
+    notes: >
+      Not tried on a machine by this project. The 7.4 AT part was checked
+      against a full recorded workout: framing, checksum, speed scale, incline
+      scale and commands all fit. The other models rest on one open-source app
+      that supports them.
+  companion_apps:
+    - name: "AFG Pro Fitness"
+      package: "com.xtremeprog.shell.treadmillv2"
+      role: "primary"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.xtremeprog.shell.treadmillv2"
+      notes: "For the older machines."
+    - name: "atZone"
+      package: "com.johnsonfitness.fitdisplay2"
+      role: "alternative"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.johnsonfitness.fitdisplay2"
+      notes: "For newer machines that use the standard fitness service."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "treadmill"
+  type: "connected-treadmill"
+  notes: >
+    Older machines use a vendor protocol on service fff0. Newer ones use the
+    standard Fitness Machine service. Some bikes may have either.
+
+    Keep the models apart. The full workout message below is proven only on a
+    7.4 AT. The Paragon X uses different numbers in the same kind of message.
+
+  safety_advisory:
+    severity: "warning"
+    summary: "These commands can start or speed up a moving belt."
+    detail: >
+      Send start, resume, speed or incline only when somebody is at the machine
+      and ready. Wear the safety key. Do not count on a Bluetooth stop: the
+      safety key and the STOP button are the real stops.
+    acknowledge_required: true
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/csacca/horizon-74-at-ble"
+    notes: "The vendor protocol is not published."
+
+  identification:
+    local_name_prefixes: ["HORIZON", "JFTMPARAGON", "JFTMParagon"]
+    notes: >
+      The service fff0 is used by thousands of unrelated products. Match on the name. Names
+      seen look like "HORIZON 7.4AT" and four characters that belong to one
+      machine.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "(?i)^(horizon|jftmparagon|paragon x)"
+        verification: "confirmed"
+        notes: "HORIZON 7.4AT, HORIZON_7.8AT, HORIZON_7.0AT and JFTMParagon X were seen in recordings that users posted."
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "(?i)^(hz_t101-|hz_7.0at-|yptm-|jfic)"
+        verification: "hypothesis"
+        notes: "Names from the open-source app only. JFIC is the GR7 bike. Check the services after you connect."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No account is needed on the wire."
+    methods:
+      - type: "ble_direct"
+        name: "Connect to a 7.4 AT"
+        verified: false
+        basis: "A recorded session of the vendor app."
+        description: "Subscribe, ask for machine information, then read the workout messages."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Connect and subscribe to 0000fff4-0000-1000-8000-00805f9b34fb. Look for a Fitness Machine service first and use that if it is there."
+            actor: "client"
+          - action: "Write get_machine_info."
+            actor: "client"
+            expect: "A 156-byte message of type 02, in several pieces."
+          - action: "Start a workout on the console."
+            actor: "user"
+            expect: "A 99-byte message of type 12 about once a second."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Resets the console. The guide does not say what is cleared."
+      procedures:
+        - name: "Hold STOP (7.4 AT)"
+          verified: false
+          basis: "Horizon 7.4 AT owner's guide."
+          hold_seconds: 3
+          steps:
+            - action: "Hold the STOP key for 3 seconds."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["User profiles with a name, weight and account number"]
+      issued_to_client: []
+      notes: "The machine sends its stored profiles to any client that asks. Do not keep or publish them."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: false
+      notes: "The guide gives no step for the app. Holding the Bluetooth button for 5 seconds is for a heart-rate strap. The speakers pair separately, as audio."
+
+  variants:
+    - model: "7.4 AT"
+      identification:
+        local_name_prefix: "HORIZON 7.4AT"
+      notes: "Proven against a recording."
+    - model: "7.8 AT / 7.0 AT"
+      notes: "Same messages in the open-source app. May send type 17 workout messages."
+    - model: "Paragon X"
+      identification:
+        local_name_prefix: "JFTMP"
+      notes: "Same envelope, other command lengths, and two extra bytes at the end."
+    - model: "GR7 bike"
+      identification:
+        local_name_prefix: "JFIC"
+      notes: "A 13-byte message, or the standard service."
+    - model: "atZone machines"
+      notes: "Standard Fitness Machine service."
+
+services:
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: "Vendor service"
+    variants: ["7.4 AT", "7.8 AT / 7.0 AT", "Paragon X", "GR7 bike"]
+    characteristics:
+      - uuid: "0000fff3-0000-1000-8000-00805f9b34fb"
+        name: "Command"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        notes: >
+          Send at most 20 bytes at a time unless a larger size was agreed. See
+          protocol_details.envelope for the count and checksum.
+        commands:
+          get_machine_info:
+            description: "Ask for machine information."
+            encoding: "bytes"
+            value: [0x55, 0xaa, 0x01, 0x00, 0x01, 0x02, 0x00, 0x00, 0x00, 0x00]
+            verification: "confirmed"
+          pause:
+            description: "Pause the workout. The belt stops."
+            encoding: "bytes"
+            value: [0x55, 0xaa, 0x12, 0x00, 0x03, 0x03, 0x01, 0x00, 0xf0, 0xe1, 0x00]
+            verification: "reported"
+            notes: "From the open-source app. 7.4 AT and 7.8 AT."
+          stop:
+            description: "End the workout. The belt stops."
+            encoding: "bytes"
+            value: [0x55, 0xaa, 0x13, 0x00, 0x01, 0x14, 0x00, 0x00, 0x00, 0x00]
+            verification: "confirmed"
+            notes: "7.4 AT. The treadmill answers with a 35-byte summary."
+          resume:
+            description: "Carry on after a pause. The belt moves."
+            encoding: "bytes"
+            value: [0x55, 0xaa, 0x13, 0x00, 0x03, 0x03, 0x01, 0x00, 0xd1, 0xf1, 0x01]
+            advanced: true
+            advanced_reason: "Starts the belt."
+            verification: "reported"
+          start:
+            description: "Start a timed workout. The belt moves."
+            encoding: "bytes"
+            template: [0x55, 0xaa, "{count}", 0x03, 0x02, 0x11, 0x00, "{crc}", 0x00, 0x00, "{seconds}", 0x00, 0x00, 0x00, 0x00, 0x00, "{speed}", "{incline}", 0x01, 0x00, 0x00, 0x01]
+            parameters:
+              count: {type: "uint16", endianness: "little", min: 0, max: 65535, notes: "Adds 1 for each message."}
+              crc: {type: "uint16", endianness: "little", min: 0, max: 65535, notes: "Work it out from the 17 bytes that follow it."}
+              seconds: {type: "uint16", endianness: "little", min: 60, max: 5940, unit: "s"}
+              speed: {type: "uint16", endianness: "little", min: 5, max: 120, notes: "0.1 mph."}
+              incline: {type: "uint16", endianness: "little", min: 0, max: 150, notes: "0.1 percent."}
+            advanced: true
+            advanced_reason: "Starts the belt."
+            verification: "confirmed"
+            notes: "7.4 AT. Example: 55 aa 13 00 03 02 11 00 63 7b 00 00 08 07 00 00 00 00 00 0a 00 14 00 01 00 00 01 is 30 minutes at 1.0 mph and 2 percent. The limits here are ours; check your model."
+          set_speed:
+            description: "Change the belt speed."
+            encoding: "bytes"
+            template: [0x55, 0xaa, "{count}", 0x03, 0x05, 0x04, 0x00, "{crc}", 0x00, "{speed}", 0x00]
+            parameters:
+              count: {type: "uint16", endianness: "little", min: 0, max: 65535}
+              crc: {type: "uint16", endianness: "little", min: 0, max: 65535, notes: "Work it out from the 4 bytes that follow it."}
+              speed: {type: "uint16", endianness: "little", min: 5, max: 120, notes: "0.1 mph."}
+            advanced: true
+            advanced_reason: "Changes the speed of a moving belt."
+            verification: "confirmed"
+            notes: "7.4 AT. Example: 55 aa 14 00 03 05 04 00 31 74 00 0b 00 00 is 1.1 mph."
+          set_incline:
+            description: "Change the incline."
+            encoding: "bytes"
+            template: [0x55, 0xaa, "{count}", 0x03, 0x06, 0x03, 0x00, "{crc}", "{incline}", 0x00]
+            parameters:
+              count: {type: "uint16", endianness: "little", min: 0, max: 65535}
+              crc: {type: "uint16", endianness: "little", min: 0, max: 65535, notes: "Work it out from the 3 bytes that follow it."}
+              incline: {type: "uint16", endianness: "little", min: 0, max: 150, notes: "0.1 percent."}
+            advanced: true
+            advanced_reason: "Moves the deck while someone may be on it."
+            verification: "confirmed"
+            notes: "7.4 AT. Example: 55 aa 1e 00 03 06 03 00 6e 11 19 00 00 is 2.5 percent."
+      - uuid: "0000fff4-0000-1000-8000-00805f9b34fb"
+        name: "Messages"
+        properties: ["notify"]
+        role: "notify"
+        notes: "Long messages come in pieces. Join them first. See payload_formats."
+  - uuid: "00001826-0000-1000-8000-00805f9b34fb"
+    name: "Fitness Machine"
+    variants: ["GR7 bike", "atZone machines"]
+    characteristics:
+      - uuid: "00002acd-0000-1000-8000-00805f9b34fb"
+        name: "Treadmill Data"
+        properties: ["notify"]
+        notes: "Standard."
+      - uuid: "00002ad2-0000-1000-8000-00805f9b34fb"
+        name: "Indoor Bike Data"
+        properties: ["notify"]
+        notes: "Standard. The open-source app corrects the GR7's cadence with its own factor, so check it."
+      - uuid: "00002ace-0000-1000-8000-00805f9b34fb"
+        name: "Cross Trainer Data"
+        properties: ["notify"]
+        notes: "Standard."
+      - uuid: "00002ad1-0000-1000-8000-00805f9b34fb"
+        name: "Rower Data"
+        properties: ["notify"]
+        notes: "Standard."
+      - uuid: "00002ad9-0000-1000-8000-00805f9b34fb"
+        name: "Fitness Machine Control Point"
+        properties: ["write", "indicate"]
+        notes: "Standard. It can move the belt. Nothing was recorded here."
+
+payload_formats:
+  WorkoutData:
+    description: "Type 12 from a 7.4 AT, 99 bytes, about once a second. Numbers are low byte first."
+    fields:
+      - {index: 0, length: 10, name: "envelope", role: "framing", description: "See protocol_details.envelope."}
+      - {index: 10, length: 36, name: "account_id", role: "identity", description: "Text. Private. Skip it."}
+      - {index: 46, length: 1, name: "program", description: "0 in the recording."}
+      - {index: 47, length: 1, name: "state", description: "fc while starting, then 1 while running. Other values not seen."}
+      - {index: 48, length: 1, name: "stage"}
+      - {index: 49, length: 2, name: "stage_time", unit: "s"}
+      - {index: 51, length: 2, name: "workout_time", unit: "s"}
+      - {index: 53, length: 2, name: "warm_up_time", unit: "s"}
+      - {index: 55, length: 2, name: "cool_down_time", unit: "s"}
+      - {index: 57, length: 2, name: "time_in_state", unit: "s"}
+      - {index: 59, length: 2, name: "time_in_stage", unit: "s"}
+      - {index: 61, length: 2, name: "speed", unit: "mph", scale: 0.001, description: "Setting 1.4 mph gave 1400."}
+      - {index: 63, length: 2, name: "incline", unit: "%", scale: 0.1, description: "Setting 4.5 percent gave 45."}
+      - {index: 65, length: 2, name: "average_pace", description: "Unit not known."}
+      - {index: 67, length: 2, name: "calories", unit: "kcal"}
+      - {index: 69, length: 2, name: "calories_per_hour"}
+      - {index: 71, length: 2, name: "mets", description: "20 to 27 at a slow walk, so probably 0.1."}
+      - {index: 73, length: 2, name: "power", unit: "W"}
+      - {index: 75, length: 2, name: "distance", description: "Probably 0.01 miles. 2 after 65 seconds at about 1.3 mph."}
+      - {index: 77, length: 2, name: "heart_rate", unit: "bpm"}
+      - {index: 79, length: 2, name: "average_heart_rate", unit: "bpm"}
+      - {index: 81, length: 2, name: "rpm_or_cadence", description: "Named RPM by the source. It was 378 to 517 on a treadmill, so the meaning is not known."}
+      - {index: 83, length: 2, name: "program_level"}
+      - {index: 85, length: 2, name: "resistance"}
+      - {index: 87, length: 2, name: "target_heart_rate", unit: "bpm"}
+      - {index: 89, length: 2, name: "target_power", unit: "W"}
+      - {index: 91, length: 2, name: "next_incline", description: "The source's name, but it read 4000 to 6000 and looks like a pace. Do not trust it."}
+      - {index: 93, length: 2, name: "next_speed"}
+      - {index: 95, length: 1, name: "next_resistance"}
+      - {index: 96, length: 2, name: "total_time", unit: "s", description: "1800 for a 30-minute workout."}
+    parse_rules:
+      - "index counts from the first byte of the joined message."
+      - "Check the checksum before you use anything."
+  WorkoutData17:
+    description: "Type 17, in the open-source app for some models. Over 70 bytes."
+    fields:
+      - {index: 24, length: 2, name: "speed", unit: "mph", scale: 0.01}
+      - {index: 30, length: 1, name: "incline", unit: "%", scale: 0.1}
+    parse_rules:
+      - "Not seen in the 7.4 AT recording. Another source calls type 17 a running-plan setting."
+  ParagonShort:
+    description: "A 29-byte message, probably from the Paragon X."
+    fields:
+      - {index: 14, length: 2, name: "speed", unit: "km/h", scale: 0.1}
+    parse_rules:
+      - "From the open-source app only. The unit may follow the console's miles or km setting."
+  GR7Report:
+    description: "A 13-byte message from a GR7 bike without the standard service."
+    fields:
+      - {index: 11, length: 1, name: "cadence", unit: "rpm"}
+      - {index: 12, length: 1, name: "resistance"}
+
+protocol_details:
+  envelope:
+    verification: "confirmed"
+    layout:
+      - "0-1: 55 aa"
+      - "2-3: message count. The treadmill always sends 0."
+      - "4: 01 information, 03 control"
+      - "5: type"
+      - "6-7: length of the body"
+      - "8-9: checksum of the body"
+      - "10 on: body"
+    checksum: "CRC-16, polynomial 1021, start ffff, not reflected, no final change. It covers the body only. An empty body has checksum 0."
+    byte_order: "Low byte first everywhere."
+    checked: "Every one of the 150 or so recorded messages with a body passes."
+    note: "The answer 55 aa <count> 03 00 02 00 <crc> <type> 00 means that the command was accepted."
+  types:
+    "01": "Choose a user"
+    "02": "With 01: machine information. With 03: start."
+    "03": "Pause (00) or resume (01)"
+    "04": "Change workout"
+    "05": "Speed"
+    "06": "Incline"
+    "07": "Resistance. Layout: value, then a flag. Not recorded."
+    "10": "Choose a program"
+    "11": "Key press"
+    "12": "Workout data. From the client, delete a user. Do not send it."
+    "13": "Heart rate from the client"
+    "14": "With 01: stop. With 03: set the clock."
+    "16": "User profile. Private."
+    "1a": "Workout summary"
+  clock:
+    verification: "confirmed"
+    body: "<year u16> <month from 0> <day> <hour> <minute> <second> 00"
+  recorded_order:
+    - "The app asks for machine information."
+    - "The treadmill sends six user profiles. The app sends each one back."
+    - "The treadmill sends stored summaries. The app answers 55 aa <count> 01 00 02 00 b7 f1 1a 00."
+    - "The treadmill asks for the time. The app sends it."
+    - "The app chooses a user and a program, then starts."
+  recorded_order_note: "It is not known how much of this a client needs. Never send made-up profiles: they may replace the owner's."
+  paragon_x:
+    verification: "reported"
+    note: "From the open-source app. The count is always 0 and 0d 0a follows the message."
+    set_speed: "Type 05, body of 3: <speed x 10 u16> 01. Follows the console's miles or km setting. Moves the belt."
+    set_incline: "Type 06, body of 2: <incline x 10> 00. Moves the deck."
+    pause: "55 aa 00 00 03 03 00 00 00 00 0d 0a"
+    stop: "55 aa 00 00 02 14 00 00 00 00 0d 0a"
+
+entities:
+  - platform: "button"
+    name: "Stop"
+    variants: ["7.4 AT", "7.8 AT / 7.0 AT"]
+    command_characteristic: "0000fff3-0000-1000-8000-00805f9b34fb"
+    commands: {press: "stop"}
+    notes: "Not a safety stop. Use the safety key."
+  - platform: "button"
+    name: "Pause"
+    variants: ["7.4 AT", "7.8 AT / 7.0 AT"]
+    command_characteristic: "0000fff3-0000-1000-8000-00805f9b34fb"
+    commands: {press: "pause"}
+  - platform: "sensor"
+    name: "Speed"
+    variants: ["7.4 AT"]
+    device_class: "speed"
+    unit: "mph"
+    notes: "payload_formats.WorkoutData."
+  - platform: "sensor"
+    name: "Incline"
+    variants: ["7.4 AT"]
+    unit: "%"
+    notes: "payload_formats.WorkoutData."
+
+cloud:
+  required: false
+  notes: "The apps use accounts. The Bluetooth link does not check one."
+
+remaining_unknowns:
+  - "How much of the opening exchange is needed."
+  - "Which models send type 17."
+  - "The real workout message of a Paragon X."
+  - "Which newer models have the standard service."
+
+evidence:
+  artifacts:
+    - type: "capture"
+      artifact: "csacca/horizon-74-at-ble at b929fb5c"
+      url: "https://github.com/csacca/horizon-74-at-ble"
+      description: "One recorded 7.4 AT workout with speed and incline changes. Decoded again for this spec."
+    - type: "public_implementation"
+      artifact: "cagnulein/qdomyos-zwift at afd4f90d"
+      url: "https://github.com/cagnulein/qdomyos-zwift"
+      description: "Treadmill and GR7 drivers."
+    - type: "android_app"
+      artifact: "com.xtremeprog.shell.treadmillv2 1.6.1"
+      sha256: "5ef74eda3c2270a0c83cf27a8b2e8f7a73afeb4d896532454045de3a8fa9eeaf"
+      description: "The vendor service and its two characteristics."
+    - type: "android_app"
+      artifact: "com.johnsonfitness.fitdisplay2 3.4.8"
+      sha256: "5951581e8b73f3a4bc2881777953b69707bb8050d861c1bcf5180a1ca5f49a10"
+      description: "The standard fitness service on newer machines."
+  open_questions:
+    - "A recording from a 7.8 AT, a Paragon X or a GR7."
+
+helpful_urls:
+  - title: "horizon-74-at-ble"
+    url: "https://github.com/csacca/horizon-74-at-ble"
+    kind: "protocol_writeup"
+    description: "Recording and decoder for the 7.4 AT."
+  - title: "qdomyos-zwift"
+    url: "https://github.com/cagnulein/qdomyos-zwift"
+    kind: "implementation"
+    description: "Open-source app that drives these machines."

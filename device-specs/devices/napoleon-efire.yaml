@@ -1,0 +1,353 @@
+# Napoleon eFIRE Fireplaces — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - kaechele/bonaparte, an open-source eFIRE client, and its protocol document
+#   - Napoleon eFIRE app for Android (static analysis)
+
+device:
+  name: "Napoleon eFIRE Fireplaces"
+  manufacturer: "Napoleon"
+  manufacturer_status: "active"
+  protocol: "ble"
+  type: "gas-fireplace"
+  category: "appliance"
+  notes: >-
+    Gas fireplaces with the Napoleon eFIRE Bluetooth controller. It sets flame, blower, night light, ember lights
+    and a timer.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: >-
+      From an open client that runs on real fireplaces, and the vendor app. Not tried by this project.
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: "These commands light a gas fire."
+    detail: >-
+      Only light it when somebody is in the room and nothing is in front of the glass. Losing the Bluetooth link
+      does not put the fire out. Keep the wall switch or remote and the gas valve within reach.
+  identification:
+    local_name_prefix: "NAP_FPC_"
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "NAP_FPC_"
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: >-
+          kaechele/bonaparte, an open-source eFIRE client, and its protocol document; Napoleon eFIRE app for Android
+          (static analysis)
+        description: "Connect and turn on notifications."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Connect and turn on notifications on ff02."
+            actor: "client"
+          - action: "Send send_password."
+            actor: "client"
+            expect: "Reply ab bb 04 c5 35 f4 55."
+          - action: "Ask for get_cmd1 and get_cmd2 before changing anything."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Four-digit password"]
+      issued_to_client: []
+      notes: "The password is set by the owner."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    notes: "No Bluetooth pairing. The controller expects its own password after connecting."
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing button was found in the sources."
+
+services:
+  - uuid: "0000ff00-0000-1000-8000-00805f9b34fb"
+    name: "eFIRE control"
+    characteristics:
+      - uuid: "0000ff01-0000-1000-8000-00805f9b34fb"
+        name: "Requests"
+        properties: ["write"]
+        notes: "Frames: ab aa, length, command, data, XOR, 55. Length counts command, data, XOR and the 55."
+        commands:
+          power_on:
+            description: "Light the burner."
+            value: [0xAB, 0xAA, 0x04, 0xC4, 0xFF, 0x3F, 0x55]
+            advanced: true
+            advanced_reason: "It lights or changes a gas fire that somebody may not be watching."
+            verification: "reported"
+          power_off:
+            description: "Turn the burner off."
+            value: [0xAB, 0xAA, 0x04, 0xC4, 0x00, 0xC0, 0x55]
+            verification: "reported"
+          led_on:
+            description: "Ember lights on."
+            value: [0xAB, 0xAA, 0x06, 0xB1, 0xFF, 0xFF, 0xFF, 0x48, 0x55]
+            verification: "reported"
+          led_off:
+            description: "Ember lights off."
+            value: [0xAB, 0xAA, 0x06, 0xB1, 0x00, 0x00, 0x00, 0xB7, 0x55]
+            verification: "reported"
+          set_led_color:
+            description: "Ember light colour."
+            template: [0xAB, 0xAA, 0x06, 0xC1, "{red}", "{green}", "{blue}", "{checksum}", 0x55]
+            parameters:
+              red:
+                type: "uint8"
+                min: 0
+                max: 255
+                description: "Red."
+              green:
+                type: "uint8"
+                min: 0
+                max: 255
+                description: "Green."
+              blue:
+                type: "uint8"
+                min: 0
+                max: 255
+                description: "Blue."
+              checksum:
+                type: "uint8"
+                auto: "xor_checksum"
+                checksum_start: 2
+                description: "XOR of the bytes before it. Filled in by the sender."
+            verification: "reported"
+          led_mode_ember:
+            description: "Ember light effect: glowing embers."
+            value: [0xAB, 0xAA, 0x04, 0xF1, 0x10, 0xE5, 0x55]
+            verification: "reported"
+          led_mode_ember_off:
+            description: "Stop the effect: glowing embers."
+            value: [0xAB, 0xAA, 0x04, 0xF1, 0x15, 0xE0, 0x55]
+            verification: "reported"
+          led_mode_cycle:
+            description: "Ember light effect: colour cycle."
+            value: [0xAB, 0xAA, 0x04, 0xF1, 0x20, 0xD5, 0x55]
+            verification: "reported"
+          led_mode_cycle_off:
+            description: "Stop the effect: colour cycle."
+            value: [0xAB, 0xAA, 0x04, 0xF1, 0x25, 0xD0, 0x55]
+            verification: "reported"
+          led_mode_hold:
+            description: "Ember light effect: one steady colour."
+            value: [0xAB, 0xAA, 0x04, 0xF1, 0x30, 0xC5, 0x55]
+            verification: "reported"
+          led_mode_hold_off:
+            description: "Stop the effect: one steady colour."
+            value: [0xAB, 0xAA, 0x04, 0xF1, 0x35, 0xC0, 0x55]
+            verification: "reported"
+          set_cmd1:
+            description: "Write the first settings byte: power, thermostat, night light and pilot together."
+            template: [0xAB, 0xAA, 0x05, 0x27, 0x00, "{settings}", "{checksum}", 0x55]
+            parameters:
+              settings:
+                type: "uint8"
+                min: 0
+                max: 255
+                description: >-
+                  Bit 0 power, bit 1 thermostat, bits 4-6 night light 0-6, bit 7 continuous pilot. Read it first
+                  and change one part.
+              checksum:
+                type: "uint8"
+                auto: "xor_checksum"
+                checksum_start: 2
+                description: "XOR of the bytes before it. Filled in by the sender."
+            advanced: true
+            advanced_reason: "It lights or changes a gas fire that somebody may not be watching."
+            verification: "reported"
+          set_cmd2:
+            description: "Write the second settings byte: flame, aux, blower and split flow together."
+            template: [0xAB, 0xAA, 0x05, 0x28, 0x00, "{settings}", "{checksum}", 0x55]
+            parameters:
+              settings:
+                type: "uint8"
+                min: 0
+                max: 255
+                description: >-
+                  Bits 0-2 flame height 0-6, bit 3 aux relay, bits 4-6 blower 0-6, bit 7 split flow. Read it first
+                  and change one part.
+              checksum:
+                type: "uint8"
+                auto: "xor_checksum"
+                checksum_start: 2
+                description: "XOR of the bytes before it. Filled in by the sender."
+            advanced: true
+            advanced_reason: "It lights or changes a gas fire that somebody may not be watching."
+            verification: "reported"
+          set_timer:
+            description: "Set the shut-off timer and turn it on or off."
+            template: [0xAB, 0xAA, 0x06, 0xC3, "{hours}", "{minutes}", "{enabled}", "{checksum}", 0x55]
+            parameters:
+              hours:
+                type: "uint8"
+                min: 0
+                max: 23
+                description: "Hours."
+              minutes:
+                type: "uint8"
+                min: 0
+                max: 59
+                description: "Minutes."
+              enabled:
+                type: "uint8"
+                min: 0
+                max: 1
+                description: "1 on, 0 off."
+              checksum:
+                type: "uint8"
+                auto: "xor_checksum"
+                checksum_start: 2
+                description: "XOR of the bytes before it. Filled in by the sender."
+            verification: "reported"
+            notes: "The open client then sends sync_timer with the same hours and minutes and 0 seconds, as the app does."
+          send_password:
+            description: "Sign in with the four-digit password."
+            template: [0xAB, 0xAA, 0x07, 0xC5, "{password}", "{checksum}", 0x55]
+            parameters:
+              password:
+                type: "bytes"
+                min_length: 4
+                max_length: 4
+                source: "credential:efire_password"
+                description: "Four ASCII digits. The owner chose it in the eFIRE app."
+              checksum:
+                type: "uint8"
+                auto: "xor_checksum"
+                checksum_start: 2
+                description: "XOR of the bytes before it. Filled in by the sender."
+            verification: "reported"
+            notes: "Reply data 35 means accepted, 19 means wrong."
+          start_password_change:
+            description: "The next password sent becomes the new one."
+            value: [0xAB, 0xAA, 0x04, 0xC6, 0xF5, 0x37, 0x55]
+            advanced: true
+            advanced_reason: "It changes the password and can lock the owner out."
+            verification: "reported"
+          reset_password:
+            description: "Reset the password."
+            value: [0xAB, 0xAA, 0x04, 0xC6, 0x3F, 0xFD, 0x55]
+            advanced: true
+            advanced_reason: "It removes the password."
+            verification: "reported"
+          get_led_power:
+            description: "Ask whether the ember lights are on."
+            value: [0xAB, 0xAA, 0x03, 0xE0, 0xE3, 0x55]
+            verification: "reported"
+          get_led_color:
+            description: "Ask for the ember light colour."
+            value: [0xAB, 0xAA, 0x03, 0xE1, 0xE2, 0x55]
+            verification: "reported"
+          get_led_mode:
+            description: "Ask for the ember light effect."
+            value: [0xAB, 0xAA, 0x03, 0xE2, 0xE1, 0x55]
+            verification: "reported"
+          get_cmd1:
+            description: "Ask for the first settings byte."
+            value: [0xAB, 0xAA, 0x03, 0xE3, 0xE0, 0x55]
+            verification: "reported"
+          get_cmd2:
+            description: "Ask for the second settings byte."
+            value: [0xAB, 0xAA, 0x03, 0xE4, 0xE7, 0x55]
+            verification: "reported"
+          get_timer:
+            description: "Ask for the timer."
+            value: [0xAB, 0xAA, 0x03, 0xE6, 0xE5, 0x55]
+            verification: "reported"
+          get_power:
+            description: "Ask whether the burner is on."
+            value: [0xAB, 0xAA, 0x03, 0xE7, 0xE4, 0x55]
+            verification: "reported"
+          get_ble_version:
+            description: "Ask for the Bluetooth firmware version."
+            value: [0xAB, 0xAA, 0x03, 0xF2, 0xF1, 0x55]
+            verification: "reported"
+          get_mcu_version:
+            description: "Ask for the controller firmware version."
+            value: [0xAB, 0xAA, 0x03, 0xF3, 0xF0, 0x55]
+            verification: "reported"
+      - uuid: "0000ff02-0000-1000-8000-00805f9b34fb"
+        name: "Replies"
+        properties: ["notify"]
+        notes: "Same frame with bb in place of aa. Replies to settings carry 00 for done and 01 for failed."
+
+entities:
+  - platform: "switch"
+    name: "Burner"
+    key: "power"
+    command_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    commands:
+      turn_on: "power_on"
+      turn_off: "power_off"
+  - platform: "light"
+    name: "Ember lights"
+    command_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    commands:
+      turn_on: "led_on"
+      turn_off: "led_off"
+      set_color: "set_led_color"
+
+payload_formats:
+  Replies:
+    description: "The data bytes of a reply, by command."
+    values:
+      e0: "ffffff lights on, 000000 off"
+      e1: "red, green, blue"
+      e2: "010101 cycle, 020202 hold, ffffff ember"
+      e3: "00, then the first settings byte"
+      e4: "00, then the second settings byte"
+      e6: "hours, minutes, 1 if the timer is on, seconds"
+      e7: "Burner power. ff on, 00 off."
+
+protocol_details:
+  checksum: "XOR of every byte from the length up to the last data byte."
+  test_vectors: ["abaa03e6e555", "abbb04c535f455", "abbb06f2000800fc55", "abaa07c531323334c655"]
+  other_commands:
+    c7: "Set the timer clock to hours, minutes, seconds."
+    e8: "Get password. The reply would reveal it, so do not log it."
+    e9: "Set-password result."
+    eb: "All ember light settings."
+    f4: "Ask whether the radio remote is in control. While it is, Bluetooth commands have no effect."
+
+helpful_urls:
+  - title: "kaechele/bonaparte"
+    url: "https://github.com/kaechele/bonaparte"
+    description: "Open client and protocol notes."
+
+evidence:
+  documentation_review: >-
+    kaechele/bonaparte, an open-source eFIRE client, and its protocol document; Napoleon eFIRE app for Android (static
+    analysis)
+  open_questions:
+    - "Which models have the blower, aux relay or split flow."
+
+remaining_unknowns:
+  - "Which models have the blower, aux relay or split flow."

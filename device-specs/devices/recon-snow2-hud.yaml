@@ -1,0 +1,216 @@
+# Recon Instruments Snow2 goggle display — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Recon's Android app 4.4.4.203, static analysis (first look only).
+#   - The Snow2 manual filed with the FCC.
+#   - stevenhgs/rib-to-gpx-file-converter, an open-source reader of its trip files.
+
+device:
+  name: "Recon Instruments Snow2"
+  manufacturer: "Recon Instruments (Intel)"
+  manufacturer_status: "shutdown"
+  integration: "identify_only"
+  aliases: ["Recon Snow2", "Snow 2 HUD"]
+  testing:
+    status: untested
+    notes: "The services were found in the app. What is said over them is not known."
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  category: "display"
+  category_hierarchy: ["display", "screen"]
+  type: "goggle-display"
+  companion_apps:
+    - name: "Recon Engage"
+      package: "com.reconinstruments.jetandroid"
+      role: "historical"
+      platform: "android"
+      notes: "4.4.4.203 was read."
+  notes: >
+    A small display for ski goggles. It runs Android 4.1 and shows speed, height, maps
+    and phone messages. Recon stopped in 2017 and its website and app are gone, so a
+    display that was never activated may not be usable.
+
+    The phone link is three Bluetooth serial services. This spec names them so a client
+    can recognise the display. It cannot control it.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - url: "https://github.com/stevenhgs/rib-to-gpx-file-converter"
+        title: "stevenhgs/rib-to-gpx-file-converter"
+        covers: "The RIB trip file."
+    notes: "Recon had a public developer kit, which is gone."
+
+  identification:
+    notes: "No Bluetooth name was recorded. After pairing, the three vendor services are a sure sign."
+
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          service_uuids: ["b29e4260-9d8a-11e2-9e96-0800200c9a66"]
+          requires_discoverable_mode: true
+        verification: "hypothesis"
+        notes: "Probably. The UUID is in the app. That the display lists it, and not the phone, is a guess."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: "From the manual. Pairing should still work. The app's account may not."
+    methods:
+      - type: "bt_classic_pairing"
+        verified: false
+        basis: "The Snow2 manual."
+        description: "Start pairing on the display, then pair from the phone."
+        steps:
+          - action: "On the display open Settings, Smartphone Connection, and choose Android or iPhone."
+            actor: "user"
+          - action: "Pair from the phone. The vendor's app calls this Device Pairing."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Erases trips, settings and added apps, unpairs the remote and puts the original firmware back."
+      procedures:
+        - name: "Settings menu"
+          verified: false
+          basis: "The Snow2 manual."
+          steps:
+            - action: "On the display open Settings, Advanced, Factory Reset. Save your trips first."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Pair again from the same menu."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["The Bluetooth bond"]
+      issued_to_client: []
+
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "required"
+    enter_pairing_mode:
+      required: true
+      procedures:
+        - name: "Settings menu"
+          verified: false
+          basis: "The Snow2 manual."
+          steps:
+            - action: "On the display open Settings, Smartphone Connection."
+              actor: "user"
+    notes: "The wrist remote is a separate Bluetooth LE link. Holding Left and Right on it unpairs it."
+
+  host_compatibility:
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "none_known"
+      verification: "hypothesis"
+      basis: "CoreBluetooth has no RFCOMM. The display has an iPhone mode, but how it connects was not studied."
+
+bluetooth_classic:
+  profiles:
+    - profile: "vendor"
+      uuid: "b29e4260-9d8a-11e2-9e96-0800200c9a66"
+      role: "control"
+      secure: false
+      verification: "hypothesis"
+      notes: "Probably the command channel. Its use, and whether it is encrypted, are not known."
+    - profile: "vendor"
+      uuid: "b29e4261-9d8a-11e2-9e96-0800200c9a66"
+      role: "undocumented"
+      verification: "hypothesis"
+      notes: "Probably a data channel."
+    - profile: "vendor"
+      uuid: "b29e4262-9d8a-11e2-9e96-0800200c9a66"
+      role: "undocumented"
+      verification: "hypothesis"
+      notes: "Probably a second data channel."
+  serial:
+    profile_uuid: "b29e4260-9d8a-11e2-9e96-0800200c9a66"
+    encoding: "binary"
+    correlation: "none"
+    framing:
+      checksum: "unknown"
+      notes: "Not known. That it is binary is a guess."
+    verification: "hypothesis"
+  verification: "reported"
+
+payload_formats:
+  RibRecord:
+    description: >
+      A point in a trip file (.RIB), which the display records. Skip the
+      first 14 bytes of the file. Then come 32-byte records, and the first one is
+      not a point. From an open-source reader.
+    fields:
+      - {index: 0, length: 4, name: "time", type: "uint32", endianness: "big", unit: "s", description: "Unix time."}
+      - {index: 4, length: 1, name: "hour", type: "uint8"}
+      - {index: 5, length: 1, name: "minute", type: "uint8"}
+      - {index: 6, length: 1, name: "second", type: "uint8"}
+      - {index: 7, length: 4, name: "latitude", type: "bytes", description: "See parse_rules."}
+      - {index: 11, length: 4, name: "longitude", type: "bytes", description: "See parse_rules."}
+      - {index: 15, length: 2, name: "speed", type: "uint16", endianness: "big", scale: 0.1, unit: "km/h"}
+      - {index: 17, length: 2, name: "elevation", type: "uint16", endianness: "big", unit: "m", description: "Whether it can go below 0 is not known."}
+      - {index: 21, length: 1, name: "temperature", type: "uint8", value_offset: -40, unit: "C"}
+      - {index: 24, length: 8, name: "end", type: "bytes", role: "framing", description: "Probably eight ff bytes."}
+    parse_rules:
+      - "A position is four bytes: degrees, a, b, c."
+      - "Degrees = degrees + ((a & 127) * 10000 + (b & 127) * 100 + (c & 127)) / 600000."
+      - "Hour, minute and second are stored as well as the Unix time. Which time zone they are in is not known."
+      - "If the top bit of a is set, the value is negative (south or west)."
+      - "Bytes 19, 20, 22 and 23 are not explained."
+
+protocol_details:
+  rib_vectors:
+    origin: "Worked out here from the rules above."
+    north: {bytes: "01 00 1e 00", degrees: 1.005}
+    south: {bytes: "02 80 1e 00", degrees: -2.005}
+    speed: {raw: 162, km_per_h: 16.2, m_per_s: 4.5}
+    temperature: {raw: 45, celsius: 5}
+  usb: "Reported: owners connect to it with adb over USB and install their own apps. Whether an unchanged display allows that is not confirmed."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Trip files you already have can be read. The Bluetooth protocol is not known."
+
+remaining_unknowns:
+  - "What goes over the three Bluetooth services."
+  - "The Bluetooth name."
+  - "Whether other Recon displays use the same services."
+
+helpful_urls:
+  - title: "stevenhgs/rib-to-gpx-file-converter"
+    url: "https://github.com/stevenhgs/rib-to-gpx-file-converter"
+    description: "Turns trip files into GPX."
+  - title: "Majkey25/airwave-revival"
+    url: "https://github.com/Majkey25/airwave-revival"
+    description: "Project to keep these displays useful."
+  - title: "recom3/Recom3Ghost"
+    url: "https://github.com/recom3/Recom3Ghost"
+    description: "Project to replace the lost services."
+  - title: "Snow2 manual"
+    url: "https://fccid.io/ZW5008/User-Manual/Manual-2026972.pdf"
+    kind: "manual"
+    description: "Manual for the Recon Snow2, as filed with the FCC."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Recon app for Android, com.reconinstruments.jetandroid 4.4.4.203"
+      sha256: "7919719782e3a16074a1f3db774a66f5fe7cffb0943faf1093ee097432637a8c"
+      description: "Hash of the APK. The three service UUIDs."
+  open_questions:
+    - "No capture is available."

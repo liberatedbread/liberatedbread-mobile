@@ -23,6 +23,10 @@ so this is implementation support rather than a connection guarantee. The
 recovered interface is **XBee 3**, not XBee Series 2 / "XBee2". Communications
 Kit 2 has a separate, unverified GATT and credential profile and is not covered.
 
+Communications Kit 2 (COMMS-KIT-02, for IQ Battery 5P and IQ System Controller
+3/3G) has an XBee 3 radio too: FCC ID MCQ-XBEE3, 8 dBm Bluetooth LE. It may
+speak the same protocol, but nobody has checked.
+
 ## Hardware
 
 | Property | Value |

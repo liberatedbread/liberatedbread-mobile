@@ -1,0 +1,279 @@
+# Somfy BLE motor (shades / roller shutters / gates over Bluetooth) — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: static analysis of the Somfy control app (the Bluetooth module read from its
+# TaHoma/Connexoon codebase). No hardware, no captures. Clean-room: roles described, no
+# vendor class name reproduced. The encrypted-authentication channel (ECDH + PIN) was only
+# partly recovered; movement commands are marked advanced and the cipher is a remaining unknown.
+
+device:
+  name: "Somfy Bluetooth motor (shade / shutter / gate)"
+  manufacturer: "Somfy"
+  manufacturer_status: "active"
+  aliases: ["Somfy BLE", "Somfy Bluetooth", "Somfy SO BLE motor"]
+  companion_apps:
+    - {name: "Somfy (TaHoma / Connexoon)", package: "com.modulotech.epos", role: "primary", platform: "android", notes: "The app's Bluetooth module; package id approximate."}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: ""
+    notes: >
+      Undocumented proprietary GATT. The characteristic layout and command values are recovered
+      from the app; the authenticate/encrypt channel (PIN + client id over an ECDH-derived key)
+      was only partly read, so control is not fully reproducible here.
+  testing:
+    status: untested
+    notes: >
+      Not run against hardware by this project. The GATT characteristic UUIDs and their roles
+      and the command byte values are read from the app. The encryption/authentication is the
+      soft part and is a remaining unknown.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "motor"
+  type: "window-covering-motor"
+  integration: "identify_only"
+  notes: >
+    Somfy motors with a Bluetooth module for direct phone control (shades, roller shutters,
+    awnings, and DIN-rail / gate controllers). The control characteristics below are recovered,
+    but meaningful writes go through an authenticated, encrypted channel keyed by a PIN and a
+    client id (characteristic ...000b), and that channel was only partly recovered. This entry
+    is therefore identify-only for now: it documents the control surface, not a working drive
+    sequence.
+  safety_advisory:
+    severity: "warning"
+    summary: "These motors move shutters, awnings and gates. A closing shutter or gate can trap or crush."
+    detail: >
+      Movement, limit-setting, autoset and write-protection commands physically move hardware
+      and can change end limits. Never drive a gate or shutter without a clear line of sight and
+      the manufacturer's safety interlocks. Movement and configuration commands are marked
+      advanced below.
+
+  identification:
+    service_uuids: []
+    notes: >
+      The vendor characteristics all share the 128-bit base suffix
+      -cad9-46c6-a2ea-2ca16d57b4a5 (e.g. 00000005-cad9-46c6-a2ea-2ca16d57b4a5 for control). The
+      GATT SERVICE UUID(s) that group these characteristics, and the advertised local name /
+      service used to find the motor, were NOT established from the material examined, so no
+      scan matcher is given. Recognise a connected device by the presence of the
+      -cad9-46c6-a2ea-2ca16d57b4a5 characteristic family after connection.
+
+  discovery:
+    none: >
+      The advertised local name and advertised service UUID were not recovered, so no reliable
+      BLE scan matcher can be given. The app is believed to find motors by a vendor service UUID
+      in the -cad9-46c6-a2ea-2ca16d57b4a5 family, unconfirmed. Once connected, the characteristic
+      family identifies the device.
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: >
+      A motor is paired to the app with a PIN; the app authenticates on characteristic ...000b by
+      writing the PIN and a client id over the encrypted channel. The key handshake
+      (characteristic ...0010) and the cipher were only partly recovered.
+    methods:
+      - type: "ble_provisioning"
+        name: "Pair with PIN"
+        role: "primary"
+        verified: false
+        description: "Connect, run the key handshake (...0010), then authenticate by writing the PIN + client id to ...000b over the encrypted channel."
+        steps:
+          - action: "Connect to the motor over BLE."
+            actor: "client"
+          - action: "Run the key handshake on characteristic ...0010, then write PIN + client id to ...000b."
+            actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "Clears the motor's configuration (and optionally end limits) and returns it to defaults."
+      procedures:
+        - name: "BLE reset characteristic"
+          verified: false
+          basis: "Characteristic 00010001 (reset) and 0001000c (default-settings reset, write 01) recovered from the app; procedure not confirmed on hardware."
+          effect: "Clears motor configuration / returns to defaults."
+          steps:
+            - action: "Write to characteristic 00010001-cad9-46c6-a2ea-2ca16d57b4a5 (reset), or 0001000c-... with value 01 for a default-settings reset."
+              actor: "client"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "BLE; re-pair with the PIN."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["PIN", "Paired client ids", "End limits and settings"]
+      issued_to_client: ["Session key (from the ...0010 handshake)"]
+
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "optional"
+    enter_pairing_mode:
+      required: true
+      indicator: "Vendor-specific; the motor is put into a programming/pairing state per its manual."
+      notes: "Pairing is an app-layer PIN + client-id authentication over an ECDH-derived encrypted channel, not a BLE passkey."
+    notes: >
+      Security level is negotiated on characteristic 00000012: 0x00 none, 0x01 auth only, 0x03
+      encryption only, 0x02 auth + encryption. The ECDH key exchange (ECDHEncryptionUtils) and
+      the exact cipher were only partly recovered, so a full pairing sequence cannot be given.
+
+services:
+  - uuid: "00000001-cad9-46c6-a2ea-2ca16d57b4a5"
+    name: "Somfy BLE control (vendor base -cad9-46c6-a2ea-2ca16d57b4a5)"
+    notes: >
+      Representative service UUID from the vendor base; the real service grouping of these
+      characteristics was not fully resolved. All characteristics share the
+      -cad9-46c6-a2ea-2ca16d57b4a5 suffix; only the first 32-bit field varies (shown below).
+    characteristics:
+      - uuid: "00000004-cad9-46c6-a2ea-2ca16d57b4a5"
+        name: "position"
+        properties: ["read", "notify"]
+        role: "stream"
+        notes: "Current position."
+      - uuid: "00000005-cad9-46c6-a2ea-2ca16d57b4a5"
+        name: "control (go to position)"
+        properties: ["write"]
+        role: "command"
+        commands:
+          goto_position:
+            description: "Drive to a target position. The position encoding was not fully recovered."
+            encoding: "bytes"
+            advanced: true
+            advanced_reason: "Moves a shutter/awning/gate."
+            verification: "reported"
+      - uuid: "00000006-cad9-46c6-a2ea-2ca16d57b4a5"
+        name: "stop"
+        properties: ["write"]
+        role: "command"
+        commands:
+          stop:
+            description: "Stop motion."
+            encoding: "bytes"
+            advanced: true
+            advanced_reason: "Halts a moving motor."
+            verification: "reported"
+      - uuid: "0000000b-cad9-46c6-a2ea-2ca16d57b4a5"
+        name: "authenticate (PIN + client id)"
+        properties: ["write"]
+        role: "command"
+        notes: "UTF-8 PIN + client id, written over the encrypted channel. The cipher is a remaining unknown."
+      - uuid: "0000000c-cad9-46c6-a2ea-2ca16d57b4a5"
+        name: "open"
+        properties: ["write"]
+        role: "command"
+        commands:
+          open:
+            description: "Fully open."
+            encoding: "bytes"
+            advanced: true
+            advanced_reason: "Moves hardware to the open limit."
+            verification: "reported"
+      - uuid: "0000000d-cad9-46c6-a2ea-2ca16d57b4a5"
+        name: "close"
+        properties: ["write"]
+        role: "command"
+        commands:
+          close:
+            description: "Fully close."
+            encoding: "bytes"
+            advanced: true
+            advanced_reason: "Moves hardware to the closed limit; a closing shutter/gate can trap or crush."
+            verification: "reported"
+      - uuid: "0000000f-cad9-46c6-a2ea-2ca16d57b4a5"
+        name: "pedestrian (partial)"
+        properties: ["write"]
+        role: "command"
+        commands:
+          pedestrian:
+            description: "Pedestrian / partial open."
+            encoding: "bytes"
+            advanced: true
+            advanced_reason: "Moves hardware to a partial position."
+            verification: "reported"
+      - uuid: "00000012-cad9-46c6-a2ea-2ca16d57b4a5"
+        name: "security level"
+        properties: ["read", "write"]
+        role: "command"
+        format:
+          - {offset: 0, length: 1, name: "security_level", type: "uint8", values: {0: "none", 1: "auth only", 2: "auth + encryption", 3: "encryption only"}}
+      - uuid: "00010001-cad9-46c6-a2ea-2ca16d57b4a5"
+        name: "reset"
+        properties: ["write"]
+        role: "command"
+        commands:
+          reset:
+            description: "Reset the motor."
+            encoding: "bytes"
+            advanced: true
+            advanced_reason: "Clears configuration."
+            verification: "reported"
+      - uuid: "00010005-cad9-46c6-a2ea-2ca16d57b4a5"
+        name: "direction"
+        properties: ["read", "write"]
+        role: "command"
+        format:
+          - {offset: 0, length: 1, name: "direction", type: "uint8", values: {0: "counter-clockwise", 1: "clockwise"}}
+      - uuid: "0001000f-cad9-46c6-a2ea-2ca16d57b4a5"
+        name: "autoset"
+        properties: ["write"]
+        role: "command"
+        commands:
+          autoset:
+            description: "Automatic limit detection: write 01 to start, 02 to stop."
+            encoding: "bytes"
+            advanced: true
+            advanced_reason: "Drives the motor through its travel to learn end limits."
+            verification: "reported"
+      - uuid: "00010013-cad9-46c6-a2ea-2ca16d57b4a5"
+        name: "write-protection password"
+        properties: ["write"]
+        role: "command"
+        notes: "Sets a write-protection password on the configuration."
+
+protocol_details:
+  characteristic_map:
+    summary: "Vendor characteristics, by the 32-bit field of the -cad9-46c6-a2ea-2ca16d57b4a5 base. Partly recovered."
+    control_group: {"00000001": "discovery (B4 = discover remotes)", "00000003": "error", "00000004": "position", "00000005": "control/goto", "00000006": "stop", "00000007": "moving", "00000009": "tilt", "0000000a": "delivery mode (01)", "0000000b": "authenticate (PIN+clientId, encrypted)", "0000000c": "open", "0000000d": "close", "0000000e": "start/close (app close writes 01)", "0000000f": "pedestrian", "00000010": "key handshake", "00000012": "security level", "00000013": "top bar"}
+    config_group: {"00010001": "reset", "00010002": "version", "00010005": "direction (01 cw / 00 ccw)", "00010008": "down-jog (u16 LE amount 1-500 + release + dimension + mode)", "0001000a": "enable", "0001000b": "range (0000 start, 0001 full, 0002 half)", "0001000c": "default settings reset (01)", "0001000f": "autoset (01 start, 02 stop)", "00010010": "autoset status", "00010011": "limit switch", "00010012": "limit switch", "00010013": "write-protection password", "0001001a": "release"}
+    zigbee_group: {"00020003": "PAN id", "00020004": "node type", "00020005": "EUI", "00020006": "install code"}
+    firmware_group: {"00040001": "read data", "00040002": "apply firmware (file id reversed)", "00040003": "file status"}
+    other: {"00050001-5": "remotes", "00070002": "bonding status"}
+    ota_service: ["f7bf3564-fb6d-4e53-88a4-5e37e0326063", "984227f3-34fc-4045-a5d0-2c581f81a153"]
+    verification: "reported"
+  security_levels: {0: "none", 1: "auth only", 2: "auth + encryption", 3: "encryption only"}
+  encryption:
+    summary: "Authenticated/encrypted channel keyed by PIN + client id over an ECDH-derived key (ECDHEncryptionUtils). Only partly recovered; the cipher, key derivation and the position encoding are NOT established."
+    verification: "hypothesis"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: >
+    Direct BLE; no cloud in the control path. But meaningful control needs the
+    PIN/client-id-authenticated encrypted channel, which is not fully recovered, so a working
+    drive sequence cannot be given yet.
+  covers: ["Identifying the control characteristics"]
+  not_covered: ["Authenticated movement (encryption unrecovered)", "Position encoding", "The ECDH key handshake"]
+
+cloud:
+  required: false
+  vendor_service: "None in the BLE path. The motor may also be reached through a TaHoma box (see somfy-tahoma-developer-mode)."
+  failure_mode: "BLE control is local; no cloud dependency."
+
+evidence:
+  artifacts:
+    - {type: "app_analysis", artifact: "Somfy TaHoma/Connexoon app, Bluetooth module", description: "Vendor characteristic UUIDs, roles, command byte values, security-level enum, OTA service UUIDs."}
+  open_questions: >
+    The advertised local name and service UUID for scanning; the GATT service grouping of the
+    characteristics; the ECDH key handshake (...0010) and cipher; the position encoding on
+    ...0004/...0005; the remote/tilt command formats.
+
+remaining_unknowns:
+  - "The encrypted-authentication cipher and ECDH key handshake (so no working control sequence)."
+  - "The advertised identity (name/service) for discovery."
+  - "The position encoding and several command payload layouts."
+
+helpful_urls: []

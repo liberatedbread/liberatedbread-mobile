@@ -1,0 +1,363 @@
+# Neo Smart Blinds Blue motors and Blue Link — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - Neo Smart Blinds Blue Android app, read statically
+#   - Blue Link L-B200 installer's guide and wand motor manuals
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "Neo Smart Blinds Blue motors and Blue Link"
+  aliases: ["Blue Link L-B200", "Neo Wand Motor", "TM-WB25"]
+  manufacturer: "Neo Smart Blinds"
+  manufacturer_status: "active"
+  companion_apps:
+  - {name: "Neo Smart Blinds Blue", package: "com.neosmartblinds.bleapp", platform: "android", role: "primary"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: >-
+      Every byte was read from the vendor app, including the app's own simulated motor, which builds the
+      same messages. No motor was used.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "motor"
+  type: "blind-motor"
+  notes: >-
+    Bluetooth blind motors, and the Blue Link plug-in module that adds Bluetooth to other Neo motors.
+    Opening, closing, stopping and going to a position are fixed seven-byte writes. The motor reports
+    position and battery, also in its advertisement.
+  safety_advisory:
+    severity: "caution"
+    summary: "These commands move a blind."
+    detail: "Keep children and pets away from cords and the moving fabric."
+    acknowledge_required: false
+  identification:
+    local_name_prefixes: ["NMB-", "NEO-"]
+    service_data:
+    - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+      notes: "Five status bytes. See payload_formats.Advertisement."
+    notes: "The service is the Nordic UART service, which many products use. Never match on it alone."
+  discovery:
+    methods:
+    - type: "ble_scan"
+      ble:
+        local_name:
+          match: "prefix"
+          values: ["NMB-", "NEO-"]
+      verification: "reported"
+      notes: >-
+        Both name prefixes are in the apps. NEO- is a plug-in module, NMB- a motor with Bluetooth built
+        in. Check for the status service data or a d8 status reply before moving anything.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "ble_direct"
+      name: "Connect directly"
+      verified: false
+      description: "The app connects and writes. It uses no password."
+      ble:
+        pairing_required: false
+      steps:
+      - action: >-
+          On battery motors, set the Bluetooth switch on the motor head to ON. A Blue Link module must
+          be plugged into the motor.
+        actor: "user"
+      - action: "Connect and turn on notifications on 6e400003-b5a3-f393-e0a9-e50e24dcca9e."
+        actor: "client"
+      - action: "Send request_status."
+        actor: "client"
+        expect: "A ten-byte message starting with d8."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not found in our sources."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: >-
+      The app has no bonding step and no password. Anyone in range can move the blind. The pair_mode flag
+      is about pairing remote controls.
+
+services:
+- uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+  name: "Motor control (Nordic UART)"
+  characteristics:
+  - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "Commands"
+    properties: ["write"]
+    role: "command"
+    commands:
+      open:
+        description: "Open the blind fully."
+        encoding: "bytes"
+        value: [0x9a, 0x00, 0x00, 0x00, 0x0a, 0xdd, 0xd7]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the blind. Make sure nothing is in its way."
+      close:
+        description: "Close the blind fully."
+        encoding: "bytes"
+        value: [0x9a, 0x00, 0x00, 0x00, 0x0a, 0xee, 0xe4]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the blind. Make sure nothing is in its way."
+      stop:
+        description: "Stop moving."
+        encoding: "bytes"
+        value: [0x9a, 0x00, 0x00, 0x00, 0x0a, 0xcc, 0xc6]
+        verification: "reported"
+      favorite:
+        description: "Go to the saved favourite position."
+        encoding: "bytes"
+        value: [0x9a, 0x00, 0x00, 0x00, 0x0a, 0xaa, 0xa0]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the blind. Make sure nothing is in its way."
+      step_up:
+        description: "Move up one small step."
+        encoding: "bytes"
+        value: [0x9a, 0x00, 0x00, 0x00, 0x0a, 0x0d, 0x07]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the blind. Make sure nothing is in its way."
+      step_down:
+        description: "Move down one small step."
+        encoding: "bytes"
+        value: [0x9a, 0x00, 0x00, 0x00, 0x0a, 0x0e, 0x04]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the blind. Make sure nothing is in its way."
+      set_position:
+        description: "Go to a position, in percent closed."
+        encoding: "bytes"
+        template: [0x9a, 0x00, 0x00, 0x00, 0xdd, "{position}", "{checksum}"]
+        parameters:
+          position: {type: "uint8", min: 0, max: 100, unit: "%", description: "Percent closed."}
+          checksum: {type: "uint8", auto: "xor_checksum", checksum_start: 1, description: "XOR of bytes\
+              \ 1 to 5."}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the blind. Make sure nothing is in its way."
+      request_status:
+        description: "Ask for a status message."
+        encoding: "bytes"
+        value: [0x9a, 0x00, 0x00, 0x00, 0xcc, 0xcc, 0x00]
+        verification: "reported"
+      request_motor_info:
+        description: "Ask for the motor type, voltage and speed."
+        encoding: "bytes"
+        value: [0x9a, 0x00, 0x00, 0x00, 0xcc, 0xce, 0x02]
+        verification: "reported"
+      request_mac:
+        description: "Ask for the Bluetooth address."
+        encoding: "bytes"
+        value: [0x81, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+        verification: "reported"
+      request_firmware:
+        description: "Ask for the firmware version."
+        encoding: "bytes"
+        value: [0x82, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+        verification: "reported"
+      jog:
+        description: "Make the blind jog so you can tell which one it is."
+        encoding: "bytes"
+        value: [0x85, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Moves the blind a little."
+      ping:
+        description: "Called a ping in the app. What comes back is not recorded."
+        encoding: "bytes"
+        value: [0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+        verification: "reported"
+      set_up_limit:
+        description: "Save the upper end stop."
+        encoding: "bytes"
+        value: [0x9a, 0x00, 0x00, 0x00, 0xfa, 0xdd, 0x27]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Changes the end stops of the motor. A wrong limit can damage the blind."
+      set_down_limit:
+        description: "Save the lower end stop."
+        encoding: "bytes"
+        value: [0x9a, 0x00, 0x00, 0x00, 0xfa, 0xee, 0x14]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Changes the end stops of the motor. A wrong limit can damage the blind."
+      clear_up_limit:
+        description: "Probably clears the upper end stop. The meaning is inferred from its short code."
+        encoding: "bytes"
+        value: [0x9a, 0x00, 0x00, 0x00, 0xfa, 0xd1, 0x2b]
+        verification: "hypothesis"
+        advanced: true
+        advanced_reason: "Changes the end stops of the motor. A wrong limit can damage the blind."
+      clear_down_limit:
+        description: "Probably clears the lower end stop. The meaning is inferred from its short code."
+        encoding: "bytes"
+        value: [0x9a, 0x00, 0x00, 0x00, 0xfa, 0xd2, 0x28]
+        verification: "hypothesis"
+        advanced: true
+        advanced_reason: "Changes the end stops of the motor. A wrong limit can damage the blind."
+      reverse_direction:
+        description: "Swap the motor direction."
+        encoding: "bytes"
+        value: [0x9a, 0x00, 0x00, 0x00, 0xd6, 0x02, 0xd4]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Up becomes down. The end stops may no longer fit."
+      set_clock:
+        description: "Set the clock used for schedules."
+        encoding: "bytes"
+        template: [0x83, "{year}", "{month}", "{day}", "{hour}", "{minute}", "{second}", "{weekday}",
+          "{utc_offset}"]
+        parameters:
+          year: {type: "uint8", min: 0, max: 99, description: "Year minus 2000."}
+          month: {type: "uint8", min: 1, max: 12}
+          day: {type: "uint8", min: 1, max: 31}
+          hour: {type: "uint8", min: 0, max: 23}
+          minute: {type: "uint8", min: 0, max: 59}
+          second: {type: "uint8", min: 0, max: 59}
+          weekday: {type: "uint8", min: 0, max: 6, description: "0 is Sunday."}
+          utc_offset: {type: "int8", min: -48, max: 56, description: "Offset from UTC in quarter hours."}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Changes when stored schedules run."
+      clear_schedules:
+        description: "Delete all stored schedules. It writes a schedule list with no entries."
+        encoding: "bytes"
+        value: [0x89, 0x01, 0x01, 0x00]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Erases the schedules in the motor."
+  - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "Messages from the motor"
+    properties: ["notify"]
+    role: "notify"
+    format_match:
+      offset: 0
+      value: 0xd8
+    format:
+    - {offset: 0, length: 1, name: "message_type", type: "uint8", role: "framing", notes: "d8 for a status."}
+    - {offset: 1, length: 3, name: "reserved", type: "bytes", role: "framing", notes: "Address bytes,\
+        \ zero over Bluetooth. Probably left from the radio format."}
+    - {offset: 4, length: 1, name: "battery", type: "uint8", unit: "%", device_class: "battery"}
+    - {offset: 5, length: 1, name: "target_position", type: "uint8", unit: "%", notes: "Percent closed."}
+    - {offset: 6, length: 1, name: "limit_range", type: "uint8", notes: "Raw travel range. The app computes\
+        \ speed as 0.417 divided by this value, times 100. Unit not known."}
+    - {offset: 7, length: 1, name: "percent_closed", type: "uint8", unit: "%"}
+    - {offset: 8, length: 1, name: "running", type: "bool", mask: 1}
+    - {offset: 8, length: 1, name: "going_down", type: "bool", mask: 2}
+    - {offset: 8, length: 1, name: "up_limit_set", type: "bool", mask: 4}
+    - {offset: 8, length: 1, name: "down_limit_set", type: "bool", mask: 8}
+    - {offset: 8, length: 1, name: "touch_control", type: "bool", mask: 16}
+    - {offset: 8, length: 1, name: "charging", type: "bool", mask: 32}
+    - {offset: 8, length: 1, name: "pair_mode", type: "bool", mask: 64}
+    - {offset: 8, length: 1, name: "clockwise", type: "bool", mask: 128}
+    - {offset: 9, length: 1, name: "checksum", type: "uint8", role: "framing", notes: "XOR of bytes 1\
+        \ to 8."}
+    notes: >-
+      Skip any bytes before the first known message type. The layout here is the d8 status. See payload_formats
+      for the others.
+
+payload_formats:
+  Advertisement:
+    description: "Service data of 180f, or manufacturer data with company number 0x0967. Five bytes."
+    fields:
+    - {index: 0, name: "battery", type: "uint8", unit: "%"}
+    - {index: 1, name: "target_position", type: "uint8", unit: "%"}
+    - {index: 2, name: "limit_range", type: "uint8"}
+    - {index: 3, name: "percent_closed", type: "uint8", unit: "%"}
+    - {index: 4, name: "flags", type: "uint8", description: "Same bits as byte 8 of the status."}
+    parse_rules:
+    - "Ignore it when all five bytes are zero."
+  OtherMessages:
+    description: "Notifications that are not a status."
+    parse_rules:
+    - >-
+      d4: motor info. Bytes 1 to 5 are motor type, protocol version, voltage in volts, speed in rpm and
+      a spare. Byte 6 is the XOR of bytes 1 to 5. Type 2 is a wand motor. The app takes a voltage under
+      22 to mean it has a battery.
+    - "92: firmware version as text from byte 1."
+    - "91: Bluetooth address, six bytes, last byte first."
+    - "99: schedule saved. Byte 1 is 0 for success."
+    - >-
+      9b: schedule list. Byte 3 is the count, then four bytes each: day bits, hour, minute, position.
+      Hour 48 is before sunrise, 64 after sunrise, 80 before sunset and 96 after sunset. The minute byte
+      is then the distance in minutes.
+
+entities:
+- platform: "cover"
+  name: "Blind"
+  device_class: "blind"
+  state_characteristic: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+  command_characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+  state_mapping: {position: "percent_closed"}
+  commands: {open_cover: "open", close_cover: "close", stop_cover: "stop", set_cover_position: "set_position"}
+  notes: "Position is percent closed."
+- platform: "sensor"
+  name: "Battery"
+  device_class: "battery"
+  unit: "%"
+  state_characteristic: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+  state_mapping: {value: "battery"}
+
+protocol_details:
+  checksum: "XOR of bytes 1 to 5. Byte 0 is left out. Queries such as 81 and 82 use 00."
+  schedule_write: >-
+    89 01 01, the number of entries, then four bytes for each entry as in the 9b message. It replaces the
+    whole list. The motor answers 99. Set the clock first.
+  firmware_update: >-
+    The app updates the module with Nordic DFU after writing 87 fb 78 db 93 to the command characteristic.
+    The module then shows up with a name starting with DfuTarg. Not offered as a command.
+
+evidence:
+  artifacts:
+  - type: "android_app"
+    artifact: "com.neosmartblinds.bleapp"
+    description: "Commands, parser and a built-in simulated motor."
+  open_questions:
+  - "Is the status checksum right when the three address bytes are not zero? The app checks only bytes\
+    \ 4 to 8."
+
+remaining_unknowns:
+- >-
+  What the lv, fu and fd commands of the app do (9a 00 00 00 bb bb 00, 9a 00 00 00 fa d3 29 and 9a 00
+  00 00 fa d4 2e). One app calls the first one leaving channel mode.
+- "What the spare byte of the motor info holds."
+- "Whether the service is in the advertisement."
+
+helpful_urls:
+- title: "Blue Link installer's guide"
+  url: "https://neosmartblinds.com/files/Blue_Link_Installers_Guide_EN_FR.pdf"
+  kind: "manual"
+  description: "Blue Link L-B200: fitting the module and adding the blind in the app."
+- title: "Neo wand motor manual (PDF)"
+  url: "https://neosmartblinds.com/files/Neo_Blue_Motors_TM-WB_EN.pdf"
+  kind: "manual"
+  description: "TM-WB wand motors, version 4.0."
+- title: "neosmartblue-ha"
+  url: "https://github.com/ikifar2012/neosmartblue-ha"
+  kind: "implementation"
+  description: "Home Assistant integration for the Blue motors. Not compared with this spec."

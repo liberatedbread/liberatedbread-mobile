@@ -1,0 +1,237 @@
+# MEATER / MEATER+ meat probe (BLE) device spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Emkraan/homeassistant-meater, nathanfaber/meaterble and R00S/meater-in-local-haos
+#   - Service list from the MEATER Android app
+#   - Nothing was run on a probe.
+
+device:
+  name: "MEATER / MEATER+ probe"
+  manufacturer: "Apption Labs"
+  manufacturer_status: "active"
+  aliases: ["MEATER", "MEATER Plus", "MEATER+"]
+  companion_apps:
+    - name: "MEATER"
+      package: "com.apptionlabs.meater_app"
+      role: "primary"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.apptionlabs.meater_app"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "sensor"
+  category_hierarchy: ["measurement", "temperature"]
+  type: "meat-thermometer"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/Emkraan/homeassistant-meater"
+    license: "MIT"
+  testing:
+    status: "untested"
+    notes: >-
+      Three community projects agree on the layout. The arithmetic was checked on made-up bytes. Nothing was run on a probe by this project.
+  safety_advisory:
+    severity: "warning"
+    summary: "Too much heat destroys the probe, and a wrong reading can leave food undercooked."
+    detail: >-
+      The maker’s limits are 100 °C inside the food and 275 °C outside it. Check food with a second thermometer. Do not use a reading as
+      the only safety check.
+    acknowledge_required: false
+  notes: >-
+    A wireless probe with two sensors: the tip, and the air outside the food. Read-only as documented here. MEATER Pro and MEATER 2 Plus
+    use the same characteristics with another layout. They have their own spec, meater-2-plus. Do not decode one with the other.
+  identification:
+    service_uuids: ["a75cc7fc-c956-488f-ac2a-2dbc08b63a04"]
+    notes: >-
+      The name starts with MEATER, and the company ID is 0x037B (891). Newer probes, chargers and Blocks share both, so neither is a matcher
+      here. The service may come only in the scan response.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["a75cc7fc-c956-488f-ac2a-2dbc08b63a04"]}
+        verification: "reported"
+        notes: "Then check that the temperature value is 6 or 8 bytes. 12 bytes means a newer probe."
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to provision."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect without pairing."
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Take the probe out of its charger.", actor: "user", expect: "It starts advertising."}
+          - {action: "Close the MEATER app and turn off any Block that might hold the probe.", actor: "user"}
+          - {action: "Connect and subscribe to the temperature and battery characteristics.", actor: "client"}
+          - action: >-
+              Read the temperature every 20 seconds even if notifications arrive, and the battery every third time.
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not established."
+      description: "No reset procedure is known."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership. A new client just connects."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No credential is used."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    notes: "The community clients connect with no bond, account or key."
+    enter_pairing_mode: {required: false}
+    exclusivity:
+      single_connection: true
+      recovery: >-
+        Close the MEATER app and switch off the Block, then connect. The probe stops advertising while it is connected.
+
+initialization:
+  - {characteristic: "7edda774-045e-4bbf-909b-45d1991a2876", subscribe: true}
+  - {characteristic: "2adb4877-68d8-4884-bd3c-d83853bf27b8", subscribe: true}
+
+services:
+  - uuid: "a75cc7fc-c956-488f-ac2a-2dbc08b63a04"
+    name: "Probe service"
+    characteristics:
+      - uuid: "7edda774-045e-4bbf-909b-45d1991a2876"
+        name: "Temperature"
+        properties: ["read", "notify"]
+        role: "notify"
+        notes: "6 bytes, or 8 on some reads with the last two unknown."
+        format:
+          - offset: 0
+            length: 2
+            name: "tip_temperature"
+            type: "uint16"
+            scale: 0.0625
+            value_offset: 0.5
+            unit: "C"
+            device_class: "temperature"
+            notes: "(raw + 8) / 16. The app treats a raw value from 2048 as below zero: subtract 4096 first."
+          - offset: 2
+            length: 2
+            name: "ambient_raw"
+            type: "uint16"
+            notes: "Needs the tip and the offset too: protocol_details.ambient."
+          - offset: 4
+            length: 2
+            name: "ambient_offset_raw"
+            type: "uint16"
+            notes: "See protocol_details.ambient."
+      - uuid: "2adb4877-68d8-4884-bd3c-d83853bf27b8"
+        name: "Battery"
+        properties: ["read", "notify"]
+        role: "notify"
+        format:
+          - offset: 0
+            length: 2
+            name: "battery"
+            type: "uint16"
+            scale: 10
+            unit: "%"
+            device_class: "battery"
+            notes: "Steps of 10. Cap it at 100."
+      - uuid: "caf28e64-3b17-4cb4-bb0a-2eaa33c47af7"
+        name: "Cook set-up"
+        properties: ["read", "write"]
+        notes: "Name only, from the app. The payload and the properties are guesses."
+      - uuid: "b3e02c20-85be-4d1e-8da8-30cd88aaf0d4"
+        name: "Temperature log"
+        properties: ["read"]
+        notes: "Name only, from the app. An old project describes a 512-byte history ring. Not confirmed."
+      - uuid: "575d3bf1-2757-45ad-94d9-875c2f6120d3"
+        name: "Log mode"
+        properties: ["write"]
+        notes: "Name only, from the app."
+
+entities:
+  - platform: "sensor"
+    name: "Tip temperature"
+    state_characteristic: "7edda774-045e-4bbf-909b-45d1991a2876"
+    state_mapping: {value: "tip_temperature"}
+    unit: "C"
+    device_class: "temperature"
+  - platform: "sensor"
+    name: "Battery"
+    state_characteristic: "2adb4877-68d8-4884-bd3c-d83853bf27b8"
+    state_mapping: {value: "battery"}
+    unit: "%"
+    device_class: "battery"
+
+helpful_urls:
+  - url: "https://github.com/Emkraan/homeassistant-meater"
+    title: "Home Assistant integration for local Bluetooth"
+    kind: "implementation"
+  - url: "https://github.com/nathanfaber/meaterble"
+    title: "meaterble: early Python client and notes"
+    kind: "implementation"
+  - url: "https://github.com/R00S/meater-in-local-haos"
+    title: "ESPHome configuration"
+    kind: "implementation"
+  - url: "https://traegergrills.a.bigcontent.io/v1/static/Owners-Manual-meater-Original"
+    title: "MEATER safety sheet"
+    kind: "manual"
+    description: "Owner and safety sheet for the original MEATER, with the temperature limits."
+  - url: "https://traegergrills.a.bigcontent.io/v1/static/Owners-Manual-meater-plus"
+    title: "MEATER+ safety sheet"
+    kind: "manual"
+    description: "Owner and safety sheet for the MEATER+, with the temperature limits."
+
+protocol_details:
+  ambient:
+    formula:
+      - "extra = max(0, (ambient_raw - min(48, ambient_offset_raw)) * 16 * 589 / 1487)"
+      - "ambient in °C = (tip_raw + extra + 8) / 16"
+    trap: >-
+      Add extra to the raw tip, not to the tip in °C. One project’s README gets this wrong, and its code gets it right.
+  samples:
+    - {hex: "130130003000", tip_c: 17.6875, ambient_c: 17.6875, note: "Made-up bytes."}
+    - hex: "130194003000"
+      tip_c: 17.6875
+      ambient_c: 57.2975
+      note: "Made-up bytes, worked out with the formula and rounded to four places."
+  related_hardware:
+    charger_service: "49141a23-307f-4e25-ad82-0a3f00d8b90b"
+    charger_service_v2: "c9e2746c-59f1-4e54-a0dd-e1e54555cf8b"
+    charger_characteristics:
+      e03c6ccc-2aa7-40a4-8a66-c98b599b737a: "probe connection state"
+      1cbff55e-9a06-4721-a178-1e2d84246dd1: "probe information"
+      370aabe7-4837-4bee-aadc-cd1836dbce53: "probe signal strength"
+      22db81c4-d125-4e8f-99a4-3609e4c9a017: "charger battery"
+      bb9b2404-fcfb-4b73-8acd-b1b08da3749d: "charger chip temperature"
+    block_service: "097f9db4-be9b-43c0-931d-51a6599ff70d"
+    block_service_2: "b7107bbe-da2a-4124-b2cc-aafd624b61ce"
+    block_characteristics:
+      b904156a-5b64-44ad-8349-ce7912f34008: "Wi-Fi networks found"
+      53475f12-d6d2-45dc-a046-53c65bb0d814: "chosen Wi-Fi network"
+      e03c6ccc-2aa7-40a4-8a66-c98b599b737a: "connection state"
+      24b299d9-61f7-48ba-86e0-f459dad3fc87: "keep-alive"
+      d6fedc54-c9f8-4fc9-9cf0-0abcf9e68f13: "serial number"
+      9b08c95c-a1ef-477b-afd4-3b3be98daa07: "Wi-Fi address"
+      b4663775-9045-479e-b496-d4ca549cfdda: "start a Wi-Fi scan, or commands on later Blocks"
+    note: "Names only, from constants in the app. No payload is known."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "Emkraan/homeassistant-meater commit bcab14fd77ada40967d9a926ac94c691cb4893ff"
+      url: "https://github.com/Emkraan/homeassistant-meater"
+      description: "Decoders and timing for both probe generations."
+    - type: "static_analysis"
+      artifact: "MEATER Android app, com.apptionlabs.meater_app"
+      description: "The service and characteristic list."
+  open_questions: ["What the last two bytes of an 8-byte read mean."]
+
+remaining_unknowns: ["History and cook set-up payloads.", "Charger and Block payloads."]

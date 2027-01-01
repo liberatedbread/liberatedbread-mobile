@@ -105,6 +105,13 @@ the spec's vectors.
 
 See `device-specs/devices/sengled-wifi-bulb.yaml` for the full spec.
 
+### Setup over Bluetooth (maybe)
+
+The app can give some bulbs their Wi-Fi over Bluetooth. The messages are in the
+spec under `protocol_details.ble_setup`: a `78 78` header, a length, then JSON.
+They were read from the app and not run. The only UUIDs in the app are those of the
+string light W1H-N84F: service `fff6`, characteristic `ff01`.
+
 ## Other Sengled lights
 
 These do not answer the commands on this page.

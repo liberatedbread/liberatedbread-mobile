@@ -1,0 +1,304 @@
+# Pure Electric scooter (current "ZYD" app) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code reproduced):
+#   - Static analysis of the current Pure Electric Android app com.zydtech.Pure
+#     1.0.3 (native Kotlin) and the generic ZYD BLE library inside it.
+#   - Pure Electric's official app compatibility page (the ZYD_ advertised name
+#     and the PIN lock feature).
+#   - No scooter, account, or packet capture was available.
+
+device:
+  name: "Pure Electric scooter (current ZYD app)"
+  manufacturer: "Pure Electric Limited"
+  manufacturer_status: "active"
+  aliases:
+    - "Pure Air"
+    - "Pure Advance"
+    - "ZYD scooter controller"
+  testing:
+    status: untested
+    notes: >
+      Not run against a scooter, and no capture was found. The two GATT service
+      pairs, the framing header constants, the telemetry offsets and scaling,
+      and the control and parameter writes are all read from the generic
+      com.zydtech BLE library in the current app. Because nothing was captured,
+      the telemetry offsets are graded reported and the writes (which set a
+      speed cap, the headlight, the lock and motor parameters) are documented
+      but not offered as commands and not bound to an entity. Exact current
+      model names are not published and are a gap.
+  companion_apps:
+    - name: "Pure Electric"
+      package: "com.zydtech.Pure"
+      role: "primary"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.zydtech.Pure"
+    - name: "Pure Gen 2 eScooter App"
+      package: "com.pure.gen2escooterapp.prod"
+      role: "historical"
+      platform: "android"
+      notes: >
+        Older app for Gen 1 / Gen 2 scooters, which the official page says are
+        NOT compatible with the current app. Its binary could not be acquired;
+        its protocol is a separate, still-missing artifact and is not covered
+        here.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "vehicle"
+  type: "escooter"
+  notes: >
+    An electric kick scooter. The current app talks to the scooter directly over
+    BLE using two independent service/characteristic pairs: a "data" channel and
+    a "command" channel, each with its own write (TX) and read/notify (RX)
+    characteristic. The scooter advertises a name beginning "ZYD_".
+
+    This spec documents identity, the GATT layout, the telemetry frame and the
+    control and parameter writes, all from the app. The writes (speed cap,
+    headlight, lock, ride parameters) and a firmware path are in
+    protocol_details; none is offered as a command or bound to an entity,
+    because nothing was captured. Confirm any write on hardware, stationary,
+    before relying on it.
+  safety_advisory:
+    severity: "caution"
+    summary: "Read telemetry stationary; the control and parameter writes are documented but not offered."
+    detail: >
+      The app has a PIN-based lock and speed, ride-mode and motor-parameter
+      writes. Their frame layouts are in protocol_details.control_writes and
+      protocol_details.parameter_writes, marked advanced; none is offered as a
+      command or bound to an entity. Confirm any of them on hardware, with the
+      scooter stationary, before relying on it.
+    acknowledge_required: false
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No vendor protocol published. The generic ZYD library in the app is the source."
+
+  identification:
+    local_name_prefix: "ZYD_"
+    service_uuids:
+      - "0000f1f0-0000-1000-8000-00805f9b34fb"
+      - "0000f2f0-0000-1000-8000-00805f9b34fb"
+    require_name_and_service: true
+    notes: >
+      The official page confirms the current scooter advertises a name
+      beginning "ZYD_". The two 16-bit-based services are generic, so they are
+      paired with the name rather than used alone.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids:
+            - "0000f1f0-0000-1000-8000-00805f9b34fb"
+            - "0000f2f0-0000-1000-8000-00805f9b34fb"
+          local_name:
+            match: "prefix"
+            value: "ZYD_"
+          require_name_and_service: true
+        verification: "reported"
+        notes: "The app resolves CMD_RX/DATA_RX as read characteristics and CMD_TX/DATA_TX as write characteristics after connecting."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: >
+      Onboarding is over Bluetooth; no cloud requirement for the transport was
+      found in the BLE code. A PIN/passcode lock exists but its default and the
+      lock/unlock operation were not recovered and are out of scope.
+    methods:
+      - type: "ble_direct"
+        name: "Connect to the ZYD controller"
+        role: "primary"
+        verified: false
+        basis: "The app's com.zydtech BLE library."
+        description: "Connect, then use the data and command service pairs."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Scan for a name beginning ZYD_ and connect."
+            actor: "client"
+          - action: "Subscribe to the data RX (0000f1f2) and command RX (0000f2f2) characteristics for telemetry and replies."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset procedure was recovered. The scooter holds a PIN/passcode lock, but clearing it was not worked out."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Reconnect over BLE."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["A PIN/passcode for the lock feature (default not recovered)"]
+      issued_to_client: []
+      notes: "The PIN value is not reproduced. The operations that check and set it (AT+PWD / AT+PWDM) are in protocol_details.pin_and_settings; the lock itself is a switch bit in the monitor write."
+
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "none"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: false
+    notes: >
+      The BLE transport itself is phone-direct with no bond observed in the
+      library. A PIN gates the lock feature (protocol_details.pin_and_settings);
+      whether it gates other writes is unknown.
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["vendor_ble"]
+      transport: "ble"
+      image:
+        signing: "unknown"
+        source: "vendor_cloud"
+        notes: >
+          The app ships a firmware catalogue (firmwares.db3). The transfer is
+          update command 0x50 over the data channel in 512-byte CRC-16/MODBUS
+          blocks (protocol_details.firmware_update). No firmware was fetched or
+          offered to a scooter, and no signature was seen.
+      enter:
+        how: "unknown"
+        notes: "No command is offered. A handshake (0x51) precedes the transfer and an erase (0x52) clears flash; see protocol_details.firmware_update."
+      recovery:
+        interrupted: "unknown"
+      verification: "reported"
+
+services:
+  - uuid: "0000f1f0-0000-1000-8000-00805f9b34fb"
+    name: "Data channel"
+    characteristics:
+      - uuid: "0000f1f1-0000-1000-8000-00805f9b34fb"
+        name: "Data TX (phone to scooter)"
+        properties: ["write"]
+      - uuid: "0000f1f2-0000-1000-8000-00805f9b34fb"
+        name: "Data RX (scooter to phone)"
+        properties: ["read", "notify"]
+        notes: >
+          Carries the binary monitor/parameter/firmware frames. Telemetry
+          offsets and scaling (power, battery, speed, voltage, current, ESC and
+          motor temperature, trip/total mileage, faults, switch bits) are in
+          protocol_details.telemetry; the writes are in
+          protocol_details.control_writes, parameter_writes and firmware_update.
+  - uuid: "0000f2f0-0000-1000-8000-00805f9b34fb"
+    name: "Command channel"
+    characteristics:
+      - uuid: "0000f2f1-0000-1000-8000-00805f9b34fb"
+        name: "Command TX (phone to scooter)"
+        properties: ["write"]
+        notes: "Carries the text AT commands in protocol_details.pin_and_settings (PIN check/set, rename, drive mode, NFC, toggles). None is offered as a command."
+      - uuid: "0000f2f2-0000-1000-8000-00805f9b34fb"
+        name: "Command RX (scooter to phone)"
+        properties: ["read", "notify"]
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information"
+    characteristics:
+      - uuid: "00002a26-0000-1000-8000-00805f9b34fb"
+        name: "Firmware Revision"
+        properties: ["read"]
+      - uuid: "00002a23-0000-1000-8000-00805f9b34fb"
+        name: "System ID"
+        properties: ["read"]
+        notes: "Identifies one unit (device identity); do not publish a real value."
+
+protocol_details:
+  framing:
+    verification: "reported"
+    note: >
+      Header constants: monitor header 0xAB, transfer header 0xA5, ESC header
+      0x01, 16-byte information frames, 80-byte full frames, an 8-byte base
+      packet and an MTU target of 200. (The spec's earlier "0x55" monitor header
+      was wrong; the library constant is 0xAB / signed -85.) Both headers can be
+      overridden per device, so a client must not hard-code them. Frames are
+      MODBUS-style: a two-byte CRC-16/MODBUS trailer, low byte first, covers the
+      frame from its header up to the CRC. A heartbeat is A5 02 FD 5A.
+  telemetry:
+    verification: "reported"
+    note: >
+      Monitor reply on the data channel, header 0xAB. When byte 1 is 0: byte 4
+      gear position; byte 5 battery charge %; speed is the larger of the two
+      big-endian u16 at bytes 6 and 8, divided by 1000 (km/h); bytes 10-11 BE
+      u16 voltage /10 V; bytes 12-13 BE signed int16 current /64 A; byte 14 ESC
+      temperature C; byte 15 motor temperature C; bytes 16-17 BE u16 trip
+      mileage /10 km; bytes 18-20 BE total mileage /10 km; power = voltage ×
+      current. Bytes 21-22 are a big-endian u16 of switch bits: bit 2 headlight,
+      bit 15 atmosphere light, bit 9 cruise, bit 5 boot mode, bit 6 metric/inch,
+      bit 11 lock. When byte 1 is 1: byte 3 cruise speed cap, bytes 4-6 the three
+      ride-mode speed caps, plus a thousand-units flag at bit 12 of the u16 at
+      byte 10.
+  control_writes:
+    verification: "reported"
+    advanced: true
+    advanced_reason: "These set a speed cap, the headlight, the anti-theft lock and ride modes on a scooter. None is offered as a command or bound to an entity; confirm on hardware, stationary. Untested by this project."
+    note: >
+      Switches and speed caps share one 10-byte monitor write on the data
+      channel: 0xAB, 0x00, 0x0A, then a switch byte, then the cruise cap and the
+      three ride-mode caps (one byte each, km/h), then the CRC-16/MODBUS of the
+      first eight bytes, low byte first. The switch byte is a bitfield the app
+      rebuilds from the current state, flipping one bit per action; the bit
+      order matches the telemetry switch word (headlight, atmosphere, cruise,
+      boot, metric, lock, with gear in the low bits). The lock bit is the
+      anti-theft lock.
+  pin_and_settings:
+    verification: "reported"
+    note: >
+      Text AT commands on the command channel (f2f1, UTF-8), each bracketed. AT+PWD[<pin>]
+      checks the lock PIN (reply OK+PWD:Y or OK+PWD:N); AT+PWDM[<pin>] sets it;
+      AT+TYPE? asks whether a PIN is required (OK+TYPE:B yes, :A no) and
+      AT+TYPE[A / AT+TYPE[B turn the requirement off/on; AT+NAME[<name>] renames;
+      AT+DRIVEMODE[<n>] sets single/dual drive; AT+NFC[0|1] and AT+DEL[1] manage
+      an NFC card; AT+SETLUDO[0|1] and AT+TLVOICEOFF[<n>] are feature toggles.
+      The PIN value itself is a user secret and is not reproduced.
+  parameter_writes:
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Rewrites motor and battery-protection parameters; a wrong value can affect braking, over-current protection or top speed. Not offered and not bound to an entity."
+    note: >
+      The register file is read and written with function 0x17 on an ESC-header
+      (0x01) frame: header, 0x17, address (BE u16), count (BE u16, = value bytes
+      / 2), the address and count repeated, a one-byte length, the value, then
+      the CRC-16/MODBUS low-first. Register addresses: 2 max modulation depth,
+      4 motor pole pairs, 9 throttle acceleration response, 10 throttle brake
+      response, 11 max discharge current (×64), 12 max braking current (×64),
+      19 battery low-voltage protection (×10), 23 motor diameter, 32 speed limit
+      (km/h ×10), 33 carrier frequency, 51 cruise activation seconds, 52 auto-
+      shutdown minutes, 73/74/76 service-mileage fields.
+  firmware_update:
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Flashes the controller. A wrong or interrupted image can leave the scooter unable to run; no recovery is documented. No command is built."
+    note: >
+      Update command 0x50 on an ESC-header frame. The image is split into
+      512-byte blocks; each block is header, 0x50, block index (BE u16), block
+      length (BE u16), the data, then the CRC-16/MODBUS low-first. A handshake
+      (0x51) precedes the transfer and an erase (0x52) clears flash. The app
+      ships a firmware catalogue (firmwares.db3); no image was fetched. Only the
+      CRC covers integrity; no signature was seen.
+
+remaining_unknowns:
+  - "Exact current model names and how the app maps them."
+  - "Whether the reported telemetry offsets and writes hold on hardware (nothing captured)."
+  - "The legacy Gen 1 / Gen 2 app and protocol (a separate missing artifact)."
+  - "The firmware image format on disk and any device-side integrity check."
+
+evidence:
+  artifacts:
+    - type: "android_app"
+      artifact: "com.zydtech.Pure 1.0.3 (4)"
+      obtained_via: "apkpure"
+      description: "Current Pure Electric app; the ZYD BLE library, GATT layout, framing constants and telemetry field names."
+  open_questions:
+    - "A btsnoop capture of the ZYD_ advertisement, the full GATT table, and data/command notifications, taken stationary."
+
+helpful_urls:
+  - title: "Pure Electric app and connection guide (Gen 1/Gen 2 incompatibility)"
+    url: "https://www.pureelectric.com/pages/pure-escooter-app"
+    kind: "vendor_support"
+    description: "Official page: the ZYD_ advertised name, the PIN lock, and the note that Gen 1/Gen 2 scooters need the older app."

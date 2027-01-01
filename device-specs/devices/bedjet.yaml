@@ -1,0 +1,513 @@
+# BedJet 3 and V2 bed climate controllers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - BedJet app for Android, static analysis: names, commands, status packets, V2 serial frames.
+#   - ESPHome bedjet component and natekspencer/ha-bedjet: cross-check for the BedJet 3.
+
+device:
+  name: "BedJet 3 and V2"
+  manufacturer: "BedJet"
+  manufacturer_status: "active"
+  aliases: ["BedJet V3", "BedJet V2"]
+  testing:
+    status: "untested"
+    notes: "Written from the vendor's app and compared with the ESPHome and Home Assistant clients. Not tried\
+      \ on a BedJet by this project."
+  protocol: "ble"
+  type: "bed-climate-controller"
+  category: "climate"
+  notes: "A fan and heater that blows warm or cool air under the bed covers. The BedJet 3 uses Bluetooth Low Energy\
+    \ and is what the services below describe. The older V2 uses Bluetooth Classic serial with different frames,\
+    \ described under bluetooth_classic and payload_formats."
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: "This blows heated air into a bed with a person in it."
+    detail: "Do not start heat for a baby, a pet, or anyone who cannot feel heat or move away from it. Do not\
+      \ start it from an unattended schedule without the sleeper agreeing. Keep Off within one tap. Follow the manual."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "BedJet publishes no protocol. ESPHome has a working client for the BedJet 3."
+  identification:
+    local_name_prefix: "BEDJET"
+    service_uuids: ["00001000-bed0-0080-aa55-4265644a6574"]
+    notes: "The BedJet 3 advertises exactly BEDJET_V3. A V2 shows BEDJET over Bluetooth Classic."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {"match": "exact", "value": "BEDJET_V3"}
+        notes: "BedJet 3. Found by exact name in the app."
+        verification: "reported"
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name: {"match": "exact", "value": "BEDJET"}
+        notes: "BedJet V2."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "The BedJet 3 accepts one Bluetooth connection at a time. Close the vendor app first."
+    methods:
+      - type: "ble_direct"
+        name: "Connect to the BedJet 3"
+        verified: false
+        basis: "Static analysis of the vendor's app, and the ESPHome client."
+        description: "The BedJet 3 accepts one Bluetooth connection at a time. Close the vendor app first."
+        steps:
+          - action: "Plug the BedJet in and close the vendor app."
+            actor: "user"
+          - action: "Connect, subscribe to the status characteristic, and wait for a status packet."
+            actor: "client"
+            expect: "A packet starting with 56 after the first byte."
+        role: "primary"
+      - type: "ble_provisioning"
+        name: "Put a BedJet 3 on Wi-Fi"
+        role: "alternative"
+        verified: false
+        basis: "Static analysis of the vendor's app."
+        description: "Only needed for the vendor cloud and firmware updates."
+        steps:
+          - action: "Write the network name to 2002 and the password to 2003 as text."
+            actor: "client"
+          - action: "Write 01 42 to test the connection."
+            actor: "client"
+            expect: "Flag connection_test_passed in the status packet, or update phase 21 or 25 for a failure."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Erases all stored data, memories and sequences, as the vendor app words it."
+      procedures:
+        - name: "Reset over Bluetooth (BedJet 3)"
+          verified: false
+          basis: "Static analysis of the vendor's app."
+          steps:
+            - action: "Write 01 4c to the command characteristic. The vendor app asks twice first."
+              actor: "client"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Wi-Fi name and password"]
+      issued_to_client: []
+      notes: "The Wi-Fi password goes over Bluetooth as plain text."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "None needed."
+
+services:
+  - uuid: "00001000-bed0-0080-aa55-4265644a6574"
+    name: "BedJet 3"
+    characteristics:
+      - uuid: "00002000-bed0-0080-aa55-4265644a6574"
+        name: "Status"
+        properties: ["read", "notify"]
+        notes: "See StatusPacket. The first byte of a notification says whether the packet is complete. 0 means\
+          \ it is. Anything else means the rest must be read from this characteristic and added to the end."
+        format_match: {"offset": 1, "value": 0x56, "notes": "The first byte of every packet."}
+        format:
+          - {"offset": 0, "length": 1, "name": "more_to_read", "type": "uint8", "role": "framing"}
+          - {"offset": 1, "length": 1, "name": "start", "type": "uint8", "role": "framing"}
+          - {"offset": 2, "length": 1, "name": "packet_length", "type": "uint8", "role": "framing"}
+          - {"offset": 3, "length": 1, "name": "packet_type", "type": "uint8", "role": "framing", "notes": "1 status,\
+              \ 2 debug."}
+          - {"offset": 4, "length": 1, "name": "hours_left", "type": "uint8", "unit": "h"}
+          - {"offset": 5, "length": 1, "name": "minutes_left", "type": "uint8", "unit": "min"}
+          - {"offset": 6, "length": 1, "name": "seconds_left", "type": "uint8", "unit": "s"}
+          - {"offset": 7, "length": 1, "name": "outlet_temperature", "type": "uint8", "scale": 0.5, "unit": "C",
+            device_class: "temperature"}
+          - {"offset": 8, "length": 1, "name": "target_temperature", "type": "uint8", "scale": 0.5, "unit": "C",
+            device_class: "temperature"}
+          - {"offset": 9, "length": 1, "name": "mode", "type": "uint8", "values": {0: "Standby", 1: "Heat", 2: "Turbo",
+              3: "Extended heat", 4: "Cool", 5: "Dry", 6: "Wait"}}
+          - {"offset": 10, "length": 1, "name": "fan_speed", "type": "uint8", "scale": 5, "value_offset": 5, "unit": "%"}
+          - {"offset": 11, "length": 1, "name": "max_hours", "type": "uint8", "unit": "h"}
+          - {"offset": 12, "length": 1, "name": "max_minutes", "type": "uint8", "unit": "min"}
+          - {"offset": 13, "length": 1, "name": "min_temperature", "type": "uint8", "scale": 0.5, "unit": "C"}
+          - {"offset": 14, "length": 1, "name": "max_temperature", "type": "uint8", "scale": 0.5, "unit": "C"}
+          - {"offset": 15, "length": 2, "name": "turbo_time", "type": "uint16", "endianness": "big", "notes": "Probably\
+              \ seconds."}
+          - {"offset": 17, "length": 1, "name": "room_temperature", "type": "uint8", "scale": 0.5, "unit": "C",
+            device_class: "temperature"}
+      - uuid: "00002001-bed0-0080-aa55-4265644a6574"
+        name: "Device name"
+        properties: ["read", "write"]
+      - uuid: "00002002-bed0-0080-aa55-4265644a6574"
+        name: "Wi-Fi name"
+        properties: ["write"]
+      - uuid: "00002003-bed0-0080-aa55-4265644a6574"
+        name: "Wi-Fi password"
+        properties: ["write"]
+      - uuid: "00002004-bed0-0080-aa55-4265644a6574"
+        name: "Commands"
+        properties: ["write"]
+        notes: "01 and a button number, or one of the longer commands."
+        commands:
+          "off":
+            description: "Stop and go to standby."
+            value: [0x01, 0x01]
+            verification: "reported"
+          cool:
+            description: "Blow room air."
+            value: [0x01, 0x02]
+            verification: "reported"
+          heat:
+            description: "Blow warm air."
+            advanced: true
+            advanced_reason: "Blows hot air into a bed. Someone asleep or unable to move could be burned. Press\
+              \ off to stop it."
+            value: [0x01, 0x03]
+            verification: "reported"
+          turbo:
+            description: "Blow the hottest air for a few minutes."
+            advanced: true
+            advanced_reason: "Blows hot air into a bed. Someone asleep or unable to move could be burned. Press\
+              \ off to stop it."
+            value: [0x01, 0x04]
+            verification: "reported"
+          dry:
+            description: "Blow air to dry the bed."
+            value: [0x01, 0x05]
+            verification: "reported"
+          extended_heat:
+            description: "Blow gentle warm air for hours."
+            advanced: true
+            advanced_reason: "Blows hot air into a bed. Someone asleep or unable to move could be burned. Press\
+              \ off to stop it."
+            value: [0x01, 0x06]
+            verification: "reported"
+          fan_up:
+            description: "Fan up one step."
+            value: [0x01, 0x10]
+            verification: "reported"
+          fan_down:
+            description: "Fan down one step."
+            value: [0x01, 0x11]
+            verification: "reported"
+          temperature_up_c:
+            description: "Temperature up by one celsius step."
+            value: [0x01, 0x12]
+            verification: "reported"
+          temperature_down_c:
+            description: "Temperature down by one celsius step."
+            value: [0x01, 0x13]
+            verification: "reported"
+          temperature_up_f:
+            description: "Temperature up by one fahrenheit step."
+            value: [0x01, 0x14]
+            verification: "reported"
+          temperature_down_f:
+            description: "Temperature down by one fahrenheit step."
+            value: [0x01, 0x15]
+            verification: "reported"
+          memory_1:
+            description: "Start stored program 1."
+            advanced: true
+            advanced_reason: "Blows hot air into a bed. Someone asleep or unable to move could be burned. Press\
+              \ off to stop it."
+            value: [0x01, 0x20]
+            verification: "reported"
+          memory_2:
+            description: "Start stored program 2."
+            advanced: true
+            advanced_reason: "Blows hot air into a bed. Someone asleep or unable to move could be burned. Press\
+              \ off to stop it."
+            value: [0x01, 0x21]
+            verification: "reported"
+          memory_3:
+            description: "Start stored program 3."
+            advanced: true
+            advanced_reason: "Blows hot air into a bed. Someone asleep or unable to move could be burned. Press\
+              \ off to stop it."
+            value: [0x01, 0x22]
+            verification: "reported"
+          led_ring_on:
+            description: "Led ring on."
+            value: [0x01, 0x46]
+            verification: "reported"
+          led_ring_off:
+            description: "Led ring off."
+            value: [0x01, 0x47]
+            verification: "reported"
+          beeps_on:
+            description: "Beeps on."
+            value: [0x01, 0x49]
+            verification: "reported"
+          beeps_off:
+            description: "Beeps off."
+            value: [0x01, 0x48]
+            verification: "reported"
+          store_memory_1:
+            description: "Save the current settings as program 1."
+            advanced: true
+            advanced_reason: "Overwrites stored program 1. Save it again to change it back."
+            value: [0x01, 0x28]
+            verification: "reported"
+          store_memory_2:
+            description: "Save the current settings as program 2."
+            advanced: true
+            advanced_reason: "Overwrites stored program 2. Save it again to change it back."
+            value: [0x01, 0x29]
+            verification: "reported"
+          store_memory_3:
+            description: "Save the current settings as program 3."
+            advanced: true
+            advanced_reason: "Overwrites stored program 3. Save it again to change it back."
+            value: [0x01, 0x2A]
+            verification: "reported"
+          factory_reset:
+            description: "Reset the BedJet to factory settings."
+            advanced: true
+            advanced_reason: "Erases the name, memories, sequences and Wi-Fi settings. It cannot be undone."
+            value: [0x01, 0x4C]
+            verification: "reported"
+          set_fan:
+            description: "Set the fan. The speed is 5 + 5 * step percent."
+            template: [0x07, "{step}"]
+            parameters:
+              step: {"type": "uint8", "min": 0, "max": 19, "description": "0 is 5 %, 19 is 100 %."}
+            verification: "reported"
+          set_temperature:
+            description: "Set the target temperature."
+            advanced: true
+            advanced_reason: "Blows hot air into a bed. Someone asleep or unable to move could be burned. Press\
+              \ off to stop it."
+            template: [0x03, "{temperature}"]
+            parameters:
+              temperature: {"type": "uint8", "min": 38, "max": 86, "scale": 0.5, "unit": "C", "description": "Half\
+                  \ degrees Celsius. Stay inside the limits the status packet gives for the mode."}
+            verification: "reported"
+          set_time_remaining:
+            description: "Set how long the current mode still runs."
+            advanced: true
+            advanced_reason: "Can make heat run for hours longer. Press off to stop it."
+            template: [0x02, "{hours}", "{minutes}"]
+            parameters:
+              hours: {"type": "uint8", "min": 0, "max": 12, "description": "Hours. The status packet gives the\
+                  \ longest time allowed."}
+              minutes: {"type": "uint8", "min": 0, "max": 59, "description": "Minutes."}
+            verification: "reported"
+          set_clock:
+            description: "Set the clock."
+            template: [0x08, "{hour}", "{minute}"]
+            parameters:
+              hour: {"type": "uint8", "min": 0, "max": 23, "description": "Hour."}
+              minute: {"type": "uint8", "min": 0, "max": 59, "description": "Minute."}
+            verification: "reported"
+          request_data:
+            description: "Ask for stored data, then read the data characteristic."
+            template: [0x41, "{item}", "{tag}"]
+            parameters:
+              item: {"type": "uint8", "allowed": [0, 1, 4, 32], "labels": ["Device name", "Program names", "Biorhythm\
+                    \ names", "Versions"], "description": "What to read."}
+              tag: {"type": "uint8", "min": 1, "max": 255, "description": "Any number. The answer repeats it."}
+            verification: "reported"
+      - uuid: "00002005-bed0-0080-aa55-4265644a6574"
+        name: "Stored data"
+        properties: ["read"]
+        notes: "The answer to request_data: item, tag, then data. The app waits and reads again after 700 ms if\
+          \ the tag does not match."
+
+bluetooth_classic:
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "required"
+    enter_pairing_mode:
+      required: false
+      notes: "BedJet V2: find BEDJET, bond with it, then open its serial port. The app bonds first if there is no bond."
+  profiles:
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      role: "control"
+      secure: false
+      notes: "BedJet V2 only. Standard serial port, opened without authentication."
+
+payload_formats:
+  StatusPacket:
+    description: "The whole BedJet 3 status packet, after the leading byte of the notification is removed. The\
+      \ characteristic format above covers the part that always fits in one notification."
+    fields:
+      - {"index": 0, "length": 1, "name": "start", "type": "uint8", "role": "framing", "description": "56."}
+      - {"index": 1, "length": 1, "name": "length", "type": "uint8", "role": "framing", "description": "Total length\
+          \ minus 3."}
+      - {"index": 2, "length": 1, "name": "type", "type": "uint8", "role": "framing", "description": "1 status,\
+          \ 2 debug."}
+      - {"index": 3, "length": 3, "name": "time_left", "type": "bytes", "description": "Hours, minutes, seconds."}
+      - {"index": 6, "length": 1, "name": "outlet_temperature", "type": "uint8", "scale": 0.5, "unit": "C"}
+      - {"index": 7, "length": 1, "name": "target_temperature", "type": "uint8", "scale": 0.5, "unit": "C"}
+      - {"index": 8, "length": 1, "name": "mode", "type": "uint8", "description": "0 standby, 1 heat, 2 turbo, 3\
+          \ extended heat, 4 cool, 5 dry, 6 wait."}
+      - {"index": 9, "length": 1, "name": "fan_step", "type": "uint8", "scale": 5, "value_offset": 5, "unit": "%"}
+      - {"index": 16, "length": 1, "name": "room_temperature", "type": "uint8", "scale": 0.5, "unit": "C"}
+      - {"index": 17, "length": 1, "name": "shutdown_reason", "type": "uint8"}
+      - {"index": 21, "length": 1, "name": "flags_1", "type": "uint8", "description": "Bit 1: dual zone."}
+      - {"index": 25, "length": 1, "name": "update_phase", "type": "uint8", "description": "Below 20 a Wi-Fi test or update\
+          \ is running: 0 idle, 2 joining Wi-Fi, 3 got an address, 5 checking for an update, 6 updating, 7 restarting.\
+          \ From 20 it has ended: 20 no Wi-Fi set, 21 could not join, 22 no address, 23 no server, 24 test passed, 25\
+          \ test failed, 26 no update needed, 27 radio off, 29 update failed."}
+      - {"index": 26, "length": 1, "name": "flags_2", "type": "uint8", "description": "Bit 0 beeps muted, bit 2\
+          \ first setup done, bit 4 LED ring on, bit 5 connection test passed."}
+      - {"index": 27, "length": 1, "name": "program_step", "type": "uint8", "description": "Only in packets longer\
+          \ than 28 bytes."}
+    parse_rules:
+      - "Checksum: add every byte except the last, keep the low 8 bits, and flip them all (XOR FF). That is the\
+        \ last byte."
+      - "Byte 28, when it is not the checksum, is a message number: 1 clean the filter, 2 new firmware, 3 no update\
+        \ server, 4 clock not set, 5 program steps run too long. Answer with button 52."
+    example: "56 1a 01 00 1e 00 42 46 01 09 0c 00 26 50 00 00 2b 00 00 00 00 00 00 00 00 00 34 00 fd"
+  V2Command:
+    description: "BedJet V2 serial frame, both directions. Less certain than the BedJet 3: one source."
+    fields:
+      - {"index": 0, "length": 1, "name": "start", "type": "uint8", "role": "framing", "description": "58."}
+      - {"index": 1, "length": 1, "name": "length", "type": "uint8", "role": "framing", "description": "Total length\
+          \ minus 3."}
+      - {"index": 2, "length": 1, "name": "command", "type": "uint8", "description": "01 button, 02 save program,\
+          \ 03 load program, 04 set alarm, 07 set temperature, 0a debug, 0b read versions, 0d run sequence, 0e set everything, 11 sound\
+          \ and lights (1 mute, 2 lights off)."}
+      - {"index": 3, "length": 1, "name": "arguments", "type": "bytes", "description": "Length depends on the command.\
+          \ Buttons: 1 turbo, 2 heat, 3 cool, 4 fan up, 5 fan down."}
+    parse_rules:
+      - "The last byte is the same checksum as in StatusPacket."
+      - "A status reply holds: byte 3 temperature in the low 7 bits; byte 4 mode in the top 3 bits (0 standby, 1\
+        \ turbo, 2 heat, 3 cool) and fan step plus one in the rest; bytes 5 and 6 timer; byte 7 target in the low\
+        \ 7 bits, top bit dual zone; bytes 8 and 9 alarm hour and minute."
+      - "Temperatures are half degrees Celsius. The app shows them with the same code as for the BedJet 3."
+      - "Set everything (0e) takes mode, fan step plus one, target (add 80 to mute), hours, minutes and seconds.\
+        \ It can start heat."
+      - "Byte 12, when the length byte is over 10, is a fault: 1 bad sensor, 2 blocked air flow, 3 and 4 heat sensor,\
+        \ 5 fan motor, 6 heater control, 7 cool mode control."
+      - "Some other units send 17 byte frames that end in 0a. The app calls them incompatible. Not mapped."
+    example: "58 02 01 05 9f"
+
+entities:
+  - platform: "sensor"
+    name: "Outlet Temperature"
+    state_characteristic: "00002000-bed0-0080-aa55-4265644a6574"
+    state_mapping:
+      value: "outlet_temperature"
+    device_class: "temperature"
+    unit: "C"
+  - platform: "sensor"
+    name: "Target Temperature"
+    state_characteristic: "00002000-bed0-0080-aa55-4265644a6574"
+    state_mapping:
+      value: "target_temperature"
+    device_class: "temperature"
+    unit: "C"
+  - platform: "sensor"
+    name: "Room Temperature"
+    state_characteristic: "00002000-bed0-0080-aa55-4265644a6574"
+    state_mapping:
+      value: "room_temperature"
+    device_class: "temperature"
+    unit: "C"
+  - platform: "sensor"
+    name: "Mode"
+    state_characteristic: "00002000-bed0-0080-aa55-4265644a6574"
+    state_mapping:
+      value: "mode"
+  - platform: "number"
+    name: "Fan Speed"
+    state_characteristic: "00002000-bed0-0080-aa55-4265644a6574"
+    state_mapping:
+      value: "fan_speed"
+    command_characteristic: "00002004-bed0-0080-aa55-4265644a6574"
+    commands:
+      set_value: "set_fan"
+    notes: "The state is a percentage and the command takes the step: step = (percent - 5) / 5."
+  - platform: "button"
+    name: "Off"
+    command_characteristic: "00002004-bed0-0080-aa55-4265644a6574"
+    commands:
+      press: "off"
+  - platform: "button"
+    name: "Cool"
+    command_characteristic: "00002004-bed0-0080-aa55-4265644a6574"
+    commands:
+      press: "cool"
+  - platform: "button"
+    name: "Dry"
+    command_characteristic: "00002004-bed0-0080-aa55-4265644a6574"
+    commands:
+      press: "dry"
+  - platform: "button"
+    name: "Heat"
+    command_characteristic: "00002004-bed0-0080-aa55-4265644a6574"
+    commands:
+      press: "heat"
+  - platform: "button"
+    name: "Turbo"
+    command_characteristic: "00002004-bed0-0080-aa55-4265644a6574"
+    commands:
+      press: "turbo"
+  - platform: "button"
+    name: "Extended Heat"
+    command_characteristic: "00002004-bed0-0080-aa55-4265644a6574"
+    commands:
+      press: "extended_heat"
+  - platform: "button"
+    name: "Fan Up"
+    command_characteristic: "00002004-bed0-0080-aa55-4265644a6574"
+    commands:
+      press: "fan_up"
+  - platform: "button"
+    name: "Fan Down"
+    command_characteristic: "00002004-bed0-0080-aa55-4265644a6574"
+    commands:
+      press: "fan_down"
+
+protocol_details:
+  verification: "reported"
+  app_limits: "Target temperature limits the app uses, in half degrees: heat 45 to 80, turbo 86, extended heat\
+    \ 38 to 67, cool 38 to 62, dry 40 to 80."
+  service_buttons: "Button numbers not offered as commands: 40 and 41 debug, 42 connection test, 43 start a firmware\
+    \ update from the cloud, 44 and 45 dual zone, 4d and 4e radio, 4f setup done, 50 and 51 beta\
+    \ updates, 52 message seen, 80 to 82 run stored sequence 1 to 3, 83 to 85 delete it."
+  v2_bootloader: >-
+    V2 frames that start with 42 reach the bootloader, which erases and writes the firmware. Advanced:
+    an interrupted or wrong image can brick the unit, so have a known-good image and a recovery path
+    ready first. 42 01 01 restarts the unit, 42 01 04 reads the bootloader version and 42 01 05 the
+    model number, each followed by the usual checksum. The erase and write frames are not described here.
+
+remaining_unknowns:
+  - "The 17 byte V2 frames."
+  - "The shutdown reasons of the BedJet 3. The V2 list may or may not apply."
+
+helpful_urls:
+  - title: "ESPHome BedJet climate component"
+    url: "https://esphome.io/components/climate/bedjet/"
+    kind: "implementation"
+  - title: "ha-bedjet, a Home Assistant integration"
+    url: "https://github.com/natekspencer/ha-bedjet"
+    kind: "implementation"
+  - title: "BedJet support"
+    url: "https://bedjet.com/pages/support-center"
+    kind: "vendor_support"
+    description: "Manuals and help for the BedJet 3 and V2."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "BedJet for Android, com.bedjet"
+      sha256: "d1294a23fcde028d53fc364dd97853aeb67aa23e9477aabd00942f9a623c71f7"
+      description: "Names, commands, status packet, checksum and the V2 frames."
+    - type: "public_implementation"
+      artifact: "ESPHome bedjet component"
+      url: "https://esphome.io/components/climate/bedjet/"
+      description: "Independent client for the BedJet 3: the same service, button numbers and status layout."

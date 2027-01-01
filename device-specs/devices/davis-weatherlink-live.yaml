@@ -1,0 +1,348 @@
+# Davis WeatherLink Live 6100 — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Davis's own Local API documents, weatherlink/weatherlink-live-local-api at
+#     4383b984b1dcf1ab374fb2c2527aea86cfa523a8: HTTP, UDP, mDNS, units, errors.
+#   - The WeatherLink Live manual, 07395.356.
+#   - ryan-lang/homeassistant-davis-local at 4aa582f1de608b581f2ff21f009216769f63a64a.
+#   - Static reading of the WeatherLink Android app, for the Bluetooth set-up only.
+# Nothing here was run on a hub by this project.
+
+device:
+  name: "Davis WeatherLink Live 6100"
+  manufacturer: "Davis Instruments"
+  manufacturer_status: "active"
+  aliases: ["WeatherLink Live", "WLL", "6100", "6100EU", "6100UK", "6100USB"]
+  companion_apps:
+    - name: "WeatherLink"
+      package: "com.davisinstruments.weatherlink"
+      role: "primary"
+      platform: "android"
+  type: "weather-station-hub"
+  protocol: "wifi"
+  transport: "http"
+  category: "sensor"
+  category_hierarchy: ["measurement", "environmental"]
+  pictogram: "air-quality"
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - url: "https://weatherlink.github.io/weatherlink-live-local-api/"
+        title: "WeatherLink Live Local API"
+        covers: "Both HTTP requests, the UDP broadcast, units, errors and mDNS."
+    notes: "The local API is published by Davis. The Bluetooth set-up protocol is not: it was read from the app."
+  testing:
+    status: untested
+    notes: >
+      The HTTP, UDP and mDNS facts come from Davis's own API documents. The Bluetooth
+      set-up comes from reading the vendor app and was never sent to a hub.
+  notes: >
+    A hub that receives up to eight Davis transmitters (Vantage Pro2, Vantage Vue, soil
+    and leaf stations) by radio and puts their readings on the home network. Its own
+    barometer and indoor temperature and humidity are included.
+
+    Reading it needs no key, account or internet. GET /v1/current_conditions gives
+    everything. GET /v1/real_time starts a UDP broadcast of wind and rain every 2.5
+    seconds. All values are in US units, and rain is a number of bucket tips.
+
+    The API only reads. Nothing in it changes a setting.
+
+    The AirLink air-quality sensor has a similar API and its own spec, davis-airlink.
+
+  identification:
+    mdns_service_type: "_weatherlinklive._tcp.local."
+    dhcp_hostnames: ["weatherlinklive-*"]
+    default_port: 80
+    notes: >
+      The host name is weatherlinklive- and the last six digits of the device ID. During
+      set-up it also advertises over Bluetooth; see protocol_details.ble_setup.
+
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_weatherlinklive._tcp.local."
+          identity_mapping:
+            stable_keys:
+              - source: "http:/v1/current_conditions#data.did"
+                key: "did"
+            display:
+              source: "hostname"
+        verification: "reported"
+        notes: "Davis notes that on Android the service may not show until the WeatherLink app has opened the station once."
+    identity:
+      stable_keys: ["did"]
+      display: "did"
+      notes: "did is in every answer, twelve hexadecimal digits."
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "The hub needs mains power to be set up. Batteries only keep it recording through a power cut. 2.4 GHz Wi-Fi or Ethernet."
+    methods:
+      - type: "cloud_account"
+        name: "WeatherLink app"
+        role: "primary"
+        verified: false
+        description: "The maker's way. It needs a WeatherLink account."
+        cloud:
+          provider: "WeatherLink"
+          local_alternative: "Once the hub is on the network, the local API needs no account."
+        steps:
+          - action: "Plug in the hub and wait for the blue light to flash. If it is off, touch the pad on top."
+            actor: "user"
+            expect: "The blue light flashes: the hub is ready for Bluetooth."
+          - action: "In the WeatherLink app, open Account, then Devices, then Add, and choose WeatherLink Live."
+            actor: "user"
+          - action: "Enter the Wi-Fi password, or choose Ethernet."
+            actor: "user"
+            expect: "The light stays on while the phone is connected."
+          - action: "Add each transmitter by its ID. Most are ID 1."
+            actor: "user"
+      - type: "ble_provisioning"
+        name: "Your own Bluetooth client"
+        role: "alternative"
+        verified: false
+        description: >
+          Probably works without an account: the app sends the network settings straight to
+          the hub over Bluetooth. This comes from reading the app and nobody here has
+          tried it. Adding the transmitters goes through the account and is not covered.
+        ble:
+          advertised_name: "007"
+          advertised_name_match: "prefix"
+          protocol: "See protocol_details.ble_setup."
+          service_uuid: "ede5da10-384c-0787-5024-f95b53f8cb75"
+          write_characteristic: "ede5da11-384c-0787-5024-f95b53f8cb75"
+          read_characteristic: "ede5da01-384c-0787-5024-f95b53f8cb75"
+          pairing_required: false
+        steps:
+          - action: "Wake the hub with the touch pad, connect, and turn on indications on ede5da01-384c-0787-5024-f95b53f8cb75."
+            actor: "client"
+          - action: "Ask for the list of networks: operation 44."
+            actor: "client"
+          - action: "Send the password with operation 34, then the network with operation 33."
+            actor: "client"
+            notes: "For Ethernet, operation 34 carries no password."
+          - action: "Turn the network on (47 with 1), start a test (46), then ask for the status (45) every 5 seconds while it says 2."
+            actor: "client"
+            expect: "Status 0 means connected."
+          - action: "Turn test mode off (47 with 0), then apply the settings with operation 36."
+            actor: "client"
+            notes: "The app's network test ends with 47. It sends 36 in a later step, when it adds the hub to the account."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "The manual describes no factory reset. Removing mains power and batteries restarts the hub."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Run the network set-up again from the app."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Name and password of the home network"]
+      issued_to_client: []
+      notes: "The app adds no encryption of its own to the password it sends over Bluetooth."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "Anyone on the network can read the hub. Do not open it to the internet."
+
+http_endpoints:
+  - method: "GET"
+    path: "/v1/current_conditions"
+    name: "Current conditions"
+    description: "Every transmitter and the hub's own sensors. Davis allows one request every 10 seconds."
+    verification: "reported"
+    response_body:
+      content_type: "application/json"
+      example: '{"data":{"did":"001D0A700002","ts":1531754005,"conditions":[{"lsid":48308,"data_structure_type":1,"txid":1,"temp":62.7,"hum":55.0,"wind_speed_last":2,"wind_dir_last":null,"rain_size":2,"rain_rate_last":0,"rainfall_daily":63,"rx_state":0,"trans_battery_flag":0},{"lsid":48307,"data_structure_type":4,"temp_in":78.0,"hum_in":41.1,"dew_point_in":52.8,"heat_index_in":78.4},{"lsid":48306,"data_structure_type":3,"bar_sea_level":30.008,"bar_trend":null,"bar_absolute":30.008}]},"error":null}'
+      fields:
+        - {name: "data.did", type: "string", description: "Device ID."}
+        - {name: "data.ts", type: "integer", description: "Unix time in seconds."}
+        - {name: "data.conditions", type: "array", description: "One record per sensor group. Pick records by data_structure_type and txid, not by position. See payload_formats.Conditions."}
+        - {name: "error", type: "object", description: "null, or code and message."}
+  - method: "GET"
+    path: "/v1/real_time?duration={duration}"
+    name: "Start the wind and rain broadcast"
+    description: >
+      Starts a UDP broadcast every 2.5 seconds for this many seconds. Without duration it
+      runs 1200. More than 86400 is refused with 400, and a hub with no weather
+      transmitter answers 409.
+    verification: "reported"
+    response_body:
+      content_type: "application/json"
+      example: '{"data":{"broadcast_port":22222,"duration":70},"error":null}'
+      fields:
+        - {name: "data.broadcast_port", type: "integer", description: "UDP port to listen on. Use this, not a fixed 22222."}
+        - {name: "data.duration", type: "integer", description: "Seconds left. Longer than you asked if a longer broadcast was already running; a shorter request never cuts one short."}
+
+commands:
+  read_conditions:
+    description: "Read everything."
+    transport: "http"
+    method: "GET"
+    path: "/v1/current_conditions"
+    verification: "reported"
+  start_real_time:
+    description: "Start or extend the wind and rain broadcast."
+    transport: "http"
+    method: "GET"
+    path: "/v1/real_time?duration={duration}"
+    parameters:
+      duration: {type: "integer", min: 1, max: 86400, unit: "s", default: 1200}
+    verification: "reported"
+
+payload_formats:
+  Conditions:
+    description: "The records in data.conditions. lsid is the sensor group and txid the transmitter, 1 to 8."
+    parse_rules:
+      - "data_structure_type 1 is a weather station, 2 soil and leaf, 3 the hub's barometer, 4 the hub's indoor sensor."
+      - "null means no reading. Never show it as 0."
+      - "Type 1, °F: temp, dew_point, wet_bulb, heat_index, wind_chill, thw_index, thsw_index. Percent: hum."
+      - "Type 1, mph: wind_speed_last, wind_speed_avg_last_1_min, _avg_last_2_min, _hi_last_2_min, _avg_last_10_min, _hi_last_10_min."
+      - "Type 1, degrees: wind_dir_last, wind_dir_scalar_avg_last_1_min, _2_min, _10_min, wind_dir_at_hi_speed_last_2_min, _10_min."
+      - "Type 1, W/m²: solar_rad. Index: uv_index."
+      - "Type 1, bucket tips: rainfall_last_15_min, rainfall_last_60_min, rainfall_last_24_hr, rainfall_daily, rainfall_monthly, rainfall_year, rain_storm, rain_storm_last."
+      - "Type 1, bucket tips per hour: rain_rate_last, rain_rate_hi, rain_rate_hi_last_15_min."
+      - "Type 1, Unix seconds: rain_storm_start_at, rain_storm_last_start_at, rain_storm_last_end_at."
+      - "Size of one tip, from rain_size: 1 is 0.01 in, 2 is 0.2 mm, 3 is 0.1 mm, 4 is 0.001 in. 0 is reserved: leave the amount unknown."
+      - "Types 1 and 2: rx_state 0 receiving, 1 missed 1 to 14 packets, 2 searching. trans_battery_flag 0 good, 1 low."
+      - "Type 2: temp_1 to temp_4 in °F; moist_soil_1 to moist_soil_4 in centibars; wet_leaf_1 and wet_leaf_2, no unit."
+      - "Type 3, inches of mercury: bar_sea_level, bar_absolute, and bar_trend over 3 hours."
+      - "Type 4: temp_in, dew_point_in, heat_index_in in °F; hum_in in percent."
+  RealTimePacket:
+    description: "One UDP packet: did, ts and conditions at the top, with no data wrapper. Up to three stations in each; more stations come in further packets."
+    parse_rules:
+      - "Every record has data_structure_type 1, and far fewer fields than over HTTP."
+      - "Some rain totals have other names here: rain_15_min, rain_60_min, rain_24_hr. rainfall_daily, rainfall_monthly, rainfall_year, rain_storm and rain_storm_start_at keep theirs."
+      - "Also: txid, lsid, wind_speed_last, wind_dir_last, wind_speed_hi_last_10_min, wind_dir_at_hi_speed_last_10_min, rain_size, rain_rate_last. Same units."
+      - "The broadcast stops when the time is up. Ask again before then."
+    example: '{"did":"001D0A700002","ts":1532031640,"conditions":[{"lsid":3187671188,"data_structure_type":1,"txid":1,"wind_speed_last":0.08,"wind_dir_last":26.7,"rain_size":2,"rain_rate_last":0,"rain_15_min":0,"rain_60_min":0,"rain_24_hr":0,"rain_storm":0,"rain_storm_start_at":1553187540,"rainfall_daily":63,"rainfall_monthly":63,"rainfall_year":63,"wind_speed_hi_last_10_min":null,"wind_dir_at_hi_speed_last_10_min":null}]}'
+  Error:
+    description: "data is null and error has code and message."
+    parse_rules:
+      - "400 bad request, 404 no such page, 409 no weather transmitter for the broadcast, 414 address too long."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "The maker's own local API. No account once the hub is on the network."
+  covers: ["weather", "soil and leaf", "barometer", "indoor climate", "fast wind and rain"]
+  not_covered: ["adding transmitters", "calibration", "history"]
+
+protocol_details:
+  udp_broadcast:
+    port: 22222
+    interval_seconds: 2.5
+    encoding: "UTF-8 JSON, see payload_formats.RealTimePacket"
+  ble_setup:
+    status: "From the vendor app only. Never tried. Treat all of it as a maybe until someone captures a set-up."
+    name: >
+      The app takes a Bluetooth name starting with 007 for a WeatherLink Live. 001 is an
+      AirLink, 008 and 009 are Davis farm gateways and nodes. The name is the device number
+      in hexadecimal, up to eight digits.
+    services:
+      commands: "ede5da10-384c-0787-5024-f95b53f8cb75, write to ede5da11-384c-0787-5024-f95b53f8cb75"
+      answers: "ede5da00-384c-0787-5024-f95b53f8cb75, indications from ede5da01-384c-0787-5024-f95b53f8cb75"
+    message: >
+      Byte 0 type, bytes 1-2 the number of bytes after them (little-endian), byte 3
+      operation, bytes 4-7 Unix time, bytes 8-11 device number, both little-endian uint32.
+      The device number is the Bluetooth name read as one hexadecimal number. Messages of
+      type 4 go on with a uint32 request number, except operation 47, which has its one
+      byte of on or off first.
+    types: {"2": "request", "3": "information", "4": "set", "7": "notify", "8": "receipt", "9": "error"}
+    operations:
+      "1": "device information"
+      "33": "network settings"
+      "34": "secret settings; FF 00 00 00 follows the request number, then the settings"
+      "35": "restart"
+      "36": "apply settings"
+      "37": "erase settings; the app uses it on an AirLink only, with 03 00 and the text nwk"
+      "44": "list Wi-Fi networks"
+      "45": "connection status"
+      "46": "connection test; four zero bytes follow the request number"
+      "47": "network on (1) or off (0)"
+    setting: "uint16 little-endian length of the rest, the name in ASCII, 00, the value."
+    wifi_settings:
+      - "LAN.CTYP = 01 for Wi-Fi, 02 for Ethernet"
+      - "LAN.CTRL = 01"
+      - "LAN.WIFI = network name, padded with 00 to 32 bytes"
+      - "LAN.WIFI.IP = 01 for DHCP. 03 for a fixed address, then five 16-byte fields, each four address bytes and twelve FF"
+      - "LAN.ETH.IP = the same, for Ethernet"
+      - "$EC2.WIFI.PSK = password and 00, sent with operation 34"
+    fixed_address_order: "Not established for this hub. On an AirLink the app uses address, gateway, subnet mask, first DNS, second DNS."
+    packets: >
+      A message under 20 bytes goes out as FF and the message. A longer one is cut into
+      pieces of 19 bytes. Each packet is 20 bytes: the piece number from 0, or FF on the
+      last, then the piece, padded with 00.
+    answers:
+      reassembly: >
+        Probably the first indication only announces the answer: its bytes 2-3 are the
+        length. The next ones carry it, each after one counter byte, with FF on the last.
+      receipt: "Type 8: byte 8 is the result, 0 for success."
+      wifi_list: >
+        Byte 12 number of networks, then for each: uint16 length, one security byte
+        (0 open, 1 WEP, 2 WPA, 3 WPA2, 4 WPA or WPA2, 5 WPA2 Enterprise), int16 signal
+        strength in dBm, 8 bytes of address, and the name with a closing 00. The length
+        counts from the security byte.
+      connection_status: "Byte 12: 0 connected, 1 no network set, 2 trying, 3 failed."
+    test_vectors:
+      - name: "ask for the Wi-Fi list, device 00700001, time 0x5F000000"
+        message: "02 09 00 2c 00 00 00 5f 01 00 70 00"
+        packets: ["ff 02 09 00 2c 00 00 00 5f 01 00 70 00"]
+      - name: "network settings for the name Home, same device and time, request 1"
+        ssid: "Home"
+        packets:
+          - "00 04 5f 00 21 00 00 00 5f 01 00 70 00 01 00 00 00 0a 00 4c"
+          - "01 41 4e 2e 43 54 59 50 00 01 0a 00 4c 41 4e 2e 43 54 52 4c"
+          - "02 00 01 29 00 4c 41 4e 2e 57 49 46 49 00 48 6f 6d 65 00 00"
+          - "03 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"
+          - "04 00 00 00 00 00 00 00 0d 00 4c 41 4e 2e 57 49 46 49 2e 49"
+          - "ff 50 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"
+  hardware: "Espressif ESP-WROOM-02 Wi-Fi module. FCC ID IR2DWW6100. The Davis radio is 902-928 MHz in the US and 868 MHz in Europe."
+  related: "The WeatherLink Console 6313 has Wi-Fi and Bluetooth, but no local API was found for it."
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "WeatherLink Live Local API at 4383b984b1dcf1ab374fb2c2527aea86cfa523a8"
+      url: "https://github.com/weatherlink/weatherlink-live-local-api/tree/4383b984b1dcf1ab374fb2c2527aea86cfa523a8"
+      description: "Requests, fields, units, errors, UDP and mDNS."
+    - type: "public_implementation"
+      artifact: "homeassistant-davis-local at 4aa582f1de608b581f2ff21f009216769f63a64a"
+      url: "https://github.com/ryan-lang/homeassistant-davis-local/tree/4aa582f1de608b581f2ff21f009216769f63a64a"
+      description: "The same rain-tip sizes and units."
+    - type: "app_analysis"
+      artifact: "WeatherLink Android app"
+      sha256: "d61fcbe196e23d1bdc11ca70eaeaf5ca4898ad4cc7634953a9f3e737d0e85c69"
+      description: "The Bluetooth set-up messages."
+  open_questions: "Whether the Bluetooth set-up works as read from the app, and how a hub lists its networks when it has no account."
+
+remaining_unknowns:
+  - "Whether the Bluetooth set-up alone leaves the hub working, or whether it also waits for the account."
+  - "How transmitters are added without the account."
+  - "What the mDNS text record holds."
+  - "Which fields each firmware version sends."
+
+helpful_urls:
+  - title: "WeatherLink Live Local API"
+    url: "https://weatherlink.github.io/weatherlink-live-local-api/"
+    kind: "protocol_writeup"
+    description: "Davis's own description of the API."
+  - title: "WeatherLink Live 6100 manual (PDF)"
+    url: "https://static.dxengineering.com/global/images/instructions/dvi-6100.pdf"
+    kind: "manual"
+    description: "For the WeatherLink Live 6100. A shop's copy of Davis document 07395.356."
+  - title: "homeassistant-davis-local"
+    url: "https://github.com/ryan-lang/homeassistant-davis-local"
+    kind: "implementation"
+    description: "Home Assistant integration that reads the local API."

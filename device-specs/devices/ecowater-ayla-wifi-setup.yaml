@@ -1,0 +1,157 @@
+# EcoWater and Ayla Wi-Fi setup — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - EcoWater Android app 1.25.4
+
+device:
+  name: EcoWater softeners and other Ayla devices (Wi-Fi setup)
+  manufacturer: EcoWater Systems
+  manufacturer_status: active
+  protocol: ble
+  transport: ble-gatt
+  category: appliance
+  testing:
+    status: untested
+    notes: From the EcoWater app 1.25.4. This project used no device.
+  notes: |
+    EcoWater softeners use a radio module and cloud from Ayla Networks. This spec is the Bluetooth Wi-Fi setup of that module, so it probably fits other products with an Ayla module too. After setup the device is controlled through the Ayla cloud.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: water-softener
+  companion_apps:
+    - {name: EcoWater, platform: android, role: primary, package: com.ecowater.smartdevicemanager, notes: Version
+        1.25.4 was read.}
+  identification:
+    service_uuids: ["1cf0fe66-3ecf-4d6e-a9fc-e287ab124b96", "0000fe28-0000-1000-8000-00805f9b34fb"]
+    notes: fe28 belongs to Ayla, so it does not tell you the brand. Check for the Wi-Fi setup service.
+  discovery:
+    methods:
+      - type: ble_scan
+        ble:
+          service_uuids: ["1cf0fe66-3ecf-4d6e-a9fc-e287ab124b96"]
+        notes: The app accepts a device that advertises either this service or fe28.
+    identity:
+      stable_keys: [ble_address]
+      display: local_name
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: medium
+    notes: To use the device, its serial number must still be added to an account in the vendor app.
+    methods:
+      - type: ble_provisioning
+        name: Over Bluetooth
+        role: primary
+        description: Give the module the home Wi-Fi details.
+        verified: false
+        steps:
+          - {action: Put the device in Wi-Fi setup mode. Its manual says how., actor: user}
+          - {action: Connect and turn on notifications for networks and state., actor: client}
+          - {action: Write 1 (as text) to the scan characteristic and read the networks., actor: client}
+          - {action: Write a setup token of your choice., actor: client}
+          - {action: Write the 105-byte Wi-Fi message., actor: client}
+          - {action: Wait for state 5., actor: client, expect: 'error 0, state 5.'}
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: Not known.
+      description: No reset steps were found.
+    rejoin:
+      requires_factory_reset: false
+      notes: Not checked. We expect that new Wi-Fi details can be given without a reset.
+    credentials:
+      wifi_passphrase_protection: plaintext
+      stored_on_device: [Name and password of the home network]
+  pairing:
+    required: unknown
+    confidence: low
+    security_mode: unknown
+    bonding: unknown
+    notes: The module joins Wi-Fi without an account. Control needs one.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: unknown
+services:
+  - uuid: "0000fe28-0000-1000-8000-00805f9b34fb"
+    name: Ayla device
+    characteristics:
+      - uuid: "00000001-fe28-435b-991a-f1b21bb9bcd0"
+        name: Device serial number
+        properties: [read]
+        notes: Text. Keep it private. The same service can have 00000002 maker id, 00000003 model, 00000004 template version, 00000005 identify and 00000006 display name.
+        verification: reported
+  - uuid: "1cf0fe66-3ecf-4d6e-a9fc-e287ab124b96"
+    name: Wi-Fi setup
+    characteristics:
+      - uuid: "1f80af6d-2b71-4e35-94e5-00f854d8f16f"
+        name: Scan for networks
+        properties: [write]
+        verification: reported
+        commands:
+          scan_wifi:
+            description: Look for networks.
+            value: [0x31]
+            verification: reported
+      - uuid: "1f80af6e-2b71-4e35-94e5-00f854d8f16f"
+        name: Networks
+        properties: [read, notify]
+        verification: reported
+        format:
+          - {offset: 0, length: 1, name: index, type: uint8}
+          - {offset: 1, length: 32, name: ssid, type: string, notes: Only the first ssid_length bytes
+              count. An empty one ends the list.}
+          - {offset: 33, length: 1, name: ssid_length, type: uint8}
+          - {offset: 34, length: 6, name: bssid, type: bytes}
+          - {offset: 40, length: 2, name: rssi, type: int16, endianness: big, unit: dBm}
+          - {offset: 42, length: 1, name: security, type: uint8, notes: '0 none, 1 WEP, 2 WPA, 3 WPA2,
+              4 WPA3.'}
+      - uuid: "1f80af6a-2b71-4e35-94e5-00f854d8f16f"
+        name: Join a network
+        properties: [write]
+        notes: 105 bytes. Layout in protocol_details.
+        verification: reported
+      - uuid: "1f80af6c-2b71-4e35-94e5-00f854d8f16f"
+        name: State
+        properties: [read, notify]
+        verification: reported
+        format:
+          - {offset: 0, length: 32, name: ssid, type: string}
+          - {offset: 32, length: 1, name: ssid_length, type: uint8}
+          - {offset: 33, length: 1, name: error, type: uint8, notes: 0 no error; 1 resource problem; 2
+              timed out; 3 wrong key; 4 network not found; 5 not authenticated; 6 wrong key; 7 no address;
+              8 no gateway; 9 no name server; 10 disconnected; 11 signal lost; 12 server lookup failed;
+              13 server redirect failed; 14 server timed out; 15 no free profile; 16 security not supported;
+              17 network type not supported; 18 server does not fit; 19 service login failed; 20 in progress.}
+          - {offset: 34, length: 1, name: state, type: uint8, notes: '0 not known, 1 off, 2 joining Wi-Fi,
+              3 getting an address, 4 joining the cloud, 5 connected.'}
+  - uuid: "fce3ec41-59b6-4873-ae36-fab25bd59adc"
+    name: Connectivity
+    characteristics:
+      - uuid: "7e9869ed-4db3-4520-88ea-1c21ef1ba834"
+        name: Setup token
+        properties: [write]
+        notes: Text.
+        verification: reported
+cloud:
+  required: true
+protocol_details:
+  join_message:
+    bytes 0-31: Wi-Fi name, then zeros
+    byte 32: Length of the name
+    bytes 33-38: Zeros
+    bytes 39-102: Password, then zeros
+    byte 103: Length of the password
+    byte 104: Security, 0 none, 1 WEP, 2 WPA, 3 WPA2, 4 WPA3
+evidence:
+  artifacts:
+    - {type: app_static_analysis, artifact: EcoWater 1.25.4, description: 'The vendor''s Android app,
+        read for interoperability.'}
+  open_questions: ['Does every Ayla module use this service?']
+remaining_unknowns:
+  - The softener values. They come from the cloud.
+  - Local control over the home network.

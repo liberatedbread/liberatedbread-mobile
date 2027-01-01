@@ -1,0 +1,244 @@
+# HOBOT window cleaning robots — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - HOBOT LEGEE Android app, static reading
+
+device:
+  name: "HOBOT window cleaning robots"
+  manufacturer: "HOBOT"
+  manufacturer_status: "active"
+  aliases: ["HOBOT-198", "HOBOT-288", "HOBOT-298", "HOBOT-368", "HOBOT-388", "HOBOT-2S", "HOBOT-R3", "HOBOT-R110", "HOBOT-R120", "HOBOT-S5\
+      \ Pro", "HOBOT-S6 Pro", "HOBOT-S7 Pro", "HOBOT-SP10"]
+  testing:
+    status: "untested"
+    notes: >-
+      Read in the HOBOT LEGEE app, which contains the code for window robots. Nothing was sent to a device.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "robot"
+  type: "window-cleaning-robot"
+  notes: >-
+    Robots that clean windows, with short Bluetooth commands. The same app also runs the HOBOT LEGEE floor
+    robots. Those use the Tuya cloud platform and are not covered here.
+  openness: {status: "undocumented", reverse_engineered: true}
+  identification:
+    local_name_prefixes: ["HOBOT"]
+    notes: "The service fff0 is shared by many products, so only the name counts."
+  companion_apps:
+    - {name: "HOBOT LEGEE", package: "com.hobottek.legee7", platform: "android"}
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "exact", value: "HOBOT"}
+        verification: "reported"
+        notes: "The app takes only this name, in any case. It does not tell the model."
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        description: "Connect and subscribe."
+        ble: {pairing_required: false}
+        steps:
+          - action: "Put the robot on the window with its rope fixed and turn it on."
+            actor: "user"
+          - {action: "Subscribe to fff1 and send get_model to fff2.", actor: "client"}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded in our research. Follow the manual."
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode: {required: false}
+    notes: "The app connects without a code."
+
+services:
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: "Robot"
+    notes: "Shared by many products."
+    characteristics:
+      - uuid: "0000fff2-0000-1000-8000-00805f9b34fb"
+        name: "Commands"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        commands:
+          get_model:
+            description: "Ask the 368 or 388 for its model. See protocol_details.model_reply."
+            encoding: "bytes"
+            value: [0x53, 0xf1, 0x00, 0x00, 0x00, 0x45, 0xe7]
+            verification: "reported"
+          get_firmware:
+            description: "Ask the 368 or 388 for the firmware version. Reply: 53 f0 and three bytes."
+            encoding: "bytes"
+            value: [0x53, 0xf0, 0x00, 0x00, 0x00, 0x45, 0xe6]
+            verification: "reported"
+          get_model_new:
+            description: "Ask a newer robot for its name and versions. The reply is text."
+            encoding: "bytes"
+            value: [0x55, 0xaa, 0x00, 0x04, 0x10, 0x00, 0x00, 0x00, 0xeb]
+            verification: "reported"
+          clean_up_first:
+            description: "Clean, going up first."
+            encoding: "bytes"
+            value: [0x53, 0x01, 0x00, 0x00, 0x00, 0x45, 0x17]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves a robot on a window. Use the safety rope."
+          clean_left_first:
+            description: "Clean, going left first."
+            encoding: "bytes"
+            value: [0x53, 0x02, 0x00, 0x00, 0x00, 0x45, 0x14]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves a robot on a window. Use the safety rope."
+          clean_right_first:
+            description: "Clean, going right first."
+            encoding: "bytes"
+            value: [0x53, 0x03, 0x00, 0x00, 0x00, 0x45, 0x15]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves a robot on a window. Use the safety rope."
+          stop:
+            description: "Stop."
+            encoding: "bytes"
+            value: [0x53, 0x04, 0x00, 0x00, 0x00, 0x45, 0x12]
+            verification: "reported"
+          clean_twice:
+            description: "Clean two times. On some models the app uses it to clean a zone."
+            encoding: "bytes"
+            value: [0x53, 0x05, 0x00, 0x00, 0x00, 0x45, 0x13]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves a robot on a window. Use the safety rope."
+          confirm_message:
+            description: "Tell the robot that the user has seen its message."
+            encoding: "bytes"
+            value: [0x53, 0x06, 0x00, 0x00, 0x00, 0x45, 0x10]
+            verification: "reported"
+          move_up:
+            description: "Move up."
+            encoding: "bytes"
+            value: [0x53, 0x07, 0x00, 0x00, 0x00, 0x45, 0x11]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves a robot on a window. Use the safety rope."
+          move_down:
+            description: "Move down."
+            encoding: "bytes"
+            value: [0x53, 0x08, 0x00, 0x00, 0x00, 0x45, 0x1e]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves a robot on a window. Use the safety rope."
+          move_left:
+            description: "Move left."
+            encoding: "bytes"
+            value: [0x53, 0x09, 0x00, 0x00, 0x00, 0x45, 0x1f]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves a robot on a window. Use the safety rope."
+          move_right:
+            description: "Move right."
+            encoding: "bytes"
+            value: [0x53, 0x0a, 0x00, 0x00, 0x00, 0x45, 0x1c]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves a robot on a window. Use the safety rope."
+          pump:
+            description: "Water pump."
+            encoding: "bytes"
+            value: [0x53, 0x0b, 0x00, 0x00, 0x00, 0x45, 0x1d]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves a robot on a window. Use the safety rope."
+          spray:
+            description: "Spray once."
+            encoding: "bytes"
+            value: [0x53, 0x0c, 0x00, 0x00, 0x00, 0x45, 0x1a]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves a robot on a window. Use the safety rope."
+          spray_level:
+            description: "Set the spray level. Only the SP10 screen uses it."
+            encoding: "bytes"
+            template: [0x53, 0x20, "{level}", 0x00, 0x00, 0x45, "{checksum}"]
+            parameters:
+              level: {type: "uint8", min: 1, max: 5, description: "Level."}
+              checksum:
+                type: "uint8"
+                auto: "xor_checksum"
+                description: "Exclusive-or of the first six bytes."
+            verification: "reported"
+      - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
+        name: "Messages"
+        properties: ["notify"]
+        role: "notify"
+        notes: "See protocol_details."
+
+protocol_details:
+  short_frame: >-
+    53, command, value, value, 00, 45, check. Check is the exclusive-or of the six bytes before it.
+  long_frame: >-
+    55 aa to the robot and 55 bb from it, length u16 high byte first, command of 4 bytes, data, check.
+    The length counts the command and data.
+  value_flag: >-
+    In the cleaning commands 01, 02, 03 and the moves left and right, 0x10 in the first value
+    byte means the face cloth is chosen. In 01, 02 and 03 the low bits are the number of soak
+    rounds less one.
+  model_reply: >-
+    53 f1, then a3 68 00 for the 368 or a3 88 00 for the 388. ff ff 00 means a newer robot, so
+    send get_model_new. Its reply is 55 bb, length, 10 00 00 00 and text lines: model, firmware,
+    voice version and work mode. The 198, 288 and 298 do not answer either question.
+  status: >-
+    53 50, state, flags. This is for the models other than the SP10. State: the low four bits
+    are 4 for cleaning up first, and 1 or 2 for a side. State 0 or 8 means not working. Flags:
+    01 water on, 02 double cleaning, 10 zigzag path, 40 face cloth. 1 is right and 2 is left,
+    but the two swap when both 10 and 40 are set.
+  messages:
+    "53 40 3f": "heartbeat"
+    "53 40 0f": "heartbeat of the 198, 288 and 298"
+    "53 40 01": "job finished"
+    "53 40 02": "power cable pulled out"
+    "53 40 03": "job stopped"
+    "53 40 04": "water tank empty"
+    "53 50": "status data"
+    "53 60": "command received; the next byte is the command"
+  more_commands:
+    "0d": "SP10 cleaning mode: 0 Z, 1 ZH, 2 ZN, 3 ZHA, 4 centre"
+    "0b": "SP10 pump, with 0 or 1 in the first value byte"
+    "0e": "SP10 finish, with the face cloth flag"
+    "21": "SP10 save water, 0 or 1"
+    "22": "SP10 scraper, 0 or 1"
+  unsafe: >-
+    Long command 100f0000 resets the settings. The commands from a0 up are for firmware and sound files.
+
+evidence:
+  artifacts:
+    - type: "apk"
+      artifact: "com.hobottek.legee7"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. Not redistributed."
+  open_questions: []
+
+remaining_unknowns: ["Status layout of the SP10."]
+
+helpful_urls:
+  - title: "HOBOT LEGEE-688 manual"
+    url: "http://www.hobot.com.tw/legee_document/LEGEE688UM_EN.pdf"
+    kind: "manual"
+    description: "Manual of the LEGEE-688 floor robot."

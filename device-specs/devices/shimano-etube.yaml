@@ -1,0 +1,111 @@
+# Shimano E-Tube (Di2 / STEPS) BLE — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static analysis of the vendor E-Tube Ride / Project app's BLE model classes (the Shimano
+#     vendor GATT services and the standard fitness characteristics it uses).
+# Nothing here was run on a component by this project.
+
+device:
+  name: "Shimano E-Tube (Di2 / STEPS)"
+  manufacturer: "Shimano"
+  manufacturer_status: "active"
+  aliases: ["E-Tube", "Di2", "STEPS", "EW-EN100", "E-Tube Ride"]
+  protocol: "ble"
+  integration: "identify_only"
+  category: "fitness"
+  type: "bicycle-electronic-shifting-and-drive"
+  companion_apps:
+    - name: "E-Tube Ride"
+      package: "com.shimano.etuberidemobile.droid.phone"
+      role: "primary"
+      platform: "android"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: >
+      Shimano's own E-Tube control protocol is undocumented. The component also exposes standard
+      BLE fitness services (heart rate, battery, cycling speed/cadence, cycling power) that any
+      client can read.
+  testing:
+    status: untested
+    notes: "Vendor and standard service UUIDs read from the app. No component used."
+  notes: >
+    Electronic shifting and e-bike drive units. Identified over BLE by Shimano's vendor services
+    (whose 128-bit suffix spells 'SHIMANO_BLE' in ASCII) plus standard cycling services.
+  identification:
+    service_uuids:
+      - "000018ef-5348-494d-414e-4f5f424c4500"
+    manufacturer_data:
+      company_id: 1098
+      company_id_hex: "0x044A"
+      description: "Shimano's number. The app wants it together with the service."
+    notes: >
+      18ef is the bicycle information service. The end of the number spells SHIMANO_BLE. The app
+      accepts a bicycle only if the advertisement has both the service and the manufacturer data.
+      It also accepts 18ee and 18e2, and then says the device is not supported.
+  discovery:
+    none: "Standard BLE scanning; match on the Shimano vendor services above."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Paired/added with the vendor app; this spec recognises the device and does not reimplement setup."
+    methods:
+      - type: "ble_provisioning"
+        name: "Vendor app"
+        role: "primary"
+        verified: false
+        basis: "E-TUBE PROJECT for Mobile manual. That is the sister app; E-TUBE RIDE was not checked."
+        description: "Added over Bluetooth with the vendor app; the onboarding messages were not decoded."
+        steps:
+          - action: "Open the app and search for the wireless unit."
+            actor: "user"
+          - action: "Register the bicycle and its wireless unit."
+            actor: "user"
+          - action: "Enter the 6-digit passkey of the unit."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded; see the product's own instructions."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Not recorded; reconnect or re-add with the app."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "unknown"
+    pin:
+      source: "user_chosen"
+      length: 6
+      notes: "The manual calls it a passkey. It can be changed in E-TUBE PROJECT, to six digits that do not start with 0."
+    notes: "Whether the passkey is a Bluetooth passkey or is checked by the app was not traced."
+    enter_pairing_mode:
+      required: "unknown"
+protocol_details:
+  services:
+    verification: "reported"
+    bicycle_information: "000018ef-5348-494d-414e-4f5f424c4500, characteristics 2ac0 to 2ac5 on the same base"
+    force_vector: "000018fd-5348-494d-414e-4f5f424c4500"
+    live_pedalling: "e5fd1400-0d1a-41e8-a1c4-9ca68b089b42, characteristic e5fd1401 on the same base"
+    pioneer_maintenance: "83481400-4741-49ef-b97e-1b850fb4243b"
+    not_supported_by_the_app: ["000018ee-5348-494d-414e-4f5f424c4500", "000018e2-5348-494d-414e-4f5f424c4500"]
+    notes: "The app treats a device with one of the last two as one it cannot use. They are still Shimano devices. Their contents were not traced."
+
+helpful_urls:
+  - title: "E-TUBE PROJECT for Mobile manual"
+    url: "https://bike.shimano.com/content/dam/one-website/common/products/apps/e-tube-project-cyclist/image/UM-7J4MA-003-ENG.pdf"
+    kind: "manual"
+    description: "Connecting a wireless unit, passkeys and updates."
