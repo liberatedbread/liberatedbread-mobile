@@ -223,6 +223,28 @@ void main() {
     });
   });
 
+  test('a huge number is neither a date nor a countdown', () {
+    onBench((bench) {
+      bench
+        ..say(_state(2, 4))
+        ..say({
+          'commandType': 1100,
+          'ink': {
+            'leftInk': [5000],
+            'expirationTimestamp': [9000000000000000],
+          },
+        })
+        ..say({
+          'commandType': 1001,
+          'progress': 4250,
+          'time': 9000000000000000,
+        });
+      expect(bench.status.supplies.first.expires, isNull);
+      expect(bench.status.timeLeft, isNull);
+      expect(bench.status.progress, closeTo(0.425, 1e-9));
+    });
+  });
+
   test('a clean is sent for the channels it is for, and taken', () {
     onBench((bench) {
       final clean = bench.task('regular-clean');
@@ -269,6 +291,50 @@ void main() {
       // It said nothing of the command, but it is at work now.
       Timer(const Duration(seconds: 1), () => bench.say(_state(5, 23)));
       expect(bench.run(clean), isNull);
+    });
+  });
+
+  test('a state push while connecting does not answer the command', () {
+    fakeAsync((time) {
+      final links = <_FakeLink>[];
+      var pushOnConnect = false;
+      final printer = E1Printer(
+        id: 'ST-001',
+        name: 'Garage E1',
+        connect: (hear) async {
+          final link = _FakeLink(hear, _state(0, 0));
+          links.add(link);
+          if (pushOnConnect) {
+            link.mute = true;
+            hear(_state(2, 4));
+          }
+          return link;
+        },
+        isNearby: () async => false,
+      );
+      final looking = printer.statusChanges.listen((_) {});
+      time.flushMicrotasks();
+      expect(printer.status.phase, UvPhase.idle);
+
+      links.single.isOpen = false;
+      pushOnConnect = true;
+      String? outcome = 'nothing yet';
+      unawaited(() async {
+        try {
+          await printer.run(UvRunTask(printer.tasks.first));
+          outcome = null;
+        } on UvPrinterException catch (e) {
+          outcome = e.message;
+        }
+      }());
+      time
+        ..flushMicrotasks()
+        ..elapse(E1Printer.patience);
+      expect(outcome, contains('before you try again'));
+
+      unawaited(looking.cancel());
+      unawaited(printer.dispose());
+      time.flushMicrotasks();
     });
   });
 

@@ -251,6 +251,7 @@ class E1Printer extends UvPrinterController {
     bool Function(E1Message said) answers, {
     required String orElse,
   }) async {
+    final link = await _linked();
     final answered = Completer<void>();
     final heard = <int>{};
     final listening = _heard.stream.listen((said) {
@@ -258,7 +259,6 @@ class E1Printer extends UvPrinterController {
       if (!answered.isCompleted && answers(said)) answered.complete();
     });
     try {
-      final link = await _linked();
       await link.send(message);
       await answered.future.timeout(
         patience,
@@ -477,7 +477,7 @@ class E1Printer extends UvPrinterController {
       progress: progress == null
           ? null
           : (progress / (kind == 1001 ? 10000 : 100)).clamp(0, 1).toDouble(),
-      timeLeft: seconds == null || seconds < 0
+      timeLeft: seconds == null || seconds < 0 || seconds > _maxSeconds
           ? null
           : Duration(seconds: seconds),
       canResume: false,
@@ -522,8 +522,12 @@ class E1Printer extends UvPrinterController {
     null => null,
   };
 
+  /// The most seconds DateTime and Duration take without overflowing.
+  static const _maxSeconds = 8640000000000;
+
   static DateTime? _date(Object? seconds) => switch (_int(seconds)) {
-    final at? when at > 0 => DateTime.fromMillisecondsSinceEpoch(at * 1000),
+    final at? when at > 0 && at <= _maxSeconds =>
+      DateTime.fromMillisecondsSinceEpoch(at * 1000),
     _ => null,
   };
 }
