@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../core/error_text.dart';
 import '../services/spec_codec.dart';
+import 'announce.dart';
 
 /// The card a device shows when its spec names a value the app has to be
 /// given before anything on the screen will work.
@@ -184,11 +185,23 @@ class _CredentialDialogState extends State<_CredentialDialog> {
   /// no secret flag and guessing from the name misses one, so all are
   /// hidden and 'Show' is one tap for a serial that needs checking.
   bool _obscured = true;
+  String? _error;
 
   @override
   void dispose() {
     _controller.dispose();
     super.dispose();
+  }
+
+  void _submit() {
+    final value = _controller.text.trim();
+    if (value.isEmpty) {
+      final message = 'Enter ${widget.credential.name}.';
+      setState(() => _error = message);
+      announce(context, message, assertive: true);
+      return;
+    }
+    Navigator.of(context).pop(value);
   }
 
   @override
@@ -219,16 +232,17 @@ class _CredentialDialogState extends State<_CredentialDialog> {
             decoration: InputDecoration(
               isDense: true,
               border: const OutlineInputBorder(),
+              errorText: _error,
               suffixIcon: IconButton(
                 tooltip: _obscured ? 'Show' : 'Hide',
                 icon: Icon(_obscured ? Icons.visibility : Icons.visibility_off),
                 onPressed: () => setState(() => _obscured = !_obscured),
               ),
             ),
-            onSubmitted: (value) {
-              final trimmed = value.trim();
-              if (trimmed.isNotEmpty) Navigator.of(context).pop(trimmed);
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
             },
+            onSubmitted: (_) => _submit(),
           ),
         ],
       ),
@@ -238,15 +252,10 @@ class _CredentialDialogState extends State<_CredentialDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: () {
-            final value = _controller.text.trim();
-            // An empty value is not a credential: stored, it would render a
-            // path with a blank segment and reach the device as a request
-            // for somebody else's resource. Refused by doing nothing, the
-            // way the field being untouched does.
-            if (value.isEmpty) return;
-            Navigator.of(context).pop(value);
-          },
+          // An empty value is not a credential: stored, it would render a
+          // path with a blank segment and reach the device as a request
+          // for somebody else's resource.
+          onPressed: _submit,
           child: const Text('Save'),
         ),
       ],

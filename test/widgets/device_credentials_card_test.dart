@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:liberated_bread_mobile/services/spec_codec.dart';
 import 'package:liberated_bread_mobile/widgets/device_credentials_card.dart';
 
+import '../helpers/announcements.dart';
 import '../helpers/surface.dart';
 
 const _password = NetworkCredentialDto(
@@ -58,6 +59,18 @@ void main() {
     expect(field().obscureText, isFalse);
     expect(field().enableSuggestions, isFalse);
     expect(find.byTooltip('Hide'), findsOneWidget);
+  });
+
+  testWidgets('saving an empty value says what is missing', (tester) async {
+    final said = captureAnnouncements(tester);
+    await tester.pumpWidget(_wrap((_, _) async {}));
+    await tester.tap(find.text('Enter password'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+
+    expect(said, ['Enter password.']);
+    expect(find.text('Enter password.'), findsOneWidget);
   });
 
   testWidgets('a long explanation scrolls at accessibility text sizes', (
