@@ -6,7 +6,7 @@
 // This suite matches every fixture against the whole vendored catalogue, so its
 // running time grows with the catalogue. Give it a generous ceiling rather than
 // the 30-second default, which the catalogue had nearly reached.
-@Timeout(Duration(minutes: 2))
+@Timeout(Duration(minutes: 5))
 library;
 
 import 'dart:typed_data';

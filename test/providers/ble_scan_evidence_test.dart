@@ -14,6 +14,13 @@
 // the same few serial modules.
 //
 // Needs the host-target Rust library; skipped without it.
+//
+// Each sweep matches every spec through the whole catalogue, so its running
+// time grows with the catalogue. Give it a ceiling well clear of that rather
+// than the 30-second default it outgrew.
+@Timeout(Duration(minutes: 4))
+library;
+
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';

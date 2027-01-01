@@ -706,9 +706,16 @@ void _assertAllShotsCaptured() {
 int _scanScreenGeneration = 0;
 
 Future<void> _pumpScan(WidgetTester tester, BleService service) async {
+  // A ScanScreen reads saved devices for its History section, so it needs
+  // preferences of its own rather than whatever an earlier step left behind
+  // (and a run of this step alone has none at all).
+  final prefs = await _freshPrefs();
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [bleServiceProvider.overrideWithValue(service)],
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        bleServiceProvider.overrideWithValue(service),
+      ],
       child: MaterialApp(
         theme: LiberatedBreadTheme.light,
         darkTheme: LiberatedBreadTheme.dark,
