@@ -586,7 +586,14 @@ impl GatewaySession {
                 out.failure = Some("the gateway's reply is too long".to_string());
                 return;
             }
-            let next = ((block >> 4) + 1) << 4 | (block & 7);
+            let Some(next) = (block >> 4)
+                .checked_add(1)
+                .and_then(|number| number.checked_mul(16))
+                .map(|number| number | (block & 7))
+            else {
+                out.failure = Some("the gateway's reply has an invalid block number".to_string());
+                return;
+            };
             // The same request, asking for the next piece.
             if let Err(e) = self.start(exchange.request, Some(next), exchange.collected, out) {
                 out.failure = Some(e.to_string());
@@ -946,6 +953,27 @@ commands:
             vec![part]
         });
         assert_eq!(read_ids(&reply.unwrap().payload).unwrap(), [1, 2, 3]);
+    }
+
+    #[test]
+    fn a_malformed_block_number_does_not_overflow() {
+        let (mut session, mut server) = open();
+        let step = session.request(list(true)).unwrap();
+        let reply = run(&mut session, &mut server, step, |m| {
+            let mut part = answer(
+                &m,
+                MessageType::Acknowledgement,
+                coap::code::CONTENT,
+                b"[1]",
+            );
+            part.options.push(CoapOption {
+                number: coap::option::BLOCK2,
+                value: coap::uint_value(u32::MAX),
+            });
+            vec![part]
+        });
+        assert!(reply.is_none());
+        assert!(session.exchange.is_none());
     }
 
     #[test]
