@@ -1,0 +1,308 @@
+# Wahoo KICKR trainers and bikes — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - StephenDone/kickr_bluetooth at 2c05dd76 and its wiki.
+#   - Wahoo for Android, static analysis.
+#   - Wahoo support pages on secure pairing and wired connection.
+
+device:
+  name: "Wahoo KICKR trainers and bikes"
+  manufacturer: "Wahoo Fitness"
+  manufacturer_status: "active"
+  aliases:
+    - "Wahoo KICKR"
+    - "Wahoo KICKR CORE"
+    - "Wahoo KICKR SNAP"
+    - "Wahoo KICKR MOVE"
+    - "Wahoo KICKR ROLLR"
+    - "Wahoo KICKR BIKE"
+    - "Wahoo KICKR BIKE SHIFT"
+    - "Wahoo KICKR RUN"
+  testing: {status: "untested", notes: "The author of an open client measured the Wahoo commands on\
+      \ a KICKR BIKE. Nothing was tried here."}
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "fitness"
+  type: "smart-bike-trainer"
+  companion_apps:
+    - {name: "Wahoo", package: "com.wahoofitness.fitness", role: "primary", platform: "android"}
+  notes: >-
+    Indoor bike trainers that measure power and set the resistance. They use the standard fitness
+    machine and cycling power services, plus a Wahoo characteristic with more settings. The commands
+    here were measured on a KICKR BIKE. The KICKR HEADWIND fan has its own page.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - url: "https://github.com/StephenDone/kickr_bluetooth"
+        title: "kickr_bluetooth and its wiki"
+        covers: "Wahoo characteristics of the KICKR BIKE."
+    notes: "Wahoo says these trainers support the standard fitness machine service."
+  identification: {local_name_prefixes: ["KICKR"], notes: "A KICKR HEADWIND fan also starts with KICKR.\
+      \ Check that service 1818 or 1826 is advertised."}
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "prefix", value: "KICKR"}
+          service_uuids: ["00001818-0000-1000-8000-00805f9b34fb"]
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    confidence: "medium"
+    notes: "None for Bluetooth."
+    methods:
+      - type: "ble_direct"
+        description: "Connect over Bluetooth."
+        verified: false
+        basis: "StephenDone/kickr_bluetooth."
+        steps:
+          - {action: "Plug the trainer in. Close other training apps.", actor: "user"}
+          - {action: "Connect and subscribe.", actor: "client"}
+    required: false
+    factory_reset: {applicable: "unknown", confidence: "low", effect: "Not recorded."}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Nothing to rejoin: there\
+        \ is no network setup."}
+    credentials: {wifi_passphrase_protection: "not_applicable", stored_on_device: [], issued_to_client: []}
+  pairing:
+    enter_pairing_mode: {required: false}
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    notes: >-
+      The open client does not pair. Units made from 2025 on ask for a bond before they accept Wi-Fi
+      details.
+
+services:
+  - uuid: "00001818-0000-1000-8000-00805f9b34fb"
+    name: "Cycling power"
+    characteristics:
+      - uuid: "00002a63-0000-1000-8000-00805f9b34fb"
+        name: "Power"
+        properties: ["notify"]
+        notes: "Standard layout. The flags decide which fields follow."
+        format:
+          - {offset: 0, length: 2, name: "flags", type: "uint16", endianness: "little", role: "framing"}
+          - {offset: 2, length: 2, name: "power", type: "int16", endianness: "little", unit: "W",
+            device_class: "power"}
+      - uuid: "a026e005-0a7d-4ab3-97fa-f1500f9feb8b"
+        name: "Wahoo trainer control"
+        properties: ["write", "indicate"]
+        role: "command"
+        notes: >-
+          Subscribe first. An answer is 01, the command, 01 for done or 40 for not supported, 00,
+          then the value.
+        commands:
+          set_resistance:
+            description: "Fixed resistance."
+            template: [0x40, "{resistance}"]
+            parameters:
+              resistance: {type: "uint16", endianness: "little", min: 0, max: 16383, description: "Runs\
+                  \ backwards: 16383 is no resistance, 0 is full. 16383 times (1 minus percent / 100)."}
+            advanced: true
+            advanced_reason: "The pedals get harder at once. Change it in small steps while someone\
+              \ is riding."
+            verification: "reported"
+            notes: "From the vendor app. The open client did not try it on the bike."
+          set_level:
+            description: "Resistance level."
+            template: [0x41, "{level}"]
+            parameters:
+              level: {type: "uint8", min: 1, max: 9}
+            advanced: true
+            advanced_reason: "The pedals get harder at once. Change it in small steps while someone\
+              \ is riding."
+            verification: "reported"
+          set_erg_power:
+            description: "Hold a fixed power."
+            template: [0x42, "{watts}"]
+            parameters:
+              watts: {type: "uint16", endianness: "little", min: 0, max: 2000}
+            advanced: true
+            advanced_reason: "The pedals get harder at once. Change it in small steps while someone\
+              \ is riding."
+            verification: "reported"
+          set_simulation:
+            description: "Act like a road: weight, rolling resistance and wind drag."
+            template: [0x43, "{weight}", "{rolling}", "{drag}"]
+            parameters:
+              weight: {type: "uint16", endianness: "little", min: 3000, max: 20000, description: "Kilograms\
+                  \ times 100."}
+              rolling: {type: "uint16", endianness: "little", min: 0, max: 100, description: "Times\
+                  \ 1000. 4 is a normal road tyre."}
+              drag: {type: "uint16", endianness: "little", min: 0, max: 1000, description: "Times\
+                  \ 1000. 600 is upright on a road bike."}
+            advanced: true
+            advanced_reason: "The pedals get harder at once. Change it in small steps while someone\
+              \ is riding."
+            verification: "reported"
+          set_slope:
+            description: "Slope in simulation mode."
+            template: [0x46, "{slope}"]
+            parameters:
+              slope: {type: "uint16", endianness: "little", min: 26214, max: 39322, description: "32768\
+                  \ plus the slope in percent times 327.68."}
+            advanced: true
+            advanced_reason: "The pedals get harder at once. Change it in small steps while someone\
+              \ is riding."
+            verification: "reported"
+            notes: >-
+              Uphill is above 32768: the vendor app works it out this way. The author's example
+              calls 7f5c a slope of 0.5, but it is 0.5 percent downhill.
+          set_wind:
+            description: "Wind in simulation mode."
+            template: [0x47, "{wind}"]
+            parameters:
+              wind: {type: "uint16", endianness: "little", min: 12768, max: 52768, description: "32768\
+                  \ plus the head wind in metres per second times 1000."}
+            advanced: true
+            advanced_reason: "The pedals get harder at once. Change it in small steps while someone\
+              \ is riding."
+            verification: "reported"
+          smoothing_off: {description: "Power smoothing off in fixed-power mode.", value: [0x54, 0x06,
+              0x00], verification: "reported"}
+          smoothing_on: {description: "Power smoothing on in fixed-power mode.", value: [0x54, 0x06,
+              0x01], verification: "reported"}
+  - uuid: "00001826-0000-1000-8000-00805f9b34fb"
+    name: "Fitness machine"
+    notes: "Standard Bluetooth service. Any client for it works, and it is the safer choice for most\
+      \ uses."
+  - uuid: "a026ee0b-0a7d-4ab3-97fa-f1500f9feb8b"
+    name: "Tilt"
+    notes: "KICKR BIKE only."
+    characteristics:
+      - uuid: "a026e037-0a7d-4ab3-97fa-f1500f9feb8b"
+        name: "Tilt"
+        properties: ["read", "write_without_response", "notify"]
+        role: "command"
+        notes: >-
+          Answers start with fe or fd, then the command, 01 and the value. The first byte of an
+          answer may follow the lock. To be sure, read the lock: 67 answers 00 for unlocked or 01 for
+          locked. The bike also sends fd 33 and the same value when the lock changes.
+        commands:
+          read_lock: {description: "Ask whether the tilt is locked.", value: [0x67], verification: "reported"}
+          read_angle: {description: "Ask for the angle.", value: [0x68], verification: "reported"}
+          read_limits: {description: "Ask for the lowest and highest angle.", value: [0x69], verification: "reported"}
+        format_match: {offset: 1, value: 0x34}
+        format:
+          - offset: 0
+            length: 1
+            name: "marker"
+            type: "uint8"
+            role: "framing"
+            notes: "fd in messages that the bike sends by itself, whether locked or not."
+          - {offset: 1, length: 1, name: "message", type: "uint8", role: "framing"}
+          - {offset: 2, length: 2, name: "tilt", type: "int16", endianness: "little", scale: 0.01,
+            unit: "°"}
+  - uuid: "a026ee0d-0a7d-4ab3-97fa-f1500f9feb8b"
+    name: "Shifters"
+    notes: "KICKR BIKE only."
+    characteristics:
+      - uuid: "a026e039-0a7d-4ab3-97fa-f1500f9feb8b"
+        name: "Gear set-up"
+        properties: ["write_without_response", "notify"]
+        role: "bulk"
+        notes: "See protocol_details.gear_setup."
+      - uuid: "a026e03a-0a7d-4ab3-97fa-f1500f9feb8b"
+        name: "Gear"
+        properties: ["notify"]
+        format:
+          - offset: 0
+            length: 1
+            name: "kind"
+            type: "uint8"
+            role: "framing"
+            notes: "07 regular, 01 after a shift. 02 means the set-up changed and no gear follows."
+          - {offset: 2, length: 1, name: "front_gear", type: "uint8", notes: "From 0."}
+          - {offset: 3, length: 1, name: "rear_gear", type: "uint8", notes: "From 0."}
+          - {offset: 4, length: 1, name: "front_gears", type: "uint8"}
+          - {offset: 5, length: 1, name: "rear_gears", type: "uint8"}
+      - uuid: "a026e03c-0a7d-4ab3-97fa-f1500f9feb8b"
+        name: "Buttons"
+        properties: ["notify"]
+        role: "notify"
+        notes: "See protocol_details.buttons."
+
+entities:
+  - platform: "sensor"
+    name: "Power"
+    device_class: "power"
+    unit: "W"
+    state_characteristic: "00002a63-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "power"}
+  - platform: "sensor"
+    name: "Tilt"
+    unit: "°"
+    state_characteristic: "a026e037-0a7d-4ab3-97fa-f1500f9feb8b"
+    state_mapping: {value: "tilt"}
+  - platform: "sensor"
+    name: "Front Gear"
+    state_characteristic: "a026e03a-0a7d-4ab3-97fa-f1500f9feb8b"
+    state_mapping: {value: "front_gear"}
+  - platform: "sensor"
+    name: "Rear Gear"
+    state_characteristic: "a026e03a-0a7d-4ab3-97fa-f1500f9feb8b"
+    state_mapping: {value: "rear_gear"}
+
+local_access: {status: "native", internet_block_safe: true, summary: "Bluetooth needs no account.\
+    \ Training apps work with it directly."}
+
+protocol_details:
+  buttons:
+    event: >-
+      Three bytes: two with one bit set, low byte first, then 80 while held, plus a press count in
+      the lower 7 bits.
+    bits:
+      "0001": "left brake"
+      "0002": "left top front"
+      "0004": "left top back"
+      "0008": "left shift inner"
+      "0010": "left shift outer"
+      "0020": "left steer"
+      "0040": "right brake"
+      "0080": "right top back"
+      "0100": "right top front"
+      "0200": "right shift inner"
+      "0400": "right shift outer"
+      "0800": "right steer"
+    regular: "ff 0f, then 12 press counts in the same order."
+  gear_setup:
+    front: >-
+      02 83, shifter kind (0 Di2, 1 Di2 synchro, 2 eTap, 3 SRAM mechanical, 4 Campagnolo), then the
+      teeth of up to three chainrings. Fill up with zeros.
+    rear: "02 84, then the teeth of up to 13 sprockets, largest first. Fill up with zeros."
+  network:
+    verification: "hypothesis"
+    notes: >-
+      Probably the same services are offered over the network under _wahoo-fitness-tnp._tcp, on models
+      with Wi-Fi or the wired adapter. Only that name was found in the app.
+  other: "Service a026ee01 is probably the firmware update. Leave it alone."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "StephenDone/kickr_bluetooth at 2c05dd76 and its wiki"
+      url: "https://github.com/StephenDone/kickr_bluetooth"
+      description: "Commands and notifications measured on a KICKR BIKE."
+    - {type: "android_app", artifact: "com.wahoofitness.fitness", description: "The Wahoo number range\
+        \ and the network name."}
+  open_questions: ["Which commands each KICKR CORE or SNAP accepts."]
+
+helpful_urls:
+  - title: "kickr_bluetooth"
+    url: "https://github.com/StephenDone/kickr_bluetooth"
+    kind: "implementation"
+    description: "Python samples. The protocol notes are in its wiki."
+  - title: "KICKR 2022 quick start guide"
+    url: "https://www.wahoofitness.com/media/downloads/Wahoo_KICKR22_QSG_5x8_Rev2_Rd10_WithTrans.pdf"
+    kind: "manual"
+    description: "Quick start guide of the KICKR v6 from 2022."
+
+remaining_unknowns:
+  - >-
+    Whether KICKR trainers that are not bikes take the same commands. The vendor app has one set of
+    commands for all trainers and sends no unlock command first.
+  - "Any factory reset."
+  - "The Bluetooth protocol of ELEMNT bike computers."

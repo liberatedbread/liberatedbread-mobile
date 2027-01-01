@@ -1,0 +1,497 @@
+# Parrot Flower Power — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Parrot's own Flower Power BLE document.
+#   - Parrot-Developers/node-flower-power and sandeepmistry/node-flower-power.
+#   - emericg/WatchFlower and its device notes.
+#   - Parrot's user guide.
+
+device:
+  name: "Parrot Flower Power"
+  manufacturer: "Parrot"
+  manufacturer_status: "unsupported"
+  aliases: ["Flower Power", "FlowerPower"]
+  testing:
+    status: untested
+    notes: >
+      Not tried by this project. Parrot published the protocol, and several open-source
+      clients read the sensor. Firmware versions differ, and the sources disagree about
+      the order of bytes in the history transfer.
+  protocol: "ble"
+  type: "plant-sensor"
+  category: "sensor"
+  category_hierarchy: ["measurement", "environmental"]
+  companion_apps:
+    - name: "Flower Power"
+      package: "com.parrot.flowerpower.android"
+      role: "historical"
+      platform: "android"
+      notes: "4.6.2 was the version kept in our research. The iOS app is id 712479884."
+  notes: >
+    A plant sensor on a stake. It measures light, soil moisture, soil fertility, and air
+    and soil temperature, and stores a reading about every 15 minutes. It runs on one AAA
+    alkaline battery. Taking the battery out loses readings that were not fetched.
+
+    The raw readings work on all firmware. Newer firmware also calculates values itself,
+    but not the same ones in every version; see protocol_details.firmware_versions.
+
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - url: "https://developer.parrot.com/docs/FlowerPower/FlowerPower-BLE.pdf"
+        title: "Parrot Flower Power BLE document"
+        covers: "Services, characteristics, history transfer and advertising."
+      - url: "https://github.com/Parrot-Developers/node-flower-power"
+        title: "Parrot-Developers/node-flower-power"
+        covers: "Parrot's own client, with the conversion formulas."
+
+  identification:
+    service_uuids: ["39e1fa00-84a8-11e2-afba-0002a5d5c51b"]
+    local_name_prefixes: ["Flower power"]
+    notes: >
+      Prefer the service: the owner can change the name. The default name ends with the
+      last four characters of the address. Parrot's document also gives FlowerPower
+      without a space.
+    manufacturer_data:
+      description: "Firmware before 1.1, per Parrot's document: one byte of flags. Bit 0 unread history, bit 1 the sensor was moved, bit 2 started less than three minutes ago. One field report saw none on 1.0.0."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["39e1fa00-84a8-11e2-afba-0002a5d5c51b"]
+        verification: "reported"
+        notes: "It advertises about every two seconds."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Parrot's account and plant database are not needed for the readings."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Parrot's document and three open-source clients."
+        description: "Put in a battery, connect and read."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Put in an AAA alkaline battery and push the stake into the soil."
+            actor: "user"
+          - action: "Connect and read what you need without pausing. The sensor drops the connection about a second after the last request."
+            actor: "client"
+            expect: "Readings from the 39e1fa00 service."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "None."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "optional"
+    enter_pairing_mode:
+      required: false
+    notes: "Reading the force-bond characteristic starts bonding. The open-source clients do not need it."
+
+services:
+  - uuid: "39e1fa00-84a8-11e2-afba-0002a5d5c51b"
+    name: "Live readings"
+    notes: "For live updates, turn on notifications and then write the period. To end, write 0 and then turn them off."
+    characteristics:
+      - uuid: "39e1fa01-84a8-11e2-afba-0002a5d5c51b"
+        name: "Light, raw"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 2, name: "light_raw", type: "uint16", endianness: "little", notes: "Not lux. See protocol_details.conversions.light."}
+      - uuid: "39e1fa02-84a8-11e2-afba-0002a5d5c51b"
+        name: "Soil conductivity, raw"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 2, name: "conductivity_raw", type: "uint16", endianness: "little", notes: "See protocol_details.conversions.conductivity."}
+      - uuid: "39e1fa03-84a8-11e2-afba-0002a5d5c51b"
+        name: "Soil temperature, raw"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 2, name: "soil_temperature_raw", type: "uint16", endianness: "little", notes: "See protocol_details.conversions.temperature."}
+      - uuid: "39e1fa04-84a8-11e2-afba-0002a5d5c51b"
+        name: "Air temperature, raw"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 2, name: "air_temperature_raw", type: "uint16", endianness: "little", notes: "See protocol_details.conversions.temperature."}
+      - uuid: "39e1fa05-84a8-11e2-afba-0002a5d5c51b"
+        name: "Soil moisture, raw"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 2, name: "moisture_raw", type: "uint16", endianness: "little", notes: "See protocol_details.conversions.moisture."}
+      - uuid: "39e1fa06-84a8-11e2-afba-0002a5d5c51b"
+        name: "Live period"
+        properties: ["read", "write"]
+        format:
+          - {offset: 0, length: 1, name: "live_period", type: "uint8", unit: "s", notes: "0 is off."}
+        commands:
+          set_live_period:
+            description: "Send live readings every so many seconds. 0 stops them."
+            template: ["{seconds}"]
+            parameters:
+              seconds: {type: "uint8", min: 0, max: 255, unit: "s", description: "Seconds between readings."}
+            verification: "reported"
+      - uuid: "39e1fa07-84a8-11e2-afba-0002a5d5c51b"
+        name: "Light on the sensor"
+        properties: ["read", "write"]
+        format:
+          - {offset: 0, length: 1, name: "led", type: "uint8", values: {0: "Off", 1: "On"}}
+        commands:
+          led_on:
+            description: "Turn the sensor's own light on, to find it. It goes off on disconnecting."
+            value: [1]
+            verification: "reported"
+          led_off:
+            description: "Turn the light off."
+            value: [0]
+            verification: "reported"
+      - uuid: "39e1fa08-84a8-11e2-afba-0002a5d5c51b"
+        name: "Last move"
+        properties: ["read"]
+        notes: "Not in firmware 2.0.3. Reading it clears the moved flag in the advertisement."
+        format:
+          - {offset: 0, length: 4, name: "last_move", type: "uint32", endianness: "little", unit: "s", notes: "Seconds since the sensor started."}
+      - uuid: "39e1fa09-84a8-11e2-afba-0002a5d5c51b"
+        name: "Soil moisture"
+        properties: ["read", "notify"]
+        notes: "Firmware 1.1.0 and later."
+        format:
+          - {offset: 0, length: 4, name: "moisture", type: "float32", endianness: "little", unit: "%", device_class: "moisture", notes: "Water by volume."}
+      - uuid: "39e1fa0a-84a8-11e2-afba-0002a5d5c51b"
+        name: "Air temperature"
+        properties: ["read", "notify"]
+        notes: "Firmware 1.1.0 and later."
+        format:
+          - {offset: 0, length: 4, name: "air_temperature", type: "float32", endianness: "little", unit: "C", device_class: "temperature"}
+      - uuid: "39e1fa0b-84a8-11e2-afba-0002a5d5c51b"
+        name: "Light"
+        properties: ["read", "notify"]
+        notes: "Firmware 1.1.0 and later."
+        format:
+          - {offset: 0, length: 4, name: "daily_light", type: "float32", endianness: "little", unit: "mol/m²/d"}
+      - uuid: "39e1fa0c-84a8-11e2-afba-0002a5d5c51b"
+        name: "Conductivity, EA"
+        properties: ["read", "notify"]
+        notes: "Not in firmware 1.0.0 or 2.0.3."
+        format:
+          - {offset: 0, length: 4, name: "conductivity_ea", type: "float32", endianness: "little", notes: "The unit is not confirmed."}
+      - uuid: "39e1fa0d-84a8-11e2-afba-0002a5d5c51b"
+        name: "Conductivity, ECB"
+        properties: ["read", "notify"]
+        notes: "Not in firmware 1.0.0 or 2.0.3."
+        format:
+          - {offset: 0, length: 4, name: "conductivity_ecb", type: "float32", endianness: "little", notes: "The unit is not confirmed."}
+      - uuid: "39e1fa0e-84a8-11e2-afba-0002a5d5c51b"
+        name: "Conductivity, EC porous"
+        properties: ["read", "notify"]
+        notes: "Not in firmware 1.0.0 or 2.0.3."
+        format:
+          - {offset: 0, length: 4, name: "conductivity_porous", type: "float32", endianness: "little", notes: "The unit is not confirmed."}
+  - uuid: "39e1fb00-84a8-11e2-afba-0002a5d5c51b"
+    name: "History transfer"
+    notes: "See protocol_details.history."
+    characteristics:
+      - uuid: "39e1fb01-84a8-11e2-afba-0002a5d5c51b"
+        name: "Sensor's buffer"
+        properties: ["notify"]
+        notes: "20 bytes: a 16-bit frame number, then 18 bytes of data. See protocol_details.history."
+      - uuid: "39e1fb02-84a8-11e2-afba-0002a5d5c51b"
+        name: "Sensor's state"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 1, name: "transfer_state", type: "uint8", values: {0: "Idle", 1: "Sending", 2: "Waiting for an answer"}}
+      - uuid: "39e1fb03-84a8-11e2-afba-0002a5d5c51b"
+        name: "Client's state"
+        properties: ["read", "write"]
+        commands:
+          set_receive_state:
+            description: "Tell the sensor how the transfer is going."
+            template: ["{state}"]
+            parameters:
+              state: {type: "uint8", min: 0, max: 5, labels: ["Standby", "Receiving", "Received", "Not received", "Cancel", "Error"], description: "Write 1 to start, 2 after every 128 frames and at the end, 0 when done."}
+            verification: "reported"
+      - uuid: "39e1fb04-84a8-11e2-afba-0002a5d5c51b"
+        name: "File choice"
+        properties: ["read", "write"]
+        notes: "What to write here is not known."
+  - uuid: "39e1fc00-84a8-11e2-afba-0002a5d5c51b"
+    name: "History"
+    characteristics:
+      - uuid: "39e1fc01-84a8-11e2-afba-0002a5d5c51b"
+        name: "Number of entries"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 2, name: "entry_count", type: "uint16", endianness: "little"}
+      - uuid: "39e1fc02-84a8-11e2-afba-0002a5d5c51b"
+        name: "Last entry"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 4, name: "last_entry", type: "uint32", endianness: "little"}
+      - uuid: "39e1fc03-84a8-11e2-afba-0002a5d5c51b"
+        name: "First entry to send"
+        properties: ["read", "write"]
+        format:
+          - {offset: 0, length: 4, name: "first_entry_to_send", type: "uint32", endianness: "little"}
+        commands:
+          set_first_entry:
+            description: "Choose where the next history transfer starts."
+            template: ["{entry}"]
+            parameters:
+              entry: {type: "uint32", endianness: "little", description: "Entry number."}
+            verification: "reported"
+      - uuid: "39e1fc04-84a8-11e2-afba-0002a5d5c51b"
+        name: "Session number"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 2, name: "session", type: "uint16", endianness: "little"}
+      - uuid: "39e1fc05-84a8-11e2-afba-0002a5d5c51b"
+        name: "First entry of the session"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 4, name: "session_first_entry", type: "uint32", endianness: "little"}
+      - uuid: "39e1fc06-84a8-11e2-afba-0002a5d5c51b"
+        name: "Session period"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 2, name: "session_period", type: "uint16", endianness: "little", unit: "s", notes: "900 was seen."}
+  - uuid: "39e1fd00-84a8-11e2-afba-0002a5d5c51b"
+    name: "Clock"
+    characteristics:
+      - uuid: "39e1fd01-84a8-11e2-afba-0002a5d5c51b"
+        name: "Uptime"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 4, name: "uptime", type: "uint32", endianness: "little", unit: "s", notes: "Seconds since the sensor started. It has no calendar clock."}
+  - uuid: "39e1fd80-84a8-11e2-afba-0002a5d5c51b"
+    name: "Plant doctor"
+    notes: "On firmware 2.0.3 and other late versions. From the vendor app. fd87 to fd89 are for the Parrot Pot."
+    characteristics:
+      - uuid: "39e1fd81-84a8-11e2-afba-0002a5d5c51b"
+        name: "Plant settings number"
+        properties: ["read", "write"]
+        format:
+          - {offset: 0, length: 2, name: "plant_settings_number", type: "uint16", endianness: "little"}
+      - uuid: "39e1fd82-84a8-11e2-afba-0002a5d5c51b"
+        name: "Dry readings"
+        properties: ["read", "write"]
+        notes: "Probably how many dry readings in a row count as dry."
+        format:
+          - {offset: 0, length: 2, name: "dry_readings", type: "uint16", endianness: "little"}
+      - uuid: "39e1fd83-84a8-11e2-afba-0002a5d5c51b"
+        name: "Dry limit"
+        properties: ["read", "write"]
+        format:
+          - {offset: 0, length: 2, name: "dry_limit", type: "uint16", endianness: "little", scale: 0.1, unit: "%"}
+      - uuid: "39e1fd84-84a8-11e2-afba-0002a5d5c51b"
+        name: "Wet readings"
+        properties: ["read", "write"]
+        notes: "Probably how many wet readings in a row count as wet."
+        format:
+          - {offset: 0, length: 2, name: "wet_readings", type: "uint16", endianness: "little"}
+      - uuid: "39e1fd85-84a8-11e2-afba-0002a5d5c51b"
+        name: "Wet limit"
+        properties: ["read", "write"]
+        format:
+          - {offset: 0, length: 2, name: "wet_limit", type: "uint16", endianness: "little", scale: 0.1, unit: "%"}
+      - uuid: "39e1fd86-84a8-11e2-afba-0002a5d5c51b"
+        name: "Plant state"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 1, name: "soil_is_dry", type: "bool", mask: 1}
+          - {offset: 0, length: 1, name: "soil_is_wet", type: "bool", mask: 2}
+          - {offset: 0, length: 1, name: "tank_is_empty", type: "bool", mask: 4, notes: "Parrot Pot."}
+          - {offset: 0, length: 1, name: "not_in_soil", type: "bool", mask: 8}
+  - uuid: "39e1fe00-84a8-11e2-afba-0002a5d5c51b"
+    name: "Calibration"
+    characteristics:
+      - uuid: "39e1fe01-84a8-11e2-afba-0002a5d5c51b"
+        name: "Calibration data"
+        properties: ["read"]
+        notes: "The layout is not known."
+      - uuid: "39e1fe02-84a8-11e2-afba-0002a5d5c51b"
+        name: "Force bond"
+        properties: ["read"]
+        notes: "Reading it starts Bluetooth bonding."
+      - uuid: "39e1fe03-84a8-11e2-afba-0002a5d5c51b"
+        name: "Name"
+        properties: ["read", "write"]
+        notes: "Up to 19 bytes of text."
+        commands:
+          set_name:
+            description: "Rename the sensor."
+            template: ["{name}"]
+            parameters:
+              name: {type: "string", min_length: 1, max_length: 19, description: "New name."}
+            verification: "reported"
+      - uuid: "39e1fe04-84a8-11e2-afba-0002a5d5c51b"
+        name: "Colour"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 2, name: "colour", type: "uint16", endianness: "little", values: {1: "Brown", 2: "Emerald", 3: "Lemon", 4: "Gray-brown", 5: "Gray-green", 6: "Classic green", 7: "Gray-blue"}}
+      - uuid: "39e1fe05-84a8-11e2-afba-0002a5d5c51b"
+        name: "Water tank size"
+        properties: ["read"]
+        notes: "One byte. Only useful on the Parrot Pot."
+      - uuid: "39e1fe06-84a8-11e2-afba-0002a5d5c51b"
+        name: "Free or in use"
+        properties: ["read", "write"]
+        notes: "Bit 0: probably 1 when no plant uses the sensor. Only the vendor app needs it."
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery level"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 1, name: "battery_percent", type: "uint8", unit: "%", device_class: "battery"}
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device information"
+    characteristics:
+      - uuid: "00002a26-0000-1000-8000-00805f9b34fb"
+        name: "Firmware version"
+        properties: ["read"]
+        notes: "Text. The version follows _hawaii-, as in <date>_hawaii-2.0.3_..."
+  - uuid: "f000ffc0-0451-4000-b000-000000000000"
+    name: "TI firmware update"
+    characteristics:
+      - uuid: "f000ffc1-0451-4000-b000-000000000000"
+        name: "Image identify"
+        properties: ["read", "write"]
+      - uuid: "f000ffc2-0451-4000-b000-000000000000"
+        name: "Image block"
+        properties: ["read", "write"]
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["ti_oad"]
+      transport: "ble"
+      services: ["f000ffc0-0451-4000-b000-000000000000"]
+      image:
+        signing: "unknown"
+        source: "unknown"
+      enter:
+        how: "unknown"
+      recovery:
+        interrupted: "unknown"
+      verification: "reported"
+      notes: "The sensor has Texas Instruments' standard update service. No image was found, and nobody here has tried it."
+
+protocol_details:
+  firmware_versions:
+    "1.0.0": "fa01 to fa08 only."
+    "1.1.0 and later": "Adds fa09 to fa0e."
+    "2.0.3": "Keeps fa09, fa0a and fa0b. fa08, fa0c, fa0d and fa0e are gone."
+  conversions:
+    notes: "raw is the 16-bit number. These are fitted curves from the open-source clients, not measurements."
+    light: "mol/m²/day = 0.0864 * 192773.17 * raw^-1.0606619. Skip raw 0."
+    conductivity: "µS/cm = raw / 1.771, rounded. Disputed: Parrot's own client returns the raw number and marks the conversion as unfinished."
+    temperature: "t = 3.044e-8*raw^3 - 8.038e-5*raw^2 + 0.1149*raw - 30.45, kept within -10 to 55 °C. The same for air and soil."
+    moisture: >
+      h = 11.4293 + (1.0698e-9*raw^4 - 1.52538e-6*raw^3 + 8.66976e-4*raw^2 - 0.169422*raw),
+      then percent = 100 * (4.5e-6*h^3 - 5.5e-4*h^2 + 0.0292*h - 0.053), kept within 0 to 60.
+    vectors:
+      origin: "Worked out here from the formulas."
+      temperature: {raw: 1000, celsius: 34.51}
+      moisture: {raw: 500, percent: 34.26}
+      moisture_at_the_limit: {raw: 1000, percent: 60}
+  history:
+    steps:
+      - "Write the first entry you want to fc03. The newest is fc02 and the oldest is fc02 - fc01 + 1. The sensor may start a little before it."
+      - "Turn on notifications on fb02 and fb01, then write 1 to fb03."
+      - "After 128 frames, or at the end of the file, fb02 says 2. Write 2 to fb03 if every frame came, or 3 to get them again."
+      - "At the end write 2, turn the notifications off and write 0."
+    frame: "16-bit frame number, then up to 18 bytes of the file. Frame 0 holds the length of the file (32 bits) instead. Frames can come twice or out of order."
+    byte_order: >
+      Low byte first. Parrot's document says high byte first, but the vendor app and
+      WatchFlower's notes both read the low byte first.
+    entry_layout: "Not known. Every open-source client stops at the raw file."
+  advertised_flags: {1: "unread history", 2: "moved", 4: "started less than three minutes ago"}
+
+entities:
+  - platform: "sensor"
+    name: "Soil Moisture"
+    device_class: "moisture"
+    unit: "%"
+    state_characteristic: "39e1fa09-84a8-11e2-afba-0002a5d5c51b"
+    state_mapping: {value: "moisture"}
+  - platform: "sensor"
+    name: "Air Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_characteristic: "39e1fa0a-84a8-11e2-afba-0002a5d5c51b"
+    state_mapping: {value: "air_temperature"}
+  - platform: "sensor"
+    name: "Daily Light"
+    unit: "mol/m²/d"
+    state_characteristic: "39e1fa0b-84a8-11e2-afba-0002a5d5c51b"
+    state_mapping: {value: "daily_light"}
+  - platform: "sensor"
+    name: "Soil Conductivity (raw)"
+    state_characteristic: "39e1fa02-84a8-11e2-afba-0002a5d5c51b"
+    state_mapping: {value: "conductivity_raw"}
+  - platform: "sensor"
+    name: "Soil Temperature (raw)"
+    state_characteristic: "39e1fa03-84a8-11e2-afba-0002a5d5c51b"
+    state_mapping: {value: "soil_temperature_raw"}
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "battery_percent"}
+  - platform: "switch"
+    name: "Locator Light"
+    state_characteristic: "39e1fa07-84a8-11e2-afba-0002a5d5c51b"
+    state_mapping: {value: "led"}
+    command_characteristic: "39e1fa07-84a8-11e2-afba-0002a5d5c51b"
+    commands:
+      turn_on: "led_on"
+      turn_off: "led_off"
+
+remaining_unknowns:
+  - "The layout of a history entry. The vendor app sends the file to Parrot's server as it is."
+  - "Units of the three extra conductivity values."
+  - "What 39e1fb04 does."
+
+helpful_urls:
+  - title: "Flower Power BLE document"
+    url: "https://developer.parrot.com/docs/FlowerPower/FlowerPower-BLE.pdf"
+    description: "Parrot's own protocol document."
+  - title: "sandeepmistry/node-flower-power"
+    url: "https://github.com/sandeepmistry/node-flower-power"
+    description: "Open-source client."
+  - title: "emericg/WatchFlower"
+    url: "https://github.com/emericg/WatchFlower"
+    description: "Open-source plant monitor that reads this sensor."
+  - title: "Flower Power user guide"
+    url: "https://www.parrot.com/assets/s3fs-public/2021-09/flower-power_user-guide_uk.pdf"
+    kind: "manual"
+    description: "User guide for the Parrot Flower Power."
+
+evidence:
+  documentation_review: "Read from Parrot's document, Parrot's client, two other open-source clients and the user guide."
+  open_questions:
+    - "No capture of our own."

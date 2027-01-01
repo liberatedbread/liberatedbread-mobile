@@ -1,0 +1,141 @@
+# Logi Circle and Circle 2 cameras — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The maker's Logi Circle Android app 3.5.5 (static analysis).
+#   - Logitech and Apple support pages on Circle 2 and HomeKit.
+# Nothing here was run on a device by this project.
+
+device:
+  name: "Logi Circle and Circle 2 Cameras"
+  aliases: ["Logi Circle", "Logi Circle 2", "A1533", "V-R0008"]
+  manufacturer: "Logitech"
+  manufacturer_status: "active"
+  openness: {status: "undocumented", reverse_engineered: true}
+  testing: {status: untested, notes: "Read from the vendor app. No camera was used."}
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "camera"
+  type: "security-camera"
+  companion_apps:
+    - {name: "Logi Circle", package: "com.logitech.circle", role: "primary", platform: "android"}
+  notes: >
+    Wi-Fi home cameras. The app sets them up over Bluetooth and then uses the cloud for everything:
+    live view, clips, settings. Wired Circle 2 cameras also work with Apple HomeKit on the home
+    network. The Circle View is HomeKit only and has nothing to do with this app.
+  identification:
+    service_uuids: ["00000a00-4242-2db2-9c5d-4b525950544f"]
+    manufacturer_data: {company_id: 474, notes: "Logitech, 0x01da. Data byte 0: bit 0 is probably set in setup mode. Byte 1 is the mount: 0 none, 2 wired, 3 battery. 1, 4 and 5 are test, Ethernet and LTE mounts that may never have been sold."}
+    notes: "A name that starts with Circle2 is a Circle 2. Any other name is the first Circle. The last 12 letters are probably the MAC address: do not publish them."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["00000a00-4242-2db2-9c5d-4b525950544f"]}
+        verification: "reported"
+        notes: "Only in setup mode."
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Wi-Fi is joined before the cloud comes in."
+    methods:
+      - type: "ble_provisioning"
+        role: "primary"
+        name: "Join Wi-Fi over Bluetooth"
+        verified: false
+        basis: "The vendor app."
+        description: "No secret is needed. Whether the camera is of use without the cloud steps is not known."
+        steps:
+          - {action: "Reset the camera until its light shows setup mode.", actor: "user", expect: "The light flashes blue during setup."}
+          - {action: "Connect, turn on indications and read the version in a02.", actor: "client"}
+          - {action: "Send setCountry and setPlacement (version 3 or later), then wifiScan.", actor: "client"}
+          - {action: "Send makeWifiConn or makeConnection and wait for event-wifiConnected.", actor: "client"}
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Puts the camera back in setup mode."
+      procedures:
+        - name: "Circle 2"
+          verified: false
+          basis: "Text in the vendor app."
+          steps:
+            - {action: "Hold the button on the side for 9 seconds, until the ring blinks magenta and green.", actor: "user"}
+        - name: "First Circle"
+          verified: false
+          basis: "Text in the vendor app."
+          steps:
+            - {action: "Press a paper clip into the hole in the back of the base. Wait for a beep and hold for another 6 seconds, until two beeps.", actor: "user"}
+    rejoin: {requires_factory_reset: true, notes: "The Bluetooth service is only there in setup mode."}
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi password", "Cloud account link"]
+      issued_to_client: []
+      notes: "Version 4 encrypts the Wi-Fi password. Versions below 4 take the Wi-Fi password as plain text over an open Bluetooth link."
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode: {required: true, notes: "Setup mode, see factory reset."}
+    notes: "No bond and no login. In setup mode anyone in range can send these messages."
+services:
+  - uuid: "00000a00-4242-2db2-9c5d-4b525950544f"
+    name: "Setup"
+    initialization:
+      - {characteristic: "00000a06-4242-2db2-9c5d-4b525950544f", subscribe: true}
+    characteristics:
+      - {uuid: "00000a02-4242-2db2-9c5d-4b525950544f", name: "Version", properties: ["read"], format: [{offset: 0, length: 1, name: "version", type: "string", notes: "A digit as text. 1 when missing."}]}
+      - uuid: "00000a03-4242-2db2-9c5d-4b525950544f"
+        name: "Piece size"
+        properties: ["write"]
+        role: "command"
+        commands:
+          set_piece_size: {description: "Ask for pieces of 20 bytes.", value: [0x32, 0x30, 0x00], notes: "Text 20 and a zero. The app sends it when it cannot raise the MTU.", verification: "reported"}
+      - uuid: "00000a05-4242-2db2-9c5d-4b525950544f"
+        name: "Requests"
+        properties: ["write"]
+        role: "command"
+        framing: {description: "JSON text with one zero byte after it, cut into pieces of 20 bytes. Wait for each write to finish."}
+        commands:
+          subscribe_events:
+            description: "Ask for all events. Version 2 or later."
+            value: [0x7B, 0x22, 0x6D, 0x6F, 0x64, 0x75, 0x6C, 0x65, 0x22, 0x3A, 0x22, 0x62, 0x6C, 0x75, 0x65, 0x74, 0x6F, 0x6F, 0x74, 0x68, 0x64, 0x22, 0x2C, 0x22, 0x6E, 0x61, 0x6D, 0x65, 0x22, 0x3A, 0x22, 0x73, 0x75, 0x62, 0x73, 0x63, 0x72, 0x69, 0x62, 0x65, 0x41, 0x6C, 0x6C, 0x45, 0x76, 0x65, 0x6E, 0x74, 0x73, 0x22, 0x7D, 0x00]
+            notes: "{\"module\":\"bluetoothd\",\"name\":\"subscribeAllEvents\"}"
+            verification: "reported"
+      - {uuid: "00000a06-4242-2db2-9c5d-4b525950544f", name: "Answers and events", properties: ["read", "indicate"], role: "notify", framing: {description: "The indication only says that something is waiting. Then read again and again, and join the pieces, until one ends in a zero byte. The result is JSON."}}
+      - {uuid: "00000a07-4242-2db2-9c5d-4b525950544f", name: "Channel reset", properties: ["write"]}
+      - {uuid: "00002a26-0000-1000-8000-00805f9b34fb", name: "Firmware version", properties: ["read"], format: [{offset: 0, length: 20, name: "firmware", type: "string", notes: "Text of any length."}]}
+protocol_details:
+  messages:
+    verification: "reported"
+    request: '{"module": part, "name": command, other keys}'
+    answer: '{"name": command or event, "return": "ok", other keys}. busy, notStarted and wrongState mean: send it again. notAllowed means: stop.'
+    table:
+      - {module: "wificonfig", name: "wifiScan", keys: '"rescan": true', then: "event-wifiScanFinished"}
+      - {module: "wificonfig", name: "getWifiScanResult", then: 'res: list of {wifiSsid, signal, security}'}
+      - {module: "wificonfig", name: "setCountry", keys: '"country": two letters', then: "event-countryApplied", version: "3 and later"}
+      - {module: "wificonfig", name: "setPlacement", keys: '"placement": "indoor" or "outdoor"', then: "event-placementApplied"}
+      - {module: "wificonfig", name: "delAllConnections", then: "repeat until return is notFound", version: "below 4"}
+      - {module: "wificonfig", name: "makeConnection", keys: '"wifiSsid", "password", "hidden": "auto"', then: "event-wifiConnected, event-failedMakeConnection or event-wifiFailedConnect", version: "below 4"}
+      - {name: "getParameters", keys: '"params": ["pubCertificateDer"]', then: "the camera's certificate, Base64", version: "4, no module key"}
+      - {name: "makeWifiConn", keys: '"wifiSsid", "passwordEncrypted"', then: "as makeConnection", version: "4, no module key"}
+      - {module: "wificonfig", name: "getParameter", keys: '"param": "inetState"', then: "inetState"}
+      - {module: "peripherals", name: "getParameter", keys: '"param": "batteryLevel" or "powerSource"', then: "percent, or wired / battery"}
+      - {module: "webcommunicator", name: "setParameters", keys: '"baseUrl": host, "basePort": 443', then: "ok. Sets which cloud the camera calls"}
+      - {module: "fwstatemachine", name: "setParameters", keys: '"accessoryId": number from the cloud', then: "ok"}
+      - {module: "webcommunicator", name: "getParameter", keys: '"param": "connState"', then: "connected"}
+      - {module: "fwstatemachine", name: "reboot", keys: '"factoryReset": true or false', then: "ok. With true it erases the camera"}
+  password:
+    verification: "reported"
+    notes: "Version 4: encrypt the Wi-Fi password with RSA, PKCS#1 v1.5, under the key in the camera's certificate, then Base64 without line breaks. The app also checks that Logitech signed the certificate."
+  homekit: "Wired Circle 2 cameras can be added to Apple Home. They then speak HomeKit on the network (_hap._tcp). Battery models and the first Circle cannot. Turning it on takes the iPhone app."
+  cloud_host: "The app writes api.video.logi.com. A camera told to call another host would still want a server that speaks the maker's protocol, which is not described here."
+local_access:
+  status: "native"
+  internet_block_safe: false
+  summary: "Setup is local. Video is cloud only, except on wired Circle 2 cameras that were added to Apple Home."
+evidence:
+  app_static_analysis: "Everything on the Bluetooth channel is from Logi Circle 3.5.5."
+  open_questions: ["Does a Circle 2 offer HomeKit after Wi-Fi alone, without the cloud steps?", "Does the camera check the certificate of the host it is given?"]
+remaining_unknowns: ["Which firmware uses which version.", "The video stream to the cloud."]

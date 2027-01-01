@@ -1,0 +1,241 @@
+# Honeywell Home and Resideo thermostats (setup over Bluetooth) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - Honeywell Home Android app 6.21.1, static reading
+
+device:
+  name: "Honeywell Home and Resideo thermostats (setup over Bluetooth)"
+  manufacturer: "Resideo"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: "Read in the Honeywell Home app. We have not set up a device."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "climate"
+  type: "thermostat"
+  integration: "identify_only"
+  notes: >-
+    M5 thermostats, the water leak detector, the C1 and C2 cameras and the L5 water valve use Bluetooth to get
+    their Wi-Fi settings. The older Lyric and T-series thermostats open their own Wi-Fi network for the setup
+    instead. After that the app talks to the Resideo cloud. Models with a HomeKit code can be used locally through
+    HomeKit instead.
+  openness: {status: "undocumented", reverse_engineered: true}
+  identification:
+    service_uuids:
+      - "0000f300-0000-1000-8000-00805f9b34fb"
+      - "0000b300-0000-1000-8000-00805f9b34fb"
+      - "0000c300-0000-1000-8000-00805f9b34fb"
+      - "fd349b5f-8000-0080-0010-000000c30000"
+    notes: >-
+      f300 is the M5 thermostat, b300 the water leak detector, c300 the C1 and C2 cameras and fd349b5f the L5
+      water valve. The short numbers are not registered, so check the characteristics after connecting.
+  companion_apps:
+    - name: "Honeywell Home"
+      package: "com.honeywell.android.lyric"
+      platform: "android"
+    - name: "Total Connect Comfort"
+      package: "com.honeywell.mobile.android.totalComfort"
+      platform: "android"
+  discovery:
+    methods:
+      - type: "ble_scan"
+        name: "M5 thermostat"
+        ble: {service_uuids: ["0000f300-0000-1000-8000-00805f9b34fb"]}
+        verification: "reported"
+        notes: "A short unregistered number. Another maker could use it too. See protocol_details.manufacturer_data."
+      - type: "ble_scan"
+        name: "Water leak detector"
+        ble: {service_uuids: ["0000b300-0000-1000-8000-00805f9b34fb"]}
+        verification: "reported"
+        notes: "A short unregistered number. Another maker could use it too."
+      - type: "ble_scan"
+        name: "L5 water valve"
+        ble: {service_uuids: ["fd349b5f-8000-0080-0010-000000c30000"]}
+        verification: "reported"
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "cloud_account"
+        cloud: {local_alternative: "None known for setup."}
+        name: "Set up in the app"
+        verified: false
+        description: "The normal way."
+        steps:
+          - {action: "M5 thermostat: hold the Fan button until the thermostat glows blue. L5 valve: press its button. Others: follow the manual.", actor: "user"}
+          - {action: "Follow the Honeywell Home app.", actor: "user"}
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "Recorded only for the water leak detector. For a thermostat, follow its manual."
+      procedures:
+        - name: "Water leak detector"
+          verified: false
+          basis: "FCC user manual HS9-RCHW3610WF01"
+          hold_seconds: 15
+          steps:
+            - {action: "Push a paper clip into the reset hole for 15 seconds. 5 seconds clears only the Wi-Fi and detector settings.", actor: "user", expect: "The light blinks blue."}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi password", "Cloud registration"]
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    enter_pairing_mode: {required: true, notes: "Follow the steps in setup."}
+    notes: >-
+      The phone and device swap random numbers and a certificate, and may check a PIN or QR code. The
+      sums were not read.
+
+services:
+  - uuid: "0000b300-0000-1000-8000-00805f9b34fb"
+    name: "Setup of the water leak detector"
+    notes: >-
+      The cameras use the same characteristics. Properties follow from the role of each one. They were not read
+      from a device.
+    characteristics:
+      - uuid: "0000b801-0000-1000-8000-00805f9b34fb"
+        name: "Software version"
+        properties: ["read"]
+      - uuid: "0000b804-0000-1000-8000-00805f9b34fb"
+        name: "Device number"
+        properties: ["read"]
+        notes: "Do not log it."
+      - uuid: "0000b811-0000-1000-8000-00805f9b34fb"
+        name: "Wi-Fi state"
+        properties: ["read", "notify"]
+      - uuid: "0000b812-0000-1000-8000-00805f9b34fb"
+        name: "Cloud state"
+        properties: ["read", "notify"]
+      - uuid: "0000b813-0000-1000-8000-00805f9b34fb"
+        name: "QR check state"
+        properties: ["read", "notify"]
+      - uuid: "0000b821-0000-1000-8000-00805f9b34fb"
+        name: "Networks found"
+        properties: ["read", "notify"]
+      - uuid: "0000b822-0000-1000-8000-00805f9b34fb"
+        name: "Wi-Fi name"
+        properties: ["write"]
+      - uuid: "0000b823-0000-1000-8000-00805f9b34fb"
+        name: "Wi-Fi password"
+        properties: ["write"]
+      - uuid: "0000b824-0000-1000-8000-00805f9b34fb"
+        name: "Wi-Fi security"
+        properties: ["write"]
+      - uuid: "0000b825-0000-1000-8000-00805f9b34fb"
+        name: "App command"
+        properties: ["write"]
+      - uuid: "0000b826-0000-1000-8000-00805f9b34fb"
+        name: "Command result"
+        properties: ["read", "notify"]
+      - uuid: "0000b827-0000-1000-8000-00805f9b34fb"
+        name: "Wi-Fi band"
+        properties: ["write"]
+      - uuid: "0000b831-0000-1000-8000-00805f9b34fb"
+        name: "Public key"
+        properties: ["read", "write"]
+      - uuid: "0000b832-0000-1000-8000-00805f9b34fb"
+        name: "Phone random number"
+        properties: ["write"]
+      - uuid: "0000b833-0000-1000-8000-00805f9b34fb"
+        name: "Device random number"
+        properties: ["read"]
+      - uuid: "0000b834-0000-1000-8000-00805f9b34fb"
+        name: "Device certificate"
+        properties: ["read"]
+      - uuid: "0000b841-0000-1000-8000-00805f9b34fb"
+        name: "Device PIN"
+        properties: ["read"]
+      - uuid: "0000b842-0000-1000-8000-00805f9b34fb"
+        name: "Phone PIN"
+        properties: ["write"]
+      - uuid: "0000b851-0000-1000-8000-00805f9b34fb"
+        name: "Registration number"
+        properties: ["write"]
+      - uuid: "0000b852-0000-1000-8000-00805f9b34fb"
+        name: "Cloud address"
+        properties: ["write"]
+      - uuid: "0000b853-0000-1000-8000-00805f9b34fb"
+        name: "Cloud certificate check"
+        properties: ["write"]
+
+  - uuid: "0000f300-0000-1000-8000-00805f9b34fb"
+    name: "Setup of the M5 thermostat"
+    notes: "We did not check that the characteristics are in this service. The messages were not read."
+    characteristics:
+      - uuid: "0000b835-0000-1000-8000-00805f9b34fb"
+        name: "Messages to the thermostat"
+        properties: ["write"]
+      - uuid: "0000b836-0000-1000-8000-00805f9b34fb"
+        name: "Messages from the thermostat"
+        properties: ["notify"]
+  - uuid: "fd349b5f-8000-0080-0010-000000c30000"
+    name: "Setup of the L5 water valve"
+    notes: "We did not check that the characteristics are in this service. The messages were not read."
+    characteristics:
+      - uuid: "8bc32d3f-5cb9-4d44-bec2-ee689169f626"
+        name: "Messages to the valve"
+        properties: ["write"]
+      - uuid: "8ac32d3f-5cb9-4d44-bec2-ee689169f626"
+        name: "Messages from the valve"
+        properties: ["notify"]
+
+protocol_details:
+  manufacturer_data:
+    verification: "reported"
+    offsets: "Counted from the first byte of the company number."
+    m5_thermostat: "Byte 1 is the model: 10 or 11 (hex) is M5+ or M5+ Pro, 20 or 21 is M5 Classic or M5 Classic Pro. The MAC address starts at byte 5."
+    cameras: "Byte 0 is c1 for the C1 camera and c2 for the C2."
+  setup_over_wifi:
+    verification: "reported"
+    models: "Thermostats that show a Wi-Fi name with Lyric or TStat in it. Which models is not recorded."
+    gateway_ip: "192.168.1.1"
+    base_url: "http://192.168.1.1/wapi/"
+    requests:
+      phonename: 'PUT {"PhoneName": "<name>"}'
+      maccrc: "GET. Returns MAC and CRC."
+      key: "GET. Returns Modulus and Exponent of an RSA key, both in base64."
+      scan: "GET. Returns Routers, a list with SSID, Security and SignalStrength."
+      connect: 'PUT {"SSID": "...", "Security": "...", "Password": "...", "SignalStrength": "..."}. The password is encrypted with the RSA key (OAEP, SHA-1) and then base64.'
+      diystate: "GET. The state of the setup."
+      isucomplete: "PUT without a body."
+    notes: "The order is our reading. The app also uses http://192.168.1.1/iri/ for the wiring and heating settings."
+
+local_access:
+  status: "none_known"
+  internet_block_safe: false
+  summary: >-
+    Only setup is local. Readings and control need the Resideo cloud, or HomeKit on models that have it.
+
+evidence:
+  artifacts:
+    - type: "apk"
+      artifact: "com.honeywell.android.lyric 6.21.1"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. Not redistributed."
+  open_questions: ["Which characteristics are in which service?"]
+
+remaining_unknowns: ["Key exchange.", "Values of the app command.", "The messages of the M5 thermostat and the L5 valve."]
+
+helpful_urls:
+  - title: "Honeywell Home developer site"
+    url: "https://developer.honeywellhome.com/"
+    kind: "vendor_support"
+    description: "Cloud API for the thermostats. It needs an account."
+  - title: "timmo001/aiolyric"
+    url: "https://github.com/timmo001/aiolyric"
+    kind: "implementation"
+    description: "Python client for that cloud API."
+  - title: "Home Assistant: Honeywell Lyric"
+    url: "https://www.home-assistant.io/integrations/lyric/"
+    kind: "implementation"
+    description: "Cloud integration."

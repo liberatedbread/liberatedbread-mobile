@@ -1,0 +1,510 @@
+# TP-Link Deco mesh Wi-Fi — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only, no vendor app code):
+#   - roquerodrigo/tplink-deco-api (Python SDK and its protocol notes)
+#   - amosyuen/ha-tplink-deco (Home Assistant integration)
+#   - Static analysis of the Deco Android app 3.10.585
+#   - TP-Link Deco user guides
+#
+# NEVER COMMIT a real owner password, stok, sysauth cookie, MAC or SSID.
+
+device:
+  name: "TP-Link Deco Mesh Wi-Fi"
+  manufacturer: "TP-Link"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. Login, the encrypted
+      envelope and the reads come from two open clients whose authors run them
+      on real Decos. The longer list of endpoints comes from one project's
+      notes on the firmware. Most of its writes have not been seen working by
+      anyone we can cite.
+  protocol: "wifi"
+  transport: "https"
+  category: "network"
+  type: "mesh-router"
+  pictogram: "router"
+  admin_url: "https://{address}/"
+  aliases: ["Deco M4", "Deco M5", "Deco M9 Plus", "Deco X20", "Deco X50", "Deco X60", "Deco BE65", "Deco BE85"]
+  companion_apps:
+    - name: "Deco"
+      package: "com.tplink.tpm5"
+      role: "primary"
+      platform: "android"
+  notes: >
+    Mesh routers with a web API on the main unit. Every call is a POST to one
+    CGI address. A form name picks the topic and an operation picks the verb.
+    The body is JSON, encrypted with a key the client makes up at login.
+
+    Log in with the OWNER password, the one set in the Deco app, and the user
+    name admin. Not the Wi-Fi password.
+
+    The Deco app does not use this API. It has its own protocol, over TLS on
+    TCP 30001 or Bluetooth. See protocol_details.app_protocol.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "TP-Link publishes nothing about this API."
+  security_advisory:
+    severity: "reported"
+    summary: "Login uses a 512-bit RSA key and an MD5 hash, and the router's certificate is self-signed."
+    detail: "Someone on the same network who can pose as the router can probably recover the owner password. Use the API from a wired or trusted Wi-Fi client only."
+
+  identification:
+    default_port: 443
+    default_scheme: "https"
+    tls:
+      self_signed: true
+      verification: "trust_on_first_use"
+      notes: "Both open clients skip certificate checks by default. Pin the certificate on first use instead. Older units answer plain HTTP."
+    notes: >
+      The factory address is 192.168.68.1. To check what answers there, POST
+      {"operation":"read"} to /cgi-bin/luci/;stok=/login?form=auth. A reply
+      with result.key and result.seq means a TP-Link web API. Archer routers
+      answer the same way, so read device_list after login to be sure.
+  discovery:
+    none: >
+      No broadcast, mDNS or SSDP exchange is documented for the web API. Use
+      the default gateway address. The app probably finds Decos with TP-Link's
+      UDP discovery protocol, but the packet was not recovered.
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "First setup is done in the Deco app, with a TP-Link ID. No account-free route is known to work."
+    methods:
+      - type: "ble_provisioning"
+        name: "Deco app over Bluetooth"
+        role: "primary"
+        verified: false
+        description: >
+          The app finds the new Deco over Bluetooth and then speaks its own
+          protocol, TMP, over the link. The UUIDs are known. The framing is
+          not documented here, so a third-party client cannot do this yet.
+        ble:
+          protocol: "TP-Link TMP"
+          service_uuid: "00008881-0000-1000-8000-00805f9b34fb"
+          write_characteristic: "00008882-0000-1000-8000-00805f9b34fb"
+          read_characteristic: "00008883-0000-1000-8000-00805f9b34fb"
+          pairing_required: false
+        steps:
+          - action: "Plug the Deco into the modem, power it, and wait for the light to pulse blue."
+            actor: "user"
+          - action: "Follow the Deco app: sign in with a TP-Link ID, name the network, set a password."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Erases the network, the owner password and the mesh membership. The unit must be set up again in the app."
+      procedures:
+        - name: "Reset button"
+          verified: false
+          basis: "TP-Link Deco X50 user guide, hardware version 1.20"
+          hold_seconds: 1
+          power_state: "on"
+          indicator: "The light pulses yellow while resetting, then turns solid yellow."
+          steps:
+            - action: "Press the Reset button on the underside for 1 second and let go."
+              actor: "user"
+    rejoin:
+      requires_factory_reset: false
+      in_place_supported: true
+      notes: "The Deco is the router. Change the internet side in the app or with the wan_ipv4 form."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Owner password", "Wi-Fi names and passwords", "TP-Link ID binding"]
+      issued_to_client: ["stok session token", "sysauth cookie"]
+      notes: "The wlan form returns Wi-Fi passwords in base64 to anyone who is logged in. Do not log its answer."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    pin:
+      source: "user_chosen"
+      notes: "The owner password set in the Deco app. The user name is always admin."
+    exclusivity:
+      single_connection: true
+      single_bond: false
+      recovery: "HTTP 403, or an empty answer, means the session is gone. Log in again."
+      notes: "Each owner login ends every other owner session, the Deco app's included. Make a manager account for the people who use the app. Manager accounts do not work on this API."
+    enter_pairing_mode:
+      required: false
+    unpair:
+      supported: true
+      notes: "Call logout, or let the session lapse. Nothing is stored for a client."
+    notes: >
+      Do not retry a refused password. The reply carries failureCount and
+      attemptsAllowed, and too many failures delay further tries.
+
+protocol_handler: "tplink_deco_web"
+
+protocol_details:
+  web_session:
+    url: "https://<address>/cgi-bin/luci/;stok=<token>/<path>?form=<form>"
+    steps:
+      - "POST {\"operation\":\"read\"} to /login?form=auth with an empty token. result.key is [modulus, exponent] in hex, 512 bits. result.seq is a number."
+      - "POST {\"operation\":\"read\"} to /login?form=keys. result.password is [modulus, exponent] in hex, 1024 bits."
+      - "Make an AES key and an IV, each 16 decimal digits. Their ASCII text is the key."
+      - "hash = MD5(user name + password) as lowercase hex. The user name is admin."
+      - "POST the login form: {\"operation\":\"login\",\"params\":{\"password\":\"<password under the 1024-bit key, hex>\"}}, in the envelope below."
+      - "Keep result.stok for the URL and the sysauth cookie from Set-Cookie. Send both from then on."
+    envelope:
+      body: "sign=<hex>&data=<URL-encoded base64>"
+      content_type: "application/json"
+      data: "AES-128-CBC with PKCS7 padding over the compact JSON, then base64."
+      sign_text: "k=<aes key>&i=<aes iv>&h=<hash>&s=<seq + length of the base64 data>"
+      sign: "Split sign_text into 53-byte pieces. Encrypt each with PKCS#1 v1.5 under the 512-bit key. Join the results as fixed-width lowercase hex."
+      reply: "{\"data\":\"<base64>\"}, decrypted with the same key and IV, gives {\"error_code\":0,\"result\":{...}}."
+      notes: >
+        The content type says JSON although the body is a form string. One
+        project's notes show a JSON object with sign and data instead, but its
+        own code and the Home Assistant integration both send the form string.
+        The seq from login can be reused for the whole session.
+      test_vector:
+        notes: "Made-up values. data and sign_text are for request."
+        aes_key: "1234567890123456"
+        aes_iv: "6543210987654321"
+        username: "admin"
+        password: "example-password"
+        seq: 100000000
+        request: '{"operation":"read"}'
+        data: "fRWsWuU+ZK9hMddivIRSDu2X77PSFh50KGPf9hkkHag="
+        sign_text: "k=1234567890123456&i=6543210987654321&h=7c0fb5e26f98998cbfab1c9eb21c712c&s=100000044"
+    plaintext_forms: ["/login?form=auth", "/login?form=keys", "/login?form=check_factory_default", "/login?form=default_info", "/admin/system?form=envar", "/admin/system?form=sysmode"]
+    error_codes:
+      -5002: "login refused, usually a wrong password"
+      -40401: "authentication failure or invalid arguments"
+      notes: "Codes differ by feature. Anything but 0 is a failure, even with HTTP 200. Some firmware spells the key errorcode, and some sends the word timeout."
+  app_protocol:
+    description: >
+      What the Deco app itself speaks. TMP carries numbered operations with
+      JSON bodies over TLS, SSH or Bluetooth. Only its outline is known.
+    tls_port: 30001
+    default_address: "192.168.68.1"
+    ble_services:
+      deco: "00008881-0000-1000-8000-00805f9b34fb"
+      deco_marker: "00008891-0000-1000-8000-00805f9b34fb"
+      tapo_and_kasa: "00008641-0000-1000-8000-00805f9b34fb"
+      write: "00008882-0000-1000-8000-00805f9b34fb"
+      notify: "00008883-0000-1000-8000-00805f9b34fb"
+      notes: "What a Deco that advertises 8891 is telling the app is not known. The write and notify roles are read from argument order, so probably right, not certain."
+    operations:
+      16412: "latest firmware"
+      16413: "update time"
+      16414: "update progress"
+      16901: "probably start the update"
+      16949: "update status of each unit"
+      17022: "automatic update settings"
+      17153: "latest firmware, newer form"
+      notes: "Meanings are guessed from the type of the answer."
+    verification: "hypothesis"
+  endpoint_index:
+    source: "tplink-deco-api docs/endpoints. Presence depends on model and firmware."
+    verification: "hypothesis"
+    paths:
+      /admin/network: {wan_mode: "read, write", wan_ipv4: "read, write, connect, disconnect", lan_ipv4: "read", lan_ip: "read, write", internet: "read", ipv6: "read, write", vlan: "read, write", mac_clone: "read, write", performance: "read", dsl_status: "read", dhcp_dial: "read, write", igmp_setting: "read, write", upnp: "read, write", routes_static: "getlist, add, modify, remove", routes_system: "getlist"}
+      /admin/dhcp: {dhcp_info: "read, write", dhcp_dial: "set", dhcp_ap: "get, set"}
+      /admin/wireless: {wlan: "read, write", operation_mode: "read, write", bridge: "read", ieee80211r: "read, write", beamforming: "read, write", power: "read, write", wifi_schedule: "read, write", ofdma: "read, write", mlo_network: "read, write", backhaul_optimization: "read, write", get_support: "read"}
+      /admin/device: {device_list: "read, remove", mode: "read", speedtest: "read, write, stop", speedinfo: "read", timesetting: "read, write", system: "read, write", reboot: "write", factory: "write", gateway: "read", led: "read, write", sysmode: "read", signal_level_list: "read", eco_mode: "read, write"}
+      /admin/system: {envar: "read, write", sysmode: "read", logout: "write"}
+      /admin/eco_mode: {eco_mode: "read, write", get_period: "read", skip_schedule: "write"}
+      /admin/client: {client_list: "read", client: "read, write", traffic_stat: "list", black_list: "getlist, add, remove", block: "write", unblock: "write", addr_reservation: "getlist, add, modify, remove", client_access: "write", client_isolation: "read, write"}
+      /admin/smart_network: {tm_qos: "read, write", bandwidth: "get, set", patrol_owner: "list, add, del, block, get, set", white_list: "get, add, remove"}
+      /admin/security: {info: "read, write", history: "get, clear, remove"}
+      /admin/camera_security: {camera_security: "get, set", camera_security_blocked_period: "get, set"}
+      /admin/firmware: {config: "read, check, backup, restore", config_multipart: "upload", upgrade: "write"}
+      /admin/iot_automation: {iotautomation: "get_tasklist, add_task, modify_task, remove_tasklist, add_trigger, modify_trigger", iotoneclick: "getlist, set, add_scene, modify_scene, remove_scene, get_history"}
+      /admin/wps: {status: "get", state: "set"}
+      /admin/vpn_client: {config: "read, write, load, insert, update, remove"}
+      /admin/vpn_server: {server: "read, insert, remove, update", accounts: "insert, remove, update", cert: "set, get"}
+      /admin/nat: {setting: "read, write", vs: "getlist, add, modify, remove", pt: "load, insert, update", dmz: "read, write", alg: "get, write", sip_alg: "get, set"}
+      /admin/ddns: {ddns: "get, set"}
+      /admin/ipv6_firewall: {firewall: "read, write, remove, modify"}
+      /admin/iptv: {iptv: "get, set"}
+      /admin/usbshare: {device: "scan, list, remove", server: "read, write"}
+      /admin/log: {log: "read, write, load"}
+      /admin/log_export: {types: "read", save: "write"}
+      /admin/quick_setup: {newgroup: "write", newdevice: "write", batchdevices: "write", preconf: "read, write, add", bluetooth: "write"}
+
+# Bodies are the JSON BEFORE encryption. protocol_details.web_session wraps it.
+http_endpoints:
+  - method: "POST"
+    path: "/cgi-bin/luci/;stok=/login?form=auth"
+    name: "Signing Key"
+    description: "Not encrypted. 512-bit RSA key and sequence number."
+    request_body: {content_type: "application/json", example: '{"operation":"read"}'}
+    response_body: {content_type: "application/json", example: '{"result":{"key":["<modulus hex>","010001"],"seq":100000000},"error_code":0}'}
+  - method: "POST"
+    path: "/cgi-bin/luci/;stok=/login?form=keys"
+    name: "Password Key"
+    description: "Not encrypted. 1024-bit RSA key for the password."
+    request_body: {content_type: "application/json", example: '{"operation":"read"}'}
+    response_body: {content_type: "application/json", example: '{"result":{"username":"","password":["<modulus hex>","010001"]},"error_code":0}'}
+  - method: "POST"
+    path: "/cgi-bin/luci/;stok=/login?form=login"
+    name: "Login"
+    description: "Encrypted. Returns the session token."
+    request_body: {content_type: "application/json", example: '{"operation":"login","params":{"password":"<RSA hex>"}}'}
+    response_body: {content_type: "application/json", example: '{"result":{"stok":"<token>","usr_lvl":1},"error_code":0}'}
+  - method: "POST"
+    path: "/cgi-bin/luci/;stok=/login?form=default_info"
+    name: "Factory Label"
+    status: "unverified"
+    description: "Not encrypted, no login. Probably returns the factory network name, Wi-Fi password and WPS PIN printed on the label."
+    request_body: {content_type: "application/json", example: '{"operation":"read"}'}
+
+commands:
+  get_performance:
+    description: "Processor and memory use of the main unit, each from 0.0 to 1.0."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/luci/;stok={stok}/admin/network?form=performance"
+    body: '{"operation":"read"}'
+    parameters: {stok: {type: "string", source: "credential:stok", description: "Session token from login. The person types only the owner password set in the Deco app."}}
+    returns: [{name: "result.cpu_usage", type: "number"}, {name: "result.mem_usage", type: "number"}]
+    verification: "reported"
+  get_internet_status:
+    description: "Is the internet up, for IPv4 and IPv6, and is the cable connected."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/luci/;stok={stok}/admin/network?form=internet"
+    body: '{"operation":"read"}'
+    parameters: {stok: {type: "string", source: "credential:stok", description: "Session token from login. The person types only the owner password set in the Deco app."}}
+    returns:
+      - {name: "result.ipv4.inet_status", type: "string", description: "online or offline"}
+      - {name: "result.ipv4.dial_status", type: "string", description: "connected, disconnected and others"}
+      - {name: "result.ipv6.inet_status", type: "string", description: "as IPv4"}
+      - {name: "result.link_status", type: "string", description: "up or down"}
+    verification: "reported"
+  get_wan_info:
+    description: "Internet and LAN addresses, gateway, DNS and dial type."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/luci/;stok={stok}/admin/network?form=wan_ipv4"
+    body: '{"operation":"read","params":{"device_mac":"default"}}'
+    parameters: {stok: {type: "string", source: "credential:stok", description: "Session token from login. The person types only the owner password set in the Deco app."}}
+    returns:
+      - {name: "result.wan.ip_info.ip", type: "string"}
+      - {name: "result.wan.ip_info.gateway", type: "string"}
+      - {name: "result.wan.dial_type", type: "string"}
+      - {name: "result.lan.ip_info.ip", type: "string"}
+    verification: "reported"
+  get_devices:
+    description: "Every Deco in the mesh: model, role, firmware, address, online state, signal per band."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/luci/;stok={stok}/admin/device?form=device_list"
+    body: '{"operation":"read"}'
+    parameters: {stok: {type: "string", source: "credential:stok", description: "Session token from login. The person types only the owner password set in the Deco app."}}
+    returns:
+      - {name: "result.device_list[].mac", type: "string"}
+      - {name: "result.device_list[].device_id", type: "string", description: "needed by reboot_unit"}
+      - {name: "result.device_list[].device_model", type: "string"}
+      - {name: "result.device_list[].role", type: "string", description: "master or slave"}
+      - {name: "result.device_list[].custom_nickname", type: "string", description: "base64"}
+      - {name: "result.device_list[].software_ver", type: "string"}
+      - {name: "result.device_list[].inet_status", type: "string", description: "online or offline"}
+      - {name: "result.device_list[].signal_level", type: "object", description: "band2_4, band5, band6"}
+    verification: "reported"
+  get_clients:
+    description: "Devices on the network, all units or one."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/luci/;stok={stok}/admin/client?form=client_list"
+    body: '{"operation":"read","params":{"device_mac":"{unit}"}}'
+    parameters:
+      stok: {type: "string", source: "credential:stok", description: "Session token from login. The person types only the owner password set in the Deco app."}
+      unit: {type: "string", default: "default", description: "A Deco's MAC, or default for all."}
+    returns:
+      - {name: "result.client_list[].mac", type: "string"}
+      - {name: "result.client_list[].name", type: "string", description: "base64"}
+      - {name: "result.client_list[].ip", type: "string"}
+      - {name: "result.client_list[].online", type: "boolean"}
+      - {name: "result.client_list[].up_speed", type: "integer", unit: "kB/s"}
+      - {name: "result.client_list[].down_speed", type: "integer", unit: "kB/s"}
+      - {name: "result.client_list[].connection_type", type: "string", description: "wired, band2_4, band5 or band6"}
+      - {name: "result.client_list[].interface", type: "string", description: "main, guest, iot or mlo"}
+    verification: "reported"
+  get_wifi:
+    description: "Wi-Fi settings for each band. Contains passwords in base64."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/luci/;stok={stok}/admin/wireless?form=wlan"
+    body: '{"operation":"read"}'
+    parameters: {stok: {type: "string", source: "credential:stok", description: "Session token from login. The person types only the owner password set in the Deco app."}}
+    returns:
+      - {name: "result.band2_4.host.ssid", type: "string", description: "base64"}
+      - {name: "result.band2_4.guest.enable", type: "boolean"}
+      - {name: "result.band5_1.host.ssid", type: "string", description: "base64"}
+    verification: "reported"
+  get_mode:
+    description: "Router or access point mode, and region."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/luci/;stok={stok}/admin/device?form=mode"
+    body: '{"operation":"read"}'
+    parameters: {stok: {type: "string", source: "credential:stok", description: "Session token from login. The person types only the owner password set in the Deco app."}}
+    returns: [{name: "result.sysmode", type: "string", description: "Router or AP"}]
+    verification: "reported"
+  guest_wifi_on:
+    description: "Probably turns the 2.4 GHz guest network on. Nobody we can cite has confirmed that sending only this key leaves the rest alone. Read back with get_wifi."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/luci/;stok={stok}/admin/wireless?form=wlan"
+    body: '{"operation":"write","params":{"band2_4":{"guest":{"enable":true}}}}'
+    parameters: {stok: {type: "string", source: "credential:stok", description: "Session token from login. The person types only the owner password set in the Deco app."}}
+    verification: "hypothesis"
+  guest_wifi_off:
+    description: "Probably turns the 2.4 GHz guest network off. Same doubt as guest_wifi_on."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/luci/;stok={stok}/admin/wireless?form=wlan"
+    body: '{"operation":"write","params":{"band2_4":{"guest":{"enable":false}}}}'
+    parameters: {stok: {type: "string", source: "credential:stok", description: "Session token from login. The person types only the owner password set in the Deco app."}}
+    verification: "hypothesis"
+  reboot_unit:
+    description: "Probably restarts one Deco. Written in one project's notes, not in its code. The network drops while it restarts."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/luci/;stok={stok}/admin/device?form=reboot"
+    body: '{"operation":"write","params":{"device_id":"{device_id}"}}'
+    parameters:
+      stok: {type: "string", source: "credential:stok", description: "Session token from login. The person types only the owner password set in the Deco app."}
+      device_id: {type: "string", required: true, description: "From get_devices."}
+    verification: "hypothesis"
+  factory_reset:
+    description: "Probably erases the whole configuration and restarts. Written in one project's notes only."
+    advanced: true
+    advanced_reason: "Erases the network, passwords and mesh. Every client drops off and the Deco must be set up again with the Deco app and a TP-Link ID. There is no undo."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/luci/;stok={stok}/admin/device?form=factory"
+    body: '{"operation":"write"}'
+    parameters: {stok: {type: "string", source: "credential:stok", description: "Session token from login. The person types only the owner password set in the Deco app."}}
+    verification: "hypothesis"
+  get_wifi_schedule:
+    description: "When Wi-Fi is switched off. Newer models may not support it."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/luci/;stok={stok}/admin/wireless?form=wifi_schedule"
+    body: '{"operation":"read"}'
+    parameters: {stok: {type: "string", source: "credential:stok", description: "Session token from login. The person types only the owner password set in the Deco app."}}
+    returns:
+      - {name: "result.enable", type: "boolean"}
+      - {name: "result.begin_time", type: "string", description: "format not known"}
+      - {name: "result.end_time", type: "string", description: "format not known"}
+      - {name: "result.enable_band2_4", type: "boolean"}
+    verification: "hypothesis"
+  logout:
+    description: "End the session."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/luci/;stok={stok}/admin/system?form=logout"
+    body: '{"operation":"write"}'
+    parameters: {stok: {type: "string", source: "credential:stok", description: "Session token from login. The person types only the owner password set in the Deco app."}}
+    verification: "hypothesis"
+
+entities:
+  - platform: "binary_sensor"
+    name: "Internet"
+    device_class: "connectivity"
+    state_command: "get_internet_status"
+    state_mapping: {is_on: "result.ipv4.inet_status", on_value: "online"}
+  - platform: "sensor"
+    name: "CPU Use"
+    unit: "%"
+    icon: "mdi:chip"
+    state_command: "get_performance"
+    state_mapping: {value: "result.cpu_usage", scale: 100}
+  - platform: "sensor"
+    name: "Memory Use"
+    unit: "%"
+    icon: "mdi:memory"
+    state_command: "get_performance"
+    state_mapping: {value: "result.mem_usage", scale: 100}
+  - platform: "sensor"
+    name: "Internet Address"
+    icon: "mdi:ip-network"
+    state_command: "get_wan_info"
+    state_mapping: {value: "result.wan.ip_info.ip"}
+
+scheduling:
+  supported: true
+  mechanism: "on_device_rules"
+  confidence: "low"
+  runs_without_a_client: true
+  summary: >
+    The main unit keeps several schedules: Wi-Fi off (wifi_schedule), lights
+    off (the led form), power saving (eco_mode), camera blocking
+    (camera_security_blocked_period) and smart-home tasks (iotautomation).
+  storage:
+    wifi_schedule: "enable, begin_time, end_time, enable_band2_4. Turns off the home, guest and IoT networks."
+    led: "leds.settings.enable, enable_night_mode, time_begin, time_end. Lights only."
+    eco_mode: "power_mode (normal_power, low_power, super_low_power), schedule_mode (always, daily, workday, weekend, custom), with daily_time, workday_time, weekend_time or custom_time by day Sun to Sat. An older form sits under /admin/device."
+    iotautomation: "task_mode (period, all_day), from_time, to_time, repeat_time, is_enable, trigger_list, action_list."
+  limitations:
+    - "Eco mode is for EU models. One unit without it hides it for the whole mesh."
+    - "Wi-Fi, lights and eco mode share one scheduler, so changing one may change the others. Read all three back."
+    - "If Wi-Fi stays off, restart every Deco."
+    - "An action on a cloud-linked smart device still needs that device's cloud."
+  open_questions:
+    - "How times are written. Read a schedule made in the app before writing one."
+  verification: "hypothesis"
+
+cloud:
+  required: false
+  vendor_service: "TP-Link ID"
+  failure_mode: "A Deco that is set up keeps routing and its web API keeps working. First setup, remote control and new owners need the TP-Link ID service."
+  notes: "The host ota.i.tplinkcloud.com in the app serves parts of the app, not router firmware. Where the router gets firmware is not known."
+
+local_access:
+  status: "native"
+  summary: "Status, clients and settings are readable on the LAN with the owner password."
+  covers: ["Internet status", "Mesh units", "Client list", "Wi-Fi settings"]
+  not_covered: ["First setup without the app"]
+  software:
+    - name: "tplink-deco-api"
+      url: "https://github.com/roquerodrigo/tplink-deco-api"
+      role: "reference_implementation"
+      language: "Python"
+      license: "MIT"
+      verification: "reported"
+    - name: "ha-tplink-deco"
+      url: "https://github.com/amosyuen/ha-tplink-deco"
+      role: "controller"
+      language: "Python"
+      verification: "reported"
+
+helpful_urls:
+  - title: "tplink-deco-api, with protocol notes"
+    url: "https://github.com/roquerodrigo/tplink-deco-api"
+    kind: "implementation"
+  - title: "Deco X50 user guide (PDF)"
+    url: "https://static.tp-link.com/upload/manual/2024/202402/20240226/1910013318_Deco%20X50%201.20_User%20Guide_Deco%203.1app_REV1.0.0.pdf"
+    kind: "manual"
+    description: "Deco X50 hardware 1.20: light colours and the reset button."
+  - title: "Deco app guide (PDF)"
+    url: "https://static.tp-link.com/upload/manual/2024/202407/20240724/1910013660_Deco%20App%20User%20Guide_FW1.10.0.pdf"
+    kind: "manual"
+    description: "Every app feature, for all Deco models on firmware 1.10."
+
+evidence:
+  sources:
+    - "tplink-deco-api src/ and docs/"
+    - "ha-tplink-deco custom_components/tplink_deco/api.py"
+    - "Deco Android app 3.10.585: TCP 30001, default address, Bluetooth UUIDs, update operation numbers"
+  conflicts:
+    - "Body format: one page of the SDK's notes shows JSON, its code sends a form string."
+  open_questions:
+    - "Framing of the app's own protocol."
+    - "Which write forms work on which firmware."
+remaining_unknowns:
+  - "How schedule times are written."
+  - "Whether a partial wlan write leaves other settings alone on every firmware."
+  - "SoC and OpenWrt support per model. Sources disagree and none was checked."

@@ -1,0 +1,239 @@
+# Trace (AlpineReplay) snow and surf tracker — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - AlpineReplay app for Android 5.6.3, static analysis (first look only).
+#   - wfraser/arz, an open-source reader of its recordings.
+
+device:
+  name: "Trace Snow and Surf Tracker"
+  manufacturer: "AlpineReplay (Trace)"
+  manufacturer_status: "abandoned"
+  integration: "identify_only"
+  aliases: ["AlpineReplay Trace", "Trace action sports tracker"]
+  testing:
+    status: untested
+    notes: "The characteristics and their names come from the app. What the bytes mean is not known."
+  protocol: "ble"
+  category: "tracker"
+  type: "sports-tracker"
+  companion_apps:
+    - name: "Trace Snow"
+      package: "com.alpinereplay.android"
+      role: "historical"
+      platform: "android"
+      notes: "5.6.3 was read."
+  notes: >
+    A puck that fixes to a snowboard or skis and records the trip. It was also sold for
+    surfing and skating. The company moved on to football cameras and left this product behind. The app sent
+    recordings to a server for the results, and that server is gone.
+
+    A client can recognise the tracker and see which characteristic does what. It
+    should not write to any of them: one clears the recordings and one restarts the
+    tracker, and the bytes they want are not known.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - url: "https://github.com/wfraser/arz"
+        title: "wfraser/arz"
+        covers: "The ARZ recording file."
+    notes: "AlpineReplay published nothing about the tracker."
+
+  identification:
+    local_names: ["Trace"]
+    service_uuids: ["0000a100-8501-11e3-ba12-0002a5d5c51b"]
+    require_name_and_service: true
+    notes: "The app looks for the name Trace, in capitals or not. That is a common word, so ask for the service too. Whether the service is advertised is not recorded."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          require_name_and_service: true
+          service_uuids: ["0000a100-8501-11e3-ba12-0002a5d5c51b"]
+          local_name:
+            match: "regex"
+            value: "(?i)^trace$"
+        verification: "hypothesis"
+        notes: "Probably. The app checks the name. That the service is advertised is a guess; if not, connect and look for it."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "low"
+    notes: "How to wake the tracker and whether it must be paired are not recorded."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Static analysis of the vendor's app."
+        description: "Connect and look for the service."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Turn the tracker on."
+            actor: "user"
+          - action: "Connect and look for 0000a100-8501-11e3-ba12-0002a5d5c51b."
+            actor: "client"
+            expect: "The characteristics listed here."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "None was found."
+
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "Not studied."
+
+services:
+  - uuid: "0000a100-8501-11e3-ba12-0002a5d5c51b"
+    name: "Trace"
+    notes: "Names are from the app. Read the properties from the tracker itself: none are recorded, which is why each list is empty."
+    characteristics:
+      - uuid: "0000a101-8501-11e3-ba12-0002a5d5c51b"
+        name: "Recording start and stop"
+        properties: []
+        notes: "Starts or stops a recording. The layout is not known."
+      - uuid: "0000a102-8501-11e3-ba12-0002a5d5c51b"
+        name: "Status"
+        properties: []
+        notes: "The layout is not known."
+      - uuid: "0000a103-8501-11e3-ba12-0002a5d5c51b"
+        name: "Battery"
+        properties: []
+        notes: "The layout is not known."
+      - uuid: "0000a104-8501-11e3-ba12-0002a5d5c51b"
+        name: "Files"
+        properties: []
+        notes: "About the stored recordings. The layout is not known."
+      - uuid: "0000a105-8501-11e3-ba12-0002a5d5c51b"
+        name: "Clear files"
+        properties: []
+        notes: "Deletes the recordings. Do not write to it. The layout is not known."
+      - uuid: "0000a106-8501-11e3-ba12-0002a5d5c51b"
+        name: "Disk space"
+        properties: []
+        notes: "The layout is not known."
+      - uuid: "0000a107-8501-11e3-ba12-0002a5d5c51b"
+        name: "Classic Bluetooth status"
+        properties: []
+        notes: "The layout is not known."
+      - uuid: "0000a108-8501-11e3-ba12-0002a5d5c51b"
+        name: "Classic Bluetooth control"
+        properties: []
+        notes: "Probably turns the serial port on. The layout is not known."
+      - uuid: "0000a109-8501-11e3-ba12-0002a5d5c51b"
+        name: "Firmware version"
+        properties: []
+        notes: "The layout is not known."
+      - uuid: "0000a110-8501-11e3-ba12-0002a5d5c51b"
+        name: "Restart"
+        properties: []
+        notes: "Do not write to it. The layout is not known."
+      - uuid: "0000a111-8501-11e3-ba12-0002a5d5c51b"
+        name: "LED"
+        properties: []
+        notes: "The layout is not known."
+      - uuid: "0000a112-8501-11e3-ba12-0002a5d5c51b"
+        name: "Hardware version"
+        properties: []
+        notes: "The layout is not known."
+      - uuid: "0000a113-8501-11e3-ba12-0002a5d5c51b"
+        name: "Session length"
+        properties: []
+        notes: "The layout is not known."
+      - uuid: "0000a114-8501-11e3-ba12-0002a5d5c51b"
+        name: "Top speed"
+        properties: []
+        notes: "The layout is not known."
+      - uuid: "0000a117-8501-11e3-ba12-0002a5d5c51b"
+        name: "Reset top speed"
+        properties: []
+        notes: "Do not write to it. The layout is not known."
+      - uuid: "0000a118-8501-11e3-ba12-0002a5d5c51b"
+        name: "Height"
+        properties: []
+        notes: "The layout is not known."
+      - uuid: "0000a119-8501-11e3-ba12-0002a5d5c51b"
+        name: "GPS status"
+        properties: []
+        notes: "The layout is not known."
+      - uuid: "0000a120-8501-11e3-ba12-0002a5d5c51b"
+        name: "GPS satellites"
+        properties: []
+        notes: "The layout is not known."
+      - uuid: "0000a121-8501-11e3-ba12-0002a5d5c51b"
+        name: "GPS request"
+        properties: []
+        notes: "The layout is not known."
+      - uuid: "0000a122-8501-11e3-ba12-0002a5d5c51b"
+        name: "GPS response"
+        properties: []
+        notes: "The layout is not known."
+
+payload_formats:
+  ArzRecording:
+    description: >
+      A recording as the Android app keeps it, in the outbox folder of its own storage.
+      An .arz file is a ZIP with two text files of comma-separated lines: .gps and .acc.
+      From an open-source reader.
+    parse_rules:
+      - "Lines starting U, V, A and I are headers."
+      - "H line, a full point: time (Unix milliseconds), latitude, longitude, height in metres, local time in milliseconds, then both times as text."
+      - "D line, a point relative to the last H line: milliseconds, latitude and longitude in millionths of a degree, height in tenths of a metre, speed in m/s, direction in degrees."
+      - "A D line never builds on another D line."
+      - "The .acc file has its own H and D lines. H: a millisecond counter of unknown start, local time in milliseconds, local time as text. D: milliseconds since the last H, then three values, probably acceleration. The middle one stays near 9.8, so it is probably up and down in m/s2."
+
+protocol_details:
+  classic_bluetooth: "The app also knows the standard serial port 00001101-0000-1000-8000-00805f9b34fb. Probably the recordings are fetched over it, started with a108. How is not known."
+  arz_vector:
+    origin: "Worked out here from the rules above."
+    lines: ["H,1700000000000,0,0,100", "D,500,1,-2,3,4.5,90"]
+    result: {time_ms: 1700000000500, latitude: 0.000001, longitude: -0.000002, height_m: 100.3, speed_m_per_s: 4.5, direction_degrees: 90}
+
+local_access:
+  status: "native"
+  internet_block_safe: false
+  summary: "Recordings already on a phone can be read. Fetching them from the tracker without the app is not worked out."
+
+remaining_unknowns:
+  - "What every characteristic holds, and which can be read."
+  - "How recordings leave the tracker."
+  - "Whether it needs pairing."
+
+helpful_urls:
+  - title: "wfraser/arz"
+    url: "https://github.com/wfraser/arz"
+    description: "Reads the recordings."
+  - title: "Slopes: import from Trace"
+    url: "https://getslopes.com/import/trace"
+    description: "Another app that takes the recordings."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "AlpineReplay for Android, com.alpinereplay.android 5.6.3"
+      sha256: "7a25b85781b26883ddf241c5e58b07466a12afae1aa018f7ca2509f4690f29a8"
+      description: "Hash of the APK. The name check and the characteristics."
+  open_questions:
+    - "No capture or service list from a tracker is available."

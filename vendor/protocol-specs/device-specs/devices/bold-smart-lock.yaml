@@ -1,0 +1,206 @@
+# Bold Smart Cylinder — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - Bold Android app (static analysis)
+#   - robbertkl/homebridge-bold-ble (an open local client)
+
+device:
+  name: "Bold Smart Cylinder"
+  manufacturer: "Bold Security Technology"
+  manufacturer_status: "active"
+  aliases: ["Bold Smart Lock", "Bold SX-33", "Bold Connect"]
+  testing:
+    status: "untested"
+    notes: "Not tried on a lock. Everything was read from the Android app. An open Homebridge plugin is\
+      \ known to open locks over Bluetooth, which supports the general shape."
+  companion_apps:
+    - name: "Bold"
+      package: "sesam.technology.bold"
+      role: "primary"
+      platform: "android"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "lock"
+  integration: "identify_only"
+  notes: "A battery door lock cylinder. A phone opens it over Bluetooth, but every session needs a key\
+    \ and a ready-made command from the vendor's cloud."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No vendor protocol document was found."
+  safety_advisory:
+    severity: "warning"
+    summary: "This opens a real door. The phone route depends on the maker's cloud."
+    detail: "Only test a lock you own, with the door open, and keep the key or code that opens it by hand. A lock left open gives no protection, and a lock that stops answering can shut you out."
+  identification:
+    service_uuids: ["0000fd30-0000-1000-8000-00805f9b34fb"]
+    manufacturer_data:
+      company_id: 1627
+      description: "Exactly 12 bytes. See protocol_details.advertisement."
+    notes: "Older locks use the Nordic UART service instead of fd30. Then check company number 1627 and\
+      \ the 12-byte length. SesamDFU is a lock waiting for firmware."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          manufacturer_data: {company_id: 1627}
+        verification: "reported"
+        notes: "This is how the app finds a lock. It takes only a 12-byte payload, or the name SesamDFU."
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["0000fd30-0000-1000-8000-00805f9b34fb"]
+        verification: "hypothesis"
+        notes: "The app looks for this service after it connects. Whether the lock also advertises it was not seen."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "A Bold account is needed. The vendor's server issues the handshake and the commands."
+    methods:
+      - type: "cloud_account"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        basis: "Bold Android app (static analysis)"
+        description: "Add the lock in the Bold app."
+        cloud:
+          local_alternative: "None known."
+        steps:
+          - action: "Add the lock in the Bold app."
+            actor: "user"
+          - action: "Get a handshake and an activate command for the lock from the Bold service."
+            actor: "client"
+          - action: "Connect, subscribe to 6e400003 and do the handshake."
+            actor: "client"
+          - action: "Send the activate command."
+            actor: "client"
+            expect: "Status 0 and the number of seconds the lock stays active"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably. Nothing in the sources says a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The sources do not say whether a bond is needed."
+
+helpful_urls:
+  - title: "Bold declaration of conformity"
+    url: "https://boldsmartlock.com/declaration-of-conformity"
+
+services:
+  - uuid: "0000fd30-0000-1000-8000-00805f9b34fb"
+    name: "Bold lock"
+    notes: "Older locks have the same two characteristics under 6e400001-b5a3-f393-e0a9-e50e24dcca9e."
+    characteristics:
+      - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Write"
+        properties: ["write"]
+        role: "command"
+      - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Notify"
+        properties: ["notify"]
+        role: "notify"
+
+cloud:
+  required: true
+  vendor_service: "Bold"
+  notes: "Issues the key and the commands. A handshake can be kept until it expires."
+
+protocol_details:
+  advertisement:
+    company_id: 1627
+    length: 12
+    layout:
+      '0': "protocol version"
+      '1': "device type"
+      '2': "model"
+      3-10: "device number, 64 bits, low byte first"
+      '11': "flags"
+    flags:
+      bit 0: "can be installed"
+      bit 1: "events waiting"
+      bit 2: "clock should be set"
+      bit 3: "firmware update mode"
+      bit 4: "woken up"
+    example_hex: "01 02 03 15 cd 5b 07 00 00 00 00 02"
+    example_meaning: "version 1, type 2, model 3, number 123456789, events waiting"
+    verification: "reported"
+  frame:
+    layout: "type (1 byte), payload length (2 bytes, low byte first), payload"
+    types:
+      a0: "start handshake"
+      a1: "handshake reply"
+      a2: "client answer"
+      a3: "handshake done"
+      a4: "command"
+      a5: "command reply"
+      a6: "local command"
+      a7: "local reply"
+      b0: "message"
+      b1: "message reply"
+      c0: "dialog from server"
+      c1: "dialog from lock"
+      d0: "event"
+      d1: "event reply"
+      d2: "event reply result"
+    single_byte_errors:
+      ff: "encryption error"
+      fe: "handshake expired"
+      fd: "client blocked"
+    verification: "reported"
+  handshake:
+    cipher: "AES-CTR, no padding. Key from the cloud. The counter block is the 13-byte nonce, then 00\
+      \ 00 and a counter that starts at 0 and goes up by one for each 16 bytes, across messages."
+    steps:
+      - "Send a0 with the handshake from the cloud (base64 decoded)."
+      - "The a1 reply is a 13-byte nonce and an 8-byte challenge."
+      - "Send a2 with the encrypted decrypted challenge and 8 random bytes."
+      - "The a3 reply decrypts to status 0 and the same 8 random bytes."
+    verification: "reported"
+  results:
+    ok: 0
+    access_denied: "f0"
+    activate: "Bytes 1-2, low byte first, are the seconds the lock stays active."
+    verification: "reported"
+  wifi_setup:
+    list_networks: "Local command 0b and a page number. Byte 1 of the reply says if there is more, then\
+      \ a 16-bit number and a name for each network."
+    set_network: "Local command 0a, name, 00, passphrase, 00."
+    reply:
+      '0': "ok"
+      1 or 4: "network not found"
+      '2': "wrong passphrase"
+      '3': "no internet"
+    note: "For the Wi-Fi hub. Sent inside the encrypted session."
+    verification: "reported"
+
+remaining_unknowns: ["Whether a bond is needed.", "Which models use fd30.", "Event message contents."]
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "sesam.technology.bold"
+      description: "Read from the Android app. No device was contacted."
+    - type: "public_implementation"
+      artifact: "robbertkl/homebridge-bold-ble"
+      url: "https://github.com/robbertkl/homebridge-bold-ble"
+      description: "Opens Bold locks over Bluetooth. Cited by the research; its code was not compared\
+        \ line by line."

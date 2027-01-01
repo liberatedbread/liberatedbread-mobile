@@ -1,0 +1,170 @@
+# Tesla Powerwall and Backup Gateway — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: Tesla's installation manuals, and jrester/tesla_powerwall at 61316861.
+# Nothing here was run by this project.
+
+device:
+  name: "Tesla Powerwall and Backup Gateway"
+  manufacturer: "Tesla"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: >-
+      Tesla's installation manuals for the Wi-Fi and the web page. The addresses come from an
+      open library that its users run on a Powerwall 2 and Powerwall+.
+  integration: "identify_only"
+  protocol: "wifi"
+  transport: "https"
+  category: "energy"
+  notes: >-
+    Home battery with a gateway. The gateway has its own Wi-Fi for installers and a web
+    page on the network. On Powerwall 2 and Powerwall+ that page has local addresses with
+    power and charge, after a login. The Powerwall 3 works differently.
+  safety_advisory:
+    severity: "danger"
+    summary: "High voltage inside. Opening the panels is for an installer."
+  identification:
+    ssid_prefix: "TEG-"
+    default_port: 443
+    default_scheme: "https"
+    tls:
+      self_signed: true
+      verification: "trust_on_first_use"
+      notes: >-
+        The Backup Gateway serves a self-signed certificate no public chain validates. Pin it on
+        first contact and compare it afterwards.
+    notes: >-
+      TEG- and the last three digits of the serial number is both the Wi-Fi name and the
+      host name of a Backup Gateway.
+  discovery:
+    none: "No search is recorded. Look for a host name that starts with TEG- in the router's\
+      \ list."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+      notes: "Ask the person for the address."
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "An installer commissions it. Owners join it to the home network in the Tesla\
+      \ app."
+    methods:
+      - type: "softap_http"
+        verified: false
+        description: "Join the gateway's Wi-Fi and open its page."
+        softap:
+          ssid_prefix: "TEG-"
+          open_network: false
+          passphrase_source: "On the label behind the front panel of the gateway. A Powerwall\
+            \ 3 has it on its QR label."
+        steps:
+          - action: "Join the Wi-Fi TEG- and three digits."
+            actor: "user"
+          - action: "Open http://TEG- and the same digits in a browser, and accept the\
+              \ certificate warning."
+            actor: "user"
+          - action: "Choose the home network on the page."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "On a Powerwall 3 it clears all network and device settings. An installer starts it in the Tesla One app under Settings, Advanced Settings. Not established for the older gateways."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Choose another network in the Tesla app or on the page."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Name and password of the home network"]
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: >-
+      The page asks for a login with the e-mail address and the password of the customer
+      account on the gateway.
+  variants:
+    - model: "Powerwall 2"
+    - model: "Powerwall+"
+    - model: "Powerwall 3"
+    - model: "Backup Gateway 1"
+    - model: "Backup Gateway 2"
+
+http_endpoints:
+  - method: "POST"
+    path: "/api/login/Basic"
+    name: "Login"
+    description: "JSON with username (customer), email, password and force_sm_off (false). The answer sets the cookie AuthCookie, which every other request needs from firmware 20.49."
+    verification: "reported"
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/api/meters/aggregates"
+    name: "Power now"
+    description: "site (grid), battery, load and solar, each with instant_power in W and energy_imported and energy_exported in Wh. Battery power above 0 is discharging, grid power above 0 is buying."
+    verification: "reported"
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/api/system_status/soe"
+    name: "Charge"
+    description: "percentage."
+    verification: "reported"
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/api/system_status/grid_status"
+    name: "Grid"
+    description: "grid_status is SystemGridConnected when the grid is there."
+    verification: "reported"
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/api/status"
+    name: "Status"
+    description: "version, start_time and up_time_seconds."
+    verification: "reported"
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/api/system_status"
+    name: "System"
+    description: "nominal_energy_remaining and nominal_full_pack_energy in Wh, and battery_blocks with one entry for each battery."
+    verification: "reported"
+    response_body:
+      content_type: "application/json"
+  - method: "GET"
+    path: "/api/powerwalls"
+    name: "Batteries"
+    description: "The list of batteries, and gateway_din."
+    verification: "reported"
+    response_body:
+      content_type: "application/json"
+
+local_access:
+  status: "native"
+  summary: "Powerwall 2 and Powerwall+ have local addresses, with a login."
+
+remaining_unknowns:
+  - "Which firmware still has these addresses."
+  - "Anything local on a Powerwall 3."
+
+helpful_urls:
+  - title: "tesla_powerwall"
+    url: "https://github.com/jrester/tesla_powerwall"
+    kind: "implementation"
+    description: "Open Python library for the local addresses."
+  - title: "Powerwall 3 setup guide"
+    url: >-
+      https://web.archive.org/web/20250613104955/https://energylibrary.tesla.com/docs/Public/EnergyStorage/Powerwall/3/DeviceSetupGuide/en-us/index.html
+    description: "Archived installer guide for the Powerwall 3."

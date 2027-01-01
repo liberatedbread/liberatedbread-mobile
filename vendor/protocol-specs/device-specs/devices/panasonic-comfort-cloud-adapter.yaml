@@ -1,0 +1,135 @@
+# Panasonic air conditioner (Comfort Cloud setup) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - Panasonic Comfort Cloud Android app, read statically
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "Panasonic air conditioner (Comfort Cloud setup)"
+  aliases: ["Panasonic Comfort Cloud", "Panasonic network adaptor"]
+  manufacturer: "Panasonic"
+  manufacturer_status: "active"
+  companion_apps:
+  - {name: "Panasonic Comfort Cloud", package: "com.panasonic.ACCsmart", platform: "android", role: "primary"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "Read from the app. We have no unit."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "climate"
+  type: "air-conditioner"
+  integration: "identify_only"
+  notes: >-
+    Panasonic air conditioners with a Wi-Fi adaptor. Bluetooth is used only to put the adaptor on Wi-Fi.
+    Normal control goes through the Panasonic cloud. This entry lets an app name the device.
+  identification:
+    service_uuids: ["0000fd49-0000-1000-8000-00805f9b34fb"]
+    manufacturer_data:
+      company_id: 58
+      company_id_hex: "0x003a"
+      description: "Panasonic. The first data byte is the state: 1 notification, 2 ready to connect. The app looks for 2."
+    notes: "fd49 is a number Panasonic registered. Other Panasonic products may use it too."
+  discovery:
+    methods:
+    - type: "ble_scan"
+      ble:
+        service_uuids: ["0000fd49-0000-1000-8000-00805f9b34fb"]
+        manufacturer_data:
+          company_id: 58
+          data_prefix: "02"
+      verification: "reported"
+      notes: "Matches Panasonic devices in Wi-Fi setup mode."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "ble_provisioning"
+      name: "Comfort Cloud app"
+      verified: false
+      description: "The app connects, does its own key check, then sends the Wi-Fi settings as JSON."
+      ble:
+        service_uuid: "0000fd49-0000-1000-8000-00805f9b34fb"
+        protocol: "JSON with type, cmd and param. Answers have result, param and error_code."
+      steps:
+      - action: "Follow the add-unit steps in the Comfort Cloud app."
+        actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not found in our sources."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+      - "Name and password of the home network"
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The sources do not show whether the device asks for a bond."
+
+services:
+- uuid: "0000fd49-0000-1000-8000-00805f9b34fb"
+  name: "Panasonic setup"
+  notes: "Needs a key exchange that sits in a native library and was not decoded."
+  characteristics:
+  - uuid: "916a76cb-9a5f-a2b7-284a-860abac0a4f6"
+    name: "Setup request"
+    properties: ["write"]
+    notes: "The app writes this number backwards, f6a4c0ba-0a86-4a28-b7a2-5f9acb766a91, and turns the 16 bytes around before use."
+  - uuid: "6364ea06-3422-0da1-fe45-0fcf888d3f4c"
+    name: "Setup answer"
+    properties: ["indicate"]
+    notes: "Turn on indications, not notifications. Written backwards in the app as 4c3f8d88-cf0f-45fe-a10d-223406ea6463."
+
+protocol_details:
+  fragments:
+    verification: "reported"
+    first: "message number, 00, 01 for plain or 02 for encrypted, length of the whole text (2 bytes, high byte first), then up to MTU minus 8 bytes."
+    next: "message number, part number from 01, then up to MTU minus 5 bytes."
+  encrypted_text: "A 12-byte nonce, a 16-byte tag, then the JSON text encrypted. The 16-byte key comes from the key check."
+  key_check: "The commands getCertificate, getSignature and sendParameter, in that order. They are sent as plain text."
+  commands:
+    verification: "reported"
+    names: [GetMacAddr, GetProfile, GetSsidList, GetSecurityType, GetStatus, SsidPskSetup, STAConnect, StartRegMode]
+
+evidence:
+  open_questions:
+  - "Does any other Panasonic product use the same setup service?"
+
+remaining_unknowns:
+- "The key exchange."
+- "The fields of the setup commands."
+- "Whether any local control exists after setup."
+
+helpful_urls:
+- title: "Add a unit to Comfort Cloud"
+  url: >-
+    https://www.panasonic.com/global/hvac-cc/products/comfort-cloud/how-to-set-up-comfort-cloud/add-your-unit-to-comfort-cloud-app-for-residential-network-adaptor.html
+  kind: "vendor_support"
+  description: "Setup steps for units with a residential network adaptor."
+- title: "panasonic_cc"
+  url: "https://github.com/sockless-coding/panasonic_cc"
+  kind: "implementation"
+  description: "Home Assistant client for the cloud account."
+- title: "python-panasonic-comfort-cloud"
+  url: "https://github.com/lostfields/python-panasonic-comfort-cloud"
+  kind: "implementation"
+  description: "Python client for the cloud account."

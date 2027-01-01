@@ -1,0 +1,305 @@
+# Wink Hub and Wink Hub 2 — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+
+device:
+  name: "Wink Hub and Wink Hub 2"
+  manufacturer: "Wink Labs (originally Quirky)"
+  manufacturer_status: "unsupported"
+  testing:
+    status: untested
+    notes: >
+      Not run against hardware by this project, and no traffic was captured.
+      The facts come from static analysis of the Wink app 7.0.44 and from the
+      source code of the python-wink library.
+  protocol: "wifi"
+  category: "hub"
+  transport: "https"
+  integration: "identify_only"
+  aliases: ["Wink Hub", "Wink Hub 2"]
+  companion_apps:
+    - {name: "Wink - Smart Home", package: "com.quirky.android.wink.wink", role: "primary", platform: "android", notes: "No longer on Google Play."}
+  notes: >
+    Smart-home hubs with Z-Wave, Zigbee, Lutron and Bluetooth radios. They have
+    a real HTTPS API on the local network, but every call needs a token that
+    only Wink's cloud can make. So for an owner without a working Wink account,
+    a stock hub can be found but not controlled. Pairing new devices, Z-Wave
+    tools, schedules and automations are cloud-only.
+    The app also handles the GE Link Hub and Wink Relay in the same way. This
+    spec does not cover them.
+  openness:
+    status: "hostile"
+    reverse_engineered: true
+    source_code: "https://github.com/python-wink/python-wink"
+    license: "MIT"
+    notes: "The hub will not act on local requests without a token from the vendor."
+
+  identification:
+    default_scheme: "https"
+    default_port: 8888
+    ssdp_search_targets:
+      - "urn:wink-com:service:fasterLights:1"
+      - "urn:wink-com:service:fasterLights:2"
+      - "urn:wink-com:device:hub2:2"
+    ssid_prefix: "WINKHUB"
+    local_names: ["WinkHub2"]
+    tls:
+      self_signed: true
+      verification: "trust_on_first_use"
+      notes: "The app compares the certificate with a hash that the cloud keeps for each hub. Without the cloud, remember the certificate on first use."
+    notes: >
+      fasterLights:1 is probably the first hub and fasterLights:2 the Hub 2.
+      hub2:2 is a Hub 2 that waits for setup. The port comes from python-wink.
+      The app uses whatever LOCATION says.
+  variants:
+    - {model: "Wink Hub", notes: "First model, 2014. Wi-Fi 2.4 GHz only."}
+    - {model: "Wink Hub 2", notes: "Ethernet or Wi-Fi. Setup over Bluetooth."}
+
+  discovery:
+    methods:
+      - type: "ssdp"
+        ssdp:
+          search_targets:
+            - "urn:wink-com:service:fasterLights:1"
+            - "urn:wink-com:service:fasterLights:2"
+            - "urn:wink-com:device:hub2:2"
+          response_mapping:
+            location:
+              url: "LOCATION"
+              action: "fetch_json"
+              parse:
+                device_identity:
+                  stable_keys: [{source: "ssdp:USN", key: "udn"}]
+                parse_rules:
+                  - "Do not fetch LOCATION to identify the hub. It is the base address of the API and wants a token."
+                  - "Take the id from the USN header: the text between uuid: and the first ::."
+        notes: "The hub id is the part of USN between uuid: and ::. The cloud knows the hub by the same id. LOCATION is the base address for the API."
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "exact", value: "WinkHub2"}
+        notes: "Hub 2 during setup only, as far as we know."
+    identity:
+      stable_keys: ["udn"]
+      display: "udn"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Every path ends with a claim code from the Wink cloud. We know no way to set up a hub without it."
+    methods:
+      - type: "ble_provisioning"
+        name: "Hub 2 over Bluetooth"
+        role: "primary"
+        verified: false
+        description: "The app writes the Wi-Fi details, then the claim code."
+        steps:
+          - {action: "Connect to WinkHub2. Read Accepting Credentials, which must be true.", actor: "client"}
+          - {action: "Write 0 to Clear, then the Wi-Fi JSON to Data, then 0 to Activate.", actor: "client", expect: "Network State becomes CON-Internet within 90 seconds."}
+          - {action: "Do the same with the claim code JSON.", actor: "client", expect: "Wink State becomes CON-Authenticated within 50 seconds."}
+      - type: "wired"
+        name: "Hub 2 over Ethernet"
+        role: "alternative"
+        verified: false
+        description: "With a cable in, the app posts the claim code to http://<hub>/ on port 80."
+        steps:
+          - {action: "GET http://<hub>/ and check acceptingCreds.", actor: "client"}
+          - {action: "POST the claim code JSON to the same address.", actor: "client", expect: "GET then answers 401, which means claimed."}
+      - type: "softap_http"
+        name: "First hub over its own network"
+        role: "variant"
+        verified: false
+        description: "The first hub opens a WINKHUB network for setup."
+        softap: {ssid_prefix: "WINKHUB", gateway_ip: "192.168.0.1", port: 80}
+        steps:
+          - {action: "Join the WINKHUB network.", actor: "user"}
+          - {action: "POST JSON with ssid, pass and token to http://192.168.0.1/. The token is the claim code.", actor: "client"}
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "Erases all devices and network settings. Do not do this if you cannot log in to Wink, because the hub cannot be claimed again."
+      procedures:
+        - name: "Hub 2 from the app"
+          verified: false
+          basis: "Wink Hub 2 Z-Wave manual, October 2016."
+          power_state: "on"
+          steps:
+            - {action: "In the app open the hub's settings, Z-Wave Controls, and choose RESET HUB.", actor: "user"}
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "The app can send new Wi-Fi details to a Hub 2 over Bluetooth. We have not tried it."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Wi-Fi credentials", "Cloud credential", "Radio pairings"]
+      issued_to_client: ["A bearer token from the cloud"]
+      notes: "The Wi-Fi password crosses Bluetooth and the setup network as plain text."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    notes: "A bearer token with the scope local_control. See protocol_details.token."
+
+commands:
+  get_hub:
+    description: "Hub information. A 404 means the hub supports the default device types only."
+    transport: "http"
+    method: "GET"
+    path: "/hubs/me"
+    headers: &h {Authorization: "Bearer {local_token}"}
+    parameters: &tok
+      local_token: {type: "string", required: true, source: "credential:local_token", description: "Cloud-made token with scope local_control."}
+    returns:
+      - {name: "model_name", type: "string"}
+      - {name: "lci_server_version", type: "string"}
+      - {name: "supported_devices", type: "array", description: "Default: light_bulbs, binary_switches."}
+      - {name: "supported_attributes", type: "array"}
+    verification: "reported"
+  list_devices:
+    description: "All devices the hub knows, with their state."
+    transport: "http"
+    method: "GET"
+    path: "/devices"
+    headers: *h
+    parameters: *tok
+    verification: "reported"
+  light_set:
+    description: "Turn a light on and set its level."
+    transport: "http"
+    method: "PUT"
+    path: "/light_bulbs/{local_id}"
+    headers: {Authorization: "Bearer {local_token}", Content-Type: "application/json"}
+    body: '{"desired_state":{"powered":true,"brightness":{brightness}},"nonce":"{nonce}"}'
+    parameters:
+      local_id: {type: "string", required: true, description: "Device local_id, without anything after a dot."}
+      brightness: {type: "number", required: true, min: 0, max: 1, description: "From 0 to 1."}
+      nonce: {type: "string", required: true, description: "A new random text for each request. python-wink leaves it out."}
+      local_token: {type: "string", source: "credential:local_token"}
+    example_body: '{"desired_state":{"powered":true,"brightness":0.5},"nonce":"example-1"}'
+    verification: "reported"
+  switch_on:
+    description: "Turn a switch on."
+    transport: "http"
+    method: "PUT"
+    path: "/binary_switches/{local_id}"
+    headers: {Authorization: "Bearer {local_token}", Content-Type: "application/json"}
+    body: '{"desired_state":{"powered":true},"nonce":"{nonce}"}'
+    parameters:
+      local_id: {type: "string", required: true}
+      nonce: {type: "string", required: true}
+      local_token: {type: "string", source: "credential:local_token"}
+    example_body: '{"desired_state":{"powered":true},"nonce":"example-1"}'
+    notes: "A switch could feed a heater or a pump. Know what is behind it."
+    verification: "reported"
+  switch_off:
+    transport: "http"
+    method: "PUT"
+    path: "/binary_switches/{local_id}"
+    headers: {Authorization: "Bearer {local_token}", Content-Type: "application/json"}
+    parameters:
+      local_id: {type: "string", required: true}
+      nonce: {type: "string", required: true}
+      local_token: {type: "string", source: "credential:local_token"}
+    notes: "A switch could feed a heater or a pump. Know what is behind it."
+    verification: "reported"
+    description: "Turn a switch off."
+    body: '{"desired_state":{"powered":false},"nonce":"{nonce}"}'
+    example_body: '{"desired_state":{"powered":false},"nonce":"example-1"}'
+
+services:
+  - uuid: "ae5a106b-d976-4e67-ae5d-f8c82d944043"
+    name: "Hub 2 Setup"
+    notes: "All values are text. There are no notifications; the app reads every 3 seconds."
+    characteristics:
+      - {uuid: "bf90b578-a94a-47b7-b95d-c005b8d80db5", name: "Clear", properties: ["write"], notes: "Write the text 0 first."}
+      - {uuid: "7ef90ae7-1e45-45cb-ab42-256f6cb80f93", name: "Data", properties: ["write"], notes: "JSON. See protocol_details.hub2_bluetooth."}
+      - {uuid: "19e9769a-7bd1-4fe8-912d-e6d6d4b506f5", name: "Activate", properties: ["write"], notes: "Write the text 0 last. The hub then acts on Data."}
+  - uuid: "41084b9b-a925-4a1c-9baa-2af842782d1b"
+    name: "Hub 2 Status"
+    characteristics:
+      - {uuid: "512310ab-5d85-4502-af07-dd6c5f3c9434", name: "Accepting Credentials", properties: ["read"], notes: "true when the hub can be claimed."}
+      - {uuid: "36e5a540-f4d4-482d-ab35-1e0aa74bf94d", name: "Accepting Wi-Fi Config", properties: ["read"], notes: "Named in the app but never read."}
+      - {uuid: "3d599eed-edff-4e7e-b414-e8f88826de69", name: "Visible Networks", properties: ["read"], notes: "JSON list of [ssid, security, quality, signal, noise]."}
+      - {uuid: "9c880186-198f-4287-ba7e-0e4b7064b21d", name: "Configured SSID", properties: ["read"], notes: "Text."}
+      - {uuid: "94f596bc-8295-41da-8d5d-65761077179c", name: "Port State", properties: ["read"], notes: "Text. The app only logs it."}
+      - {uuid: "ce66fce4-7d4f-4f12-a04c-00d6d3a7b5c9", name: "Network State", properties: ["read"], notes: "CIP-Scanning, CIP-Associating, CIP-Configuring, CON-NoInternet, CON-Internet or NOC-NotConnected."}
+      - {uuid: "200e4f09-365d-4694-853d-66cf8fe16df2", name: "Wink State", properties: ["read"], notes: "CON-Authenticated or NOC-NotConnected."}
+      - {uuid: "78dee7cd-42c5-41b8-ba68-b4381167bae6", name: "Last Network Failure", properties: ["read"], notes: "ENT-AssocFail, ENT-AuthFail, ENT-InternetFail or ENT-NetworkNotFound."}
+      - {uuid: "3212ff39-626a-4a02-bbfb-b42c86b36746", name: "Last Wink Failure", properties: ["read"], notes: "EWK-ConnectAPIFail, EWK-AuthAPIFail, EWK-ConnectAgentFail or EWK-AuthAgentFail."}
+  - uuid: "98eecc18-fddd-4b67-b002-2abcb6cafed3"
+    name: "Hub 2 Info"
+    characteristics:
+      - {uuid: "5a57d359-1802-4819-8d60-07d4676bd7ee", name: "MAC Address", properties: ["read"], notes: "Text."}
+      - {uuid: "250f2bc5-9028-4657-8ac3-a9818c9a5406", name: "Firmware Version", properties: ["read"], notes: "Named in the app but never read."}
+      - {uuid: "3f49dd72-289b-4b69-832c-c7a2ad00b68c", name: "Has Ethernet", properties: ["read"], notes: "true or false."}
+      - {uuid: "2bba20bc-e4c9-43c3-a78b-784690727db8", name: "Has Wi-Fi Credentials", properties: ["read"], notes: "true or false."}
+      - {uuid: "33e81c15-21ea-404e-b324-2f59d0cfe1f0", name: "Bundle Id", properties: ["read"], notes: "Kit name: Lights, ecova or Sensors."}
+
+protocol_details:
+  token:
+    summary: >
+      The app posts the user's cloud refresh token, its own client id and
+      secret, scope local_control and the hub's SSDP id to
+      https://api.wink.com/oauth2/token. The reply holds access_token. We do not
+      publish the app's id and secret.
+    lifetime: >
+      Not known. The app has a message saying the hub must go online from time
+      to time to keep working, so the hub probably refuses local calls after
+      being offline too long. A 401 or 403 means the token is no longer good.
+    advice: "If you can still log in, make a token now, save it, and test whether it works with the hub's internet access blocked."
+  updates:
+    summary: "GET /updates stays open and sends server-sent events. A line event: PUT is followed by data: with JSON. Its data member holds one device with its new state."
+    timeout: "The app drops the connection after 10 seconds of silence."
+    verification: "reported"
+  group_write:
+    path: "PUT /hub_group"
+    body: '{"local_id_array":["12","13"],"desired_state":{"powered":false},"nonce":"example-1"}'
+    verification: "reported"
+  attributes: "Default list: powered, brightness, hue, saturation, color_x, color_y, color_temperature, color_model. Water valves report powered, which the app shows as opened."
+  hub2_bluetooth:
+    wifi: '{"ssid":"<name>","pass":"<password>","timeoutJoin":90}'
+    claim: '{"token":"<claim code>","timeoutConnect":50}'
+    verification: "reported"
+  hub2_setup_page:
+    summary: "GET http://<hub>/ on port 80."
+    fields: ["acceptingCreds", "acceptingWifiConfig", "bundleId", "networkState", "winkState", "lastNetFailure", "lastWinkFailure"]
+  rooted_hub: >
+    A community project, wink-mqtt, controls the radios of a rooted first hub on
+    firmware 2.66 over local MQTT. It does not work on a stock hub. Nothing is
+    known for Hub 2.
+  hub1_lights: {solid_green: "starting", flashing_violet: "no Wi-Fi", blinking_amber: "connecting", solid_blue: "connected"}
+
+local_access:
+  status: "none_known"
+  summary: "The local API exists but needs a token from Wink's cloud. No offline way to make one is known."
+  covers: ["Finding the hub", "Lights and switches, if you already have a token"]
+  not_covered: ["Making a token", "Pairing devices", "Z-Wave tools", "Schedules"]
+  software:
+    - {name: "python-wink", role: "reference_implementation", url: "https://github.com/python-wink/python-wink", language: "Python", license: "MIT", verification: "reported"}
+cloud:
+  required: true
+  vendor_service: "api.wink.com makes the local token, claims hubs, pairs devices and runs automations. It needs a paid subscription. We have not checked whether it still answers."
+  hosts: ["api.wink.com"]
+  failure_mode: "Without it, nobody can get a new token, so local control ends when the old one stops working."
+
+evidence:
+  artifacts:
+    - {type: "vendor_app_static_analysis", artifact: "Wink - Smart Home 7.0.44.23619", description: "Discovery, paths, bodies, events and the Bluetooth setup."}
+    - {type: "source_code", artifact: "python-wink, commit 908e89c", url: "https://github.com/python-wink/python-wink", description: "Port 8888 and the same local calls."}
+    - {type: "vendor_documentation", artifact: "Wink Hub 2 Z-Wave manual, October 2016", description: "The reset step."}
+  open_questions: "No hub was seen answering. The SSDP reply, the certificate, the real bodies and above all the life of a token need a real hub."
+
+helpful_urls:
+  - {title: "python-wink", url: "https://github.com/python-wink/python-wink", kind: "implementation", description: "Library with local control on port 8888."}
+  - {title: "wink-mqtt", url: "https://github.com/danielolson13/wink-mqtt", kind: "implementation", description: "Local MQTT for a rooted first Wink Hub on firmware 2.66."}
+  - {title: "Wink Hub quick start", url: "https://www.wink.com/downloads/help/wink-hub/quick-start-guide.pdf", kind: "manual", description: "Wink Hub (first model) setup and light colours."}
+  - {title: "Wink Hub 2 setup guide", url: "https://www.wink.com/downloads/help/wink-hub-2/setup-guide.pdf", kind: "manual", description: "Wink Hub 2 setup."}
+
+remaining_unknowns:
+  - "How long a token lasts, and whether it works with the internet blocked."
+  - "Which search target belongs to which hub model."
+  - "Whether the Wink cloud still makes tokens."
+  - "A button sequence for a factory reset."

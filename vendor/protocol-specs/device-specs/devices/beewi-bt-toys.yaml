@@ -1,0 +1,274 @@
+# BeeWi Bluetooth toys (cars, helicopters, Kick Bee) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: BeeWi's own user guides, the open BeeMiniCtrl client for the Mini
+# Cooper car, and our notes from the BeeWi HeliPad Android app. No toy was driven.
+
+device:
+  name: "BeeWi Bluetooth Toys"
+  manufacturer: "BeeWi (Voxland SARL)"
+  manufacturer_status: "abandoned"
+  aliases: ["BeeWi BBZ201", "BeeWi BBZ301 Sting Bee", "BeeWi BBZ150 Kick Bee", "BeeWi Mini Cooper S"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/jimmckeeth/BeeMiniCtrl"
+    license: "Apache-2.0"
+    notes: "BeeWi published no protocol."
+  testing:
+    status: untested
+    notes: >
+      Names, PIN and pairing are from BeeWi's guides. The car bytes are from
+      one open client. The helicopter format is NOT settled: our notes describe
+      13 characters, but the one known message has 14.
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  category: "vehicle"
+  type: "toy-vehicle"
+  companion_apps:
+    - {platform: "android", name: "BeeWi HeliPad", package: "com.beewi.helipad", notes: "Helicopters. No longer on Google Play."}
+    - {name: "BeeWi Control Pad", notes: "Cars. Package name unknown."}
+    - {name: "BeeWi BotPad", notes: "Kick Bee. Package name unknown."}
+  safety_advisory:
+    severity: "caution"
+    summary: "Moving toys. The helicopter has open blades."
+    detail: "Drive cars on a clear floor. Do not send guessed messages to a helicopter: the format is not known well enough to fly or stop one safely."
+    acknowledge_required: false
+  notes: >
+    Small toys driven over Bluetooth serial. No account or cloud was ever used.
+    Each kind of toy has its own message format. The car takes single bytes.
+    The helicopter takes text. Do not use one format on the other.
+
+    BeeWi's Wi-Fi camera buggy and its smart home products are not covered.
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name:
+            match: "regex"
+            value: "^BeeWi (BBZ[0-9]{3}|(Red )?(Mini Cooper( S)?|Fiat ?500))$"
+          service_uuids: ["00001101-0000-1000-8000-00805f9b34fb"]
+          requires_discoverable_mode: true
+        verification: "reported"
+        notes: "Names are from BeeWi's user guides."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "The steps are from BeeWi's user guides. Not run here."
+    methods:
+      - type: "bt_classic_pairing"
+        verified: false
+        description: "Switch the toy on, wait, pair with 0000, then open SPP."
+        steps:
+          - action: "Switch the toy on and wait 30 seconds."
+            actor: "user"
+            expect: "It can now be found."
+            notes: "The helicopter and Kick Bee guides give the 30 seconds. The car guides only say to switch it on."
+          - action: "Pick the BeeWi toy in the host's Bluetooth settings and enter 0000."
+            actor: "user"
+          - action: "Find SPP by SDP and open it."
+            actor: "client"
+        troubleshooting:
+          - symptom: "The toy cannot be found."
+            causes: ["It has connected to a phone it knows. Turn Bluetooth off on that phone and switch the toy off and on."]
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known."
+      description: "No reset was found in the guides."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "A paired host opens SPP again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Bluetooth link key"]
+      issued_to_client: []
+      notes: "No account."
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "legacy_pin"
+    bonding: "required"
+    pin: {source: "fixed_default", value: "0000", length: 4, notes: "In every guide we have."}
+    exclusivity:
+      single_connection: true
+      single_bond: "unknown"
+      recovery: "Turn Bluetooth off on the phone the toy knows, then switch the toy off and on."
+    enter_pairing_mode:
+      required: true
+      procedures:
+        - name: "Switch on and wait"
+          verified: false
+          basis: "BeeWi BBZ150, BBZ201 and BBZ301 user guides."
+          power_state: "off"
+          steps:
+            - action: "Switch the toy on and wait 30 seconds."
+              actor: "user"
+              expect: "The toy can be found, unless a phone it knows is near."
+  host_compatibility:
+    - {stack: "android", status: "compatible", verification: "reported", basis: "BeeWi's guides list Android over SPP."}
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause: {missing_api: "rfcomm"}
+      workaround: "none_known"
+      verification: "reported"
+      basis: "CoreBluetooth has no RFCOMM. BeeWi's iOS apps used Apple's accessory program on the models made for it."
+  variants:
+    - {model: "BBZ201", notes: "Car. Name BeeWi Mini Cooper S. 3 x AA. Single-byte control."}
+    - {model: "BBZ202", notes: "Car. Name BeeWi Mini Cooper. Format not confirmed; may match BBZ201."}
+    - {model: "BBZ203", notes: "Car. Name BeeWi Fiat 500. Format not confirmed."}
+    - {model: "BBZ251", notes: "Car for iOS. Name BeeWi Red Mini Cooper S. Format not confirmed."}
+    - {model: "BBZ252", notes: "Car for iOS. Name BeeWi Red Fiat500. Format not confirmed."}
+    - {model: "BBZ301", notes: "Helicopter. Name BeeWi BBZ301. Text format, not settled."}
+    - {model: "BBZ302", notes: "Helicopter, same app by our notes."}
+    - {model: "BBZ351", notes: "Helicopter. Name BeeWi BBZ351. Same app by its guide."}
+    - {model: "BBZ150", notes: "Kick Bee robot. Name BeeWi BBZ150. 2 x AAA. Format not known."}
+
+bluetooth_classic:
+  dual_mode: false
+  ble_role: "none"
+  profiles:
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      role: "control"
+      secure: true
+      verification: "reported"
+      notes: "Find the channel by SDP. No source proves a fixed channel."
+  serial:
+    profile_uuid: "00001101-0000-1000-8000-00805f9b34fb"
+    encoding: "binary"
+    correlation: "none"
+    framing:
+      length_prefix: false
+      checksum: "none"
+      notes: "No framing. The car takes single bytes. The helicopter takes text with no line end that we know of."
+    notes: "The HeliPad app opens the incoming stream, but what the toy sends is not known."
+  verification: "reported"
+
+commands:
+  car_start:
+    description: "BBZ201 car. Two ff bytes, sent once after connecting."
+    transport: "rfcomm"
+    value: [0xff, 0xff]
+    response: {expected: false}
+    verification: "reported"
+  car_forward_stop:
+    description: "BBZ201 car. Stop driving forward."
+    transport: "rfcomm"
+    value: [0x00]
+    response: {expected: false}
+    verification: "reported"
+  car_forward:
+    description: "BBZ201 car. Drive forward until car_forward_stop."
+    transport: "rfcomm"
+    value: [0x01]
+    response: {expected: false}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "The car keeps driving until you send the stop byte."
+  car_back_stop:
+    description: "BBZ201 car. Stop driving back."
+    transport: "rfcomm"
+    value: [0x02]
+    response: {expected: false}
+    verification: "reported"
+  car_back:
+    description: "BBZ201 car. Drive back until car_back_stop."
+    transport: "rfcomm"
+    value: [0x03]
+    response: {expected: false}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "The car keeps driving until you send the stop byte."
+  car_left_stop:
+    description: "BBZ201 car. Stop steering left."
+    transport: "rfcomm"
+    value: [0x04]
+    response: {expected: false}
+    verification: "reported"
+  car_left:
+    description: "BBZ201 car. Steer left until car_left_stop."
+    transport: "rfcomm"
+    value: [0x05]
+    response: {expected: false}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Moves the steering."
+  car_right_stop:
+    description: "BBZ201 car. Stop steering right."
+    transport: "rfcomm"
+    value: [0x06]
+    response: {expected: false}
+    verification: "reported"
+  car_right:
+    description: "BBZ201 car. Steer right until car_right_stop."
+    transport: "rfcomm"
+    value: [0x07]
+    response: {expected: false}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Moves the steering."
+  helicopter_idle:
+    description: "Probably idle and end of session for the BBZ301 helicopter. It is the text 0x14000000040F. It was read from the app and never tried."
+    transport: "rfcomm"
+    value: [0x30, 0x78, 0x31, 0x34, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x34, 0x30, 0x46]
+    response: {expected: unknown, notes: "The app opens the incoming stream. What comes back is not known."}
+    verification: "hypothesis"
+    advanced: true
+    advanced_reason: "For a helicopter only. Its effect in flight is not proven, and it may cut the motors."
+
+entities:
+  - platform: "button"
+    name: "Car Stop Forward"
+    variants: ["BBZ201"]
+    commands: {press: "car_forward_stop"}
+  - platform: "button"
+    name: "Car Stop Back"
+    variants: ["BBZ201"]
+    commands: {press: "car_back_stop"}
+
+protocol_details:
+  car:
+    applies_to: "BBZ201"
+    rule: "Even bytes stop a movement. Odd bytes start it. Driving and steering are separate, so send both stops to stop driving."
+    speed: "There is no speed control in this client."
+  helicopter:
+    applies_to: "BBZ301, probably BBZ302 and BBZ351"
+    verification: "hypothesis"
+    known_message: "0x14000000040F"
+    known_message_use: "Idle and end of session. The app sends it three times when it connects."
+    reported_layout: "0x, direction (1 digit), throttle (2), pitch (2), roll (2), trim (2), fire and shield (2). All hex text."
+    problem: "That layout makes 13 characters. The known message has 14. One character is missing from the layout, and nobody knows where it goes. Do not build throttle messages from it."
+    reported_scaling: "Pitch and roll are the stick position times 17, up to ff. Trim is the trim position times 8. Direction holds the signs of both sticks; its map is not known. Fire and shield is 0f or 01 when idle."
+  how_to_settle_it: "With the blades removed, log what the HeliPad app sends while one control moves at a time."
+
+evidence:
+  guides: "BeeWi's guides for eight models give names, PIN, radio profile and batteries."
+  car: "BeeMiniCtrl at commit 585000054ac885ace63471620580d522abab348e sends the single bytes."
+  helicopter: "Our notes from the HeliPad 2.0 app. The app file is no longer on hand, so the layout could not be checked again."
+  corrected: "An older note said the car probably shares the helicopter's text format. BeeMiniCtrl shows it does not."
+  open_questions: "What is the missing helicopter character, and do the other cars take the same bytes?"
+  artifacts:
+    - {type: "public_implementation", artifact: "jimmckeeth/BeeMiniCtrl", url: "https://github.com/jimmckeeth/BeeMiniCtrl", description: "Independent BBZ201 client."}
+    - {type: "android_app", artifact: "com.beewi.helipad 2.0", sha256: "1ae19aab72dedf2817f7a0848be46c6f83256f4165f8fcd1abda3d8615a7b3cf", description: "Helicopter app."}
+
+remaining_unknowns:
+  - "The helicopter message layout."
+  - "The Kick Bee protocol."
+  - "Whether cars other than BBZ201 take the same bytes."
+  - "What any toy sends back. The Kick Bee app shows battery, so something does."
+  - "What a toy does when the link drops."
+
+helpful_urls:
+  - {title: "BeeMiniCtrl", url: "https://github.com/jimmckeeth/BeeMiniCtrl", kind: "implementation", description: "Open client for the Mini Cooper S car."}
+  - {title: "BBZ301 helicopter user guide", url: "https://web.archive.org/web/20120131143444/http://www.bee-wi.com:80/site/user_guides/BBZ301_Multilingual_User_Manual.pdf", kind: "manual", description: "BBZ301: pairing, charging and controls."}
+  - {title: "BBZ201 car user guide", url: "https://web.archive.org/web/20110920001640/http://www.bee-wi.com:80/site/user_guides/BBZ201_Multilingual_User_Manual.pdf", kind: "manual", description: "BBZ201 Mini Cooper S: pairing and controls."}
+  - {title: "BBZ150 Kick Bee user guide", url: "https://web.archive.org/web/20130531040949/http://www.bee-wi.com:80/site/user_guides/BBZ150_Multilingual_User_Manual.pdf", kind: "manual", description: "BBZ150 Kick Bee: pairing and controls."}
+  - {title: "BBZ351 helicopter user guide", url: "https://web.archive.org/web/20120617065547/http://www.bee-wi.com:80/site/user_guides/BBZ351_Multilingual_User_Manual.pdf", kind: "manual", description: "BBZ351 helicopter."}

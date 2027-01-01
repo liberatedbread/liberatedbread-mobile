@@ -1,0 +1,159 @@
+# iFreqTech WM500 wireless speaker microphone — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The WM500 user manual and test report filed with the FCC (2AL6T-WM500).
+
+device:
+  name: "iFreqTech WM500 Wireless Speaker Microphone"
+  manufacturer: "Quanzhou KST Electronics"
+  manufacturer_status: "active"
+  integration: "identify_only"
+  distributors:
+    - {name: "iFreqTech", role: "brand"}
+  aliases: ["IFREQTECH WM500", "WM500", "WM500 speaker mic", "ABBREE AR-890", "BAOFENG BF-890", "Arridioter AD-890"]
+  testing:
+    status: untested
+    notes: >
+      Not tried by this project, and there is no app to read. Only the manual and the FCC
+      papers are known. How the talk button is sent is not known.
+  protocol: "bluetooth_classic"
+  type: "speaker-microphone"
+  category: "speaker"
+  notes: >
+    A clip-on speaker and microphone with a talk button for two-way radios. An adapter in
+    the radio's two-pin socket is the other end of the Bluetooth link. It can also pair
+    with a phone, as a hands-free speaker. This page is for recognising and pairing it.
+    The FCC test report lists the same unit under other names: ABBREE AR-890, BAOFENG BF-890
+    and Arridioter AD-890.
+
+  host_compatibility:
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause: {missing_api: "rfcomm"}
+      workaround: "none_known"
+      verification: "reported"
+      basis: "An iPhone app cannot open a Bluetooth Classic serial link. The system itself can still use it as a hands-free speaker."
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: false
+    notes: "No app and no protocol document exist as far as we know."
+
+  safety_advisory:
+    severity: "caution"
+    summary: "The talk button makes a radio transmit."
+    detail: "With the adapter in a radio, the talk button or P1 puts it on the air. Transmit only where you have a licence, and never without an antenna or a dummy load."
+
+  identification:
+    local_name_prefix: "WM500"
+    notes: "Probably. The advertised name is a guess from the model name. Nobody has written down a real one."
+
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name: {match: "prefix", values: ["WM500"]}
+          requires_discoverable_mode: true
+        verification: "hypothesis"
+        notes: "The name is a guess. Ask the owner to confirm the device."
+    identity:
+      stable_keys: ["address"]
+      display: "name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Switch it on. It pairs with its radio adapter or with a phone, one at a time."
+    methods:
+      - type: "bt_classic_pairing"
+        name: "Pair with a phone"
+        role: "primary"
+        verified: false
+        basis: "The WM500 manual."
+        description: "Switch it on and pair in the phone's Bluetooth settings."
+        steps:
+          - {action: "Hold the power button for 3 seconds.", actor: "user", expect: "The light flashes red and blue, and a voice says pairing."}
+          - {action: "Choose the WM500 in the phone's Bluetooth settings.", actor: "user", expect: "The light goes out and a voice says connected."}
+      - type: "bt_classic_pairing"
+        name: "Pair with the radio adapter"
+        role: "alternative"
+        verified: false
+        basis: "The WM500 manual."
+        description: "Plug the adapter into the radio and switch the WM500 on."
+        steps:
+          - {action: "Plug the adapter into the radio.", actor: "user"}
+          - {action: "Hold the WM500's power button for 3 seconds.", actor: "user", expect: "The light flashes red and blue, then a voice says connected."}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No full reset is in the manual. Pressing P1 three times clears the pairing with a phone."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "It connects to one device at a time. Pairing with a phone ends the link to the radio."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Bluetooth pairings"]
+      issued_to_client: ["A Bluetooth pairing"]
+      notes: "No PIN is in the manual."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "unknown"
+    exclusivity:
+      single_connection: true
+      recovery: "Switch off or disconnect the other device. Press P1 three times to clear the pairing with a phone."
+    enter_pairing_mode:
+      required: true
+      procedures:
+        - name: "Power on"
+          verified: false
+          basis: "The WM500 manual."
+          steps:
+            - {action: "Hold the power button for 3 seconds.", actor: "user", expect: "The light flashes red and blue."}
+    notes: "The manual has no PIN and no separate pairing button."
+
+bluetooth_classic:
+  dual_mode: false
+  verification: "reported"
+  notes: "The FCC test report tests Bluetooth Classic only. The profiles are guesses from what the buttons do with a phone."
+  profiles:
+    - {profile: "hfp", uuid: "0000111e-0000-1000-8000-00805f9b34fb", role: "telephony", verification: "hypothesis", notes: "Probably. P1 answers, rejects and redials calls."}
+    - {profile: "avrcp", uuid: "0000110e-0000-1000-8000-00805f9b34fb", role: "media_control", verification: "hypothesis", notes: "Probably. A double press on P1 plays and pauses music."}
+    - {profile: "a2dp", uuid: "0000110b-0000-1000-8000-00805f9b34fb", role: "audio", verification: "hypothesis", notes: "Probably, because it plays music."}
+    - {profile: "spp", uuid: "00001101-0000-1000-8000-00805f9b34fb", role: "undocumented", verification: "hypothesis", notes: "Only a possible way to send the talk button to the adapter. It could also be a hands-free command."}
+
+protocol_details:
+  buttons:
+    talk: "Hold to transmit, let go to listen."
+    p1_with_radio: "Press to start transmitting, press again to stop."
+    p1_with_phone: "Short: redial or answer. Long: reject. Twice: play or pause. Three times: clear the pairing."
+  light:
+    "blinking red": "Battery low"
+    "solid red": "Charging"
+    "solid blue": "Charged"
+    "blinking red and blue": "Pairing or disconnected"
+    "off": "Connected"
+    "solid green": "Transmitting"
+  fcc_id: "2AL6T-WM500"
+
+remaining_unknowns:
+  - "How the talk button reaches the radio adapter."
+  - "The advertised name, the profiles and whether a PIN is asked for."
+  - "Anything about the radio adapter. It has no FCC filing that we could find."
+
+helpful_urls:
+  - {title: "WM500 user manual", url: "https://fccid.co/api/files/s2/fccids/2AL6T-WM500/files/9ccb6158_User_Manual.pdf", kind: "manual", description: "Manual for the WM500 speaker microphone. It names no brand."}
+  - {title: "FCC 2AL6T-WM500", url: "https://fccid.co/fcc/2AL6T-WM500", description: "FCC papers for the WM500."}
+
+evidence:
+  documentation_review: "Read from the manual and the FCC papers. The filing is by Quanzhou KST Electronics and does not name iFreqTech. The model, the functions and the date match."
+  open_questions:
+    - "Is the iFreqTech unit the same as the one in the filing?"

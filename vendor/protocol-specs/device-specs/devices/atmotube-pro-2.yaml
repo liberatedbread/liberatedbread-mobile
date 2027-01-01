@@ -1,0 +1,221 @@
+# Atmotube PRO 2 — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only):
+#   - Atmotube PRO 2 API specification v1.5 (vendor documentation)
+#   - atmotube/atmotube-pro2-python, commit 0abc8f98887b6d657f70b4df5e518ec37456bc38
+#   - atmotube/atmotube-pro2-android, commit c09efc814cc1921497dbf57f55af300b0f8df1dd
+#   - atmotube/atmotube-pro2-ios, commit 3a58e9adf6bf8962e9815280d5b71102dc7f4027
+#   The three vendor sample projects state no licence. Nothing is copied.
+
+device:
+  name: "Atmotube PRO 2 Air Quality Monitor"
+  manufacturer: "ATMO (Atmotube)"
+  manufacturer_status: "active"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "sensor"
+  category_hierarchy: ["measurement", "environmental"]
+  type: "air-quality-monitor"
+  testing:
+    status: untested
+    notes: "Not run on hardware by this project. The live layouts are in the vendor's document and agree with its Android, iOS and Python samples."
+  notes: >
+    Portable monitor with VOC, NOx, CO2, particle, temperature, humidity,
+    pressure and GPS readings. All numbers are low byte first. It is not
+    compatible with the older Atmotube PRO.
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - {url: "https://support.atmotube.com/en/articles/12714501-atmotube-pro-2-api-documentation", title: "Atmotube PRO 2 API documentation", covers: "GATT, advertising, shell commands and history files"}
+    source_code: "https://github.com/atmotube/atmotube-pro2-python"
+    notes: "The vendor's sample projects have no licence file."
+  companion_apps:
+    - {name: "Atmotube", package: "com.atmotube.app2", platform: "android", role: "primary", url: "https://play.google.com/store/apps/details?id=com.atmotube.app2"}
+  identification:
+    service_uuids: ["bda3c091-e5e0-4dac-8170-7fcef187a1d0"]
+    notes: "The name is ATMO and four hex digits, the end of the address. That prefix also matches the older ATMOTUBE, so match the service UUID."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["bda3c091-e5e0-4dac-8170-7fcef187a1d0"]}
+        notes: "In update mode or a shell-only build, look for the management service instead."
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No account is needed for local reads. The vendor's document is written for firmware 3.1.0 and later."
+    methods:
+      - type: "ble_direct"
+        description: "Connect and subscribe to the four measurement characteristics."
+        verified: false
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Turn on the monitor. For a first connection, put it in bonding mode: the light blinks blue.", actor: "user"}
+          - {action: "Scan for the service, connect and subscribe.", actor: "client", expect: "Measurement notifications."}
+    factory_reset:
+      effect: "Not known."
+      applicable: "unknown"
+      confidence: low
+      description: "No reset procedure was found. The shell has commands that clear the history and the bonds."
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "A new phone may need bonding mode."}
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Measurement and location history", "Bluetooth bonds"]
+      notes: "The history can hold GPS positions. Treat it as private."
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "optional"
+    notes: "The monitor has a bonding mode and an unpair command. The documents do not say which characteristics need a bond."
+    exclusivity: {single_connection: true, single_bond: false, recovery: "Close the Atmotube app."}
+    enter_pairing_mode: {required: false}
+
+services:
+  - uuid: "bda3c091-e5e0-4dac-8170-7fcef187a1d0"
+    name: "Atmotube PRO 2"
+    characteristics:
+      - uuid: "bda3c092-e5e0-4dac-8170-7fcef187a1d0"
+        name: "Air and status"
+        properties: ["read", "notify"]
+        role: "notify"
+        notes: "18 bytes. Older firmware sends 16, without the flags."
+        format:
+          - {offset: 0, length: 2, name: "temperature", type: "int16", endianness: "little", scale: 0.01, unit: "C", device_class: "temperature", no_reading: {values: {0x7fff: "no value"}}}
+          - {offset: 2, length: 1, name: "humidity", type: "uint8", unit: "%", device_class: "humidity", no_reading: {values: {0xff: "no value"}}}
+          - {offset: 3, length: 4, name: "pressure", type: "uint32", endianness: "little", scale: 0.1, unit: "hPa", device_class: "pressure", no_reading: {values: {0xffffffff: "no value"}}}
+          - {offset: 7, length: 2, name: "voc_index", type: "uint16", endianness: "little", no_reading: {values: {0xffff: "no value", 0xfffe: "warming up"}}}
+          - {offset: 9, length: 2, name: "voc", type: "uint16", endianness: "little", unit: "ppb", device_class: "volatile_organic_compounds_parts", no_reading: {values: {0xffff: "no value", 0xfffe: "warming up"}}}
+          - {offset: 11, length: 2, name: "nox_index", type: "uint16", endianness: "little", no_reading: {values: {0xffff: "no value", 0xfffe: "warming up"}}}
+          - {offset: 13, length: 2, name: "co2", type: "uint16", endianness: "little", unit: "ppm", device_class: "carbon_dioxide", no_reading: {values: {0xffff: "no value", 0xfffe: "warming up"}}}
+          - {offset: 15, length: 1, name: "battery", type: "uint8", unit: "%", device_class: "battery", no_reading: {values: {0xff: "no value"}}}
+          - {offset: 16, length: 2, name: "status_flags", type: "uint16", endianness: "little", notes: "Bits in protocol_details.status_flags."}
+      - uuid: "bda3c093-e5e0-4dac-8170-7fcef187a1d0"
+        name: "Particles"
+        properties: ["read", "notify"]
+        role: "notify"
+        notes: "16 bytes. The mass values have two encodings. Firmware below 3.0.17: raw / 10. From 3.0.17: bit 15 clear means raw / 10, bit 15 set means the low 15 bits are whole µg/m³. Test ffff and fffe before that. They are given raw here because one linear scale cannot say it."
+        format:
+          - {offset: 0, length: 2, name: "pm1_raw", type: "uint16", endianness: "little", no_reading: {values: {0xffff: "no value", 0xfffe: "warming up"}}}
+          - {offset: 2, length: 2, name: "pm25_raw", type: "uint16", endianness: "little", no_reading: {values: {0xffff: "no value", 0xfffe: "warming up"}}}
+          - {offset: 4, length: 2, name: "pm10_raw", type: "uint16", endianness: "little", no_reading: {values: {0xffff: "no value", 0xfffe: "warming up"}}}
+          - {offset: 6, length: 2, name: "count_pm05", type: "uint16", endianness: "little", no_reading: {values: {0xffff: "no value", 0xfffe: "warming up"}}, notes: "Particles per cm³."}
+          - {offset: 8, length: 2, name: "count_pm1", type: "uint16", endianness: "little", no_reading: {values: {0xffff: "no value", 0xfffe: "warming up"}}, notes: "Particles per cm³."}
+          - {offset: 10, length: 2, name: "count_pm25", type: "uint16", endianness: "little", no_reading: {values: {0xffff: "no value", 0xfffe: "warming up"}}, notes: "Particles per cm³."}
+          - {offset: 12, length: 2, name: "count_pm10", type: "uint16", endianness: "little", no_reading: {values: {0xffff: "no value", 0xfffe: "warming up"}}, notes: "Particles per cm³."}
+          - {offset: 14, length: 2, name: "typical_size", type: "uint16", endianness: "little", scale: 0.1, unit: "µm", no_reading: {values: {0xffff: "no value", 0xfffe: "warming up"}}}
+      - uuid: "bda3c094-e5e0-4dac-8170-7fcef187a1d0"
+        name: "Position"
+        properties: ["read", "notify"]
+        role: "notify"
+        notes: "18 or 19 bytes. Two vendor sources disagree: the API document gives 18, and the newest Android sample says byte 18 is a GPS on/off flag. Location is private."
+        format:
+          - {offset: 0, length: 4, name: "latitude", type: "int32", endianness: "little", scale: 0.000001, unit: "°"}
+          - {offset: 4, length: 4, name: "longitude", type: "int32", endianness: "little", scale: 0.000001, unit: "°"}
+          - {offset: 8, length: 4, name: "signal_counts", type: "bytes", notes: "Four bytes: satellites by signal strength, then the average."}
+          - {offset: 12, length: 2, name: "altitude", type: "int16", endianness: "little", unit: "m"}
+          - {offset: 14, length: 1, name: "satellites_fixed", type: "uint8"}
+          - {offset: 15, length: 1, name: "satellites_in_view", type: "uint8"}
+          - {offset: 16, length: 2, name: "position_error", type: "uint16", endianness: "little", notes: "Two vendor sources disagree: whole metres in the document, hundredths of a metre in the Android history reader."}
+      - uuid: "bda3c095-e5e0-4dac-8170-7fcef187a1d0"
+        name: "History saved"
+        properties: ["read", "notify"]
+        role: "notify"
+        notes: "It notifies only when records are saved every 10 seconds or faster."
+        format:
+          - {offset: 0, length: 4, name: "saved_at", type: "uint32", endianness: "little", role: "timestamp", notes: "Unix time of the newest stored record."}
+  - uuid: "8d53dc1d-1db7-4cd3-868b-8a527460aa84"
+    name: "Management (MCUmgr SMP)"
+    notes: "The standard MCUmgr service, used by many products. It carries shell commands, history files and firmware. See protocol_details.shell."
+    characteristics:
+      - uuid: "da2e7828-fbce-4e01-ae9e-261174997c48"
+        name: "SMP"
+        properties: ["write_without_response", "notify"]
+        role: "bulk"
+
+entities:
+  - {platform: "sensor", name: "Temperature", unit: "C", device_class: "temperature", state_characteristic: "bda3c092-e5e0-4dac-8170-7fcef187a1d0", state_mapping: {value: "temperature"}}
+  - {platform: "sensor", name: "Humidity", unit: "%", device_class: "humidity", state_characteristic: "bda3c092-e5e0-4dac-8170-7fcef187a1d0", state_mapping: {value: "humidity"}}
+  - {platform: "sensor", name: "Pressure", unit: "hPa", device_class: "pressure", state_characteristic: "bda3c092-e5e0-4dac-8170-7fcef187a1d0", state_mapping: {value: "pressure"}}
+  - {platform: "sensor", name: "VOC Index", state_characteristic: "bda3c092-e5e0-4dac-8170-7fcef187a1d0", state_mapping: {value: "voc_index"}}
+  - {platform: "sensor", name: "VOC", unit: "ppb", device_class: "volatile_organic_compounds_parts", state_characteristic: "bda3c092-e5e0-4dac-8170-7fcef187a1d0", state_mapping: {value: "voc"}}
+  - {platform: "sensor", name: "NOx Index", state_characteristic: "bda3c092-e5e0-4dac-8170-7fcef187a1d0", state_mapping: {value: "nox_index"}}
+  - {platform: "sensor", name: "CO2", unit: "ppm", device_class: "carbon_dioxide", state_characteristic: "bda3c092-e5e0-4dac-8170-7fcef187a1d0", state_mapping: {value: "co2"}}
+  - {platform: "sensor", name: "Battery", unit: "%", device_class: "battery", state_characteristic: "bda3c092-e5e0-4dac-8170-7fcef187a1d0", state_mapping: {value: "battery"}}
+
+payload_formats:
+  HistoryRecord:
+    description: "One record of a history file. A two-byte header, a 14-byte core, the optional blocks named by the header, then one CRC byte. Low byte first."
+    fields:
+      - {name: "record_type", index: 0, length: 1, type: "uint8", description: "History type. 0 is version 1."}
+      - {name: "blocks", index: 1, length: 1, type: "uint8", description: "Bit 0 VOC and NOx (6 bytes), 1 CO2 (2), 2 particles (6), 3 more particles (10), 4 position (8), 5 more position (10)."}
+      - {name: "time", index: 2, length: 4, type: "uint32_le", description: "Unix time."}
+      - {name: "temperature", index: 6, length: 2, type: "int16_le", description: "Divide by 100 for °C."}
+      - {name: "humidity", index: 8, length: 1, type: "uint8", description: "Percent."}
+      - {name: "pressure", index: 9, length: 4, type: "uint32_le", description: "Divide by 10 for hPa."}
+      - {name: "battery", index: 13, length: 1, type: "uint8", description: "Percent."}
+      - {name: "flags", index: 14, length: 2, type: "uint16_le", description: "As status_flags."}
+    parse_rules:
+      - "The blocks come in this order: VOC and NOx, CO2, particles, position, more particles, more position."
+      - "The last byte is CRC-8, polynomial 31, start 00, high bit first, over all bytes before it."
+      - "The example was made from the vendor's layout. It is not a capture."
+    example: "003f011ddc672e092d942700005700307b00c80107002003a08f7d003700516640022807b4f801000200030004001900010203047b0005060f00f2"
+
+protocol_details:
+  status_flags:
+    0: "particle sensor error"
+    1: "clock error. Two sources disagree: the samples call bit 1 a particle laser fault."
+    2: "Two sources disagree: unused, or a particle fan fault."
+    3: "CO2 sensor error"
+    4: "VOC and NOx sensor error"
+    5: "pressure sensor error"
+    6: "motion sensor error"
+    7: "charger error"
+    8: "flash error"
+    9: "GPS error"
+    10: "external sensor error"
+    12: "moving"
+    13: "particle sensor on"
+    14: "charging"
+    15: "recently charged"
+  particle_example: {bytes: "a08f7d00370001000200030004001900", reading: "PM1 4000, PM2.5 12.5, PM10 5.5 µg/m³. Made from the layout, not a capture."}
+  air_example: {bytes: "2e092d942700007b00c80107002003570050", reading: "23.5 °C, 45 %, 1013.2 hPa, VOC index 123, VOC 456 ppb, NOx 7, CO2 800 ppm, battery 87 %."}
+  scan_response:
+    verification: "hypothesis"
+    notes: "The vendor describes 29 bytes of manufacturer data with live values, but states neither the company ID nor the byte order. Low byte first is a guess from the GATT side. Read GATT instead."
+  shell:
+    carrier: "MCUmgr shell group over SMP"
+    verification: "reported"
+    read: ["version app", "data get", "history get", "history last"]
+    change: ["time <unix time>", "interval 60 0", "history mode 0", "voc mode 1", "button mode 1 1", "history sync", "pm clean"]
+    dangerous: {commands: ["history rm", "history clear", "unpair", "reboot", "shutdown"], reason: "They erase data, drop the bond or stop the monitor. Calibration commands also exist; do not send them without the vendor's procedure."}
+  history_files: {active: "h_active", new: "h_new", synced: "h_sync", read_with: "MCUmgr file download"}
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["mcuboot_smp"]
+      transport: "ble"
+      notes: "Images go over the management service."
+
+evidence:
+  open_questions:
+    - "Which company ID does the scan response use?"
+    - "Is the position error in metres or in hundredths?"
+    - "Which reads need a bond?"
+
+remaining_unknowns:
+  - "Scan response byte order and company ID."
+  - "Meaning of status bits 1 and 2."
+  - "Which firmware adds the nineteenth position byte."
+
+helpful_urls:
+  - {title: "Atmotube PRO 2 API documentation", url: "https://support.atmotube.com/en/articles/12714501-atmotube-pro-2-api-documentation", kind: "vendor_support", description: "Vendor page for the API."}
+  - {title: "Atmotube PRO 2 API specification v1.5", url: "https://cdn.shopify.com/s/files/1/2156/7147/files/Atmotube_PRO_2_-_API_specification_-_v.1.5.pdf?v=1778851938", kind: "vendor_support", description: "The full document (PDF)."}
+  - {title: "atmotube-pro2-python", url: "https://github.com/atmotube/atmotube-pro2-python", kind: "implementation", description: "Vendor sample client."}
+  - {title: "atmotube-pro2-android", url: "https://github.com/atmotube/atmotube-pro2-android", kind: "implementation", description: "Vendor sample app."}
+  - {title: "LED colours", url: "https://support.atmotube.com/en/articles/12622036-what-does-each-led-color-on-the-atmotube-pro-2-indicate", kind: "vendor_support", description: "What the light on the PRO 2 means."}

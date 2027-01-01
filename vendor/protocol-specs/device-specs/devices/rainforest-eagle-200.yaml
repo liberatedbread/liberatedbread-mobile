@@ -1,0 +1,446 @@
+# Rainforest Automation EAGLE-200 — local XML API of a smart-meter gateway
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: the maker's EAGLE-200 Local API Manual v1.0 (September 2017), its user
+# manual and quick-start guide, and two open clients. Nothing here was run by this
+# project, so every fact is `reported` at best. Addresses in examples are invented.
+
+device:
+  name: "Rainforest Automation EAGLE-200"
+  manufacturer: "Rainforest Automation"
+  manufacturer_status: "active"
+  aliases: ["EAGLE-200", "RFA-Z114", "RFA-Z114-Z2", "RFA-Z114-Z2-001"]
+  type: "smart-meter-gateway"
+  category: "energy"
+  protocol: "wifi"
+  transport: "http"
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - url: "https://rainforestautomation.com/wp-content/uploads/2017/02/EAGLE-200-Local-API-Manual-v1.0.pdf"
+        title: "EAGLE-200 Local API Manual v1.0"
+        covers: "Transport, sign-in, all commands below, and the supported plugs and thermostats."
+  testing:
+    status: untested
+    notes: >
+      From the maker's API manual and two open-source clients. The research ran
+      one client against a simulator built from the manual's examples. No
+      gateway was contacted.
+  notes: >
+    A small box that joins a utility's Zigbee smart meter and passes its readings
+    to the home network over Ethernet or Wi-Fi. The utility has to let it join
+    the meter first. Without that there is nothing to read.
+
+    It has two Zigbee radios. One listens to the meter. The other runs a network
+    of its own for a short list of plugs, load switches and thermostats, which
+    the same local API reads and switches.
+
+    The older EAGLE (RFA-Z109) and the EAGLE 3 are different products with
+    different commands. This spec is not for them.
+  companion_apps:
+    - name: "EnergyVUE"
+      role: "primary"
+      platform: "cross_platform"
+      notes: "Uses the cloud account. No package name was confirmed. Not needed for the local API."
+  security_advisory:
+    severity: "reported"
+    summary: "The sign-in travels over plain HTTP, and it never changes: it is printed on the label."
+    detail: "Anyone who can watch the home network, or who has seen the label, can read the meter and switch attached devices. Keep the gateway off untrusted networks."
+
+  identification:
+    default_port: 80
+    default_scheme: "http"
+    ssid_prefix: "eagle-"
+    mac_prefixes:
+      - prefix: "D8:D5:B9"
+        confidence: "low"
+        notes: "From the gateway address in the API manual's examples. Other Rainforest products may share it."
+    notes: >
+      The gateway answers to the mDNS host name eagle-<Cloud ID>.local. The Cloud
+      ID is six characters, on the label, and comes from the Ethernet address. No
+      mDNS service type is documented, so a browser for services will not find it.
+      The setup network is called "eagle-<Cloud ID> (router)".
+  discovery:
+    none: >
+      No search is documented. Ask the owner for the Cloud ID on the label and
+      resolve eagle-<Cloud ID>.local, or ask for the IP address.
+    identity:
+      stable_keys: ["cloud_id"]
+      display: "cloud_id"
+      notes: "The Cloud ID is also the user name."
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From the maker's user manual. Before anything else, the utility needs the gateway's MAC address and Install Code from the label to let it join the meter. That can take some time."
+    methods:
+      - type: "wired"
+        name: "Ethernet"
+        role: "primary"
+        verified: false
+        description: "Nothing to configure on the gateway."
+        steps:
+          - action: "Plug in the Ethernet cable, then the supplied 5 V adapter."
+            actor: "user"
+            expect: "After about three minutes, 4 of the 5 lights are on."
+          - action: "Send list_devices with the Cloud ID and Install Code."
+            actor: "client"
+            expect: "XML with a device whose ModelId is electric_meter."
+        issues_credentials:
+          cloud_id:
+            user_entered: true
+            notes: "Six characters, top left of the label."
+          install_code:
+            user_entered: true
+            notes: "16 hexadecimal digits, marked IN: on the label."
+      - type: "softap_http"
+        name: "Wi-Fi"
+        role: "alternative"
+        verified: false
+        description: "Wi-Fi is off when the gateway ships. A hidden switch turns it on."
+        softap:
+          ssid_prefix: "eagle-"
+          open_network: false
+          passphrase_source: "The Install Code on the label"
+          gateway_ip: "192.168.7.1"
+          port: 80
+        steps:
+          - action: "Leave the Ethernet cable out. Plug in the adapter and wait three minutes."
+            actor: "user"
+            expect: "2 of the 5 lights are on."
+          - action: "Press a paperclip into hole 1, far left on the back, and hold it for 5 seconds."
+            actor: "user"
+            expect: "After about a minute the middle light blinks slowly."
+          - action: "Join the network eagle-<Cloud ID> (router) with the Install Code as the password."
+            actor: "user"
+          - action: "Open http://192.168.7.1 and sign in with the Cloud ID and Install Code. Choose Client mode, pick the home network and type its password."
+            actor: "user"
+            expect: "The middle light goes from blinking to steady."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No full factory reset is documented."
+      procedures:
+        - name: "Reset the Wi-Fi only"
+          verified: false
+          basis: "The maker's user manual, hardware ports page."
+          hold_seconds: 5
+          power_state: "on"
+          indicator: "The Wi-Fi light blinks slowly."
+          steps:
+            - action: "Press the switch in hole 1 and hold it for 5 seconds. The gateway opens its setup network again. A short press only turns Wi-Fi on or off."
+      description: "Do not press the switch in hole 2. It breaks the link to the meter, and the utility has to set it up again. The manual says not to use hole 3."
+    rejoin:
+      in_place_supported: false
+      requires_factory_reset: false
+      notes: "For a new router, reset the Wi-Fi with hole 1 and repeat the Wi-Fi method, or use the Ethernet cable. The link to the meter stays."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device:
+        - "Name and password of the home Wi-Fi"
+        - "The key for the utility's meter network"
+      issued_to_client: []
+      notes: "The home password is typed into a plain HTTP page, over a WPA2 network."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    pin:
+      source: "printed_label"
+      length: 16
+      notes: "HTTP Basic: user name is the Cloud ID, password is the Install Code. They cannot be changed as far as is documented."
+    notes: "No pairing step. Every request carries the sign-in from the label."
+
+auth_schemes:
+  label:
+    type: "http_basic"
+    credential: "install_code"
+    username: "{cloud_id}"
+    password: "{install_code}"
+    description: "The two values on the label, joined with a colon as usual. A support article says semicolon; both open clients and the manual's own example use a colon."
+
+http_endpoints:
+  - method: "POST"
+    path: "/cgi-bin/post_manager"
+    name: "Local API"
+    description: >
+      Every command goes here as an XML fragment with no XML header. The manual
+      ends each line with CR LF. Element names ignore case in requests. With
+      HTTP/1.1 the reply is chunked. Text is code page 1252, not UTF-8.
+    request_body:
+      content_type: "text/xml"
+      example: "<Command><Name>device_list</Name></Command>"
+    response_body:
+      content_type: "text/html"
+      example: "<DeviceList><Device><HardwareAddress>0x0000000000000001</HardwareAddress><Manufacturer>generic</Manufacturer><ModelId>electric_meter</ModelId><Protocol>Zigbee</Protocol><LastContact>0x5989f8f5</LastContact><ConnectionStatus>Connected</ConnectionStatus><NetworkAddress>0x0000</NetworkAddress></Device></DeviceList>"
+
+commands:
+  list_devices:
+    description: "List the meter and every attached device. Gives the address the other commands need."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/post_manager"
+    headers: {Content-Type: "text/xml"}
+    auth: ["label"]
+    body: "<Command><Name>device_list</Name></Command>"
+    parameters:
+      cloud_id: {type: "string", source: "credential:cloud_id", description: "User name for the sign-in."}
+    notes: "See payload_formats.DeviceList. Pick the meter by ModelId electric_meter, not by its place in the list."
+    verification: "reported"
+  read_details:
+    description: "List the components and variables that one device offers, without values."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/post_manager"
+    headers: {Content-Type: "text/xml"}
+    auth: ["label"]
+    body: "<Command><Name>device_details</Name><DeviceDetails><HardwareAddress>{hardware_address}</HardwareAddress></DeviceDetails></Command>"
+    parameters:
+      cloud_id: {type: "string", source: "credential:cloud_id", description: "User name for the sign-in."}
+      hardware_address: {type: "string", required: true, description: "0x and 16 hexadecimal digits, from list_devices."}
+    notes: "Here each Variable holds only a name as text. In read_all and read_variable it holds a Name and a Value."
+    verification: "reported"
+  read_all:
+    description: "Read every value the gateway has stored for one device."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/post_manager"
+    headers: {Content-Type: "text/xml"}
+    auth: ["label"]
+    body: "<Command><Name>device_query</Name><DeviceDetails><HardwareAddress>{hardware_address}</HardwareAddress></DeviceDetails><Components><All>Y</All></Components></Command>"
+    parameters:
+      cloud_id: {type: "string", source: "credential:cloud_id", description: "User name for the sign-in."}
+      hardware_address: {type: "string", required: true, description: "0x and 16 hexadecimal digits, from list_devices."}
+    verification: "reported"
+  read_variable:
+    description: "Read one value. The meter's component is called Main."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/post_manager"
+    headers: {Content-Type: "text/xml"}
+    auth: ["label"]
+    body: "<Command><Name>device_query</Name><DeviceDetails><HardwareAddress>{hardware_address}</HardwareAddress></DeviceDetails><Components><Component><Name>{component}</Name><Variables><Variable><Name>{variable}</Name></Variable></Variables></Component></Components></Command>"
+    parameters:
+      cloud_id: {type: "string", source: "credential:cloud_id", description: "User name for the sign-in."}
+      hardware_address: {type: "string", required: true, description: "0x and 16 hexadecimal digits, from list_devices."}
+      component: {type: "string", required: true, description: "Main for the meter. Global, Receptacle 1 or Receptacle 2 for others, as read_details lists them."}
+      variable: {type: "string", required: true, description: "For example zigbee:InstantaneousDemand."}
+    notes: "Repeat Component or Variable to ask for more in one request."
+    verification: "reported"
+  refresh_variable:
+    description: "Ask the gateway to fetch a fresh value from a plug or thermostat. The reply does not hold the value: read it again a little later."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/post_manager"
+    headers: {Content-Type: "text/xml"}
+    auth: ["label"]
+    body: "<Command><Name>device_query</Name><DeviceDetails><HardwareAddress>{hardware_address}</HardwareAddress></DeviceDetails><Components><Component><Name>{component}</Name><Variables><Variable><Name>{variable}</Name><Refresh>Y</Refresh></Variable></Variables></Component></Components></Command>"
+    parameters:
+      cloud_id: {type: "string", source: "credential:cloud_id", description: "User name for the sign-in."}
+      hardware_address: {type: "string", required: true, description: "0x and 16 hexadecimal digits, from list_devices."}
+      component: {type: "string", required: true, description: "As read_details lists it."}
+      variable: {type: "string", required: true, description: "As read_details lists it."}
+    notes: "The manual shows it for plugs and thermostats only. Whether it works for the meter is not stated."
+    verification: "reported"
+  read_wifi_status:
+    description: "Read the gateway's own Wi-Fi state: Enabled, Type, SSID, Encryption, Channel, IpAddress."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/post_manager"
+    headers: {Content-Type: "text/xml"}
+    auth: ["label"]
+    body: "<Command><Name>wifi_status</Name></Command>"
+    parameters:
+      cloud_id: {type: "string", source: "credential:cloud_id", description: "User name for the sign-in."}
+    notes: "The manual uses it only as its example of a request and a reply, and lists it nowhere else. The reply is a WiFiStatus element; Type is router on the setup network."
+    verification: "reported"
+  switch_outlet:
+    description: "Turn an attached plug or load switch on or off. For plugs on the gateway's own Zigbee network only."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/post_manager"
+    headers: {Content-Type: "text/xml"}
+    auth: ["label"]
+    body: "<Command><Name>device_control</Name><DeviceDetails><HardwareAddress>{hardware_address}</HardwareAddress></DeviceDetails><Components><Component><Name>{component}</Name><Variables><Variable><Name>zigbee:OnOff</Name><Value>{state}</Value></Variable></Variables></Component></Components></Command>"
+    parameters:
+      cloud_id: {type: "string", source: "credential:cloud_id", description: "User name for the sign-in."}
+      hardware_address: {type: "string", required: true, description: "0x and 16 hexadecimal digits, from list_devices."}
+      component: {type: "string", required: true, description: "On a SafePlug 1202, Receptacle 1 is the upper outlet and Receptacle 2 the lower."}
+      state: {type: "string", required: true, allowed: ["on", "off"], labels: ["On", "Off"]}
+    verification: "reported"
+  set_thermostat:
+    description: "Set the mode and the cooling setpoint of an attached thermostat."
+    advanced: true
+    advanced_reason: "Changes heating or cooling in the house. Read the mode and setpoints first so that they can be put back, here or on the thermostat itself."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/post_manager"
+    headers: {Content-Type: "text/xml"}
+    auth: ["label"]
+    body: "<Command><Name>device_control</Name><DeviceDetails><HardwareAddress>{hardware_address}</HardwareAddress></DeviceDetails><Components><Component><Name>Global</Name><Variables><Variable><Name>zigbee:OccupiedCoolingSetpoint</Name><Value>{cooling_setpoint}</Value></Variable><Variable><Name>zigbee:SystemMode</Name><Value>{mode}</Value></Variable></Variables></Component></Components></Command>"
+    parameters:
+      cloud_id: {type: "string", source: "credential:cloud_id", description: "User name for the sign-in."}
+      hardware_address: {type: "string", required: true, description: "0x and 16 hexadecimal digits, from list_devices."}
+      cooling_setpoint: {type: "number", required: true, unit: "C"}
+      mode:
+        type: "integer"
+        required: true
+        values: {0: "off", 1: "auto", 3: "cool", 4: "heat", 5: "emergency heat", 6: "precool", 7: "fan only", 8: "dry", 9: "sleep"}
+    notes: "For heating, use zigbee:OccupiedHeatingSetpoint in the same way. The manual lists that variable but shows no example of writing it. Mode 2 is blank in the manual."
+    verification: "reported"
+  add_device:
+    description: "Let a plug or thermostat join the gateway's own Zigbee network."
+    advanced: true
+    advanced_reason: "No command to remove a device is documented, so undoing this may need the maker's cloud pages or support."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/post_manager"
+    headers: {Content-Type: "text/xml"}
+    auth: ["label"]
+    body: "<Command><Name>device_add</Name><DeviceDetails><HardwareAddress>{hardware_address}</HardwareAddress><InstallCode>{device_install_code}</InstallCode><Manufacturer>{manufacturer}</Manufacturer><ModelId>{model_id}</ModelId><Protocol>Zigbee</Protocol><Name>{name}</Name></DeviceDetails><NetworkInterface><HardwareAddress>{gateway_address}</HardwareAddress></NetworkInterface></Command>"
+    parameters:
+      cloud_id: {type: "string", source: "credential:cloud_id", description: "User name for the sign-in."}
+      hardware_address: {type: "string", required: true, description: "Zigbee address of the new device: 0x and 16 hexadecimal digits."}
+      device_install_code: {type: "string", required: true, description: "The new device's own install code: 0x and 16 hexadecimal digits."}
+      manufacturer: {type: "string", required: true, description: "Exactly as in protocol_details.supported_devices."}
+      model_id: {type: "string", required: true, description: "Exactly as in protocol_details.supported_devices."}
+      name: {type: "string", required: true, description: "Any name."}
+      gateway_address: {type: "string", required: true, description: "The gateway's own address: 0x and 16 hexadecimal digits."}
+    verification: "reported"
+
+payload_formats:
+  DeviceList:
+    description: "Reply to list_devices: a DeviceList element with one Device per device on either Zigbee network."
+    fields:
+      - {name: "HardwareAddress", description: "0x and 16 hexadecimal digits."}
+      - {name: "Manufacturer", description: "generic for a meter."}
+      - {name: "ModelId", description: "electric_meter for the meter."}
+      - {name: "Protocol", description: "Zigbee."}
+      - {name: "LastContact", description: "Hexadecimal seconds. Probably Unix time: the manual's samples then fall in August 2017, a month before it was published."}
+      - {name: "ConnectionStatus", description: "Connected or Not joined in the examples."}
+      - {name: "NetworkAddress", description: "0x0000 for the meter, 0xffff for a device that has not joined."}
+  MeterValues:
+    description: "Variables of the meter's Main component, from read_all. Each Variable element has a Name and a Value. Values are text with the unit inside."
+    fields:
+      - {name: "zigbee:InstantaneousDemand", description: "Power now, for example 21.499 kW."}
+      - {name: "zigbee:CurrentSummationDelivered", description: "Energy used in total. Seen as kWh only in a simulator, so read the unit from the text."}
+      - {name: "zigbee:Price", description: "Price with a currency, such as 0.1 CAD in a simulator."}
+      - {name: "zigbee:RateLabel", description: "Text from the utility. Not a number."}
+      - {name: "zigbee:Message", description: "Text message from the utility."}
+      - {name: "zigbee:Multiplier", description: "Often blank. How it relates to the other values is not documented."}
+      - {name: "zigbee:Divisor", description: "Often blank. As above."}
+    parse_rules:
+      - "Split a value at the first space: number, then unit. Keep the original text too."
+      - "Do not apply Multiplier and Divisor. The values already carry a unit, and no formula is documented."
+      - "An empty value is missing, not zero."
+      - "Not every meter supplies every variable. read_details says which exist."
+      - "An Error element in the reply means the command failed."
+    example: "<Device><DeviceDetails><Name>Power Meter</Name><HardwareAddress>0x0000000000000001</HardwareAddress><ModelId>electric_meter</ModelId></DeviceDetails><Components><Component><HardwareId></HardwareId><FixedId>0</FixedId><Name>Main</Name><Variables><Variable><Name>zigbee:InstantaneousDemand</Name><Value>21.499 kW</Value></Variable></Variables></Component></Components></Device>"
+
+entities:
+  - platform: "sensor"
+    name: "Power"
+    device_class: "power"
+    unit: "kW"
+    state_command: "read_all"
+    notes: "zigbee:InstantaneousDemand in the Main component. Take the unit from the text."
+  - platform: "sensor"
+    name: "Energy Used"
+    device_class: "energy"
+    unit: "kWh"
+    state_command: "read_all"
+    notes: "zigbee:CurrentSummationDelivered in the Main component. Take the unit from the text."
+  - platform: "sensor"
+    name: "Price"
+    state_command: "read_all"
+    notes: "zigbee:Price in the Main component, text with a currency."
+
+local_access:
+  status: "native"
+  summary: "The maker's own local API reads the meter on the home network. No cloud account needed."
+  covers: ["power", "energy", "price", "utility messages", "attached plugs and thermostats"]
+  not_covered: ["history", "joining the meter, which only the utility can allow"]
+
+cloud:
+  required: false
+  vendor_service: "Rainforest Cloud (portal.rainforestcloud.com)"
+  notes: "For graphs and for reading away from home. Commercial meters get their multiplier and divisor set there."
+
+protocol_details:
+  supported_devices:
+    notes: "The gateway knows only these. Manufacturer and ModelId must match exactly."
+    list:
+      - {type: "thermostat", product: "RTCOA CT32", Manufacturer: "RTCOA", ModelId: "CT32"}
+      - {type: "thermostat", product: "Carrier ComfortChoice Touch", Manufacturer: "Carrier", ModelId: "TouchPCT"}
+      - {type: "thermostat", product: "Emerson EE542-1Z", Manufacturer: "emerson", ModelId: "ee542"}
+      - {type: "thermostat", product: "ecobee EB-SmartSi-01", Manufacturer: "Ecobee", ModelId: "EBSmartSi1"}
+      - {type: "thermostat", product: "Zen-01", Manufacturer: "mmbnetworks", ModelId: "zen-01"}
+      - {type: "load switch", product: "Cooper LCR-6600", Manufacturer: "cooper", ModelId: "lcr6200"}
+      - {type: "load switch", product: "SafePlug 1313", Manufacturer: "SafePlug", ModelId: "1313"}
+      - {type: "load switch", product: "Energate LC2200", Manufacturer: "energate", ModelId: "lc2200"}
+      - {type: "plug", product: "SafePlug 1202", Manufacturer: "SafePlug", ModelId: "1202"}
+      - {type: "plug", product: "Energate PLM6193", Manufacturer: "energate", ModelId: "plm6193"}
+      - {type: "switch", product: "Emerson 75A01", Manufacturer: "Rainforest Automation", ModelId: "Z140E"}
+      - {type: "meter", product: "Neurio PowerBlaster", Manufacturer: "Neurio", ModelId: "PB1"}
+      - {type: "inverter", product: "SolarEdge SE1000-CCG", Manufacturer: "SolarEdge", ModelId: "SE1000-CCG"}
+  plug_variables:
+    product: "SafePlug 1202"
+    components: ["Global", "Receptacle 1", "Receptacle 2"]
+    useful: ["zigbee:OnOff", "zigbee:InstantaneousDemand", "zigbee:SummationDelivered", "zigbee:SummationReceived", "safeplug:RightplugWattHours"]
+  thermostat_variables:
+    product: "Emerson EE542-1Z"
+    components: ["Global"]
+    useful: ["zigbee:LocalTemperature", "zigbee:OccupiedCoolingSetpoint", "zigbee:OccupiedHeatingSetpoint", "zigbee:SystemMode"]
+    unit: "LocalTemperature comes with C or F in the text. Setpoints are written in Celsius."
+  lights:
+    order: "Power, Ethernet, Wi-Fi, Cloud, Zigbee"
+    wifi: "Off: radio off. Slow blink: setup network. Fast blink: joining. 5 blinks and a pause: error. On: joined."
+  json_variant:
+    verification: "hypothesis"
+    note: "Maybe: the maker's support article says JSON bodies also work, but gives no address or format."
+
+evidence:
+  documentation_review: "The Local API Manual v1.0 gives every request above, with a reply for each kind. The user manual gives setup, switches and lights."
+  public_client_review: "lrusak/py-eagle-200 and nkaminski/eagle-api-ng use the same path, colon sign-in and three read commands."
+  open_questions: "See remaining_unknowns."
+
+remaining_unknowns:
+  - "How zigbee:Multiplier and zigbee:Divisor relate to the values."
+  - "The JSON form of the API."
+  - "How to remove a device from the gateway's own network."
+  - "Whether add_device and switch_outlet still work on current firmware. Neither open client was tested with them."
+  - "How often the gateway gets new readings from the meter, and how often it can be asked."
+  - "An earlier note here listed other commands (get_instantaneous_demand, get_price, list_network, get_history_data). They are not in the EAGLE-200 manual and probably belong to the older EAGLE."
+  - "A way to have the gateway push readings to a server of your own. An earlier note here says it exists; the manuals reviewed do not mention it."
+
+helpful_urls:
+  - title: "EAGLE-200 Local API Manual v1.0 (PDF)"
+    url: "https://rainforestautomation.com/wp-content/uploads/2017/02/EAGLE-200-Local-API-Manual-v1.0.pdf"
+    kind: "manual"
+    description: "The maker's API manual for the EAGLE-200 (RFA-Z114)."
+  - title: "EAGLE-200 User Manual v1.00 (PDF)"
+    url: "https://rainforestautomation.com/wp-content/uploads/2017/10/EAGLE-200-user-manual-1.00.pdf"
+    kind: "manual"
+    description: "Setup, lights and switches of the EAGLE-200 (RFA-Z114-Z2)."
+  - title: "EAGLE-200 Quick Start Guide (PDF)"
+    url: "https://rainforestautomation.com/wp-content/uploads/2020/01/EAGLE-200-QSG-v1.05.pdf"
+    kind: "manual"
+    description: "Two pages for the EAGLE-200 (RFA-Z114-Z2-001), with a picture of the label."
+  - title: "EAGLE-200 Local API documentation"
+    url: "https://support.rainforestautomation.com/article/76-eagle-200-local-api-documentation"
+    kind: "vendor_support"
+    description: "The maker's support article. It writes the sign-in with a semicolon, which looks like a mistake."
+  - title: "lrusak/py-eagle-200"
+    url: "https://github.com/lrusak/py-eagle-200"
+    kind: "implementation"
+    description: "Python client with a small simulator of the gateway."
+  - title: "nkaminski/eagle-api-ng"
+    url: "https://github.com/nkaminski/eagle-api-ng"
+    kind: "implementation"
+    description: "Another Python client."

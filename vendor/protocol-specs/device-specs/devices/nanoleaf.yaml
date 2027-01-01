@@ -1,0 +1,382 @@
+# Nanoleaf Panels, Lines and Wi-Fi Essentials — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Nanoleaf OpenAPI documents (Light Panels, Matter Wi-Fi Essentials, USB strip, list of services)
+
+device:
+  name: "Nanoleaf Panels, Lines and Wi-Fi Essentials"
+  manufacturer: "Nanoleaf"
+  manufacturer_status: "active"
+  aliases: ["Light Panels", "Canvas", "Shapes", "Elements", "Lines", "Blocks", "4D", "Matter Wi-Fi Essentials"]
+  protocol: "wifi"
+  type: "light-panels"
+  category: "light"
+  notes: >-
+    Light panels, lines and Matter-over-Wi-Fi bulbs and strips. The maker documents a local HTTP API on port 16021
+    that needs a token made by holding a button.
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    notes: "The maker publishes the API."
+  testing:
+    status: untested
+    notes: "From the maker's documents. Not tried by this project."
+  identification:
+    default_port: 16021
+    mdns_service_type: "_nanoleafapi._tcp.local."
+    ssdp_search_targets: ["nanoleaf_aurora:light", "nanoleaf:nl29"]
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_nanoleafapi._tcp.local."
+          port: 16021
+          txt_record_keys: ["md", "srcvers", "id"]
+          identity_mapping:
+            stable_keys:
+              - source: "txt:id"
+                key: "id"
+        verification: "reported"
+        notes: "md is the model, srcvers the firmware. id changes after a reset."
+    identity:
+      stable_keys: ["ip"]
+      display: "ip"
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "button_pairing"
+        name: "Get a token"
+        role: "primary"
+        verified: false
+        basis: "The maker's API document."
+        description: "The light must already be on the home network."
+        steps:
+          - action: >-
+              Panels: hold the power button for 5 to 7 seconds until the light flashes. Essentials: choose Connect
+              to API in the Nanoleaf app.
+            actor: "user"
+          - action: "Send create_token within 30 seconds and keep the token."
+            actor: "client"
+      - type: "cloud_account"
+        name: "Join Wi-Fi with the app"
+        role: "alternative"
+        verified: false
+        basis: "The maker's support pages."
+        cloud:
+          provider: "Nanoleaf app"
+          local_alternative: "Essentials and newer panels can join through a Matter or HomeKit controller instead."
+        description: >-
+          The Nanoleaf app, or a Matter or HomeKit controller, puts the light on the network. Once it is there the
+          local API needs no cloud.
+        steps:
+          - action: "Add the light in the Nanoleaf app or a Matter controller."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Deletes every token and gives the light a new id. No reset steps were found."
+    rejoin:
+      in_place_supported: false
+      requires_factory_reset: false
+      notes: "Not stated in the documents."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi details", "Tokens"]
+      issued_to_client: ["auth_token"]
+      notes: "The token travels in the web address without encryption. A reset deletes all tokens."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing button was found in the sources."
+
+commands:
+  create_token:
+    description: "Ask for a token. Only works in the 30 seconds after the power button was held."
+    transport: "http"
+    method: "POST"
+    path: "/api/v1/new"
+    verification: "reported"
+    notes: "The reply is JSON with auth_token."
+  get_info:
+    description: "Read everything: name, model, firmware, state, effects and layout."
+    transport: "http"
+    method: "GET"
+    path: "/api/v1/{auth_token}/"
+    parameters:
+      auth_token:
+        type: "string"
+        source: "credential:auth_token"
+        description: >-
+          The token from create_token. The owner gets it by holding the power button and letting the client ask
+          once.
+    verification: "reported"
+  light_on:
+    description: "On."
+    transport: "http"
+    method: "PUT"
+    path: "/api/v1/{auth_token}/state"
+    body: "{\"on\":{\"value\":true}}"
+    parameters:
+      auth_token:
+        type: "string"
+        source: "credential:auth_token"
+        description: >-
+          The token from create_token. The owner gets it by holding the power button and letting the client ask
+          once.
+    verification: "reported"
+  light_off:
+    description: "Off."
+    transport: "http"
+    method: "PUT"
+    path: "/api/v1/{auth_token}/state"
+    body: "{\"on\":{\"value\":false}}"
+    parameters:
+      auth_token:
+        type: "string"
+        source: "credential:auth_token"
+        description: >-
+          The token from create_token. The owner gets it by holding the power button and letting the client ask
+          once.
+    verification: "reported"
+  set_brightness:
+    description: "Brightness."
+    transport: "http"
+    method: "PUT"
+    path: "/api/v1/{auth_token}/state"
+    body: "{\"brightness\":{\"value\":{level}}}"
+    parameters:
+      auth_token:
+        type: "string"
+        source: "credential:auth_token"
+        description: >-
+          The token from create_token. The owner gets it by holding the power button and letting the client ask
+          once.
+      level:
+        type: "integer"
+        min: 0
+        max: 100
+        description: "Percent."
+    verification: "reported"
+  set_hue:
+    description: "Hue."
+    transport: "http"
+    method: "PUT"
+    path: "/api/v1/{auth_token}/state"
+    body: "{\"hue\":{\"value\":{level}}}"
+    parameters:
+      auth_token:
+        type: "string"
+        source: "credential:auth_token"
+        description: >-
+          The token from create_token. The owner gets it by holding the power button and letting the client ask
+          once.
+      level:
+        type: "integer"
+        min: 0
+        max: 360
+        description: "Degrees."
+    verification: "reported"
+  set_saturation:
+    description: "Saturation."
+    transport: "http"
+    method: "PUT"
+    path: "/api/v1/{auth_token}/state"
+    body: "{\"sat\":{\"value\":{level}}}"
+    parameters:
+      auth_token:
+        type: "string"
+        source: "credential:auth_token"
+        description: >-
+          The token from create_token. The owner gets it by holding the power button and letting the client ask
+          once.
+      level:
+        type: "integer"
+        min: 0
+        max: 100
+        description: "Percent."
+    verification: "reported"
+  set_color_temperature:
+    description: "White colour temperature."
+    transport: "http"
+    method: "PUT"
+    path: "/api/v1/{auth_token}/state"
+    body: "{\"ct\":{\"value\":{level}}}"
+    parameters:
+      auth_token:
+        type: "string"
+        source: "credential:auth_token"
+        description: >-
+          The token from create_token. The owner gets it by holding the power button and letting the client ask
+          once.
+      level:
+        type: "integer"
+        min: 1200
+        max: 6500
+        description: "Kelvin. Some models start higher; get_info shows the range."
+    verification: "reported"
+  select_effect:
+    description: "Start a stored effect."
+    transport: "http"
+    method: "PUT"
+    path: "/api/v1/{auth_token}/effects"
+    body: "{\"select\":\"{name}\"}"
+    parameters:
+      auth_token:
+        type: "string"
+        source: "credential:auth_token"
+        description: >-
+          The token from create_token. The owner gets it by holding the power button and letting the client ask
+          once.
+      name:
+        type: "string"
+        description: "Name from the effects list in get_info."
+    verification: "reported"
+  identify:
+    description: "Flash the panels."
+    transport: "http"
+    method: "PUT"
+    path: "/api/v1/{auth_token}/identify"
+    parameters:
+      auth_token:
+        type: "string"
+        source: "credential:auth_token"
+        description: >-
+          The token from create_token. The owner gets it by holding the power button and letting the client ask
+          once.
+    verification: "reported"
+  delete_token:
+    description: "Give up this token."
+    transport: "http"
+    method: "DELETE"
+    path: "/api/v1/{auth_token}"
+    parameters:
+      auth_token:
+        type: "string"
+        source: "credential:auth_token"
+        description: >-
+          The token from create_token. The owner gets it by holding the power button and letting the client ask
+          once.
+    advanced: true
+    advanced_reason: "The client loses access until the button is held again."
+    verification: "reported"
+
+http_endpoints:
+  - method: "GET"
+    path: "/api/v1/{auth_token}/"
+    name: "All information"
+  - method: "GET"
+    path: "/api/v1/{auth_token}/state"
+    name: "State"
+  - method: "GET"
+    path: "/api/v1/{auth_token}/effects/effectsList"
+    name: "Effect names"
+  - method: "GET"
+    path: "/api/v1/{auth_token}/panelLayout/layout"
+    name: "Panel positions"
+  - method: "PUT"
+    path: "/api/v1/{auth_token}/panelLayout"
+    name: "Set the overall rotation"
+  - method: "GET"
+    path: "/api/v1/{auth_token}/events"
+    name: "Event stream"
+    description: "See protocol_details.events."
+
+entities:
+  - platform: "light"
+    name: "Light"
+    commands:
+      turn_on: "light_on"
+      turn_off: "light_off"
+      set_brightness: "set_brightness"
+      set_color_temperature: "set_color_temperature"
+  - platform: "button"
+    name: "Identify"
+    device_class: "identify"
+    commands:
+      press: "identify"
+
+protocol_details:
+  state_changes: "Each value also takes increment in place of value. Brightness takes duration in seconds."
+  events:
+    path: "/api/v1/<token>/events?id=1,2,3,4"
+    format: "Server-sent events. The id says which kind, the data is JSON."
+    kinds:
+      "1": "state"
+      "2": "layout"
+      "3": "effects"
+      "4": "touch"
+    state_attributes:
+      "1": "on"
+      "2": "brightness"
+      "3": "hue"
+      "4": "saturation"
+      "5": "colour temperature"
+      "6": "colour mode"
+  streaming:
+    start:
+      write:
+        command: "display"
+        animType: "extControl"
+        extControlVersion: "v2"
+    start_path: "PUT /effects"
+    udp_port: 60222
+    rate: "At most 10 frames a second."
+    v2: >-
+      Panel count (2), then per panel: id (2), red, green, blue, white, fade time (2, tenths of a second). High
+      byte first.
+    v1: >-
+      Light Panels only. Panel count (1), then per panel: id, 1, red, green, blue, white, fade time. One byte each.
+      The reply to the start request gives the address and port. Use that port: the document shows 60221 and 60222.
+      Light Panels take v2 as well.
+    v2_example: "00030176ff00ff00000c028bffff0000008000eb00ffff0001c3"
+  ports:
+    "16021": "this API"
+    "12566": "the maker's own protocol, TCP and UDP, also over Bluetooth, not documented"
+    "5540": "Matter"
+    "6517": "HomeKit"
+    "60222": "streaming, UDP"
+  usb_strip:
+    what: >-
+      The PC screen strip and the pegboard dock are USB HID devices, vendor 37fa, product 8201 or 8202. They have
+      no network.
+    frame: "Type (1), length (2, high byte first), value. A reply has 80 added to the type."
+    types:
+      "02": "colours of each zone"
+      "03": "zone count"
+      "06": "read on or off"
+      "07": "set on or off"
+      "08": "read brightness"
+      "09": "set brightness 0-255"
+      "0a": "firmware"
+      "0c": "model"
+      "85": "button event, sent by the strip"
+
+helpful_urls:
+  - title: "Nanoleaf Light Panels OpenAPI"
+    url: >-
+      https://nanoleaf.atlassian.net/wiki/spaces/nlapid/pages/2789310530/Nanoleaf+Light+Panels+Open+API+Documentation
+    description: "The maker's API for panels."
+  - title: "Nanoleaf Matter Wi-Fi Essentials OpenAPI"
+    url: >-
+      https://nanoleaf.atlassian.net/wiki/spaces/nlapid/pages/2296381472/Nanoleaf+Matter+WiFi+Essentials+Open+API+Documentation
+    description: "What differs on bulbs and strips."
+  - title: "Nanoleaf USB strip protocol"
+    url: >-
+      https://nanoleaf.atlassian.net/wiki/spaces/nlapid/pages/2615574530/Nanoleaf+USB+Lightstrip+Communication+Protocol
+    description: "The USB products."
+
+evidence:
+  documentation_review: "Nanoleaf OpenAPI documents (Light Panels, Matter Wi-Fi Essentials, USB strip, list of services)"
+  open_questions:
+    - "The protocol on port 12566."
+
+remaining_unknowns:
+  - "The protocol on port 12566."

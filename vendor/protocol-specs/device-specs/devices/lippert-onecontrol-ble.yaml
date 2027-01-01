@@ -7,7 +7,7 @@
 # xxxxxxxx-0200-a58e-e411-afe28044e62c base), the TEA seed/key unlock service
 # (0x0010), and the Unity X180T variant that tunnels IDS-CAN over 0x0001-0x0005.
 #
-# Out of scope, on purpose: the older MyRV Wi-Fi gateway (separate spec),
+# Out of scope, on purpose: the older MyRV Wi-Fi gateway (outlined in protocol_details only),
 # ConnectAnywhere cellular/cloud remote access, firmware update, slide-out and
 # levelling-jack commands, and anything that clears or bypasses an interlock.
 #
@@ -79,8 +79,8 @@ device:
     frames tunnelled over service 00000000-0200-a58e-e411-afe28044e62c
     (0x0001 write, 0x0002 notify, 0x0004 version, 0x0005 password unlock),
     with the client joining the bus as a host node. That runtime is
-    not documented in this spec beyond those UUIDs (see
-    remaining_unknowns) and carries no structured commands here.
+    described in protocol_details.can_ble_tunnel and carries no structured
+    commands here.
 
 
     AUTHENTICATION IS LAYERED, and a gateway family uses some combination
@@ -91,9 +91,9 @@ device:
     some gateways a second app-layer step that folds the sticker PIN into a
     16-byte key; (d) on CAN-BLE gateways, a CAN password and per-device
     IDS-CAN sessions. The TEA key-schedule constants are app-embedded and
-    are not published here; neither is the TEA variant, and the community
-    integration phurth/ha-onecontrol is where an implementer finds both
-    (see remaining_unknowns).
+    are not published here. The shape of the cipher is in
+    protocol_details.unlock, and the community integration
+    phurth/ha-onecontrol is where an implementer finds the constants.
 
 
     FRAMING. Every MyRvLink frame, both directions, is [0x00][COBS variant
@@ -101,8 +101,8 @@ device:
     DECODED payload. No schema framing scheme expresses this, so
     `protocol_handler` is set; a consumer without that handler must not
     write the bare templates or decode raw notifications. The COBS variant,
-    the CRC-8 parameters, the event layouts and worked frames are not
-    recorded in this spec (remaining_unknowns).
+    the CRC-8 parameters, the event layouts and worked frames are in
+    protocol_details.
 
 
     SAFETY POSTURE. Reads (gateway info, device table, online status, tank
@@ -112,8 +112,8 @@ device:
     commands, and so are generator start/stop. Awning extend/retract
     is not offered: the H-bridge movement opcode (ActionMovement, 0x41) is
     shared by awnings, slide-outs, bed and TV lifts and vent covers, and
-    its full command layout is not recorded here, so a client has nothing
-    safe to send. Slide-out and levelling-jack control (the leveler
+    the same bytes that roll in an awning can close a slide-out on a person.
+    The layout is in protocol_details.other_commands for recognition only. Slide-out and levelling-jack control (the leveler
     opcodes 0x50-0x5A, automatic extend/retract, home-reset) exists and is
     left to the vendor's equipment; it is named in protocol_details only so
     nobody mistakes its absence for an oversight. The community
@@ -129,15 +129,16 @@ device:
     and a handful of one-instruction getters in the managed assemblies of
     the vendor apps OneControl 6.6.3 and Lippert Connect 6.7.0 (both .NET
     MAUI; the two share one protocol stack). Where the two disagree the
-    vendor metadata wins (the list of those disagreements is not
-    recorded in this spec; see remaining_unknowns). Pairing behaviour comes from
+    vendor metadata wins (see
+    protocol_details.disagreements). Pairing behaviour comes from
     the community README and issue tracker plus Lippert's QR-077 app-setup
     sheet. No capture exists; `testing: untested`.
 
 
     NOT THE WI-FI GATEWAY. Older (~2019) MyRV Wi-Fi gateways raise a
     MyRV_<serial> SSID and speak the same MyRvLink or IDS-CAN framing over
-    TCP port 6969 on the coach LAN; that is a separate spec. The vendor app
+    TCP port 6969 on the coach LAN. There is no separate spec; what is known
+    is in protocol_details.wifi_gateway. The vendor app
     also handles BLE accessories (IDS accessories, TPMS, Mopeka tank
     sensors, brake controllers, door locks) that are not this gateway.
 
@@ -169,8 +170,8 @@ device:
       and "LCI_AquaFi_" (a hotspot product, out of scope). "LCIABS" and
       "LCISWAY" are anti-lock-braking and sway-control modules, not this
       gateway. The manufacturer data carries TLV records (connection info,
-      pairing state, connection count); their full layout is not recorded
-      in this spec (remaining_unknowns).
+      pairing state, connection count); see
+      protocol_details.advertisement_records.
 
   discovery:
     methods:
@@ -186,8 +187,8 @@ device:
           manufacturer_data:
             company_id: 1479
             description: >
-              Lippert's SIG company ID, followed by TLV records (layout
-              not recorded here; see remaining_unknowns). Some gateways send a legacy
+              Lippert's SIG company ID, followed by TLV records (see
+              protocol_details.advertisement_records). Some gateways send a legacy
               single-byte payload instead. Do not substitute 1177 (0x0499):
               that is Ruuvi's ID.
     identity:
@@ -478,7 +479,7 @@ device:
         (0x0001-0x0005) after SMP bonding and a TEA key/seed unlock with its
         own family constant; IDS-CAN product id 163. Community support is
         experimental (issue #8: several readings still unknown). The
-        tunnel is not documented in this spec (remaining_unknowns). None of
+        tunnel is in protocol_details.can_ble_tunnel. None of
         the MyRvLink commands below apply.
     - model: "Unity X4"
       notes: >
@@ -503,8 +504,8 @@ initialization:
   - characteristic: "00000013-0200-a58e-e411-afe28044e62c"
     description: >
       Step 1b. key = TEA-encrypt(seed, family constant), written as 4
-      bytes big-endian. The TEA variant and constants are not recorded in
-      this spec (remaining_unknowns). The
+      bytes big-endian. The shape of the cipher is in protocol_details.unlock; its
+      constants are withheld. The
       community writes without response; the vendor app pauses 500 ms after
       the write. The constants cannot be stated here, so a client must
       implement this step itself.
@@ -532,8 +533,8 @@ initialization:
     description: >
       Step 2, only when a seed arrived on 0x0011: write the 16-byte step-2
       key, which carries the TEA result
-      little-endian and the 6-digit sticker PIN in ASCII (the exact byte
-      layout is not recorded in this spec; see remaining_unknowns). Not needed on
+      little-endian and the 6-digit sticker PIN in ASCII (layout in
+      protocol_details.unlock.step_2_key). Not needed on
       gateways that send no seed (the X270D).
   - characteristic: "00000033-0200-a58e-e411-afe28044e62c"
     description: >
@@ -598,8 +599,8 @@ services:
   - uuid: "00000030-0200-a58e-e411-afe28044e62c"
     name: "MyRvLink data service"
     notes: >
-      COBS-framed command and event stream (framing parameters not recorded
-      here; see remaining_unknowns).
+      COBS-framed command and event stream (see
+      protocol_details.framing).
       Notifications are a byte stream: one notification may carry part of a
       frame or several frames, so feed every byte to a decoder that splits on
       0x00 and checks the CRC-8. The vendor app requests MTU 185.
@@ -620,8 +621,9 @@ services:
           information 0x01, command responses 0x02, typed device status
           events) as a byte stream; subscribed in the top-level
           initialization. Properties are from how the clients use it, not
-          from a GATT dump. The event layouts are not recorded in this spec
-          (remaining_unknowns), so no `format` is declared.
+          from a GATT dump. The event layouts are in
+          protocol_details.events. No `format` is declared, because offsets
+          are only valid after the frame is decoded.
       - uuid: "00000033-0200-a58e-e411-afe28044e62c"
         name: "MyRvLink command write"
         properties: ["write", "write_without_response"]
@@ -630,11 +632,11 @@ services:
           ENVELOPE, applied by the client to every command below: the
           template is the decoded MyRvLink command [client command id u16]
           [command type][device table id][...]. On the wire it is
-          [0x00][COBS(command + CRC-8)][0x00]; the COBS variant and CRC-8
-          parameters are not recorded in this spec.
+          [0x00][COBS(command + CRC-8)][0x00]; see
+          protocol_details.framing.
           A consumer without the `lippert_myrvlink` handler must not write
           the bare templates. Every reply arrives on 0x0034 as event 0x02
-          echoing the command id (its layout is not recorded in this spec).
+          echoing the command id (protocol_details.events.command_response).
 
 
           ADDRESSING: `table_id` is byte 4 of the latest gateway-information
@@ -658,7 +660,7 @@ services:
               GetDevices (0x01). Asks for the device table from start_device_id
               on; the gateway answers with one or more 0x02 events (response
               type 0x01 while more follow, 0x81 when complete) carrying
-              device-table entries (layout not recorded here), then
+              device-table entries (protocol_details.device_table), then
               pushes current status events for those devices. The
               community client sends it every 5 s as a keep-alive and says
               the vendor Android app does too; what happens without it is
@@ -701,7 +703,7 @@ services:
               response entries carry each device's 16-bit function name (what
               the load is: pump, awning, bedroom slide ...), function
               instance, capability byte, IDS-CAN version, circuit id and
-              software part number (entry layout not recorded here). The
+              software part number (protocol_details.device_table). The
               community sends it about 500 ms after the first
               gateway-information event, and retries 10 s later if the
               gateway answers failure code 15 (a command already running).
@@ -1115,39 +1117,125 @@ services:
                 max: 255
                 description: "Device id of the generator controller."
 
+protocol_details:
+  provenance: >
+    Written back from phurth/ha-onecontrol (commit 0354e887) and the metadata
+    of the vendor apps. `reported` throughout unless a block says
+    otherwise. Offsets count from byte 0 of the decoded payload.
+  framing:
+    verification: "reported"
+    wire: "00, then the encoded payload and CRC, then 00."
+    cobs_variant: >
+      Each code byte says how many bytes follow and how many zeros come after
+      them. Low 6 bits: number of non-zero bytes that follow, 0 to 63. High 2
+      bits: number of zero bytes to add after those, 0 to 3. So a code is
+      count + 64 x zeros. This is not standard COBS.
+    crc8: "Reflected polynomial 0x8C (the 1-Wire polynomial 0x31), start 0x55, no final change. Over the payload. It is added before encoding. A comment in the community code says polynomial 0x07; its own table does not."
+    limits: "Payload up to 255 bytes, encoded up to 382."
+    test_vectors:
+      - {meaning: "get_devices, command id 1, table 1, all", payload: "0100010100ff", wire: "00410142010102ffe300"}
+      - {meaning: "switch off, command id 2, table 1, device 5", payload: "020040010005", wire: "0041024240010205df00"}
+    test_vector_notes: "Computed for this spec from the rules above. The community integration's own encoder gives the same bytes. Not captured."
+  unlock:
+    verification: "reported"
+    step_1: "A 32-round TEA with delta 0x9E3779B9. The two 32-bit halves of the block are the family constant and the seed. The result is the half that started as the seed. The seed is read big-endian and the key is written big-endian."
+    withheld: "The four key schedule words and the family constants are left out on purpose. They are in the community integration."
+    step_2_key: "16 bytes: 0 to 3 the same cipher over the 0x0011 seed, little-endian (the seed is read little-endian too); 4 to 9 the six PIN digits in ASCII; 10 to 15 zero."
+  advertisement_records:
+    verification: "reported"
+    layout: "After company id 1479: length (counts the type byte), type, data, and so on."
+    "0": "Connection. Byte 0, low 4 bits, what the gateway can do: 0 display only (use the PIN), 1 display and yes/no, 2 keyboard only, 3 nothing (push to pair), 4 keyboard and display. Byte 1: bit 0 pairing supported, bit 1 pairing open now."
+    "1": "CAN gateway version."
+    "2": "Connections, now and at most. Which half of the byte is which is not known."
+    "3": "Firmware loader state."
+    "4": "Alert."
+    "5": "Bit 0: a Connect button was pressed on the bus."
+    "6": "Priority byte, then the 6-byte address shared by the gateway's radios."
+    legacy_single_byte: "Bit 0 the gateway has a button, bit 1 pairing is open."
+  events:
+    verification: "reported"
+    rule: "Byte 0 is the event type. Multi-byte values are big-endian unless stated. s8.8 and u8.8 mean the value divided by 256."
+    gateway_information: "01. Byte 1 protocol version (5 or higher), 2 options (bit 0 configuration mode), 3 number of devices, 4 device table id, 5 to 8 CRC-32 of the device table, 9 to 12 CRC-32 of the metadata."
+    command_response: "02. Bytes 1 and 2 the command id, little-endian. Byte 3: 01 more to come, 81 done, 02 or 82 failed. Then data, or a failure code: 2 old table id, 4 device offline, 6 too far, 7 in use, 8 timeout, 13 hazard, 15 busy, 17 session timeout, 18 no session, 21 no data."
+    online_status: "03. Table, device, status. One source reads FF as offline."
+    lockout: "04. Byte 1 lockout level, 6 table, 7 number of devices, then one bit for each device from byte 8, lowest bit first. An older form is table, device, status."
+    relay: "05 or 06. Table, device, status (low 4 bits: 1 is on). With 9 bytes or more, a fault code in bytes 5 and 6."
+    rv_status: "07. Bytes 1 and 2 battery voltage, u8.8 (FFFF none). Bytes 3 and 4 outside temperature, s8.8 (FFFF and 7FFF none). Byte 5 flags. With 8 bytes or more, bytes 6 and 7 are the mains voltage, u8.8 (FFFF none)."
+    dimmer: "08. Table, device, then 8 status bytes: mode (0 off, 1 on, 2 blink, 3 swell) at byte 3 and brightness at byte 6. An older 5-byte form has brightness at byte 4."
+    rgb: "09. Table, device, then mode (0 off, 1 solid, 2 blink, 4 to 7 jumps and fades, 8 rainbow, 127 restore), red, green, blue, minutes to off (FF never), interval (2 bytes)."
+    generator: "0A. Table, device, status (low 3 bits: 0 off, 1 priming, 2 starting, 3 running, 4 stopping; bit 7 quiet hours), battery voltage u8.8, temperature s8.8 in C (8000 not fitted, 7FFF invalid)."
+    hvac: "0B. Table, then 11 bytes for each zone: device, zone command, heat set point F, cool set point F, status (after masking with 8F: 2 cooling, 3 heat pump, 4 electric heat, 5 and 6 gas heat), indoor temperature s8.8 F, outdoor temperature s8.8 F (8000, 2FF0 and FFFF invalid), fault code."
+    tanks: "0C. Table, then pairs of device and percent."
+    tank_v2: "1B. Table, device, percent in the low 7 bits."
+    h_bridge: "0D or 0E. Table, device, status (C0 or 00 stopped, C2 opening or extending, C3 closing or retracting), position in percent or FF."
+    hour_meter: "0F. Table, device, seconds (4 bytes), flags (02 service due, 04 overdue, 20 error)."
+    clock: "20. Year since 2000, month, day, hour, minute, second, weekday."
+    others_by_number: {"10": "leveler", "1A": "session", "21": "cloud gateway", "22": "temperature sensor", "2F": "awning sensor", "30": "brakes", "31": "battery monitor", "33": "door lock"}
+  device_table:
+    verification: "reported"
+    response: "Inside event 02 from byte 4: table id, first device id, number of entries, then the entries."
+    entry: "Protocol (0 none, 1 gateway itself, 2 IDS-CAN), size, data. IDS-CAN data is 10 bytes. Counted from the start of the entry: device type 2, instance 3, product id 4 and 5, address 6 to 11."
+    metadata_entry: "The same header, 17 bytes of data: function name number 2 and 3, instance 4, capabilities 5, CAN version 6, circuit 7 to 10, part number 11 to 18 in ASCII."
+    function_names: {3: "gas water heater", 4: "electric water heater", 5: "water pump", 67: "fresh tank", 68: "grey tank", 69: "black tank", 70: "fuel tank"}
+    function_names_notes: "445 numbers are listed in protocol/function_names.py of the community integration."
+  other_commands:
+    verification: "reported"
+    warning: >
+      These numbers are listed so that a reader can recognise them. There are
+      no templates for them on purpose. Several move slide-outs, jacks and
+      awnings, erase faults or change settings.
+    numbers: {"03": "remove offline devices", "04": "rename", "05": "set clock: month, day, year (2 bytes), hour, minute, second from byte 3", "10": "read fault codes", "16": "clear fault codes", "11 to 15": "read and write parameters", "23": "allow a software update", "30 to 34": "block transfer", "41": "movement", "50 to 53": "levelers", "54 to 5A": "other levelers and panic stop", "60": "firmware information", "66": "diagnostics"}
+    movement: "41, table, device, 80 plus the direction: 0 stop, 2 forward or open, 3 reverse or close. 4 to 6 are home reset and automatic moves. It must be sent again every 0.2 seconds while the button is held. The community client stops after 6 seconds."
+    timing: "Wait up to 8 seconds for an answer, 16 for slow commands. The gateway queues about 20 commands."
+  can_ble_tunnel:
+    verification: "reported"
+    applies_to: "Unity X180T and other CAN-BLE gateways, service 0x0000."
+    frame: "Number of data bytes, CAN id, data. The id is 2 bytes for 11-bit ids, or 4 bytes big-endian with the top bit set for 29-bit ids."
+    id_11_bit: "Bits 8 to 10 message type, bits 0 to 7 sender."
+    id_29_bit: "Sender in bits 18 to 25, target in bits 8 to 15, message data in bits 0 to 7. Type is 80 or ((id >> 24) & 1C) or ((id >> 16) & 03), in hex."
+    packed_form: "Newer gateways put a type byte first: 1 a packed summary of one device, 2 an 11-bit frame, 3 a 29-bit frame (id in bytes 1 to 4, length in byte 5)."
+    message_types: {"00": "network", "01": "circuit id", "02": "device id", "03": "device status", "06": "product status", "07": "time", "80": "request", "81": "response", "82": "command", "83": "extended status", "84": "text"}
+    device_id_message: "Product (2 bytes), instance, device type, function name (2 bytes), instances (high half device, low half function), capabilities."
+    password: "Read 0x0005. If the first byte is 0 or missing, write the owner PIN in ASCII, wait 1 second and read again. The X180T does not need it."
+    sessions: "A device obeys commands only inside a session. Ask with request 42 for a seed, answer with 43, repeat 44 about every 0.5 seconds, end with 45. It closes after about 1 second of silence. The key constants are withheld."
+    part_number: "0x0004, 8 bytes: five digits, one to a byte, then a revision letter."
+    bus: "The bus behind the gateway runs at 250 kbit/s."
+  wifi_gateway:
+    verification: "reported"
+    notes: >
+      The older MyRV gateway makes its own network, named MyRV_ and a serial
+      number, with the gateway at 192.168.1.1. TCP port 6969 carries the same
+      frames as above, or the IDS-CAN form. Its settings page is at
+      http://192.168.1.2. The app works out the Wi-Fi password from the network
+      name; that rule is not published here.
+  related_products:
+    verification: "reported"
+    notes: "Service numbers from the vendor app, for recognition only."
+    services:
+      "00000040-0200-a58e-e411-afe28044e62c": "SureShade gateway"
+      "20890000-62e8-4795-9377-b44229c80329": "IDS accessories"
+      "aa950000-f2ac-4b5d-88d4-16d013eac74d": "IDS accessory firmware update"
+      "0000fee5-0000-1000-8000-00805f9b34fb": "Mopeka tank sensors, a shared number"
+  disagreements:
+    - "Outside temperature in event 07: Celsius in the vendor app's data, Fahrenheit in the community client."
+    - "Generator code 46: prime in the community list, accessory gateway in the vendor app. Prime is command 42 with value 03."
+    - "CRC-8 polynomial: see framing."
+
 remaining_unknowns:
   - >-
-    This spec was published truncated: the file ended inside an awning
-    command, and the blocks it referred to (the TEA unlock description, the
-    step-2 PIN key layout, the MyRvLink COBS/CRC-8 framing, the event and
-    response layouts, the device-table and metadata entry layouts, the
-    advertisement TLV layout, the X180T IDS-CAN tunnel, worked test
-    vectors and the list of community/vendor discrepancies) were never in
-    the repository. No complete version exists in history. Those facts are
-    in phurth/ha-onecontrol and need to be re-derived from it and written
-    back here.
+    The four key schedule words and family constants of the unlock. They are
+    known and withheld on purpose.
   - >-
-    Awning extend/retract: ActionMovement (0x41) with direction byte 0x82
-    (extend, relay-energized valid bit 0x80 set) is all that survived; the
-    rest of the command and the retract and stop forms are not recorded, so
-    no awning command is declared.
+    The unit of the outside temperature in event 07.
   - >-
-    The MyRvLink framing: which COBS variant the gateway uses and the CRC-8
-    polynomial, initial value and coverage.
+    The layouts of the leveler, brake, battery monitor, awning sensor and
+    door lock events.
   - >-
-    The layouts of the 0x0034 events (gateway information, command
-    response, device-table and metadata entries, typed status events), so
-    no entity or status format is declared.
+    Which half of advertisement record 2 is the current connection count.
   - >-
-    The TEA variant and per-family constants for the step-1 unlock (the
-    constants are withheld on purpose), and the byte layout of the 16-byte
-    step-2 PIN key.
+    Whether the frame vectors here match a real gateway. They were computed.
   - >-
-    The manufacturer-data TLV layout beyond the facts stated in the pairing
-    sections (pairing-available bit, connection counts, I/O capability).
-  - >-
-    The Unity X180T IDS-CAN tunnel over service 0x0000 (characteristics
-    0x0001-0x0005): frame format, host-node join and the CAN password.
+    Most readings of the X180T. Community support for it is partial.
   - >-
     No capture of any gateway exists; every fact here is `reported`.
 
@@ -1167,9 +1255,9 @@ evidence:
     Lippert's OEM manual CCD-0007005 (Unity X4) and the QR-077 app-setup
     sheet (pairing through the vendor app).
   open_questions: >
-    Nothing here has been run against hardware or seen in a capture. See
-    remaining_unknowns, which also records the blocks lost when the spec was
-    first published truncated.
+    Nothing here has been run against hardware or seen in a capture. The
+    spec was first published truncated. The lost blocks are now in
+    protocol_details.
 
 helpful_urls:
   - title: "phurth/ha-onecontrol: Home Assistant integration for OneControl BLE gateways"
@@ -1178,8 +1266,8 @@ helpful_urls:
     description: >
       The open MIT-licensed implementation this spec is drawn from: TEA
       unlock, step-2 PIN key, MyRvLink COBS framing, device table, status
-      events and the BlueZ pairing agents. The source to re-derive the
-      blocks listed in remaining_unknowns from.
+      events and the BlueZ pairing agents. It also holds the unlock
+      constants that are left out here.
   - title: "Lippert OneControl / Unity X4 OEM manual (CCD-0007005, PDF)"
     url: "https://lci-support-doc.s3.amazonaws.com/manuals/electronics/onecontrol/ccd-0007005.pdf"
     kind: "manual"

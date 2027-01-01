@@ -757,6 +757,7 @@ evidence:
       url: "https://github.com/DonKracho/ESPHome-component-iPixel-ble"
       description: "ESPHome component; independent confirmation that the protocol needs no encryption or pairing."
 remaining_unknowns:
+  - "Whether any panel uses d44bc439-abfd-45a2-b575-925416129600 or 013784cf-f7e3-55b4-6c4c-9fd140100a16. The app contains both. In magic-display they are the command and firmware-update write characteristics of a Quintic chip, so they are probably leftovers for such panels"
   - "Notify characteristic: FA03 vs vendor 128-bit d44bc439-… is firmware-revision dependent; which panels have which is unknown"
   - "Whether every firmware accepts both slot commands (0x8008 list, 0x8007 direct), and the highest slot number"
   - "Upload acknowledgement status 0: next window or CRC failure"

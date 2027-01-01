@@ -1,0 +1,306 @@
+# Ubiquiti AmpliFi mesh routers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: vendor app analysis and puttyman/hass-amplifi. Nothing here was run
+# by this project.
+
+device:
+  name: "Ubiquiti AmpliFi mesh routers"
+  manufacturer: "Ubiquiti"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: >-
+      The vendor app for Bluetooth, and a community Home Assistant integration for the
+      web page. Nobody outside the maker is known to use the Bluetooth part.
+  integration: "identify_only"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "network"
+  notes: >-
+    Home mesh routers: AmpliFi HD, MeshPoint, LR, Instant and Alien. The app sets them
+    up and manages them over Bluetooth inside an encrypted channel. Another, simpler way
+    in is the web page of the router, which one open client reads for the list of connected
+    devices.
+  identification:
+    service_uuids:
+      - "44ac45ab-9bb7-4f18-81fd-315753713b0d"
+      - "c1962abe-9ec0-4c94-bb82-d0df81d0f37d"
+      - "680167c4-d19a-41e7-be67-690c12e24aa8"
+      - "96cbce02-4fff-429a-b153-38ca2166f4fb"
+      - "5abc5346-a76a-43e0-8d67-f6a6ec4ada05"
+      - "67835b2e-c250-44bb-9c2f-9f6b0f33beee"
+      - "8e2ac264-c025-404b-8542-4279bb20c9db"
+      - "29715f63-3ee8-4eb5-8083-57f2c3cc2290"
+      - "f650001a-c7bc-48b8-b4d6-2094df0f9e96"
+      - "1de8dfb6-798a-4c85-ae3a-d1383f6489d0"
+      - "0b70ceea-0094-4264-9ed6-84b8e5ad70af"
+      - "e714595f-393c-4e41-8eb5-3f6c18716a7c"
+      - "5296cda4-b87d-4aea-b1bb-daa00b11bb47"
+      - "685bfcb6-69ec-4412-9726-ea680836054e"
+      - "a7300476-8c00-41b3-b678-0b4073cb3b75"
+      - "66acdf82-9ce0-4be3-8478-2c1ecba1021f"
+      - "580f838e-0347-4292-a11e-0046bf44a28c"
+      - "e6c76e7f-7c85-4beb-800e-068fd3243ae2"
+      - "a1186430-e306-4a21-a7fc-2a8c036f177b"
+      - "524d7208-e7c3-4e49-bca0-5520a7ea1252"
+      - "876b2d8e-608b-4b64-a72e-64cd15bd14ec"
+      - "fb99c030-e82a-4d08-bc09-89afdc97a7fc"
+      - "97bf044a-ae79-4662-9556-86be477b4048"
+      - "db26a9c5-38f6-469f-b25a-3a0835e8d858"
+      - "2d0e6153-8edf-4a02-b6c9-6d5f38bc60f2"
+      - "69276eea-33df-417b-8fd4-cd038daebd3b"
+    notes: >-
+      Each model has one service UUID while it is new and another once it is set up. The
+      app has no UUID for the Alien.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids:
+            - "44ac45ab-9bb7-4f18-81fd-315753713b0d"
+            - "c1962abe-9ec0-4c94-bb82-d0df81d0f37d"
+            - "680167c4-d19a-41e7-be67-690c12e24aa8"
+            - "96cbce02-4fff-429a-b153-38ca2166f4fb"
+            - "5abc5346-a76a-43e0-8d67-f6a6ec4ada05"
+            - "67835b2e-c250-44bb-9c2f-9f6b0f33beee"
+            - "8e2ac264-c025-404b-8542-4279bb20c9db"
+            - "29715f63-3ee8-4eb5-8083-57f2c3cc2290"
+            - "f650001a-c7bc-48b8-b4d6-2094df0f9e96"
+            - "1de8dfb6-798a-4c85-ae3a-d1383f6489d0"
+            - "0b70ceea-0094-4264-9ed6-84b8e5ad70af"
+            - "e714595f-393c-4e41-8eb5-3f6c18716a7c"
+            - "5296cda4-b87d-4aea-b1bb-daa00b11bb47"
+            - "685bfcb6-69ec-4412-9726-ea680836054e"
+            - "a7300476-8c00-41b3-b678-0b4073cb3b75"
+            - "66acdf82-9ce0-4be3-8478-2c1ecba1021f"
+            - "580f838e-0347-4292-a11e-0046bf44a28c"
+            - "e6c76e7f-7c85-4beb-800e-068fd3243ae2"
+            - "a1186430-e306-4a21-a7fc-2a8c036f177b"
+            - "524d7208-e7c3-4e49-bca0-5520a7ea1252"
+            - "876b2d8e-608b-4b64-a72e-64cd15bd14ec"
+            - "fb99c030-e82a-4d08-bc09-89afdc97a7fc"
+            - "97bf044a-ae79-4662-9556-86be477b4048"
+            - "db26a9c5-38f6-469f-b25a-3a0835e8d858"
+            - "2d0e6153-8edf-4a02-b6c9-6d5f38bc60f2"
+            - "69276eea-33df-417b-8fd4-cd038daebd3b"
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "A new router offers a Wi-Fi called AmpliFi Setup or Alien Setup, and Bluetooth."
+    methods:
+      - type: "ble_provisioning"
+        verified: false
+        description: "The app connects over Bluetooth, agrees on keys, and sends the first\
+          \ configuration."
+        ble:
+          service_uuid: "680167c4-d19a-41e7-be67-690c12e24aa8"
+          write_characteristic: "9280f26c-a56f-43ea-b769-d5d732e1ac67"
+          read_characteristic: "d587c47f-ac6e-4388-a31c-e6cd380ba043"
+          pairing_required: false
+        steps:
+          - action: "Plug the router in and wait until it shows that it is ready."
+            actor: "user"
+          - action: "Connect to a device with one of the \"new\" services."
+            actor: "client"
+          - action: "Subscribe to d587c47f and exchange keys."
+            actor: "client"
+            expect: "An encrypted channel."
+          - action: "Send the first configuration."
+            actor: "client"
+            notes: "Its fields are not written down here. Use the app."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not established."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Change the settings in the app or on the web page."
+    credentials:
+      wifi_passphrase_protection: "device_encrypted"
+      stored_on_device: ["Wi-Fi name and password", "Administrator password"]
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: false
+    notes: >-
+      Access is controlled inside the encrypted channel. How a set-up router decides whom
+      to trust is not worked out.
+  variants:
+    - model: "Router"
+    - model: "Router HD"
+    - model: "Router LR"
+    - model: "Router X"
+    - model: "Router AX"
+    - model: "Router BK"
+    - model: "Router G"
+    - model: "Instant router G"
+    - model: "Extender"
+    - model: "Extender HD"
+    - model: "Extender LR"
+    - model: "Extender AX"
+    - model: "Extender PB"
+
+services:
+  - uuid: "96cbce02-4fff-429a-b153-38ca2166f4fb"
+    name: "AmpliFi management (Router HD, set up)"
+    verification: "reported"
+    notes: "The other models have the same two characteristics under their own service\
+      \ UUID."
+    characteristics:
+      - uuid: "9280f26c-a56f-43ea-b769-d5d732e1ac67"
+        name: "To the router"
+        properties: ["write"]
+        verification: "reported"
+        notes: "Encrypted packets in pieces of 40 bytes."
+      - uuid: "d587c47f-ac6e-4388-a31c-e6cd380ba043"
+        name: "From the router"
+        properties: ["read", "notify"]
+        verification: "reported"
+        notes: "Encrypted packets. Join the pieces until the length is reached."
+
+local_access:
+  status: "native"
+  summary: "Bluetooth and the web page both work without the cloud."
+
+protocol_details:
+  service_uuids_by_model:
+    Router:
+      new: "44ac45ab-9bb7-4f18-81fd-315753713b0d"
+      set_up: "c1962abe-9ec0-4c94-bb82-d0df81d0f37d"
+    Router HD:
+      new: "680167c4-d19a-41e7-be67-690c12e24aa8"
+      set_up: "96cbce02-4fff-429a-b153-38ca2166f4fb"
+    Router LR:
+      new: "5abc5346-a76a-43e0-8d67-f6a6ec4ada05"
+      set_up: "67835b2e-c250-44bb-9c2f-9f6b0f33beee"
+    Router X:
+      new: "8e2ac264-c025-404b-8542-4279bb20c9db"
+      set_up: "29715f63-3ee8-4eb5-8083-57f2c3cc2290"
+    Router AX:
+      new: "f650001a-c7bc-48b8-b4d6-2094df0f9e96"
+      set_up: "1de8dfb6-798a-4c85-ae3a-d1383f6489d0"
+    Router BK:
+      new: "0b70ceea-0094-4264-9ed6-84b8e5ad70af"
+      set_up: "e714595f-393c-4e41-8eb5-3f6c18716a7c"
+    Router G:
+      new: "5296cda4-b87d-4aea-b1bb-daa00b11bb47"
+      set_up: "685bfcb6-69ec-4412-9726-ea680836054e"
+    Instant router G:
+      new: "a7300476-8c00-41b3-b678-0b4073cb3b75"
+      set_up: "66acdf82-9ce0-4be3-8478-2c1ecba1021f"
+    Extender:
+      new: "580f838e-0347-4292-a11e-0046bf44a28c"
+      set_up: "e6c76e7f-7c85-4beb-800e-068fd3243ae2"
+    Extender HD:
+      new: "a1186430-e306-4a21-a7fc-2a8c036f177b"
+      set_up: "524d7208-e7c3-4e49-bca0-5520a7ea1252"
+    Extender LR:
+      new: "876b2d8e-608b-4b64-a72e-64cd15bd14ec"
+      set_up: "fb99c030-e82a-4d08-bc09-89afdc97a7fc"
+    Extender AX:
+      new: "97bf044a-ae79-4662-9556-86be477b4048"
+      set_up: "db26a9c5-38f6-469f-b25a-3a0835e8d858"
+    Extender PB:
+      new: "2d0e6153-8edf-4a02-b6c9-6d5f38bc60f2"
+      set_up: "69276eea-33df-417b-8fd4-cd038daebd3b"
+  setup_wifi_names: ["AmpliFi Setup", "Alien Setup"]
+  setup_bluetooth_names: "AFi-, the model, the MAC address without colons, then the word\
+    \ Setup."
+  packet:
+    bytes_0_1: "Length of the whole packet with these two bytes, high byte first."
+    rest: "libsodium secretbox (XSalsa20-Poly1305) with its 16-byte tag."
+    nonce: "The two-byte sequence number, high byte first, then 22 zero bytes."
+    plain_text: "Sequence number (2 bytes, high byte first), protocol (1 byte), data."
+    protocols:
+      0: "key exchange"
+      1: "management, not used by the app"
+      2: "commands"
+    first_key: "a9 81 f8 a4 a6 27 37 3b 70 74 57 38 cd ff dd 1d e9 ae 35 25 17 c3 74 ca 9a fc 21 5c 39 c6 26 37. The same in every app. Used in both directions until the key exchange."
+  key_exchange:
+    verification: "reported"
+    steps:
+      - "Subscribe. Make an X25519 key pair."
+      - "Send protocol 0 with the MessagePack list [DHPK, false, your 32-byte public key], under the first key."
+      - "The router answers [DHPK, true, its public key], still under the first key."
+      - "New key: BLAKE2b with 32 bytes of output over the X25519 result, your public key and the router's public key, in this order."
+      - "The router sends a second list, [AUTH, DH], still under the first key. Read everything after it with the new key."
+      - "Send [AUTH, DH], still under the first key. Write everything after it with the new key."
+    other_login: "A set-up router may ask for a password login, SRP. The Bluetooth part of this app does not support it."
+  messages:
+    call: "02, call number (2 bytes, high byte first), peer, interface, command number, then the contents, mostly MessagePack"
+    result: "03, the same call number, contents"
+    error: "04"
+    signal: "08"
+    interfaces: {0: "device", 1: "router", 2: "mesh point", 3: "cluster node", 4: "without login"}
+  websocket:
+    verification: "hypothesis"
+    text: "The app also manages the router over the network with the same calls: a WebSocket on port 9016 with the protocol name uh-ws-proto. Its login was not read."
+  command_numbers:
+    0: "ubus call"
+    1: "read MAC addresses"
+    4: "read Wi-Fi settings"
+    5: "write Wi-Fi settings"
+    6: "read board data"
+    7: "read firmware data"
+    8: "update firmware"
+    9: "restart"
+    14: "first configuration"
+    15: "check the internet connection"
+    17: "read network settings"
+    18: "write network settings"
+    21: "read the list of mesh points"
+    22: "read their signal"
+    23: "factory reset"
+    24: "read the list of countries"
+    29: "read Wi-Fi scan"
+    40: "read pairing data"
+  write_commands:
+    verification: "reported"
+    advanced: true
+    advanced_reason: >-
+      Opcodes 5, 8, 9, 14, 18 and 23 change or erase router settings and can drop clients off the
+      network or reset configuration. Save the current settings first so you can restore them.
+    note: >-
+      Only the command numbers are written down here, not the contents each one takes, so a full
+      command cannot be built from this spec. hass-amplifi does not have them either: it uses the
+      web page.
+  web_page:
+    login: "The administrator password of the router."
+    models: "HD from firmware 3.4.2, the Alien in part."
+    source: "hass-amplifi"
+    steps:
+      - "GET /login.php. Take the 16-character token from the form (value='...')."
+      - "POST /login.php as a form with token and password. A cookie webui-session means that it worked."
+      - "GET /info.php with the cookie. Take the 16-character token (token='...')."
+      - "POST /info-async.php as a form with do=full and that token. The answer is a JSON list."
+    answer: "Item 0 has the routers and mesh points by MAC address, each with a role. Item 4 has the Ethernet ports by MAC address; eth-0 is the WAN port."
+
+remaining_unknowns:
+  - "The contents of most messages."
+  - "Test values for the key exchange."
+  - "The Bluetooth service of the Alien."
+  - "How a set-up router checks a new client after the key exchange."
+
+helpful_urls:
+  - title: "hass-amplifi"
+    url: "https://github.com/puttyman/hass-amplifi"
+    kind: "implementation"
+    description: "Reads connected devices from the web page of the router."
+  - title: "AmpliFi"
+    url: "https://amplifi.com/"
+    description: "Product page."

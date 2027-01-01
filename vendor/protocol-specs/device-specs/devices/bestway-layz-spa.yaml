@@ -1,0 +1,212 @@
+# Bestway Lay-Z-Spa and SaluSpa hot tubs — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static analysis of the maker's two Android apps.
+#   - Vancouver AirJet Plus owner manual.
+
+device:
+  name: "Bestway Lay-Z-Spa and SaluSpa hot tubs"
+  manufacturer: "Bestway"
+  manufacturer_status: "active"
+  aliases: ["Lay-Z-Spa", "SaluSpa", "Bestway Smart Hub", "Hydrojet Pro", "AirJet"]
+  testing:
+    status: "untested"
+    notes: "Read in the maker's two Android apps. Nothing was tried on a pump by this project."
+  protocol: "wifi"
+  type: "hot-tub"
+  category: "climate"
+  notes: "Inflatable hot tubs with a Wi-Fi pump. The Wi-Fi part is a Gizwits module, which listens on the home\
+    \ network next to its cloud link. Finding the pump and logging in are known. The bytes of the state are not\
+    \ decoded, so this spec cannot switch anything yet."
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: "A hot tub heats water and runs near people."
+    detail: "Keep the water at or below 40 C (104 F). Look at the tub before you heat it from afar. Never open\
+      \ its ports to the internet."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The maker publishes no protocol."
+  transport: "tcp"
+  identification:
+    lan_protocols: ["gizwits-udp"]
+    default_port: 12416
+    ssid_prefix: "BW-LayZSPA-"
+    notes: "Many other brands use Gizwits modules. The answer to the search names the product. Compare it with\
+      \ protocol_details.products."
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 12414
+          probe_hex: "0000000303000003"
+          response_format: "binary"
+        notes: "The answer has command 0004, then, each after a 2 byte length: the device id as text, the MAC as raw\
+          \ bytes (not text), the Wi-Fi module version as text and the product key as text, then 8 bytes of pump\
+          \ attributes, then the server address and the protocol version, each as text ended by a 00 byte."
+        verification: "reported"
+    identity:
+      stable_keys: ["device_id"]
+      display: "product_key"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "This is not HTTP. The schema has no closer name for it. Newer pumps can also be set up over Bluetooth."
+    methods:
+      - type: "softap_http"
+        name: "Send Wi-Fi details over the pump's own network"
+        verified: false
+        basis: "The owner manual and static analysis of the maker's app."
+        description: "This is not HTTP. The schema has no closer name for it. Newer pumps can also be set up over\
+          \ Bluetooth."
+        softap:
+          ssid_prefix: "BW-LayZSPA-"
+        steps:
+          - action: "Hold the Wi-Fi button on the pump for 3 seconds until the light flashes."
+            actor: "user"
+          - action: "Join the network that starts with BW-LayZSPA-."
+            actor: "client"
+          - action: "Send Gizwits command 0001 with the network name and password as a broadcast to 255.255.255.255 on UDP port 12414."
+            actor: "client"
+          - action: "Join the home network."
+            actor: "device"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Hold the Wi-Fi button again and send the new details."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Wi-Fi name and password"]
+      issued_to_client: ["Passcode"]
+      notes: "The password of the setup network is printed in the manual."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "The client asks for a passcode once and then logs in with it. The module probably gives the passcode\
+        \ only for a short time after the Wi-Fi button is pressed."
+
+commands:
+  discover:
+    description: "Search for modules. Send it as a broadcast to UDP port 12414."
+    body: "00 00 00 03 03 00 00 03"
+    body_encoding: "hex"
+    verification: "reported"
+    transport: "udp"
+  get_passcode:
+    description: "Ask for the passcode. Answer 0007 has a 2 byte length and the passcode."
+    body: "00 00 00 03 03 00 00 06"
+    body_encoding: "hex"
+    verification: "reported"
+  login:
+    description: "Log in with the passcode. Answer 0009 has one byte, and 00 means success."
+    body: "00 00 00 03 0F 00 00 08 00 0A {passcode}"
+    body_encoding: "hex"
+    parameters:
+      passcode: {"type": "string", "source": "credential:passcode", "description": "10 characters, as answered\
+          \ to get_passcode. For another length change both length bytes."}
+    verification: "reported"
+  keep_alive:
+    description: "Keep the connection open. Send it every few seconds. The answer is 0016."
+    body: "00 00 00 03 03 00 00 15"
+    body_encoding: "hex"
+    verification: "reported"
+  get_module_info:
+    description: "Ask for the versions of the Wi-Fi module and the pump. The answer is 0014."
+    body: "00 00 00 03 03 00 00 13"
+    body_encoding: "hex"
+    verification: "reported"
+
+http_endpoints:
+  - method: "GET"
+    path: "/"
+    status: "placeholder"
+    name: "No HTTP"
+    description: "Placeholder only. The module speaks binary frames on TCP port 12416. No HTTP interface is known."
+
+payload_formats:
+  Frame:
+    description: "Used on TCP 12416 and UDP 12414. The example is keep_alive."
+    fields:
+      - {"index": 0, "length": 4, "name": "start", "type": "uint32", "endianness": "big", "role": "framing", "description": "00\
+          \ 00 00 03."}
+      - {"index": 4, "length": 1, "name": "length", "type": "bytes", "role": "framing", "description": "7 bits per\
+          \ byte, low part first. The top bit says another byte follows. Counts everything after it."}
+      - {"index": 5, "length": 1, "name": "flag", "type": "uint8", "role": "framing", "description": "00."}
+      - {"index": 6, "length": 2, "name": "command", "type": "uint16", "endianness": "big", "role": "framing"}
+      - {"index": 8, "length": 1, "name": "data", "type": "bytes"}
+    parse_rules:
+      - "A longer length field moves everything after it."
+    example: "00 00 00 03 03 00 00 15"
+
+protocol_details:
+  verification: "reported"
+  commands:
+    "0001": "Wi-Fi details. Body: 00 00 00 03, a length, 00 00 01, the name with a 2 byte length, then the\
+      \ password with a 2 byte length. Sent as a broadcast to 255.255.255.255 on UDP port 12414. A newer app\
+      \ adds region data after the password."
+    "0003": "search, answer 0004"
+    "0005": "module state"
+    "0006": "get passcode, answer 0007"
+    "0008": "log in, answer 0009"
+    "0013": "module information, answer 0014"
+    "0015": "keep alive, answer 0016"
+    "0090": "state and control, answer 0091"
+    "0093": "state and control with a 4 byte serial number, answer 0094"
+  left_out: "Commands 0061 to 0064 reset the module. They are not offered."
+  state:
+    verification: "hypothesis"
+    description: "Probably the data of 0090 and 0093 starts with an action byte: 01 control, 02 read, 03 answer,\
+      \ 04 report. The bits that follow depend on the product and are not decoded. Show them raw."
+  products:
+    "older pumps": "power, heat_power, filter_power, wave_power, temp_now, temp_set, temp_set_unit, heat_temp_reach,\
+      \ locked, timers and errors 1 to 9"
+    "pumps sold as T53NN8, FTEW0E, F12D9Q and T8HDVS": "0 power, 1 heater, 2 bubbles, 3 filter, 4 unit, 5 set temperature,\
+      \ 6 water temperature, 7 timer, 8 reservation, 9 warning, 10 error, 11 hydrojet"
+    fbc861733103419b9c2a09c71584cfe5: "power, heat, filter, wave, jet, Tnow, Tset, Tunit, errors E01 to E32"
+  bluetooth: "The app has Gizwits Bluetooth service 0000abf0-0000-1000-8000-00805f9b34fb with characteristics\
+    \ 0000abf7-0000-1000-8000-00805f9b34fb and 0000abf8-0000-1000-8000-00805f9b34fb. Whether the pumps use it after\
+    \ setup is not known."
+
+remaining_unknowns:
+  - "The bits of the state and of control messages."
+  - "How long after the button press the passcode can be read."
+  - "Whether the module still works locally with the cloud blocked."
+
+helpful_urls:
+  - title: "ha-bestway"
+    url: "https://github.com/cdpuk/ha-bestway"
+    kind: "implementation"
+    description: "Cloud client with the meaning of the values."
+  - title: "WiFi-remote-for-Bestway-Lay-Z-SPA"
+    url: "https://github.com/visualapproach/WiFi-remote-for-Bestway-Lay-Z-SPA"
+    kind: "implementation"
+    description: "Replaces the Wi-Fi part with an ESP8266 on the cable between pump and display, for full local\
+      \ control."
+  - title: "Bestway Wi-Fi app help"
+    url: "https://bestwayusa.com/faq/wifi-app"
+    kind: "vendor_support"
+    description: "Setup help from the maker."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Bestway Smart Hub for Android, com.bestway.smartspa"
+      sha256: "0a07dfa1f23a8f12507f2141b039849fec404720db37fa1b2b6434e3099afe6e"
+      description: "Value names and the Gizwits library with its frames and ports."
+    - type: "static_analysis"
+      artifact: "Lay-Z-Spa for Android, com.layzspa.smartHome"
+      sha256: "ba6981aff014b2bf4e77f08377f24a3151c4bce1adc59ab11bfb99c20c947c10"
+      description: "The older app with its value names."
+  documentation_review: "The owner manual describes the Wi-Fi button and the setup network."

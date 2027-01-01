@@ -1,0 +1,207 @@
+# YI Home and Kami cameras — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - A public 30-second capture from 2019 of one YI camera and its viewer.
+#   - Static reading of the YI Home Android app 6.9.9 (2026).
+#   - YI's printed guides, from the FCC's files, and the yi-hack projects for replacement firmware.
+# This project used no camera.
+
+device:
+  name: "YI Home Camera"
+  manufacturer: "YI Technology (Xiaoyi), Kami"
+  manufacturer_status: "active"
+  aliases: ["YI 1080p Home Camera", "YI Home Camera 3", "YI Dome Camera", "YI Dome Camera U", "YI Outdoor Camera", "Kami camera", "Xiaomi Xiaoyi Ants camera", "YHS-113-IR"]
+  companion_apps:
+    - {name: "YI Home", package: "com.ants360.yicamera.international", role: "primary", platform: "android"}
+  type: "ip-camera"
+  integration: "identify_only"
+  protocol: "wifi"
+  transport: "udp"
+  category: "camera"
+  pictogram: "ip-camera"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "YI publishes no local interface. Replacement firmware from the yi-hack projects has one."
+  testing:
+    status: untested
+    notes: "The packet types were seen in someone else's capture from 2019. The command numbers come from the 2026 app and were not seen on the air. This project used no camera."
+  notes: >
+    Home cameras that need YI's app and cloud account. Live video still goes straight from the
+    camera to the phone when both are at home. It travels over UDP in PPPP packets, see the
+    pppp-p2p-camera spec for that carrier.
+
+    There is no RTSP on the original firmware in anything we read. The app's
+    commands and login are described below, but they need a password that only the cloud gives out, and
+    nobody tried them here. So the original firmware can be found but not controlled from this spec. For local
+    use, many models take replacement firmware with RTSP, ONVIF and MQTT.
+
+  identification:
+    default_port: 32108
+    notes: >
+      In the capture the camera itself sends f1 31 to UDP 32108 as a broadcast, and its id
+      starts with TNPUSAE. Both come from one camera. Other regions probably have other letters.
+
+  discovery:
+    none: >
+      Not declared as a method, because nobody recorded an answer. Listen on UDP 32108 for
+      packets that start with f1 31. Probably the search of pppp-p2p-camera, f1 30 00 00 to
+      UDP 32108, also gets an answer. Check that the id starts with TNP.
+    identity:
+      stable_keys: ["did"]
+      display: "did"
+      notes: "The id is a key to the camera from anywhere. Do not publish it."
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "2.4 GHz Wi-Fi only."
+    methods:
+      - type: "cloud_account"
+        name: "YI Home app"
+        role: "primary"
+        verified: false
+        basis: "YI's guide for the Home Camera 3."
+        description: "The camera reads a QR code from the phone's screen. What the code holds is not recorded."
+        cloud:
+          provider: "YI Home"
+          local_alternative: "Replacement firmware, for some models."
+        steps:
+          - action: "Plug in the camera and wait for the voice that says it is waiting to connect."
+            actor: "user"
+          - action: "In the app, add a camera and enter your Wi-Fi password."
+            actor: "user"
+            expect: "The phone shows a QR code."
+          - action: "Hold the code in front of the camera."
+            actor: "user"
+            expect: "A voice says that the code was read, then that the camera is connected."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "The camera forgets the Wi-Fi network and can be set up again. Whether it also leaves the old account is not recorded."
+      procedures:
+        - name: "Hold reset"
+          verified: false
+          basis: "YI's guide for the Home Camera 3."
+          hold_seconds: 5
+          indicator: "The light turns yellow."
+          steps:
+            - action: "Hold the reset button for 5 seconds, or until the light turns yellow."
+              actor: "user"
+              expect: "The light turns yellow."
+    rejoin:
+      in_place_supported: false
+      requires_factory_reset: true
+      notes: "YI's guide says to reset and set up again for a new network."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Name and password of the home network", "Link to the YI account"]
+      issued_to_client: []
+
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    enter_pairing_mode: {required: "unknown"}
+    notes: "There is no separate login. Each command carries a proof made from the camera's password. See protocol_details.command_layout."
+
+cloud:
+  required: true
+  vendor_service: "YI and Kami"
+  hosts:
+    - "api.xiaoyi.com"
+    - "gw-us.xiaoyi.com"
+    - "gw-eu.xiaoyi.com"
+    - "gw-sg.xiaoyi.com"
+    - "api.us.xiaoyi.com"
+    - "api.eu.xiaoyi.com"
+    - "api.xiaoyi.com.tw"
+  failure_mode: "No setup, no alerts and no cloud recordings. The live video itself does not pass through the cloud at home, but the app gets the camera's id and password from there."
+  data_leaves_device: ["alerts and clips, with a plan", "the camera's presence, to three servers on UDP 32100"]
+  notes: "Some models can switch on ONVIF from the app. The app does that through the cloud, and which models is not known. Nobody recorded the local address that results."
+
+local_access:
+  status: "firmware_replacement"
+  internet_block_safe: false
+  summary: "Replacement firmware gives RTSP, ONVIF, MQTT and a web page. The original firmware gives nothing usable yet."
+  covers: ["live view", "motion events", "settings"]
+  not_covered: ["models that the yi-hack projects do not list"]
+  software:
+    - {name: "yi-hack-MStar", role: "controller", url: "https://github.com/roleoroleo/yi-hack-MStar", covers: "1080p models with an MStar chip"}
+    - {name: "yi-hack-Allwinner", role: "controller", url: "https://github.com/roleoroleo/yi-hack-Allwinner", covers: "Models with an Allwinner chip"}
+    - {name: "yi-hack-Allwinner-v2", role: "controller", url: "https://github.com/roleoroleo/yi-hack-Allwinner-v2", covers: "Newer models with an Allwinner chip"}
+    - {name: "yi-hack-v5", role: "controller", url: "https://github.com/alienatedsec/yi-hack-v5", covers: "Models with a Hi3518E chip"}
+    - {name: "yi-hack Home Assistant integration", role: "bridge_daemon", url: "https://github.com/roleoroleo/yi-hack_ha_integration", covers: "Cameras with one of these firmwares"}
+  notes: "The right firmware depends on the chip and the model letters. Check the project's own list. The wrong one can break the camera."
+
+protocol_details:
+  carrier:
+    verification: "reported"
+    spec: "pppp-p2p-camera"
+    evidence: "Packet types seen in the 2019 capture. The camera sent about 1000 bytes of picture per packet straight to the viewer."
+    seen:
+      0x00: "camera to the servers, UDP 32100; answer 0x01"
+      0x14: "camera to the servers; answer 0x15. Not in the pppp-p2p-camera list."
+      0x31: "camera to everyone, UDP 32108. Not in that list either."
+      0x41: "id, sent both ways at the start"
+      0x42: "ready"
+      0x43: "seen after 0x42"
+      0xd0: "data"
+      0xd1: "data arrived"
+      0xe0: "alive"
+      0xe1: "answer to alive"
+      0xe5: "a small message before the picture starts. Meaning not known."
+    id_prefix: "TNPUSAE"
+    picture: "Probably H.264. The start mark 00 00 00 01 61 is in the packets."
+  other_carrier:
+    verification: "reported"
+    text: "The app also has a second carrier, TUTK (Kalay). The cloud tells the app which one a camera uses."
+  commands:
+    verification: "reported"
+    notes: "Numbers from the app, the same for both carriers. See command_layout for the bytes around them."
+    values:
+      9029: "0x2345, start live video on the PPPP carrier"
+      511: "0x01ff, start live video"
+      767: "0x02ff, stop live video"
+      16402: "0x4012, move the camera"
+      4864: "0x1300, ask for new firmware"
+      4866: "0x1302, install firmware from a web address. Dangerous."
+      4872: "0x1308, cancel the firmware install"
+  command_layout:
+    verification: "reported"
+    notes: "From the app, for the PPPP carrier. It goes into the d0 data packets, on channel 0. Not seen in the capture and not tried."
+    byte_order: "The app picks the byte order for each camera. How it chooses was not worked out."
+    outer_header: "8 bytes: version (1 to 3), kind (1 video, 2 audio, 3 command), two zero bytes, then the length of what follows (4)."
+    command_header: "40 bytes: command number (2), counter (2), extra header length (2, 0), data length (2), proof (32). The data follows."
+    proof: >
+      Text, filled with zero bytes to 32: a random word of 15 letters and digits, a comma, and 15 characters. Those are
+      the first 15 characters of the base64 of an HMAC-SHA1. Its key is the camera's password, and its text is
+      user=xiaoyiuser&nonce= followed by the random word. Older cameras take the plain account and password there.
+    password: "The app gets it from the cloud for each camera."
+    answer: "Same headers. The first 4 bytes of the proof field hold the login result."
+  app_connection_kinds: "At home, direct over the internet, or through a relay. The app shows which one it got."
+
+evidence:
+  artifacts:
+    - {type: "capture", artifact: "yi_camera_sample.pcap", obtained_via: "Public IoT capture set, 2019", notes: "1,631 packets in 30 seconds. Not stored in this repository."}
+    - {type: "app", artifact: "com.ants360.yicamera.international 6.9.9", obtained_via: "APK mirror"}
+  open_questions:
+    - "Do the command layout and the proof from the 2026 app work on a real camera?"
+    - "Does a YI camera answer f1 30 on UDP 32108?"
+    - "Which models offer ONVIF with the original firmware, and at which address?"
+
+remaining_unknowns:
+  - "The picture header, and which byte order each model uses."
+  - "If today's cameras still speak as in 2019."
+  - "What the QR code holds."
+
+helpful_urls:
+  - {title: "yi-hack-MStar", url: "https://github.com/roleoroleo/yi-hack-MStar", kind: "implementation", description: "Replacement firmware."}
+  - {title: "yi-hack-Allwinner-v2", url: "https://github.com/roleoroleo/yi-hack-Allwinner-v2", kind: "implementation", description: "Replacement firmware."}
+  - {title: "yi-hack-v5", url: "https://github.com/alienatedsec/yi-hack-v5", kind: "implementation", description: "Replacement firmware."}
+  - {title: "YI Home Camera 3 guide (FCC)", url: "https://fccid.co/api/files/s1/2afib_yys2521_usersmanual_5223533_ebdd17dd1e.pdf", kind: "manual", description: "Setup and reset."}
+  - {title: "FCC listing of the YI Home Camera 3", url: "https://fccid.co/fcc/2AFIB-YYS2521", kind: "other", description: "Photos and papers."}

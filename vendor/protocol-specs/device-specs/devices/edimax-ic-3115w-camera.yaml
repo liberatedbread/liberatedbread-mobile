@@ -1,0 +1,118 @@
+# Edimax IC-3115W camera — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - Edimax IC-3115W user manual
+#   - IoT Sentinel dataset recordings
+
+device:
+  name: Edimax IC-3115W network camera
+  manufacturer: Edimax
+  manufacturer_status: active
+  protocol: wifi
+  transport: http
+  category: camera
+  testing:
+    status: untested
+    notes: From the user manual and public network recordings of two cameras. This project used no camera.
+  notes: |
+    A small indoor Wi-Fi camera with a web page. It works on the home network without an account. Setup needs a cable or WPS. The default password is public. The factory password is 1234. Change it.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: ip-camera
+  identification:
+    mac_prefixes: ["74:da:38"]
+    mdns_service_type: _http._tcp.local.
+    default_port: 80
+    notes: The camera answers as localcam.local, and its service name is its own address in square brackets.
+      Two cameras on one network give the same host name.
+  discovery:
+    methods:
+      - type: mdns
+        mdns:
+          service_type: _http._tcp.local.
+          port: 80
+          identity_mapping:
+            stable_keys:
+              - {source: name}
+            display: {source: name}
+        notes: 'Weak on its own: many devices announce a web page. Check that the TXT record is the text IC-3115W
+          Network Camera (it has no key), or for the host name localcam.local. A search for the UPnP type
+          urn:schemas-upnp-org:device:Basic:1 also finds it, with a description at /IPCamDesc.xml.'
+    identity:
+      stable_keys: [mac]
+      display: name
+    static_ip_required: true
+  setup:
+    required: true
+    confidence: medium
+    notes: The factory address is 192.168.2.3 when no router gives one.
+    methods:
+      - type: wired
+        name: With a cable
+        role: primary
+        description: Connect a network cable first, then enter the Wi-Fi details on the camera page.
+        verified: false
+        steps:
+          - {action: Connect the camera to the router with a cable., actor: user}
+          - {action: 'Find it with the vendor tool, or open http://192.168.2.3 from a computer on the
+              same address range.', actor: user}
+          - {action: 'Log in with the password 1234, and change it.', actor: user}
+      - type: wps
+        name: WPS
+        role: alternative
+        description: Joins the Wi-Fi without a cable.
+        verified: false
+        steps:
+          - {action: Press the WPS / Reset button for 2 seconds., actor: user, expect: The light starts
+              to flash.}
+          - {action: Press the WPS button on the router within 120 seconds., actor: user}
+    factory_reset:
+      applicable: true
+      confidence: medium
+      effect: Clears all settings, with the password.
+      procedures:
+        - name: Reset button
+          verified: false
+          basis: Edimax's IC-3115W user manual.
+          hold_seconds: 10
+          description: Hold the WPS / Reset button for more than 10 seconds.
+          steps:
+            - {action: Hold the WPS / Reset button for more than 10 seconds., actor: user}
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Change the Wi-Fi settings on the camera page.
+    credentials:
+      wifi_passphrase_protection: plaintext
+      stored_on_device: [Name and password of the home network, Camera password]
+  pairing:
+    required: false
+    confidence: medium
+    security_mode: app_layer
+    bonding: "none"
+    notes: No pairing. The camera page asks for the user admin and the camera password.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: false
+http_endpoints:
+  - {method: GET, path: /, name: Camera page, description: 'Live picture and settings, behind the camera
+      password.'}
+  - {method: GET, path: /IPCamDesc.xml, name: UPnP description, description: Seen as the location in the
+      UPnP announcements. Its content was not recorded.}
+protocol_details:
+  setup_endpoint: http://192.168.2.3
+evidence:
+  artifacts:
+    - {type: capture, artifact: 'IoT Sentinel dataset, 2017', description: 'Public research recordings
+        of two cameras: mDNS and UPnP announcements.'}
+    - {type: manual, artifact: Edimax IC-3115W user manual, description: 'Setup, reset and default password.'}
+  open_questions:
+    - Which address gives the video stream without the web page?
+remaining_unknowns:
+  - The video stream address. The manual names MJPEG and MPEG4, but no address.
+  - The commands behind the camera page.

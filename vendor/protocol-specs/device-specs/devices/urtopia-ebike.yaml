@@ -1,0 +1,317 @@
+# Urtopia smart e-bikes — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code reproduced):
+#   - Static analysis of the Urtopia Android app com.newurtopia 3.1.5, a React
+#     Native app with a plain (non-Hermes) minified JavaScript bundle.
+#   - No hardware, account, BLE capture, ride history or location data.
+
+device:
+  name: "Urtopia smart e-bike"
+  manufacturer: "New Urtopia, Ltd"
+  manufacturer_status: "active"
+  aliases:
+    - "Urtopia Carbon 1"
+    - "Urtopia Carbon 1S"
+    - "Urtopia Carbon 1P"
+    - "Urtopia Chord"
+    - "Urtopia Chord X"
+    - "Urtopia Fusion GT"
+    - "Urtopia Carbon Fold 1"
+  testing:
+    status: untested
+    notes: >
+      Not run against a bike, and no capture was found. The advertised names,
+      the M2/M3 service UUID and the two frame envelopes are read from the app's
+      plain JavaScript bundle. The app contains at least three protocol paths
+      with model-dependent, runtime-selected characteristics, so a single
+      "Urtopia BLE" description would be wrong without the generation key.
+      The frame envelopes and the control command bytes are read from the
+      bundle and are in protocol_details, with the settings that the M2/M3
+      replies carry. Live ride telemetry was NOT recovered. New official-site models outside the list are
+      not automatically in scope for this app version.
+  companion_apps:
+    - name: "Urtopia"
+      package: "com.newurtopia"
+      role: "primary"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.newurtopia"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "vehicle"
+  type: "ebike"
+  notes: >
+    A motor-assist bicycle family. Control is phone-direct BLE, but initial
+    binding is cloud-assisted: the app sends a bike/device identifier to
+    api.newurtopia.com, receives a bind code, and performs a hash-based proof
+    locally. An already-bound bike's offline behaviour was not established.
+
+    The app selects the M2/M3 characteristics dynamically by their GATT
+    properties at runtime, so the concrete characteristic UUIDs must be captured
+    rather than guessed. Two binary frame envelopes are visible, with their
+    command bytes and the control sub-opcodes (power, speed cap, lock, light,
+    find, alarm) in protocol_details. They are documented but not offered as
+    commands and not bound to an entity: they are untested and gated behind the
+    cloud-assisted bind.
+  safety_advisory:
+    severity: "warning"
+    summary: "This is an e-bike; any recovered control writes could move it, change assist, or unlock it."
+    detail: >
+      No control command is offered or bound to an entity. The power, speed-cap,
+      lock, light, find and alarm sub-opcodes are documented in protocol_details
+      as advanced and untested; send any of them only with the bike held safely
+      and the owner's agreement. No firmware command is specified.
+    acknowledge_required: false
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No vendor protocol published. The app's JavaScript bundle is the preservation source; no public client or capture was confirmed."
+
+  identification:
+    local_name_prefixes:
+      - "URTOPIA-M2-"
+      - "URTOPIA-M3-"
+    notes: >
+      The M2/M3 bikes advertise a name containing URTOPIA-M2- or URTOPIA-M3-. The
+      app scans without a service filter and matches names only. It uses the vendor
+      service 14d30000-d6f4-4ac2-b071-f6f4fcdc8f27 after connecting; whether that
+      service is also advertised is not known. Other bikes are accepted by a name
+      containing URTOPIA or -Ctrl-, and are driven over the 16-bit service 0x00FF. The separate TK implementation uses the
+      generic Nordic UART Service, which is not an identity signal on its own;
+      it is a post-connect route, in discovery below as low confidence.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "URTOPIA-M[23]-"
+        verification: "reported"
+        notes: "M2/M3 bikes. The app scans unfiltered and matches the name."
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "URTOPIA"
+        verification: "hypothesis"
+        notes: >
+          Older bikes (the C1 path) use the 16-bit GATT service 0x00FF after
+          connecting. The separate TK path connects over the Nordic UART Service
+          (6e400001-…), which is shared with unrelated products, so it is not
+          used as a scan matcher; discover services after connecting.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: >
+      The bike must be bound to an owner account before control. The M2 bind
+      flow sends a device identifier to api.newurtopia.com and receives a bind
+      code, then proves it locally. Initial binding can therefore be
+      cloud-dependent; whether an already-bound bike still works after the cloud
+      is gone was not established.
+    methods:
+      - type: "cloud_account"
+        name: "Connect and bind"
+        verified: false
+        basis: "The app's JavaScript bundle."
+        description: "Connect, discover the model-specific characteristics by property, then run the cloud-assisted bind."
+        cloud:
+          local_alternative: "None known. Whether a bike that is already bound works without the cloud was not established."
+        steps:
+          - action: "Power the bike on."
+            actor: "user"
+          - action: "Connect and discover services; select read/write/notify characteristics by their GATT properties inside the bike's service (14d30000-… on M2/M3, 0x00FF on older bikes)."
+            actor: "client"
+          - action: "Complete the cloud-assisted bind (device id to api.newurtopia.com, bind code back, local proof). The code and proof bytes are not reproduced."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset procedure was recovered. Binding state lives partly in the vendor cloud."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Reconnect over BLE once bound; re-binding may need the cloud."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Bind state tying the bike to an owner account"]
+      issued_to_client: ["A bind code from api.newurtopia.com"]
+      notes: "Binding secrets are cloud-issued and not reproduced."
+
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: false
+      notes: "No button sequence; the gate is the cloud-assisted bind proof, not BLE bonding."
+    notes: >
+      The bike is claimed by a cloud-assisted bind (hash proof) rather than by
+      Bluetooth bonding, at least on M2/M3. The proof depends on the vendor
+      cloud, which may not outlast the feature.
+
+  variants:
+    - model: "M2 / M3 (custom service)"
+      identification:
+        service_uuids: ["14d30000-d6f4-4ac2-b071-f6f4fcdc8f27"]
+      notes: "Advertises URTOPIA-M2-/URTOPIA-M3-; uses the 0x4B frame envelope and a separate OTA service. The service UUID is the one used after connecting."
+    - model: "C1 and other older bikes (service 0x00FF)"
+      notes: "Name contains URTOPIA without -M2-/-M3-. Uses the 16-bit GATT service 0x00FF and the fixed frames in protocol_details.c1_commands."
+    - model: "TK (Nordic UART path)"
+      notes: "Connects over the Nordic UART Service and uses the 0xAA frame envelope; model mapping not established."
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["vendor_ble"]
+      transport: "ble"
+      image:
+        signing: "unknown"
+        source: "vendor_cloud"
+        notes: "The M2 code references an OTA service e49a25f8-f69a-11e8-8eb2-f2801f1b9fd1. No update was researched and no firmware was fetched."
+      enter:
+        how: "unknown"
+      recovery:
+        interrupted: "unknown"
+      verification: "hypothesis"
+
+cloud:
+  required: true
+  notes: >
+    Initial binding is cloud-assisted: the app posts a device identifier to
+    api.newurtopia.com and receives a bind code used in a local hash proof.
+    Social, ride-history and Connect/eSIM features are cloud-backed. The local
+    GATT control transport is phone-direct, but whether an already-bound bike
+    still binds a fresh client after the cloud is gone was not established.
+
+protocol_details:
+  frame_envelopes:
+    note: >
+      Two binary envelopes are visible in the app, with the command bytes and
+      notification shapes below. Nothing here has been sent to a bike, and the
+      writes that move the motor, unlock, set a speed cap or arm the alarm are
+      consequential, so they are documented but not offered as commands and not
+      bound to any entity.
+    m2_m3:
+      verification: "reported"
+      layout: "0x4B | command | payload length (u16, little-endian) | payload | crc8"
+      checksum: "CRC-8/MAXIM over bytes from the 0x4B header through the payload: polynomial 0x31 reflected (table value 0x8C), init 0x00, input and output reflected, no final xor."
+      replies: >
+        Replies start with 0x5A, not 0x4B. Byte 1 is the request's command byte
+        with the top bit cleared (0xA1 bind is answered by 0x21, 0xA4 by 0x24,
+        0xA7 by 0x27). The app reads the payload from byte 3 up to the last byte,
+        which it treats as the checksum but does not check.
+    tk:
+      verification: "reported"
+      layout: "0xAA | command | payload length (u32, little-endian) | payload | crc16 | 0xEE"
+      checksum: "CRC-16/MODBUS: poly 0xA001 reflected, init 0xFFFF, emitted low byte first. It covers the command, length and payload, and not the 0xAA header. Payloads are split into MTU-sized chunks whose size depends on platform and generation."
+  m2_m3_commands:
+    verification: "hypothesis"
+    advanced: true
+    advanced_reason: "These ride an e-bike: power, a speed cap, alarm, find and the anti-theft lock. Writes are gated behind the cloud-assisted bind; send only with the bike held safely and the owner's agreement. Untested by this project."
+    note: >
+      The command byte selects a channel and the payload starts with a
+      sub-opcode. Known command bytes: 0xA1 bind, 0xA4 authenticate, 0xA6
+      device-control, 0xA7 parameter-query, 0xAA external-device, 0xAB custom
+      bell. Device-control (0xA6) sub-opcodes seen: power (0x01; payload 01 00
+      off, 01 01 on), find (0x03; 03 00 / 03 01), fingerprint enrol (0x04; 04 01
+      in, 04 02 out), speed limit (0x07 followed by two bytes = the cap in km/h
+      times 100), light (0x08; 08 00 / 08 01), navigation (0x14), unit (0x1B;
+      1B 00 km, 1B 01 mile), alarm/anti-theft (0x1C; 1C 00 off, 1C 01 on),
+      service-server address (0x21 followed by the address text) and assist-gear
+      set (0x23 followed by gear bytes). The speed cap is a little-endian u16.
+      Parameter-query (0xA7) takes its OWN numbering, not the control
+      sub-opcodes; see m2_m3_queries."
+  m2_m3_queries:
+    verification: "reported"
+    note: >
+      Payload of 0xA7 is one of these ids. The reply (command byte 0x27) carries
+      the id and then the value. Query 24 (0x18) followed by a list of ids reads
+      several at once and answers as a tag-length-value list.
+    ids:
+      - "0x01 device information: text pairs such as SW (firmware), CT-MF (motor type), IMEI, BR (Bluetooth name) and PIN, separated by semicolons. Contains private identifiers."
+      - "0x06 network on/off"
+      - "0x08 automatic light on/off"
+      - "0x0A battery, one byte (the app shows it as the battery level; the unit is probably percent)"
+      - "0x0B volume, step 0-4 shown as 0/20/40/60/80"
+      - "0x0C vibration, step 0-4"
+      - "0x0D speed cap, u16 little-endian, km/h x 100"
+      - "0x0E headlight on/off"
+      - "0x0F power: 1 = unlocked/on"
+      - "0x10 find mode"
+      - "0x11 anti-theft alarm"
+      - "0x12 unit setting"
+      - "0x19 bike parts, semicolon-separated text"
+    push: >
+      The bike also sends command byte 0x29 on its own. Payload byte 0 selects
+      the item: 1 headlight, 2 power, 5 volume, 6 find mode, with the new value in
+      payload byte 2. Item 8 with byte 1 = 0 carries the assist gear bytes from
+      byte 2 on.
+  c1_commands:
+    verification: "hypothesis"
+    advanced: true
+    advanced_reason: "Same consequences as the M2/M3 writes; untested. Not offered and not bound to an entity."
+    note: >
+      After connecting, the app first writes a fixed 24-character text that is
+      the same in every copy of the app, then the information request 03 02 00 00
+      F0 00 00 00 00 73. Without that text a C1 bike probably ignores commands. It
+      is a shared app constant and is not repeated here.
+      The older C1 path sends whole fixed frames ending in the byte 0x73,
+      without the 0x4B envelope. Examples: power-on/unlock 03 00 00 04 00 00 00
+      73; power-off/lock 03 00 00 05 00 00 00 73; light on 03 02 00 28 00 01 01
+      00 00 73 (off with 01 00); find-in 03 02 00 07 00 01 00 00 00 73 (out with
+      00); alarm on 03 02 00 40 00 01 00 00 00 73 (off with 00); speed cap
+      03 02 00 19 00 <whole km/h> 00 00 00 73; unit 03 02 00 1A 00 00 00 00 00 73 (km)
+      or 01 (mile); unbind 03 00 00 0E 00 00 00 73."
+  bind_and_auth:
+    verification: "reported"
+    note: >
+      Binding is cloud-assisted and no secret is reproduced here. The app asks
+      api.newurtopia.com for a short bind code tied to the bike's identifier,
+      generates a fresh 16-character random, and sends a proof with command 0xA1
+      that is a SHA-256 over the bind code repeated twice, the random and a zero
+      byte, truncated to its first 16 bytes. The frame payload is the whole hashed
+      input (code twice, random, zero byte) followed by the proof. The bike
+      answers with 16 random bytes of its own and a 16-byte proof: the first half
+      of SHA-256 over the code twice, the app's random and the bike's random. The
+      SECOND half of that same hash is the long-term key. A later authenticate
+      (0xA4) sends a fresh 16-character random followed by the first 16 bytes of
+      SHA-256 over the long-term key and that random; it does not use the bind
+      code. Reply 0x24 with payload 0 means accepted. The bind code is issued by the vendor cloud; only the
+      handshake shape is given."
+  dynamic_characteristics: >
+    The M2 path inspects the retrieved characteristics and selects read, write
+    and notify entries by their properties rather than by fixed UUIDs, so a
+    client must capture the actual characteristic UUIDs per model generation.
+  cloud:
+    base_host: "api.newurtopia.com"
+    note: "Social, ride-history and Connect/eSIM features are cloud-backed. The local GATT transport itself is phone-direct; a Connect subscription gates some features but not necessarily all BLE control."
+
+remaining_unknowns:
+  - "The concrete characteristic UUIDs for each model generation (selected at runtime by property)."
+  - "Live ride telemetry (speed, distance, power), and the C1 and TK reply layouts."
+  - "The exact geofence and firmware opcodes (the control set in protocol_details does not cover these)."
+  - "Whether an already-bound bike works offline after the cloud is gone."
+
+evidence:
+  artifacts:
+    - type: "android_app"
+      artifact: "com.newurtopia 3.1.5 (74)"
+      obtained_via: "apkpure"
+      description: "React Native app with a plain JavaScript bundle; advertised names, M2/M3 service, frame envelopes, cloud bind flow."
+  open_questions:
+    - "Per model generation: capture the advertisement and the retrieved GATT table, then record notifications without writes, and preserve one M2 and one TK frame to verify the envelopes and decode telemetry."
+
+helpful_urls:
+  - title: "Urtopia app download page"
+    url: "https://newurtopia.com/pages/appdownload"
+    kind: "vendor_support"
+    description: "Official app download and model list."

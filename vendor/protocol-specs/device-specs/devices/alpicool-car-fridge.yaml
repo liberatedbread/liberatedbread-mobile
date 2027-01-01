@@ -1,0 +1,288 @@
+# Alpicool and Flex car fridges — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - Flex Smart Fridge Android app (static analysis)
+#   - klightspeed/BrassMonkeyFridgeMonitor
+#   - Gruni22/alpicool_ha_ble
+
+device:
+  name: "Alpicool and Flex car fridges"
+  manufacturer: "Alpicool"
+  manufacturer_status: "active"
+  aliases: ["Flex Adventures fridge", "Brass Monkey fridge", "Alpicool K25", "Alpicool CF35"]
+  testing:
+    status: "untested"
+    notes: "Not tried by this project. The UUIDs are in the Flex app. The messages come from two open\
+      \ projects that talk to real fridges."
+  companion_apps:
+    - name: "Flex Smart Fridge"
+      package: "com.flexfridge"
+      role: "primary"
+      platform: "android"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "appliance"
+  notes: "A family of 12-volt fridges sold as Alpicool, Flex, Brass Monkey, Vevor and others. They share\
+    \ one app family and one Bluetooth protocol."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No vendor protocol document was found."
+  identification:
+    local_name_prefixes: ["WT-0001", "A1-", "AK1-", "AK2-", "AK3-"]
+    service_uuids: ["00001234-0000-1000-8000-00805f9b34fb"]
+    require_name_and_service: true
+    notes: "1234 is a placeholder number that other products use. Ask for both, and then check for an\
+      \ answer that starts fe fe."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "WT-0001"
+          service_uuids: ["00001234-0000-1000-8000-00805f9b34fb"]
+          require_name_and_service: true
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "A1-"
+          service_uuids: ["00001234-0000-1000-8000-00805f9b34fb"]
+          require_name_and_service: true
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "AK1-"
+          service_uuids: ["00001234-0000-1000-8000-00805f9b34fb"]
+          require_name_and_service: true
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "AK2-"
+          service_uuids: ["00001234-0000-1000-8000-00805f9b34fb"]
+          require_name_and_service: true
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "AK3-"
+          service_uuids: ["00001234-0000-1000-8000-00805f9b34fb"]
+          require_name_and_service: true
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Anyone in range can connect. Only one client at a time."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        basis: "Flex Smart Fridge Android app (static analysis)"
+        description: "Turn the fridge on."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Turn the fridge on."
+            actor: "user"
+          - action: "Connect and subscribe to 1236."
+            actor: "client"
+          - action: "Write fe fe 03 01 02 00 to 1235."
+            actor: "client"
+            expect: "A state message"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably. Nothing in the sources says a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "No pairing and no PIN. Anyone in range can change the temperature."
+
+helpful_urls:
+  - title: "Flex Smart Fridge manual"
+    url: "https://app.alpicool.com/FlexSmartFridgeManual.pdf"
+
+services:
+  - uuid: "00001234-0000-1000-8000-00805f9b34fb"
+    name: "Fridge"
+    characteristics:
+      - uuid: "00001235-0000-1000-8000-00805f9b34fb"
+        name: "Commands"
+        properties: ["write"]
+        role: "command"
+        commands:
+          query:
+            description: "Read the state."
+            value: [254, 254, 3, 1, 2, 0]
+            encoding: "bytes"
+            verification: "reported"
+      - uuid: "00001236-0000-1000-8000-00805f9b34fb"
+        name: "State"
+        properties: ["notify"]
+        role: "notify"
+        format_match:
+          offset: 3
+          value: 1
+        format:
+          - offset: 0
+            length: 2
+            name: "header"
+            type: "bytes"
+            role: "framing"
+          - offset: 2
+            length: 1
+            name: "length"
+            type: "uint8"
+            role: "framing"
+          - offset: 3
+            length: 1
+            name: "command"
+            type: "uint8"
+            role: "framing"
+          - offset: 4
+            length: 1
+            name: "locked"
+            type: "bool"
+          - offset: 5
+            length: 1
+            name: "powered"
+            type: "bool"
+          - offset: 6
+            length: 1
+            name: "eco"
+            type: "bool"
+            notes: "0 runs at full speed, 1 at reduced speed."
+          - offset: 7
+            length: 1
+            name: "battery_cutoff"
+            type: "uint8"
+            notes: "0 low, 1 mid, 2 high."
+          - offset: 8
+            length: 1
+            name: "left_target"
+            type: "int8"
+          - offset: 9
+            length: 1
+            name: "max_temperature"
+            type: "int8"
+          - offset: 10
+            length: 1
+            name: "min_temperature"
+            type: "int8"
+          - offset: 11
+            length: 1
+            name: "hysteresis"
+            type: "int8"
+          - offset: 12
+            length: 1
+            name: "start_delay"
+            type: "uint8"
+            unit: "min"
+          - offset: 13
+            length: 1
+            name: "unit_fahrenheit"
+            type: "bool"
+          - offset: 18
+            length: 1
+            name: "left_temperature"
+            type: "int8"
+            notes: "In the unit named by byte 13."
+            no_reading:
+              values:
+                -128: "zone switched off"
+          - offset: 19
+            length: 1
+            name: "battery_percent"
+            type: "uint8"
+            unit: "%"
+            no_reading:
+              values:
+                127: "not known"
+          - offset: 20
+            length: 1
+            name: "battery_volts"
+            type: "uint8"
+            unit: "V"
+            notes: "Whole volts."
+          - offset: 21
+            length: 1
+            name: "battery_tenths"
+            type: "uint8"
+            notes: "Tenths of a volt."
+
+entities:
+  - platform: "sensor"
+    name: "Battery"
+    state_characteristic: "00001236-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "battery_percent"
+    device_class: "battery"
+    unit: "%"
+  - platform: "sensor"
+    name: "Temperature"
+    state_characteristic: "00001236-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "left_temperature"
+    notes: "In the unit the fridge is set to."
+  - platform: "sensor"
+    name: "Target temperature"
+    state_characteristic: "00001236-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "left_target"
+    notes: "In the unit the fridge is set to."
+
+protocol_details:
+  frame:
+    layout: "fe fe, length, command, data, 16-bit sum"
+    length: "counts command, data and checksum"
+    checksum: "sum of all earlier bytes, high byte first"
+    examples:
+      query: "fe fe 03 01 02 00"
+      set_left_4_degrees: "fe fe 04 05 04 02 09"
+    verification: "reported"
+  write_all:
+    command: "02"
+    layout: "State bytes 0 to 13 in the same order. Read the state first and change only what you need."
+    caution: "Wrong values can turn the fridge off or flatten a car battery."
+
+remaining_unknowns: ["Whether every brand uses the same layout.", "Exact models of each brand."]
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "com.flexfridge"
+      description: "Read from the Android app. No device was contacted."
+    - type: "public_implementation"
+      artifact: "klightspeed/BrassMonkeyFridgeMonitor"
+      url: "https://github.com/klightspeed/BrassMonkeyFridgeMonitor"
+      description: "State layout and commands."
+    - type: "public_implementation"
+      artifact: "Gruni22/alpicool_ha_ble"
+      url: "https://github.com/Gruni22/alpicool_ha_ble"
+      description: "Home Assistant client."

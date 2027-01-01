@@ -1,0 +1,257 @@
+# COROS PACE 3 — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: two Bluetooth recordings of the vendor app and a real watch, posted
+# publicly in Gadgetbridge issue 3929 (firmware V3.13.0). We checked the frames
+# ourselves. The vendor app is packed, so nothing comes from its code.
+
+device:
+  name: "COROS PACE 3"
+  model: "W331"
+  manufacturer: "COROS"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "COROS publishes no Bluetooth protocol for its watches. The standard heart rate service is there."
+  testing:
+    status: untested
+    notes: >
+      Not tried by this project. Everything was seen in two recordings of one
+      watch with the vendor app. The frame rule held for all 125 frames that
+      carry a checksum. What most commands mean is a guess.
+  companion_apps:
+    - name: "COROS"
+      role: "primary"
+      platform: "android"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "wearable"
+  type: "sport-watch"
+  integration: "supported"
+  notes: >
+    A running watch. Battery level uses the standard service. Find My Watch is
+    the one vendor command that is well understood. Activities are sent as
+    files in a format that is not decoded.
+  safety_advisory:
+    severity: "caution"
+    summary: "Heart rate from this watch is a sport estimate, not a medical reading."
+    acknowledge_required: false
+  identification:
+    local_name_prefix: "COROS PACE 3"
+    notes: "The name ends with six characters that differ per watch. The advert also carries the watch's own address as service data for 3802."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "COROS PACE 3"
+        verification: "reported"
+        notes: "The name is in the scan response. The advert lists 180f, 180a and fee7. All three are shared by many products."
+    identity:
+      stable_keys: ["local_name"]
+      display: "local_name"
+      notes: "The address of the recorded watch changed by a few counts between two days."
+  setup:
+    required: false
+    confidence: "low"
+    notes: "The vendor app runs a long exchange on every connection. Nobody has tried a command without it."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        basis: "Order of events in the two recordings."
+        description: "Connect, subscribe and send. Neither recording has Bluetooth pairing or encryption."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Close the COROS app, or turn off Bluetooth on that phone."
+            actor: "user"
+          - action: "Connect and subscribe to 6e400003-b5a3-f393-e0a9-77656c6f6f70."
+            actor: "client"
+          - action: "Send find_watch."
+            actor: "client"
+            expect: "b4 00 01 01. If nothing comes back, the watch probably wants the opening exchange first. See protocol_details.opening_exchange."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known. No source says what a reset clears."
+      description: "Not covered by the research."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "The vendor app sends the watch a 32-character token. Whether the watch checks it is not known."
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "none"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: false
+    notes: "No pairing or encryption in either recording. A watch that was just reset may behave differently."
+
+services:
+  - uuid: "6e400001-b5a3-f393-e0a9-77656c6f6f70"
+    name: "Commands"
+    characteristics:
+      - uuid: "6e400002-b5a3-f393-e0a9-77656c6f6f70"
+        name: "To watch"
+        properties: ["write_without_response"]
+        role: "command"
+        notes: >
+          A frame is the command, a fragment byte (00 last or only, 01 more to
+          come), the payload, and a checksum. The checksum is the low byte of
+          the sum of the payload. A frame with no payload has no checksum.
+        commands:
+          find_watch:
+            description: "Make the watch alert so you can find it. Whether it sounds, vibrates or both was not recorded."
+            value: [0xb4, 0x00]
+            encoding: "bytes"
+            locate: "both"
+            verification: "reported"
+            notes: "Sent four times in one recording, always after the opening exchange. Each time the watch answered b4 00 01 01."
+          acknowledge_event:
+            description: "Probably tells the watch that its 04 event was received. The app sends the same bytes back."
+            value: [0x04, 0x00, 0x01, 0x01]
+            encoding: "bytes"
+            verification: "hypothesis"
+          get_sync_state:
+            description: "Probably asks for counters that say what was last synced."
+            value: [0x90, 0x00]
+            encoding: "bytes"
+            verification: "hypothesis"
+          get_device_info:
+            description: "Probably asks for device details. The reply holds the hardware version as text."
+            value: [0xa7, 0x00, 0x10, 0x01, 0x04, 0x0d, 0x22]
+            encoding: "bytes"
+            verification: "hypothesis"
+      - uuid: "6e400003-b5a3-f393-e0a9-77656c6f6f70"
+        name: "From watch"
+        properties: ["read", "notify"]
+        role: "notify"
+        notes: "Same frame as above. A plain OK is the command, 00, 01, 01."
+        format:
+          - {offset: 0, length: 1, name: "command", type: "uint8", role: "framing"}
+          - {offset: 1, length: 1, name: "more_fragments", type: "uint8", role: "framing"}
+          - {offset: 2, length: 1, name: "first_payload_byte", type: "uint8", notes: "1 is OK in a plain reply. In other replies it is the first data byte."}
+  - uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "Files (Nordic UART)"
+    characteristics:
+      - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "File to watch"
+        properties: ["write_without_response"]
+        role: "bulk"
+        notes: "File data after a 78 command. The app sends up to 240 bytes at a time."
+      - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "File from watch"
+        properties: ["read", "notify"]
+        role: "stream"
+        notes: "File data after a 7c command. See protocol_details.files."
+  - uuid: "6e400001-b5a3-f393-e0a9-77757c7f7f70"
+    name: "Second vendor service (not used)"
+    characteristics:
+      - uuid: "6e400002-b5a3-f393-e0a9-77757c7f7f70"
+        name: "To watch, second"
+        properties: ["write_without_response"]
+        notes: "No traffic in the recordings."
+      - uuid: "6e400003-b5a3-f393-e0a9-77757c7f7f70"
+        name: "From watch, second"
+        properties: ["read", "notify"]
+        notes: "No traffic in the recordings."
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery level"
+        properties: ["read", "notify"]
+        format:
+          - {offset: 0, length: 1, name: "battery_level", type: "uint8", unit: "%", device_class: "battery"}
+  - uuid: "0000180d-0000-1000-8000-00805f9b34fb"
+    name: "Heart Rate"
+    characteristics:
+      - uuid: "00002a37-0000-1000-8000-00805f9b34fb"
+        name: "Heart rate measurement"
+        properties: ["notify"]
+        notes: "The standard Bluetooth layout. The app did not use it. It probably only sends when heart rate broadcast is on. If bit 0 of the flags is set, the rate is two bytes."
+        format:
+          - {offset: 0, length: 1, name: "flags", type: "uint8", role: "framing"}
+          - {offset: 1, length: 1, name: "heart_rate", type: "uint8", unit: "bpm"}
+  - uuid: "00001814-0000-1000-8000-00805f9b34fb"
+    name: "Running Speed and Cadence"
+    characteristics:
+      - uuid: "00002a53-0000-1000-8000-00805f9b34fb"
+        name: "RSC measurement"
+        properties: ["notify"]
+        notes: "Standard Bluetooth layout. Not used in the recordings."
+  - uuid: "00003802-0000-1000-8000-00805f9b34fb"
+    name: "Unknown vendor service"
+    characteristics:
+      - uuid: "00004a02-0000-1000-8000-00805f9b34fb"
+        name: "Unknown"
+        properties: ["read", "write", "notify"]
+        notes: "No traffic in the recordings. Do not write to it."
+
+entities:
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "battery_level"}
+  - platform: "button"
+    name: "Find watch"
+    command_characteristic: "6e400002-b5a3-f393-e0a9-77656c6f6f70"
+    commands: {press: "find_watch"}
+
+protocol_details:
+  opening_exchange:
+    verification: "hypothesis"
+    notes: "The app sends these in this order on every connection. The order was seen twice. The meanings are guesses. Whether any of it is needed is not known."
+    order:
+      - "a5: open and set the time. Payload: 01 47 9b 89 92, time, time zone, then 01 00 0e 01 02 00 80. The first five bytes were the same in both recordings."
+      - "b0: ask what the watch can do."
+      - "8b: send the phone's name."
+      - "a6: send settings. This one can be split in two fragments."
+      - "b2: send a 32-character token, a language and a list of cloud regions."
+      - "a8: send a profile. The watch sends it back."
+      - "a7: ask for device details."
+    time_field: "uint32, little-endian, seconds since 2014-01-01 00:00 UTC. The next byte is the time zone in 15-minute steps. This fits both recordings."
+  event_04: "The watch sends 04 00 01 01 a few seconds after find_watch. It probably means that someone dismissed the alert on the watch."
+  files:
+    verification: "hypothesis"
+    pull: "7c names a file type and a time. The reply gives a length. The watch then sends exactly that many bytes on the file service. 7d confirms the length and type."
+    push: "78 announces a type and a length. The watch answers ready. The app writes the bytes, and the watch answers done."
+    container: "Files to the watch start with 48 46 00, a type byte, 4 unknown bytes, a uint32 little-endian length, 4 bytes that are probably a check value, then the data. The check value is not a normal CRC-32."
+    types_seen: ["05", "0e", "13", "26", "2a", "36", "50"]
+  other_commands: {"91": "writes what 90 reads", "ae": "reads or writes an ordered list", "af": "unknown query", "95": "unknown"}
+  examples:
+    device_info_query: "a7 00 10 01 04 0d 22"
+    file_confirm: "7d 00 5e 00 00 00 01 05 64"
+    settings_short: "a6 00 16 05 0a 03 0a 01 02 35"
+
+evidence:
+  open_questions: "Does find_watch work straight after connecting, with no opening exchange?"
+  artifacts:
+    - type: "capture"
+      artifact: "Gadgetbridge issue 3929, pairing and find-my-watch recordings"
+      url: "https://codeberg.org/Freeyourgadget/Gadgetbridge/issues/3929"
+      description: "Two HCI logs of the vendor app with a PACE 3 on V3.13.0."
+
+remaining_unknowns:
+  - "Whether commands work without the opening exchange or the token."
+  - "How to stop the find alert from the phone."
+  - "The file formats, so activities cannot be read yet."
+  - "Whether other COROS watches use the same commands."
+
+helpful_urls:
+  - title: "Gadgetbridge issue 3929"
+    url: "https://codeberg.org/Freeyourgadget/Gadgetbridge/issues/3929"
+    kind: "forum"
+    description: "Request for COROS support, with the recordings."

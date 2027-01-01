@@ -1,0 +1,263 @@
+# Positive Grid Spark guitar amps — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - paulhamsh/Spark (Apache-2.0), commit 6b4b91a
+#   - Spark Android app, read statically
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "Positive Grid Spark guitar amps"
+  aliases: ["Spark 40", "Spark MINI", "Spark GO", "Spark LIVE", "Spark 2"]
+  manufacturer: "Positive Grid"
+  manufacturer_status: "active"
+  companion_apps:
+  - {name: "Spark", package: "com.positivegrid.spark", platform: "android", role: "primary"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "The message form comes from a public project that tested it on a Spark 40. We have not run\
+      \ it."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "speaker"
+  type: "guitar-amplifier"
+  notes: >-
+    Practice amps with sound effects. An app picks presets and changes effects over Bluetooth, with no
+    login. Messages are like MIDI system messages inside a small block.
+  safety_advisory:
+    severity: "caution"
+    summary: "A preset change can be loud."
+    detail: "Turn the amp volume down before you test, above all with headphones."
+    acknowledge_required: false
+  identification:
+    local_names: ["Spark 40", "Spark 40 BLE", "Spark MINI", "Spark GO", "Spark LIVE", "Spark 2", "Spark\
+        \ EDGE", "Spark NEO", "Spark NEO Core"]
+    notes: "The service ffc0 is not unique, so match on the name."
+  discovery:
+    methods:
+    - type: "ble_scan"
+      ble:
+        local_name:
+          match: "exact"
+          values: ["Spark 40", "Spark 40 BLE", "Spark MINI", "Spark GO", "Spark LIVE", "Spark 2", "Spark\
+              \ EDGE", "Spark NEO", "Spark NEO Core"]
+      verification: "reported"
+      notes: "Names from the vendor app. Spark 40 may add BLE to its name."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "ble_direct"
+      name: "Connect directly"
+      verified: false
+      description: "Connect over Bluetooth LE. No network or account step is known to be needed."
+      ble:
+        pairing_required: false
+      steps:
+      - action: "Wake the device and bring it close."
+        actor: "user"
+      - action: "Connect and discover services."
+        actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: >-
+        The presets stored on the amp go back to the factory ones, and the Bluetooth pairing is forgotten. On a
+        Spark 2 the power saving settings are reset too.
+      description: "Steps for the Spark 40 and the Spark 2. Other models are not recorded."
+      procedures:
+        - name: "Spark 40"
+          verified: false
+          basis: "Spark 40 user manual."
+          indicator: "TAP blinks and the channel 1 light is on."
+          steps:
+            - {action: "Turn the amp off.", actor: "user"}
+            - {action: "Hold TAP while you turn the amp on. Let go when TAP starts to blink.", actor: "user"}
+            - {action: "Hold the blinking TAP button until all four channel lights blink once, then let go at once.", actor: "user"}
+            - {action: "Remove the amp from the phone's Bluetooth list before you pair it again.", actor: "user"}
+        - name: "Spark 2"
+          verified: false
+          basis: "Spark 2 user manual."
+          indicator: "The amp turns itself off."
+          steps:
+            - {action: "Turn the amp off.", actor: "user"}
+            - {action: "Hold the power button and the preset knob together. Let go when the power light turns white.", actor: "user"}
+            - {action: "Hold the power button until all four preset lights blink, then let go.", actor: "user"}
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The sources do not show whether the device asks for a bond."
+
+services:
+- uuid: "0000ffc0-0000-1000-8000-00805f9b34fb"
+  name: "Amp control"
+  notes: "The newer app also knows ffc8, ffc9 and ffca. Their role is not known."
+  characteristics:
+  - uuid: "0000ffc1-0000-1000-8000-00805f9b34fb"
+    name: "To the amp"
+    properties: ["write", "write_without_response"]
+    commands:
+      preset_1:
+        description: "Pick preset 1."
+        encoding: "bytes"
+        value: [0x01, 0xfe, 0x00, 0x00, 0x53, 0xfe, 0x1a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+          0x00, 0xf0, 0x01, 0x01, 0x00, 0x01, 0x38, 0x00, 0x00, 0x00, 0xf7]
+        verification: "reported"
+      preset_2:
+        description: "Pick preset 2."
+        encoding: "bytes"
+        value: [0x01, 0xfe, 0x00, 0x00, 0x53, 0xfe, 0x1a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+          0x00, 0xf0, 0x01, 0x01, 0x01, 0x01, 0x38, 0x00, 0x00, 0x01, 0xf7]
+        verification: "reported"
+      preset_3:
+        description: "Pick preset 3."
+        encoding: "bytes"
+        value: [0x01, 0xfe, 0x00, 0x00, 0x53, 0xfe, 0x1a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+          0x00, 0xf0, 0x01, 0x01, 0x02, 0x01, 0x38, 0x00, 0x00, 0x02, 0xf7]
+        verification: "reported"
+      preset_4:
+        description: "Pick preset 4."
+        encoding: "bytes"
+        value: [0x01, 0xfe, 0x00, 0x00, 0x53, 0xfe, 0x1a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+          0x00, 0xf0, 0x01, 0x01, 0x03, 0x01, 0x38, 0x00, 0x00, 0x03, 0xf7]
+        verification: "reported"
+      get_current_preset:
+        description: "Ask which preset is in use."
+        encoding: "bytes"
+        value: [0x01, 0xfe, 0x00, 0x00, 0x53, 0xfe, 0x17, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+          0x00, 0xf0, 0x01, 0x01, 0x00, 0x02, 0x10, 0xf7]
+        verification: "reported"
+      get_name:
+        description: "Ask for the amp name."
+        encoding: "bytes"
+        value: [0x01, 0xfe, 0x00, 0x00, 0x53, 0xfe, 0x17, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+          0x00, 0xf0, 0x01, 0x01, 0x00, 0x02, 0x11, 0xf7]
+        verification: "reported"
+      get_firmware:
+        description: "Ask for the firmware version."
+        encoding: "bytes"
+        value: [0x01, 0xfe, 0x00, 0x00, 0x53, 0xfe, 0x17, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+          0x00, 0xf0, 0x01, 0x01, 0x00, 0x02, 0x2f, 0xf7]
+        verification: "reported"
+    notes: "See payload_formats."
+  - uuid: "0000ffc2-0000-1000-8000-00805f9b34fb"
+    name: "From the amp"
+    properties: ["notify"]
+    notes: "Answers and knob changes."
+
+payload_formats:
+  SparkBlock:
+    description: "Outer block. It may hold one or more chunks."
+    fields:
+    - {index: 0, length: 4, name: "start", type: "bytes", description: "01 fe 00 00."}
+    - {index: 4, length: 2, name: "direction", type: "bytes", description: "53 fe to the amp, 41 ff from\
+        \ the amp."}
+    - {index: 6, length: 1, name: "size", type: "uint8", description: "Size of the whole block with this\
+        \ header. At most ad to the amp and 6a from it."}
+    - {index: 7, length: 9, name: "zeros", type: "bytes"}
+    - {index: 16, name: "chunks", type: "bytes"}
+    parse_rules:
+    - "Newer amps may leave this block out. That is not proven."
+  SparkChunk:
+    description: "One message."
+    fields:
+    - {index: 0, length: 2, name: "start", type: "bytes", description: "f0 01."}
+    - {index: 2, length: 1, name: "sequence", type: "uint8", description: "The answer repeats it."}
+    - {index: 3, length: 1, name: "checksum", type: "uint8", description: "All bytes after the sub-command\
+        \ and before f7, joined with XOR."}
+    - {index: 4, length: 1, name: "command", type: "uint8", description: "01 change, 02 ask, 03 answer,\
+        \ 04 received, 05 last part received."}
+    - {index: 5, length: 1, name: "sub_command", type: "uint8"}
+    - {index: 6, name: "data", type: "bytes", description: "Seven-bit data, then f7."}
+    parse_rules:
+    - >-
+      Data is cut in groups of seven bytes. Each group has one byte in front with the top bits. Bit 0
+      belongs to the first byte.
+    example: "01 fe 00 00 53 fe 1a 00 00 00 00 00 00 00 00 00 f0 01 01 03 01 38 00 00 03 f7"
+
+entities:
+- platform: "button"
+  name: "Preset 1"
+  commands: {press: "preset_1"}
+- platform: "button"
+  name: "Preset 2"
+  commands: {press: "preset_2"}
+- platform: "button"
+  name: "Preset 3"
+  commands: {press: "preset_3"}
+- platform: "button"
+  name: "Preset 4"
+  commands: {press: "preset_4"}
+
+protocol_details:
+  change:
+    "0104": "Set a knob: effect name, knob number, value from 0 to 1."
+    "0106": "Swap an effect: old name, new name."
+    "0115": "Effect on or off: name, c3 or c2."
+    "0138": "Pick a preset: 00 and 0 to 3. 7f is the unsaved one."
+    "0101": "Send a whole preset in several chunks."
+  ask:
+    "0201": "A preset."
+    "0210": "Number of the preset in use."
+    "0211": "Name."
+    "0223": "Serial number."
+    "022a": "Checksums of the presets."
+    "022f": "Firmware version."
+  values:
+  - "Text: one length byte, a0 plus the length, then the letters."
+  - "Number: ca and a big-endian 32-bit float."
+  - "On is c3 and off is c2."
+  long_messages: >-
+    A message that needs more than one chunk starts its data with the number of chunks, the index of this
+    one and its size.
+  spark_40: "On Android the Spark 40 can also be reached over a Bluetooth Classic serial port with the\
+    \ same messages."
+
+evidence:
+  artifacts:
+  - type: "public_repository"
+    artifact: "paulhamsh/Spark"
+    url: "https://github.com/paulhamsh/Spark"
+    description: "Message form and commands."
+  open_questions:
+  - "Do Spark 2, EDGE, LIVE and NEO take the same blocks?"
+
+remaining_unknowns:
+- "The full list of effects and knobs on newer amps."
+- "The role of ffc8, ffc9 and ffca."
+- "Wi-Fi control of newer amps."
+
+helpful_urls:
+- title: "Spark protocol project"
+  url: "https://github.com/paulhamsh/Spark"
+  kind: "protocol_writeup"
+  description: "Message notes and client code."
+- title: "FCC Spark 2"
+  url: "https://fccid.co/fcc/2A348SPARK2"
+  kind: "other"
+  description: "FCC filing for the Spark 2."
+- title: "FCC Spark LIVE"
+  url: "https://fccid.co/fcc/2A348SPARKLIVE"
+  kind: "other"
+  description: "FCC filing for the Spark LIVE."

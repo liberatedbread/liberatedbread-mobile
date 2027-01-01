@@ -1,0 +1,177 @@
+# Miku Pro Baby Monitor — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Miku Android app (static analysis)
+
+device:
+  name: "Miku Pro Baby Monitor"
+  manufacturer: "Miku"
+  manufacturer_status: "active"
+  protocol: "ble"
+  type: "baby-monitor"
+  category: "camera"
+  integration: "identify_only"
+  notes: >-
+    A baby monitor that is set up over Bluetooth and then works through the maker's cloud. The setup characteristics
+    are known.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on hardware by this project."
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: "This is not a medical or safety monitor."
+    detail: "Do not rely on its breathing display to notice that a baby is in trouble."
+  identification:
+    local_name_prefix: "Miku-"
+    service_uuids: ["3eea822f-5408-4869-9512-9cf79a6e51ed"]
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "Miku-"
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "ble_provisioning"
+        name: "Bluetooth setup"
+        verified: false
+        basis: "The Miku app."
+        description: >-
+          The app reads the network list, then writes JSON texts with the network, the key and its certificate.
+          See protocol_details.setup_messages. The last steps use the maker's cloud.
+        steps:
+          - action: "Connect and read the network list."
+            actor: "client"
+          - action: "Write the network message, then read the state once a second."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably by running setup again. Not confirmed."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Wi-Fi details", "Certificates"]
+      issued_to_client: []
+      notes: "The WPA key is sent, not the password. It is not encrypted, and it is enough to join the network."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing button was found in the sources."
+
+services:
+  - uuid: "3eea822f-5408-4869-9512-9cf79a6e51ed"
+    name: "Wi-Fi setup"
+    characteristics:
+      - uuid: "56cac538-78c1-4016-8479-bb2f29df2bc8"
+        name: "State"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 1, name: "state", type: "uint8", notes: "1 error, 2 waiting for the app's certificate, 3 to 5 busy, 6 address ready, 7 done."}
+      - uuid: "56cac538-78c1-4016-8479-bb2f29df2bc9"
+        name: "Error"
+        properties: ["read"]
+        notes: "Text such as E18. See protocol_details.errors."
+      - uuid: "ef38a441-9f88-42d0-86ba-994335c13fd0"
+        name: "Setup text"
+        properties: ["write"]
+        notes: "JSON. See protocol_details.setup_messages."
+      - uuid: "ef38a441-9f88-42d0-86ba-994335c13fd1"
+        name: "IP address"
+        properties: ["read"]
+      - uuid: "ef38a441-9f88-42d0-86ba-994335c13fd2"
+        name: "Fingerprint"
+        properties: ["read"]
+  - uuid: "379ea4d9-70dc-46d4-a5f7-528bc1584eb6"
+    name: "Network list"
+    characteristics:
+      - uuid: "969bf6af-2dcb-4265-a964-2a1268da8b60"
+        name: "Count"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 1, name: "scan_count", type: "uint8", notes: "The app waits until this is above 3, then reads the list."}
+      - uuid: "969bf6af-2dcb-4265-a964-2a1268da8b61"
+        name: "List part 1"
+        properties: ["read"]
+        notes: "Text."
+      - uuid: "969bf6af-2dcb-4265-a964-2a1268da8b62"
+        name: "List part 2"
+        properties: ["read"]
+        notes: "Text."
+      - uuid: "969bf6af-2dcb-4265-a964-2a1268da8b63"
+        name: "List part 3"
+        properties: ["read"]
+        notes: "Text."
+      - uuid: "969bf6af-2dcb-4265-a964-2a1268da8b64"
+        name: "List part 4"
+        properties: ["read"]
+        notes: "Text."
+      - uuid: "969bf6af-2dcb-4265-a964-2a1268da8b65"
+        name: "List part 5"
+        properties: ["read"]
+        notes: "Text."
+  - uuid: "329ea4d9-70dc-46d4-a5f7-528bc1584eb6"
+    name: "Certificates"
+    notes: "Seven characteristics, b75449bd-81c7-42d8-b2da-85b380b26150 to ...26156."
+
+protocol_details:
+  setup_messages:
+    verification: "reported"
+    mtu: "The app asks for an MTU of 512. Then texts up to 500 characters go as they are, in one write."
+    network: '{"datetime":"<unix seconds>","msg_id":"17","paircode":"<96 random hex digits>","password":"<key>","ssid":"<name>"}'
+    network_ids: "17 for a new monitor, 16 for a change of network. 15 repeats the pairing and carries only msg_id and datetime."
+    password: "Not the password itself. It is the WPA key as 64 hex digits: PBKDF2 with SHA-1, the password, the network name as salt, 4096 rounds, 32 bytes."
+    certificate: '{"cert":"<text>","msg_id":"18"}, sent when the state is 2. Longer certificates are cut into parts of 462 characters, each in its own message.'
+    acknowledge: '{"ack":"true"} at the end, {"ack":"false"} to give up'
+    small_packets: "Without the larger MTU the network message is cut into parts of 13 characters. Each part is: session byte (32 to 125), part number from 1, number of parts, length, text, then the XOR of all bytes before it. One part each second."
+    network_list: "The five parts joined, up to a zero byte in each, are a JSON list with ssid, security, signal and channel."
+  older_models:
+    verification: "reported"
+    notes: "The app also has code for monitors that make their own Wi-Fi network, whose name starts with miku-. They answer HTTP. The same web server is used at port 44400 on the home network during setup. Whether it stays open later is not known."
+    paths: "GET WifiList, GET status, GET miku_version, GET requestuserpairing, POST disableap, POST / with ssid, pass and cert"
+  errors:
+    E0: "start"
+    E1: "wrong state"
+    E2: "bad JSON"
+    E3: "bad network name"
+    E4: "bad password"
+    E5: "bad pairing code"
+    E6: "time out"
+    E7: "cloud pairing failed"
+    E8: "no address"
+    E9: "bad date"
+    E10: "bad app key"
+    E11: "checksum"
+    E12: "message kind"
+    E13-E17: "certificates"
+    E18: "wrong password"
+    E35: "network kind not supported"
+    E36: "could not save"
+
+evidence:
+  documentation_review: "Miku Android app (static analysis)"
+  open_questions: ["Whether any local video exists."]
+
+remaining_unknowns: ["Whether any local video exists."]

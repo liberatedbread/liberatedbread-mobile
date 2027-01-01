@@ -1,0 +1,287 @@
+# Ray-Ban Meta Gen 2 smart glasses — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: two independent clients, read for facts only.
+#   - Visor 3.1.0, https://github.com/macedonga/visor (AGPL-3.0)
+#   - meta-g-link-direct, https://github.com/RandyNorthrup/meta-g-link-direct (AGPL-3.0)
+# No code from either is copied. Nothing here was run on glasses by this project.
+
+device:
+  name: "Ray-Ban Meta Gen 2 Smart Glasses"
+  aliases: ["RW4012", "Ray-Ban Meta Wayfarer Gen 2", "Meta AI glasses"]
+  manufacturer: "Meta / EssilorLuxottica"
+  manufacturer_status: "active"
+  companion_apps:
+    - name: "Meta AI"
+      package: "com.facebook.stella"
+      role: "primary"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.facebook.stella"
+    - name: "Visor"
+      package: "com.macedonga.visor"
+      role: "alternative"
+      platform: "android"
+      notes: "Community client. Not made by Meta."
+  openness:
+    status: "hostile"
+    reverse_engineered: true
+    source_code: "https://github.com/macedonga/visor"
+    license: "AGPL-3.0"
+    notes: "Every session needs an owner key that Meta's servers approve first. After that, video and audio are fully local."
+  testing:
+    status: untested
+    notes: >
+      Two community clients agree on the protocol, and their authors report it working. One says it
+      was tested with one pair of glasses. This project built one client and ran its offline
+      tests. It has not used glasses.
+  protocol: "ble"
+  transport: "l2cap"
+  integration: "identify_only"
+  category: "wearable"
+  notes: >
+    Camera glasses with speakers and microphones. A client can read the battery and stream live
+    video and sound.
+
+    The link is encrypted and tied to one owner. To become the owner, a client logs in to Meta
+    once. The Meta AI app then loses the glasses until they are removed and added again.
+    Meta's own client tokens are needed for that step. They are not published here.
+
+    After that, no internet is needed. Control runs over Bluetooth. Video runs over a Wi-Fi
+    network that the glasses make.
+  identification:
+    service_uuids: ["0000fd5f-0000-1000-8000-00805f9b34fb"]
+    manufacturer_data:
+      company_id: 427
+      company_id_hex: "0x01AB"
+      description: "Meta's company number. Other Meta products use it too."
+    notes: >
+      Both signs mean a Meta device. The product number in the manufacturer data tells the model: 266
+      (bytes 0a 01) is Ray-Ban Meta Gen 2. See protocol_details.advertisement. Once paired, the glasses
+      no longer advertise openly.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          manufacturer_data: {company_id: 427, match: "prefix", pattern: "0a01"}
+        verification: "reported"
+        notes: "The older layout of the manufacturer data, with the product number first."
+      - type: "ble_scan"
+        ble:
+          manufacturer_data: {company_id: 427, match: "masked", pattern: "800a01", mask: "80ffff"}
+        verification: "reported"
+        notes: "The newer layout, with a version byte of 80 (hex) or more first."
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["0000fd5f-0000-1000-8000-00805f9b34fb"]
+        verification: "reported"
+        notes: "Any Meta device. Scan actively: the service may be only in the scan response. Ask the user to confirm the model."
+    identity:
+      stable_keys: ["mac"]
+      display: "name"
+      notes: "After pairing, connect to the known address. A scan will not show the glasses."
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "No known way around Meta's approval."
+    methods:
+      - type: "cloud_account"
+        name: "Meta AI app"
+        role: "primary"
+        verified: false
+        description: "The maker's way."
+        cloud:
+          provider: "Meta"
+          local_alternative: "None known. A community client can take over as owner, but it also needs one Meta login."
+        steps:
+          - action: "Turn the glasses on and add them in the Meta AI app, signed in to a Meta account."
+            actor: "user"
+      - type: "cloud_account"
+        name: "Community client as the owner"
+        role: "alternative"
+        verified: false
+        description: "The client makes its own key and has Meta approve it. The Meta AI app stops working with the glasses."
+        cloud:
+          provider: "Meta"
+          local_alternative: "None known."
+        steps:
+          - action: "Pair the glasses with the phone or computer over Bluetooth."
+            actor: "user"
+          - action: "Log in to Meta in the community client and let it become the owner."
+            actor: "user"
+            expect: "The Meta AI app loses the glasses."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      in_place_supported: false
+      requires_factory_reset: false
+      notes: "To go back to Meta AI, remove the glasses in that app and add them again. One client's author has not tried this."
+    credentials:
+      wifi_passphrase_protection: "device_encrypted"
+      stored_on_device: ["The owner's public key"]
+      issued_to_client: ["Meta's approval of the client as owner"]
+      notes: "The name and password of the glasses' own Wi-Fi are chosen by the client and sent inside the encrypted session."
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "required"
+    exclusivity:
+      single_connection: true
+      recovery: "Close the other client, or turn off Bluetooth on its phone, then try again."
+      single_bond: "unknown"
+      notes: "One session at a time and one owner."
+    enter_pairing_mode:
+      required: true
+      indicator: "The light inside the frame blinks blue."
+      procedures:
+        - name: "Capture button"
+          verified: false
+          basis: "Visor's readme and setup screen."
+          hold_seconds: 5
+          steps:
+            - action: "Fold both arms and hold the capture button on the right arm for about 5 seconds."
+              actor: "user"
+              expect: "The light inside the frame blinks blue."
+        - name: "Case button"
+          verified: false
+          basis: "Visor's setup screen."
+          hold_seconds: 5
+          steps:
+            - action: "Put the glasses in the case and hold the button on its back for 5 seconds."
+              actor: "user"
+    notes: "Bluetooth pairing comes first. Then the session proves the owner key. Neither client checks who the glasses are."
+
+bluetooth_classic:
+  dual_mode: true
+  ble_role: "primary_control"
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "required"
+    enter_pairing_mode:
+      required: true
+    notes: "One pairing covers both radios, by one client's author."
+  profiles:
+    - profile: "vendor"
+      uuid: "8b0d2687-42a4-44cb-9436-fba3b9b96de2"
+      role: "control"
+      secure: "unknown"
+      verification: "reported"
+      notes: "A second way in, over RFCOMM, with the same messages. One client says channel 7. It closes when the glasses sleep."
+
+services:
+  - uuid: "0000fd5f-0000-1000-8000-00805f9b34fb"
+    name: "Meta link"
+    notes: "Only tells a client which L2CAP channel to open. The session itself runs there."
+    characteristics:
+      - uuid: "05acbe9f-6f61-4ca9-80bf-c8bbb52991c0"
+        name: "L2CAP channel list"
+        properties: ["read"]
+        verification: "reported"
+        notes: >
+          Two-byte numbers, low byte first. Use the first one from 0x80 to 0xFF. If there is
+          none, use the first below 0x80 that is not 0. Both clients try 0x80 before they read this.
+
+cloud:
+  required: true
+  vendor_service: "Meta AI"
+  failure_mode: "An approved client keeps working without the internet. A new one cannot be approved."
+
+protocol_details:
+  advertisement:
+    verification: "reported"
+    company: "01ab (hex)"
+    older_layout: "Product number (2 bytes, low byte first), flags. Bit 0 of the flags is pairing mode."
+    newer_layout: "A version byte of 80 (hex) or more, product number (2 bytes, low byte first), a reserved byte, flags. Bit 0 of the flags is pairing mode."
+    products: {257: "Ray-Ban Stories", 259: "Meta Ray-Ban Display", 264: "Oakley Meta Vanguard", 265: "Oakley Meta HSTN", 266: "Ray-Ban Meta Gen 2", 268: "audio only, no camera", 1537: "Neural Band", 1538: "Neural Band"}
+  transport:
+    verification: "reported"
+    channel: "LE L2CAP, opened without asking for link encryption. Usually number 0x80."
+    layers: "Bluetooth or TCP, then encrypted frames (AirShield), then messages (DataX)."
+  handshake:
+    verification: "reported"
+    encoding: "Protobuf fields."
+    steps:
+      - "Each side sends its P-256 public key and a 16-byte challenge. Channel 0x8001, service 5, type 1. Fields: 1 key, 2 challenge, 3 curve (0), 4 parameters (31), 7 version (16)."
+      - "Each side sends its key again with a 32-byte seed, a 16-byte IV and a start number. Channel 0x0001, type 2. Fields: 1 key, 2 seed, 3 IV, 4 start number, 5 parameters (31)."
+      - "Both sides work out keys. Everything after this is encrypted."
+      - "The client proves it is the owner. Service 36, type 0x1000. Fields: 1 SHA-256 of the owner's public key, 2 signature, 3 the number 2."
+      - "The client ends the link set-up. Type 0x1000 on service 5. Fields: 1 the number 1, 2 and 3 random UUIDs."
+    parameters_note: "With 1 in place of 31 in the second message, the glasses drop every later frame."
+    signature: "P-256 over the binding value, with the low form of S."
+    binding: "SHA-256 of (SHA-256 of the glasses' challenge and first key) and (SHA-256 of our seed and our key)."
+  keys:
+    verification: "reported"
+    method: "HKDF-SHA-256 with one output block. The input is the 32-byte ECDH result. The info text is AirShield."
+    aes_salt: "SHA-256 of challenge and seed."
+    mac_salt: "SHA-256 of seed, challenge and the text hmac_derive."
+    one_pair_per_direction: true
+  encrypted_frame:
+    verification: "reported"
+    layout:
+      - {offset: 0, length: 1, name: "frame_kind", type: "uint8", notes: "The top two bits are 01 for data and 10 for a short command."}
+      - {offset: 1, length: 8, name: "tag", type: "bytes", notes: "First 8 bytes of the HMAC."}
+      - {offset: 9, length: 1, name: "blocks_minus_one", type: "uint8"}
+      - {offset: 10, name: "encrypted_data", type: "bytes", notes: "16 bytes times the number of blocks."}
+    cipher: "AES-256-CBC. Each frame's IV is the last 16 encrypted bytes of the frame before it."
+    tag: "HMAC-SHA-256 over 02 02 00 00, the frame number (4 bytes, low byte first), the block byte and the encrypted data."
+    padding: "Always 1 to 16 bytes. Each one is 0xC0 plus the number of padding bytes."
+    example:
+      plain: "0102030405"
+      padded: "0102030405cbcbcbcbcbcbcbcbcbcbcb"
+      source: "Built from the rule. Not captured."
+  messages:
+    verification: "reported"
+    header: "Two bytes: bit 7 set when tags follow, and a 14-bit length with the high byte first. Then a two-byte channel, high byte first."
+    tags: "Four bytes each: id (bit 7 set when another follows), 0, and a two-byte value, high byte first."
+    tag_ids: {1: "service", 2: "type", 3: "error", 4: "last message of this type"}
+    before_encryption: "Bit 7 is always set in the first byte. The whole frame is 4 bytes plus the length."
+    notes: "A message can be split over frames at any point."
+  services:
+    verification: "reported"
+    36: {purpose: "owner proof"}
+    10:
+      purpose: "the glasses' own Wi-Fi"
+      types: {0x1000: "start", 0x1001: "details", 0x1002: "stop", 0x1003: "stopped"}
+      start_fields: {3: "band, 1 for 2.4 GHz", 4: "channel", 6: "country", 7: "a UUID", 8: "name (1) and password (2)", 9: "width, 1 for 20 MHz"}
+      details_fields: {1: "status, 1 is good", 2: "addresses, text in field 3", 3: "name and password", 4: "TCP port for media", 5: "channel"}
+    28:
+      purpose: "state and starting apps"
+      types: {1000: "subscribe to state", 2000: "start an app, field 1 is the app, 3 is live streaming", 2001: "started", 2005: "full state", "2006-2044": "state changes"}
+      battery: "Field 1 of the state. Inside it: 2 charge state (0 no data, 1 charging, 2 charging and full, 3 charging and low, 4 not charging), 3 percent, 4 temperature in thousandths of a degree Celsius (signed), 5 millivolts."
+    51350:
+      purpose: "video and sound, over TCP"
+      types: {3: "set up sound", 4: "sound answer", 5: "set up video", 6: "video answer", 7: "start (1) or stop (2)", 8: "start or stop answer", 9: "sound part", 10: "video part", 11: "last sound part", 12: "last video part", 13: "stream stopped", 21: "health", 22: "what the glasses support", 27: "session settings"}
+      video: "HEVC. One client asks for 720 x 1280, 30 frames a second, 4 Mbit/s."
+      sound: "AAC-LC, 48 kHz, stereo, 96 kbit/s, with no header."
+      timing: "Each joined unit starts with an 8-byte time, low byte first. One client reads it as microseconds."
+    100: {purpose: "keep the link alive"}
+  privacy: "The glasses can record people. Streaming is not a reason to hide that. Follow local law."
+
+evidence:
+  clients: "Visor and meta-g-link-direct. The second is partly a port of the first, so their agreement is not two separate findings."
+  local_check: "The native tests of meta-g-link-direct passed here. They do not touch glasses."
+  open_questions:
+    - "Whether other Gen 2 frames and firmware versions act the same."
+    - "Whether the owner can be changed back without trouble."
+    - "Whether photos stored on the glasses can be copied this way."
+
+remaining_unknowns:
+  - "The reset steps."
+  - "Firmware update, settings, and the camera button."
+
+helpful_urls:
+  - title: "Visor"
+    url: "https://github.com/macedonga/visor"
+    kind: "implementation"
+  - title: "Visor protocol notes"
+    url: "https://visor.macedonga.com/protocol/"
+    kind: "protocol_writeup"
+  - title: "meta-g-link-direct"
+    url: "https://github.com/RandyNorthrup/meta-g-link-direct"
+    kind: "implementation"

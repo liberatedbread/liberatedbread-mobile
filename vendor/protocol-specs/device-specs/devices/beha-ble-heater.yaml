@@ -1,0 +1,276 @@
+# Beha Bluetooth panel heaters — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Beha app for Android, static analysis: services and number formats.
+#   - Beha manual: pairing and reset.
+
+device:
+  name: "Beha Bluetooth panel heaters"
+  manufacturer: "Beha"
+  manufacturer_status: "active"
+  aliases: ["Beha PB", "Beha LB", "Beha PGB", "Beha LGB"]
+  testing:
+    status: "untested"
+    notes: "Written from the vendor's app. Not tried on a heater by this project."
+  protocol: "ble"
+  type: "panel-heater"
+  category: "climate"
+  notes: "Electric panel heaters from Norway with Bluetooth control: the PB, LB, PGB and LGB ranges. A heater\
+    \ follows either one fixed temperature or a weekly program."
+  safety_advisory:
+    severity: "caution"
+    acknowledge_required: false
+    summary: "This turns an electric heater up and down from a distance."
+    detail: "Keep the heater clear of cloth and furniture before raising the temperature. Do not use it as the\
+      \ only protection against frost. Follow the manual."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The maker publishes no protocol."
+  identification:
+    manufacturer_data:
+      company_id: 0
+      company_id_hex: "0x0000"
+      description: "Only in pairing mode. The data after the company number is the text Beha bonding and two zero\
+        \ bytes. Company 0 belongs to Ericsson, so match the text."
+    notes: "After pairing, use the bonded address. No advertised name is recorded."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 0
+            match: "exact"
+            pattern: "4265686120626f6e64696e670000"
+            description: "The text Beha bonding and two zero bytes."
+        notes: "Pairing mode only."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No account or network. The heater must be paired over Bluetooth before it can be read."
+    methods:
+      - type: "ble_direct"
+        name: "Pair with the heater"
+        verified: false
+        basis: "The vendor's manual and app."
+        description: "No account or network. The heater must be paired over Bluetooth before it can be read."
+        steps:
+          - action: "Hold the button on the heater for 3 seconds."
+            actor: "user"
+            expect: "The blue light blinks."
+          - action: "Find the Beha bonding broadcast, connect and pair."
+            actor: "client"
+          - action: "Write the current time."
+            actor: "client"
+          - action: "Read the mode, temperature and week program."
+            actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Erases the week program and pairings and makes the heater calibrate again."
+      procedures:
+        - name: "Hold the button for 10 seconds"
+          verified: false
+          basis: "The vendor's manual."
+          hold_seconds: 10
+          indicator: "White and blue lights blink three times."
+          steps:
+            - action: "Hold the button for 10 seconds."
+              actor: "user"
+              expect: "The white and blue lights blink three times."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Use the stored bond. If it is lost, hold the button for 3 seconds and pair again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Bluetooth bond"]
+      issued_to_client: ["Bluetooth bond"]
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "just_works"
+    bonding: "required"
+    enter_pairing_mode:
+      required: true
+      notes: "Hold the button for 3 seconds until the blue light blinks. The pairing method is assumed from the\
+        \ lack of any code in the manual."
+
+services:
+  - uuid: "0000fa3d-0000-1000-8000-00805f9b34fb"
+    name: "Heater"
+    characteristics:
+      - uuid: "0000d749-0000-1000-8000-00805f9b34fb"
+        name: "Mode"
+        properties: ["read", "write"]
+        notes: "1 is the week program and 2 the fixed temperature. The app reads any number but 1 as fixed temperature."
+        format:
+          - {"offset": 0, "length": 1, "name": "mode", "type": "uint8", "values": {1: "Week program", 2: "Fixed\
+              \ temperature"}}
+        commands:
+          set_mode:
+            description: "Switch between the week program and the fixed temperature. The app first writes the\
+              \ program or the temperature, then the mode."
+            advanced: true
+            advanced_reason: "Could turn the heat up by starting the week program. Write the old value to undo."
+            template: ["{mode}"]
+            parameters:
+              mode: {"type": "uint8", "min": 1, "max": 2, "description": "1 week program, 2 fixed\
+                  \ temperature."}
+            verification: "reported"
+      - uuid: "00002622-0000-1000-8000-00805f9b34fb"
+        name: "Fixed temperature"
+        properties: ["read", "write"]
+        format:
+          - {"offset": 0, "length": 4, "name": "target_temperature", "type": "float32", "endianness": "little",
+            unit: "C", "device_class": "temperature"}
+        commands:
+          set_temperature:
+            description: "Set the fixed temperature."
+            advanced: true
+            advanced_reason: "Turns an electric heater up. Make sure nothing covers it. Write a lower temperature\
+              \ to undo."
+            template: ["{temperature}"]
+            parameters:
+              temperature: {"type": "float32", "endianness": "little", "min": 5, "max": 30, "unit": "C", "description": "The\
+                  \ app keeps it between 5 and 30."}
+            verification: "reported"
+      - uuid: "0000defc-0000-1000-8000-00805f9b34fb"
+        name: "Room temperature"
+        properties: ["read"]
+        notes: "Read only. The app keeps it beside the set temperature, and its manual says it shows the measured\
+          \ room temperature."
+        format:
+          - {"offset": 0, "length": 4, "name": "room_temperature", "type": "float32", "endianness": "little", "unit": "C"}
+      - uuid: "0000f53c-0000-1000-8000-00805f9b34fb"
+        name: "Heater name"
+        properties: ["read", "write"]
+        notes: "Text."
+  - uuid: "0000af54-0000-1000-8000-00805f9b34fb"
+    name: "Week program"
+    characteristics:
+      - uuid: "00007b1f-0000-1000-8000-00805f9b34fb"
+        name: "Monday"
+        properties: ["read", "write"]
+        notes: "See DayProgram."
+      - uuid: "0000f17a-0000-1000-8000-00805f9b34fb"
+        name: "Tuesday"
+        properties: ["read", "write"]
+        notes: "See DayProgram."
+      - uuid: "00006057-0000-1000-8000-00805f9b34fb"
+        name: "Wednesday"
+        properties: ["read", "write"]
+        notes: "See DayProgram."
+      - uuid: "00009b38-0000-1000-8000-00805f9b34fb"
+        name: "Thursday"
+        properties: ["read", "write"]
+        notes: "See DayProgram."
+      - uuid: "0000a216-0000-1000-8000-00805f9b34fb"
+        name: "Friday"
+        properties: ["read", "write"]
+        notes: "See DayProgram."
+      - uuid: "0000323c-0000-1000-8000-00805f9b34fb"
+        name: "Saturday"
+        properties: ["read", "write"]
+        notes: "See DayProgram."
+      - uuid: "0000e4c0-0000-1000-8000-00805f9b34fb"
+        name: "Sunday"
+        properties: ["read", "write"]
+        notes: "See DayProgram."
+  - uuid: "000082cd-0000-1000-8000-00805f9b34fb"
+    name: "Clock"
+    characteristics:
+      - uuid: "0000cb70-0000-1000-8000-00805f9b34fb"
+        name: "Current time"
+        properties: ["read", "write"]
+        notes: "See CurrentTime. Without the right time the week program runs at the wrong hours."
+  - uuid: "0000ee0d-0000-1000-8000-00805f9b34fb"
+    name: "About the heater"
+    characteristics:
+      - uuid: "00002a29-0000-1000-8000-00805f9b34fb"
+        name: "Maker"
+        properties: ["read"]
+      - uuid: "00003263-0000-1000-8000-00805f9b34fb"
+        name: "Heating element"
+        properties: ["read"]
+        notes: "Text with the rated power."
+      - uuid: "00002a26-0000-1000-8000-00805f9b34fb"
+        name: "Firmware version"
+        properties: ["read"]
+
+payload_formats:
+  DayProgram:
+    description: "One day: four entries of 6 bytes, 24 bytes in all. The example is made up: 16 C from 00:00,\
+      \ 21 from 06:00, 17 from 08:30, 16 from 22:30."
+    fields:
+      - {"index": 0, "length": 2, "name": "start", "type": "uint16", "endianness": "little", "unit": "min", "description": "Minutes\
+          \ after midnight."}
+      - {"index": 2, "length": 4, "name": "temperature", "type": "float32", "endianness": "little", "unit": "C",
+        description: "Between 5 and 30."}
+    parse_rules: 
+      - "The same 6 bytes repeat at 6, 12 and 18."
+      - "The first entry always starts at 0 (midnight). Sort the rest by start, each start different and below 1440."
+    example: "00 00 00 00 80 41 68 01 00 00 a8 41 fe 01 00 00 88 41 46 05 00 00 80 41"
+  CurrentTime:
+    description: "Ten bytes, the standard Bluetooth current time layout."
+    fields:
+      - {"index": 0, "length": 2, "name": "year", "type": "uint16", "endianness": "little"}
+      - {"index": 2, "length": 1, "name": "month", "type": "uint8"}
+      - {"index": 3, "length": 1, "name": "day", "type": "uint8"}
+      - {"index": 4, "length": 1, "name": "hour", "type": "uint8"}
+      - {"index": 5, "length": 1, "name": "minute", "type": "uint8"}
+      - {"index": 6, "length": 1, "name": "second", "type": "uint8"}
+      - {"index": 7, "length": 1, "name": "weekday", "type": "uint8", "description": "1 for Monday to 7\
+          \ for Sunday, as in the standard."}
+      - {"index": 8, "length": 2, "name": "rest", "type": "bytes", "description": "Fraction of a second and reason\
+          \ in the standard. Send 0."}
+
+entities:
+  - platform: "number"
+    name: "Fixed Temperature"
+    unit: "C"
+    state_characteristic: "00002622-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "target_temperature"
+    command_characteristic: "00002622-0000-1000-8000-00805f9b34fb"
+    commands:
+      set_value: "set_temperature"
+  - platform: "sensor"
+    name: "Room Temperature"
+    state_characteristic: "0000defc-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "room_temperature"
+    unit: "C"
+
+protocol_details:
+  verification: "reported"
+  short_uuids: "The services use 16-bit numbers that are not assigned to Beha. Other products could use the same\
+    \ ones."
+
+remaining_unknowns:
+  - "How many phones a heater can be paired with."
+  - "What a heater advertises after pairing."
+
+helpful_urls:
+  - title: "Beha app and heater manual"
+    url: "https://www.beha.no/wp-content/uploads/2024/01/Manual-PV-LV-HX-Beha-APP.pdf"
+    kind: "manual"
+    description: "Pairing and reset with the button on the heater."
+  - title: "beha-bluetooth-heater-notes"
+    url: "https://github.com/RockPaperPencil/beha-bluetooth-heater-notes"
+    kind: "protocol_writeup"
+    description: "Notes by a heater owner. Not compared with this spec."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Beha for Android, pro.dook.beha"
+      sha256: "64ed590138839e33a19dc840efc9629c5bf39c9cc5080ac86f44e4b42b1cf03f"
+      description: "Broadcast, services, number formats and limits."

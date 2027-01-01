@@ -1,0 +1,126 @@
+# LifeSpan treadmills and desk bikes — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - qdomyos-zwift, src/devices/lifespantreadmill and lifespanbike.
+#   - Two Bluetooth captures attached to qdomyos-zwift issue 1689.
+# Nothing here was run on a device by this project.
+
+device:
+  name: "LifeSpan Fitness Consoles"
+  aliases: ["LifeSpan-TM-2099", "LifeSpan DT5", "LifeSpan DT7", "LifeSpan C3", "LifeSpan TR1200"]
+  manufacturer: "LifeSpan Fitness"
+  manufacturer_status: "active"
+  openness: {status: "undocumented", reverse_engineered: true}
+  testing:
+    status: untested
+    notes: "Reads come from two captures by an owner; commands from an open-source client. Not tried by this project."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "treadmill"
+  type: "treadmill"
+  companion_apps:
+    - {name: "LifeSpan Fit", package: "com.app.lifespanfit", role: "primary", platform: "android"}
+  notes: "Walking-desk treadmills and desk bikes whose console has Bluetooth. Treadmills and bikes share the questions but not all of their meanings."
+  safety_advisory:
+    severity: "warning"
+    summary: "The belt can start or change speed by remote command. Send those only when you can see the belt and nobody is off balance. Keep the safety key clipped on."
+  identification:
+    local_name_prefixes: ["LifeSpan"]
+    notes: "The service fff0 is used by many other products, so it is no proof. Names seen: LifeSpan, and LifeSpan-TM-2099."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {local_name_prefix: "LifeSpan"}
+        verification: "reported"
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Taken from the sources named below. We have not done it."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "Two captures and qdomyos-zwift."
+        description: "Press the Bluetooth button on the console, connect, subscribe, send hello, then ask one question at a time."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Bluetooth only, as far as this spec goes. No network to rejoin."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: true
+      notes: "Press the Bluetooth button on the console. From the DT5 console manual."
+    notes: "No pairing is seen in the captures."
+services:
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: "Console"
+    initialization:
+      - {characteristic: "0000fff1-0000-1000-8000-00805f9b34fb", subscribe: true}
+    characteristics:
+      - uuid: "0000fff2-0000-1000-8000-00805f9b34fb"
+        name: "Questions and commands"
+        properties: ["write"]
+        role: "command"
+        framing: {description: "Always 5 bytes, padded with zeros. No checksum. Send one, wait for its answer, then send the next. The app leaves about 100 ms between them."}
+        commands:
+          hello: {description: "Say hello. Send it first.", value: [0x02, 0, 0, 0, 0], notes: "The console answers 02 aa 11 and one byte, probably its version.", verification: "reported"}
+          read_state: {description: "Is the belt running?", value: [0xA1, 0x91, 0, 0, 0], notes: "Third answer byte: 3 running, 5 stopping or paused. On bikes it is the resistance level.", verification: "reported"}
+          read_speed: {description: "Belt speed.", value: [0xA1, 0x82, 0, 0, 0], notes: "Third byte is the whole part, fourth the hundredths: 01 1e is 1.30. Unit as on the console.", verification: "reported"}
+          read_steps: {description: "Steps since start.", value: [0xA1, 0x88, 0, 0, 0], notes: "Bytes 3 and 4, high byte first.", verification: "reported"}
+          read_distance: {description: "Distance since start.", value: [0xA1, 0x85, 0, 0, 0], notes: "Bytes 3 and 4, high byte first. Probably hundredths of a mile or kilometre. See protocol_details.distance.", verification: "reported"}
+          read_calories: {description: "Calories since start.", value: [0xA1, 0x87, 0, 0, 0], notes: "Bytes 3 and 4, high byte first.", verification: "reported"}
+          read_time: {description: "Time since start.", value: [0xA1, 0x89, 0, 0, 0], notes: "Bytes 3, 4, 5: hours, minutes, seconds.", verification: "reported"}
+          read_cadence: {description: "Pedal speed, bikes only.", value: [0xA1, 0x8A, 0, 0, 0], notes: "Byte 4, turns per minute.", verification: "reported"}
+          read_power: {description: "Probably the raw power figure, bikes only.", value: [0xA1, 0x84, 0, 0, 0], notes: "Bytes 3 and 4, high byte first. The open client can multiply it by resistance and by cadence / 60; that is a setting, not the normal way.", verification: "hypothesis"}
+          stop: {description: "Stop the belt.", value: [0xE0, 0, 0, 0, 0], advanced: true, advanced_reason: "Changes the belt under a person.", verification: "reported"}
+          start: {description: "Start the belt.", value: [0xE1, 0, 0, 0, 0], advanced: true, advanced_reason: "Starts a motor. Make sure the belt is clear.", verification: "reported"}
+          set_speed:
+            description: "Set the belt speed."
+            template: [0xD0, "{whole}", "{hundredths}", 0, 0]
+            parameters:
+              whole: {type: "uint8", min: 0, max: 4, description: "Whole part. The DT5 console allows at most 4.0 mph, or 6.4 km/h."}
+              hundredths: {type: "uint8", min: 0, max: 99}
+            notes: "01 32 is 1.50, in the unit the console shows."
+            advanced: true
+            advanced_reason: "Changes the speed of a moving belt. A wrong unit makes it faster than meant."
+            verification: "reported"
+      - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
+        name: "Answers"
+        properties: ["notify"]
+        role: "notify"
+        format:
+          - {offset: 0, length: 1, name: "first_byte", type: "uint8", role: "framing", notes: "First byte of the question, a1."}
+          - {offset: 1, length: 1, name: "mark", type: "uint8", role: "framing", notes: "aa."}
+          - {offset: 2, length: 2, name: "value", type: "uint16", endianness: "big", notes: "Meaning depends on the question just asked."}
+          - {offset: 4, length: 1, name: "third", type: "uint8", notes: "Seconds in the answer to read_time."}
+          - {offset: 5, length: 1, name: "last", type: "uint8", role: "framing"}
+protocol_details:
+  examples:
+    - {question: "a1 82 00 00 00", answer: "a1 aa 01 1e 00 00", meaning: "speed 1.30"}
+    - {question: "a1 88 00 00 00", answer: "a1 aa 01 83 00 00", meaning: "387 steps"}
+    - {question: "a1 89 00 00 00", answer: "a1 aa 00 07 33 00", meaning: "7 min 51 s"}
+    - {question: "a1 91 00 00 00", answer: "a1 aa 03 00 00 00", meaning: "running"}
+  distance: "Probably 0.01 per step. In one capture the count rose by 5 in 107 seconds while the speed went from about 0.7 to 2.0, which fits 0.01. The open client uses 0.1, which would be ten times too much."
+  other_questions: {"a1 81": "answer aa 00 on a treadmill, meaning not known", "a1 86": "always 0 in the captures", "c2": "firmware, per the open client", "e9 ff, e4 00 f4": "sent at start by the open client, meaning not known"}
+local_access: {status: "native", internet_block_safe: true, summary: "Bluetooth only."}
+evidence:
+  captures: "Two owner captures in qdomyos-zwift issue 1689. They show hello and the eight questions, never a motor command."
+  source_code: "qdomyos-zwift lifespantreadmill.cpp and lifespanbike.cpp."
+  open_questions: ["Which unit does set_speed use?"]
+remaining_unknowns: ["The app has code for several other console families. They may use other messages.", "The console models in the captures, apart from one name.", "Meaning of questions 81 and 86."]
+helpful_urls:
+  - {title: "qdomyos-zwift", url: "https://github.com/cagnulein/qdomyos-zwift", kind: "implementation", description: "Open-source fitness bridge with LifeSpan support."}
+  - {title: "qdomyos-zwift issue 1689", url: "https://github.com/cagnulein/qdomyos-zwift/issues/1689", kind: "forum", description: "Owner captures of two LifeSpan treadmills."}

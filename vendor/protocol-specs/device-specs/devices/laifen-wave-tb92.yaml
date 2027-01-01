@@ -402,6 +402,30 @@ protocol_details:
       type_hex: "82"
       pressure_subcommand_hex: "0c"
       field_decoding: "Not exposed; no checksum-validated example is retained."
+    community_field_map:
+      verification: "hypothesis"
+      source: "UrbanTechIO/Laifen laifen.py at commit 389a793. Its author says each field was found by changing one setting at a time on a Wave Pro (LFTB02-S-412B) in June 2026."
+      caution: "No raw packet was kept to check this map against. Use it to explore, check the XOR first, and do not bind a control to it."
+      applies_to: "Main status only. Offsets count from the first payload byte (frame byte 6)."
+      main_status_offsets:
+        "2": "battery, percent"
+        "5-6": "set brushing time of mode 0, u16 low byte first, seconds. Not the time brushed so far"
+        "13": "0 idle, 1 running, 2 just stopped"
+        "15": "deep clean on (command 0207)"
+        "16": "splash guard on (command 0210)"
+        "24": "three-second power ramp on (command 0211)"
+        "25": "quick spin-dry on (command 0212)"
+        "26": "pressure warning on (command 020b)"
+        "27-28": "pressure limit: 00dc light, 014a medium, 01b8 hard"
+        "30": "bristle protection on (command 0213)"
+        "32": "lift to wake on (command 0208)"
+      telemetry_82_0c: "Four payload bytes: 3, 1, a flag that is set when the brush is pressed too hard, and the raw pressure. The pressure has no known unit."
+      later_commands:
+        notes: "The same client writes these with the AA frame. The reviewed 2.3.1 app has 0200 (described above) and 0207 (one byte, as power compensation). It does not have 0208 and 0210 to 0213."
+        one_byte_on_off: ["0207", "0208", "0210", "0211", "0212", "0213"]
+        lift_to_wake: "0208 may need a second byte, perhaps a delay. The client sends one byte and is not sure that it works."
+        duration: "Four writes of 0200, one for each mode 0 to 3, about 150 ms apart. Payload: mode, then seconds as u16 high byte first, 60 to 300 in steps of 30"
+      generic_v2_guess: "For other LFTB02 models the client guesses these subcommands: 03 status, 04 version, 09 brush, 0b timer, 0d session. Nobody confirmed them."
     unresolved:
       - "Modes table subcommand 0x09, motion telemetry 0x0d, active-mode position and generic V2 semantics."
       - "All main-status response offsets, including battery, duration, running and feature flags, remain unexposed pending raw-packet/XOR validation."

@@ -1,0 +1,208 @@
+# Mayfield Robotics Kuri — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Kuri Robot 2.0.0, the last Android app, read statically.
+#   - Mayfield's developer documentation, KuriRobot/Kuri-Documentation.
+
+device:
+  name: "Kuri Home Robot"
+  manufacturer: "Mayfield Robotics (Bosch)"
+  manufacturer_status: "shutdown"
+  aliases: ["Kuri", "Mayfield Kuri", "Kuri Robot"]
+  testing:
+    status: untested
+    notes: >
+      Not tried by this project. The Bluetooth messages are in Mayfield's own document.
+      How they are cut into packets is only in the app.
+  protocol: "ble"
+  transport: "ble-gatt"
+  type: "home-robot"
+  category: "robot"
+  companion_apps:
+    - {name: "Kuri Robot", package: "com.mayfieldrobotics.kuri.enterprise.master", role: "historical", platform: "android", notes: "Version 2.0.0 is the last one. It is no longer on Google Play."}
+  notes: >
+    A small home robot on wheels from 2018. Mayfield closed the same year, but its last
+    software lets the robot work without a cloud. Bluetooth is only for setting up Wi-Fi.
+    After that the robot is controlled over the home network.
+
+  openness:
+    status: "documented_api"
+    reverse_engineered: true
+    upstream_docs:
+      - {url: "http://docs.freekuri.com/reference/btle/using-the-btle-interface.html", title: "Using the BTLE interface", covers: "Service numbers and JSON messages, but not the packets."}
+      - {url: "https://github.com/KuriRobot/Kuri-Documentation", title: "Kuri documentation", covers: "Connecting, network ports, ROS, hardware."}
+
+  safety_advisory:
+    severity: "caution"
+    summary: "Kuri drives around."
+    detail: "Keep it away from stairs and look at it while you steer it from a program."
+
+  security_advisory:
+    severity: "reported"
+    summary: "Anyone on the home network can control the robot and its camera."
+    detail: "Mayfield's own guide says that the last software leaves SSH, the web server and the control channel open."
+    mitigation: {summary: "Follow Mayfield's security guide: change the SSH password and close ports you do not use."}
+
+  identification:
+    service_uuids: ["03b53f06-10a1-4fc5-9bbf-0a9f04eebac7"]
+    notes: "The app also checks that the name contains kuri, in any case. The name is probably the host name, kuri-0000 and the end of the serial number."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["03b53f06-10a1-4fc5-9bbf-0a9f04eebac7"]}
+        verification: "reported"
+        notes: "The app scans for this service for 15 seconds."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+      notes: "wifi_status gives the robot's uuid, which is the better key once it is set up."
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Put the robot on Wi-Fi over Bluetooth. Its last software needs no account."
+    methods:
+      - type: "ble_provisioning"
+        name: "Send the Wi-Fi details over Bluetooth"
+        role: "primary"
+        verified: false
+        basis: "The Kuri Robot app 2.0.0 and Mayfield's document."
+        description: "Connect, ask for the networks, send the name and the password, and wait."
+        ble:
+          service_uuid: "03b53f06-10a1-4fc5-9bbf-0a9f04eebac7"
+          write_characteristic: "a500ffda-9a26-4161-b5bf-47e3c54eab35"
+          read_characteristic: "f82af163-5383-4883-b76f-bc30e1e28570"
+          pairing_required: false
+        steps:
+          - {action: "Switch Kuri on and wait for the chime.", actor: "user", expect: "The light on the power button stops flashing."}
+          - {action: "Connect, subscribe to f82af163 and send get_version.", actor: "client", expect: "The software version."}
+          - {action: "Send wifi_list and let the owner choose.", actor: "client"}
+          - {action: "If Kuri was set up before, press the power button once.", actor: "user", notes: "Without this the last software refuses with code 202."}
+          - {action: "Send wifi_connect with encrypted set to false.", actor: "client"}
+          - {action: "Send wifi_status every 3 seconds.", actor: "client", expect: "Connected, with an address and a uuid."}
+        troubleshooting:
+          - {symptom: "Wi-Fi does not connect right after start.", fix: "Mayfield says to wait for the chime and try up to ten times."}
+          - {symptom: "The robot reports no internet.", fix: "It checks for Mayfield's servers or Google. On a closed network that is expected, and local control probably still works."}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Mayfield had a help page called Manual factory reset. We have no copy of it. setup_status answers reset after one."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Press the power button once, then send the new Wi-Fi details. How long the robot waits is not known."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Home Wi-Fi name and password"]
+      issued_to_client: ["The robot's uuid and address"]
+      notes: "The app could encrypt the password with a key from the cloud. The cloud is gone, so only plain text is left."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    notes: "The app connects without pairing. A press on the power button allows changes on a robot that was set up before."
+
+services:
+  - uuid: "03b53f06-10a1-4fc5-9bbf-0a9f04eebac7"
+    name: "Set-up"
+    characteristics:
+      - uuid: "a500ffda-9a26-4161-b5bf-47e3c54eab35"
+        name: "To the robot"
+        properties: ["write"]
+        role: "command"
+        verification: "reported"
+        notes: "Write with response, 20 bytes at most. See protocol_details.packets. The app ignores ATT error 14 here."
+      - uuid: "f82af163-5383-4883-b76f-bc30e1e28570"
+        name: "From the robot"
+        properties: ["notify"]
+        role: "notify"
+        verification: "reported"
+        notes: "Answers and acknowledgements."
+
+protocol_details:
+  verification: "reported"
+  packets:
+    source: "The app only. Mayfield's document does not mention packets, so a client made from it alone does not work."
+    checksum: "CRC-16/CCITT-FALSE: polynomial 0x1021, start 0xffff. High byte first, at the end of every packet."
+    first: "Length of the JSON text (uint16, high byte first), checksum."
+    others: "Number from 1, up to 17 bytes of text, checksum. After 255 comes 1."
+    acknowledge: "00 e1 f0 after every packet, in both directions."
+    refuse: {1: "wrong checksum", 2: "wrong packet length", 3: "wrong message length", 4: "message too long", 5: "not JSON", 6: "wrong number", 7: "start over"}
+    timing: "Wait 10 seconds for an acknowledgement and 60 for an answer. On an error send 7 with its checksum, wait 2 seconds and send everything again, five times at most. One message at a time."
+    text: "Use plain ASCII. The app cuts off other characters."
+  messages:
+    request: '{"type":"request","command":"…","params":{}}'
+    response: '{"type":"response","command":"…","response":{}}'
+    unknown_command: 'Older software answers with type "req-error".'
+    get_version: "sw_version, ota_config_id, hw_type, hw_version, capabilities"
+    wifi_list: "networks, each with ssid, security_type (open, wep, wpa, wpa2) and rssi from 0 to 100"
+    wifi_connect: 'params: ssid, password, signature (null). Next to params: "encrypted": false'
+    wifi_status: "ssid, connection_status, reachability, ip_address, hostname, uuid, failure_reason"
+    setup_status: "status: reset, onboarding or onboarded. Not in Mayfield's document."
+    register: "Ties the robot to a cloud account. Not needed for local use. Not in Mayfield's document."
+  wifi_failures: {10: "wrong password", 11: "timeout", 12: "encryption or signature", 13: "encryption", 15: "signature", 16: "signature", 200: "encryption, try again", 201: "encryption", 202: "press the power button once"}
+  home_network:
+    verification: "reported"
+    source: "The app and Mayfield's example program agree on the channel and the session."
+    host: "The address from wifi_status, or kuri-0000….local."
+    signalling:
+      address: "ws://<address>:9000"
+      subscribe: '{"flubnub":"subscribe","channels":["<uuid in lower case>"]}'
+      publish: '{"channel":"<uuid in lower case>","message":{}}'
+      messages: ["connect", "sdp_offeranswer", "ice_candidate", "disconnect"]
+      notes: "Send connect with an empty payload. In Mayfield's example the robot then makes the WebRTC offer."
+    data_channel: "rosbridge version 2, as JSON"
+    topics:
+      drive: "/teleop_velocity_smoother/raw_cmd_vel (geometry_msgs/Twist)"
+      head: "/head_teleop (gizmo_msgs/HeadPose)"
+      command: "/command (gizmo_msgs/Command): dock, undock, quit and others"
+      chest_light: "/chestled_override"
+      expressions: "/client_interface/romoji"
+      battery: "/client_interface/filtered_battery_status"
+      map: "/client_interface/map"
+      position: "/odom"
+      stop_navigation: "/navigate/cancel"
+      faces: "/detections/faces"
+    services: ["/client_interface/photo/capture", "/client_interface/robot_info", "/client_interface/dock_pose", "/set_nav_mode"]
+    motion_warning: "drive, head, dock and undock move the robot. They are listed, not offered as commands."
+    web_server: "Port 80: /moments/<uuid> is a video and /moments/<uuid>/thumbnail a picture."
+    ssh: "Port 22, user mayfield. Only on the last software. The host name and password are in Mayfield's guide."
+  old_software: "A robot that never got the last software has no SSH and probably cannot be used without the cloud. Mayfield describes how to copy the card of another robot."
+  vectors:
+    acknowledge: "00e1f0"
+    get_version_text: '{"type":"request","command":"get_version","params":{}}'
+    get_version_packets: ['00364b9a', '017b2274797065223a2272657175657374223cb3', '022c22636f6d6d616e64223a226765745f76f7e2', '03657273696f6e222c22706172616d73223ab728', '047b7d7db7f7']
+
+remaining_unknowns:
+  - "The advertised name."
+  - "How long the robot accepts new Wi-Fi details after a press on the power button."
+  - "The steps for a factory reset."
+  - "Which other web addresses the robot answers."
+
+helpful_urls:
+  - {title: "Using the BTLE interface", url: "http://docs.freekuri.com/reference/btle/using-the-btle-interface.html", description: "Mayfield's document on the Bluetooth messages."}
+  - {title: "Connecting to Kuri", url: "https://github.com/KuriRobot/Kuri-Documentation/blob/4fcb89abd26ec9f3ecb26582512e463f04b3d3c1/guides/getting-started/connecting-to-kuri.md", description: "Set-up, SSH and the last software."}
+  - {title: "Managing security", url: "https://github.com/KuriRobot/Kuri-Documentation/blob/4fcb89abd26ec9f3ecb26582512e463f04b3d3c1/guides/getting-started/managing-security.md", description: "Open ports and how to close them."}
+
+cloud:
+  required: false
+  vendor_service: "Mayfield's cloud, closed"
+  failure_mode: "With the last software nothing needed at home is lost. Accounts and updates are gone."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Works at home if the robot has the last software."
+  covers: ["Wi-Fi set-up", "Driving, head, lights and expressions", "Camera", "Recorded videos"]
+
+evidence:
+  documentation_review: "Read from the last app and Mayfield's documentation at commit 4fcb89a."
+  open_questions:
+    - "No robot or capture of our own."

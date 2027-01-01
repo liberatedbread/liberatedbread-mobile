@@ -1,0 +1,397 @@
+# Ultimate Ears BOOM speakers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - UE | BOOM for Android 7.22.0.355, static analysis.
+#   - kancelott/ue-boom-2-bt-le-reverse-engineering, countableSet/ue-boom-re, alessandroaime/homebridge-ueboom.
+#   - UE BOOM 2 user guide.
+
+device:
+  name: "Ultimate Ears BOOM speakers"
+  manufacturer: "Ultimate Ears (Logitech)"
+  manufacturer_status: "active"
+  aliases:
+    - "UE BOOM"
+    - "UE BOOM 2"
+    - "UE BOOM 3"
+    - "BOOM 4"
+    - "MEGABOOM"
+    - "MEGABOOM 3"
+    - "MEGABOOM 4"
+    - "UE ROLL"
+    - "BLAST"
+    - "MEGABLAST"
+    - "HYPERBOOM"
+    - "EPICBOOM"
+    - "EVERBOOM"
+  testing:
+    status: "untested"
+    notes: >-
+      Read from the vendor app. The power, battery and a few serial commands were also used by other
+      people on real BOOM 2 speakers. None was tried here.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "speaker"
+  type: "bluetooth-speaker"
+  companion_apps:
+    - {name: "UE | BOOM", package: "com.logitech.ueboom", role: "primary", platform: "android", notes: "7.22.0.355\
+        \ was read."}
+  notes: >-
+    Portable Bluetooth speakers. Music is ordinary Bluetooth audio. A small Bluetooth LE service lets
+    a phone that is already paired switch the speaker on or off without touching it, and read the
+    battery. Older speakers also have a serial channel with many more commands. Two families exist:
+    the older one (BOOM, BOOM 2, MEGABOOM, ROLL, and BOOM 3 and MEGABOOM 3) and the newer one (BLAST,
+    MEGABLAST, HYPERBOOM, EPICBOOM, EVERBOOM, BOOM 4, MEGABOOM 4). They use different characteristics.
+  openness: {status: "undocumented", reverse_engineered: true, notes: "Several open scripts switch\
+      \ a BOOM 2 on and off. Logitech published nothing."}
+  identification:
+    local_name_prefixes: ["UE BOOM", "UE MEGABOOM", "UE ROLL"]
+    service_uuids: ["0000fe61-0000-1000-8000-00805f9b34fb"]
+    notes: >-
+      fe61 belongs to Logitech and is on other Logitech products too, so it is a weak match by itself.
+      The owner can rename the speaker. Newer speakers also carry Logitech's company number 01da.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "prefix", values: ["UE BOOM", "UE MEGABOOM", "UE ROLL"]}
+        notes: "A speaker that is off still advertises unless Bluetooth standby was turned off in\
+          \ the app."
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    confidence: "medium"
+    notes: "Pair it once as a speaker. The power command only works from an address the speaker already\
+      \ knows."
+    methods:
+      - type: "bt_classic_pairing"
+        verified: false
+        basis: "UE BOOM 2 user guide, and the open scripts."
+        description: "Pair for audio, then use Bluetooth LE for power."
+        steps:
+          - {action: "Hold the Bluetooth button until you hear the tone.", actor: "user"}
+          - {action: "Pick the speaker in the phone's Bluetooth settings.", actor: "user"}
+          - {action: "Note the phone's own Bluetooth address. The power command needs it.", actor: "user"}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Pair again. There is\
+        \ no network."}
+    credentials: {stored_on_device: ["Addresses of paired phones"], wifi_passphrase_protection: "not_applicable",
+      issued_to_client: []}
+    required: false
+    factory_reset: {applicable: "unknown", confidence: "low", effect: "Not recorded."}
+  pairing:
+    required: true
+    confidence: "medium"
+    bonding: "required"
+    enter_pairing_mode:
+      required: true
+      procedures:
+        - name: "Bluetooth button"
+          verified: false
+          basis: "UE BOOM 2 user guide."
+          steps:
+            - {action: "Hold the Bluetooth button until you hear the tone.", actor: "user"}
+    notes: >-
+      The pairing is for the audio link. The LE power write is not encrypted as far as the scripts
+      show; the speaker checks the address inside the command instead.
+    security_mode: "unknown"
+
+services:
+  - uuid: "0000fe61-0000-1000-8000-00805f9b34fb"
+    name: "Older speakers: power and status"
+    notes: >-
+      Probably. fe61 is what the speaker advertises. No source lists the UUID of the service that
+      holds these characteristics, so find them by their own UUIDs.
+    characteristics:
+      - uuid: "c6d6dc0d-07f5-47ef-9b59-630622b01fd3"
+        name: "Power"
+        properties: ["write"]
+        role: "command"
+        notes: "Write with response. It cannot be read."
+        commands:
+          power_on:
+            description: "Turn the speaker on."
+            template: ["{host_address}", 0x01]
+            parameters:
+              host_address:
+                type: "bytes"
+                min_length: 6
+                max_length: 6
+                source: "credential:host_address"
+                description: >-
+                  Bluetooth address of a phone or computer the speaker is already paired with, in
+                  the order it is printed. Find it in that phone's About screen.
+            verification: "reported"
+          power_off:
+            description: "Turn the speaker off."
+            template: ["{host_address}", 0x02]
+            parameters:
+              host_address:
+                type: "bytes"
+                min_length: 6
+                max_length: 6
+                source: "credential:host_address"
+                description: >-
+                  Bluetooth address of a phone or computer the speaker is already paired with, in
+                  the order it is printed. Find it in that phone's About screen.
+            verification: "reported"
+          deep_sleep:
+            description: "Probably puts the speaker in its deepest sleep. Nobody has recorded what\
+              \ it does."
+            template: ["{host_address}", 0x00]
+            parameters:
+              host_address:
+                type: "bytes"
+                min_length: 6
+                max_length: 6
+                source: "credential:host_address"
+                description: >-
+                  Bluetooth address of a phone or computer the speaker is already paired with, in
+                  the order it is printed. Find it in that phone's About screen.
+            advanced: true
+            advanced_reason: "The speaker may stop answering over Bluetooth LE. Press its power button\
+              \ to bring it back."
+            verification: "hypothesis"
+          connect_audio:
+            description: "Ask the speaker to connect its audio link to this phone."
+            template: ["{host_address}", 0x03]
+            parameters:
+              host_address:
+                type: "bytes"
+                min_length: 6
+                max_length: 6
+                source: "credential:host_address"
+                description: >-
+                  Bluetooth address of a phone or computer the speaker is already paired with, in
+                  the order it is printed. Find it in that phone's About screen.
+            verification: "reported"
+          connect_audio_forced:
+            description: "The same, even if another phone is connected."
+            template: ["{host_address}", 0x04]
+            parameters:
+              host_address:
+                type: "bytes"
+                min_length: 6
+                max_length: 6
+                source: "credential:host_address"
+                description: >-
+                  Bluetooth address of a phone or computer the speaker is already paired with, in
+                  the order it is printed. Find it in that phone's About screen.
+            verification: "reported"
+      - uuid: "16e005bb-3862-43c7-8f5c-6f654a4ffdd2"
+        name: "Alarm"
+        properties: ["read", "write"]
+        notes: "14 bytes in one reading: 00 00 00 00 7c 13 09 0f 00 00 00 00 1e 0a. Layout not known."
+      - uuid: "69c0f621-1354-4cf8-98a6-328b8faa1897"
+        name: "Broadcaster address"
+        properties: ["write"]
+        notes: "For playing on several speakers at once. Layout not known."
+      - uuid: "54f7f292-7ebb-4267-83c2-8e6ee7e881ff"
+        name: "Colour"
+        properties: ["read"]
+        notes: "Two bytes that say which colour the speaker was sold in."
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery level"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 1, name: "battery", type: "uint8", unit: "%", device_class: "battery"}
+  - uuid: "7fd36e38-4680-4a77-bea3-beeaeecbf592"
+    name: "Newer speakers: messages"
+    notes: "Which service holds which characteristic is inferred from their names in the app."
+    characteristics:
+      - uuid: "748e2216-8b9a-4598-a0c6-2dee1af454db"
+        name: "Messages"
+        properties: ["write", "notify"]
+        role: "command"
+        notes: >-
+          Byte 0 is a feature number, byte 1 is a function number in the high half and a sender number
+          in the low half, then data. The feature numbers are looked up on the speaker and are not
+          listed here.
+      - {uuid: "8f83dd07-e637-5cea-a223-f1f3b64b73ee", name: "Long answers", properties: ["notify"]}
+  - uuid: "1b7e8251-2877-41c3-b46e-cf057c562023"
+    name: "Newer speakers: power"
+    characteristics:
+      - uuid: "5e9bf2a8-f93f-4481-a67e-3b2f4a07891a"
+        name: "Authorise and power"
+        properties: ["write"]
+        role: "command"
+        commands:
+          power_on_newer:
+            description: >-
+              Turn a newer speaker on. Six bytes of app identity, then ff. The app's default identity
+              is 02 six times.
+            value: [0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0xFF]
+            verification: "reported"
+          authorise_newer: {description: "Identify the app without switching anything\
+              \ on.", value: [0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x42], verification: "reported"}
+
+bluetooth_classic:
+  dual_mode: true
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "required"
+    enter_pairing_mode: {required: true, notes: "See device.pairing for the button."}
+    notes: "Pair for sound as with any speaker. The old serial link uses the same bond."
+  ble_role: "secondary_control"
+  profiles:
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      role: "control"
+      secure: false
+      verification: "reported"
+      notes: "Older speakers. The app opens it without asking for encryption."
+  serial:
+    profile_uuid: "00001101-0000-1000-8000-00805f9b34fb"
+    encoding: "binary"
+    correlation: "in_order"
+    framing:
+      length_prefix: true
+      length_offset: 0
+      length_size: 1
+      length_adjust: 1
+      checksum: "none"
+      resync: "drop_buffer"
+      notes: "Length of the rest, command number (two bytes, high byte first), data."
+    verification: "reported"
+
+commands:
+  announce_battery:
+    description: "The speaker says its battery level aloud."
+    transport: "rfcomm"
+    value: [0x02, 0x01, 0x6B]
+    response: {expected: "unknown", notes: "Not recorded. 00 00 is the acknowledge number."}
+    verification: "reported"
+  volume_up_one:
+    description: "One step louder."
+    transport: "rfcomm"
+    value: [0x04, 0x01, 0xBB, 0x01, 0x01]
+    response: {expected: "unknown", notes: "Not recorded."}
+    verification: "reported"
+  play_power_on_sound:
+    description: "Play the switch-on sound."
+    transport: "rfcomm"
+    value: [0x04, 0x01, 0x6C, 0x60, 0xC0]
+    response: {expected: "unknown", notes: "Not recorded."}
+    verification: "reported"
+  standby_off:
+    description: "Stop advertising over Bluetooth LE. The remote power-on stops working."
+    transport: "rfcomm"
+    value: [0x03, 0x01, 0xB9, 0x00]
+    advanced: true
+    advanced_reason: "The speaker can no longer be switched on remotely until you send standby_on\
+      \ or use its button."
+    response: {expected: "unknown", notes: "Not recorded."}
+    verification: "reported"
+  standby_on:
+    description: "Advertise over Bluetooth LE again."
+    transport: "rfcomm"
+    value: [0x03, 0x01, 0xB9, 0x01]
+    response: {expected: "unknown", notes: "Not recorded."}
+    verification: "reported"
+  query_name:
+    description: "Ask for the speaker's name."
+    transport: "rfcomm"
+    value: [0x02, 0x01, 0x6D]
+    response: {prefix: "01 6e", expected: true, notes: "The prefix follows the length byte. The name\
+        \ is the data."}
+    verification: "reported"
+
+entities:
+  - platform: "button"
+    name: "Turn On"
+    command_characteristic: "c6d6dc0d-07f5-47ef-9b59-630622b01fd3"
+    commands: {press: "power_on"}
+  - platform: "button"
+    name: "Turn Off"
+    command_characteristic: "c6d6dc0d-07f5-47ef-9b59-630622b01fd3"
+    commands: {press: "power_off"}
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "battery"}
+
+local_access: {status: "native", internet_block_safe: true, summary: "Bluetooth only."}
+
+protocol_details:
+  serial_command_numbers:
+    verification: "reported"
+    notes: "Older speakers. Decimal numbers from the app. Most come in threes: ask, answer, set."
+    table:
+      firmware: "3, 4"
+      device_id: "6, 7"
+      language: "352, 353, 354"
+      device_status: "358, 359"
+      announce_battery: 363
+      play_sound: 364
+      name: "365, 366, 367"
+      charging: "373, 374"
+      equaliser: "375, 376, 377"
+      serial_number: "380, 381"
+      alarm: "382, 383, 384"
+      volume_32_steps: "398, 399, 397"
+      volume: "401, 402, 400"
+      sleep_timer: "418, 419, 420"
+      standby: "439, 440, 441"
+      adjust_volume: 443
+      colour: "446, 447"
+      gestures: "452, 453, 454"
+      block_party: "1025, 1026, 1024"
+  advertisement_older:
+    verification: "reported"
+    notes: >-
+      Advertisement and scan response joined. Offsets count from the first byte of the advertisement.
+      The speaker does not put a company number first, so a normal parser reads the model as one.
+    fields:
+      "12-13": "model: 0300 BOOM 2, 0301 BLAST, 0302 MEGABLAST"
+      "14-15": "colour"
+      "16": "bit 7 charging, bits 0 to 6 battery in percent"
+      "17": "volume, steps not known"
+      "18": "any of the top three bits set means powered on"
+      "19": "event counter, probably"
+  advertisement_newer:
+    verification: "reported"
+    fields: {"12-13": "da 01, Logitech", "14-15": "03 0d on the speakers that share one format; other\
+        \ values not listed"}
+
+evidence:
+  artifacts:
+    - type: "android_app"
+      artifact: "com.logitech.ueboom 7.22.0.355"
+      description: "Characteristics, power codes, serial frame, command numbers, advertisement layout."
+    - type: "public_implementation"
+      artifact: "kancelott/ue-boom-2-bt-le-reverse-engineering at 1c0c45b5"
+      url: "https://github.com/kancelott/ue-boom-2-bt-le-reverse-engineering"
+      description: "Power and battery used on a real BOOM 2."
+    - type: "public_implementation"
+      artifact: "countableSet/ue-boom-re at 5df38bc0"
+      url: "https://github.com/countableSet/ue-boom-re"
+      description: "Serial commands tried on a real speaker."
+  open_questions: ["The service UUID around the older power characteristic.", "The feature numbers\
+      \ of newer speakers."]
+
+helpful_urls:
+  - title: "UE BOOM 2 user guide"
+    url: >-
+      https://argos-support.co.uk/instruction-manual/5012323-ue-boom-2-by-ultimate-ears-bluetooth-portable-speaker-black.pdf
+    kind: "manual"
+    description: "User guide of the UE BOOM 2."
+  - title: "Getting started with BOOM 3"
+    url: "https://support.logi.com/hc/en-001/articles/18601577361559-Getting-Started-BOOM-3"
+    kind: "vendor_support"
+    description: "Buttons and pairing of the BOOM 3."
+  - title: "BOOM 2 over Bluetooth LE"
+    url: "https://github.com/kancelott/ue-boom-2-bt-le-reverse-engineering"
+    kind: "protocol_writeup"
+    description: "How to switch a BOOM 2 on and off."
+
+remaining_unknowns:
+  - "The service UUID around the older power characteristic."
+  - "The feature numbers that newer speakers use in messages."
+  - "Whether BOOM 3 and later accept the older power command."
+  - "Any way to reset a speaker to factory settings."

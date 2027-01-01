@@ -1,0 +1,239 @@
+# Bryton Gardia R300L radar — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - Bryton Gardia Android app 1.20 (static analysis)
+
+device:
+  name: "Bryton Gardia R300L radar"
+  manufacturer: "Bryton"
+  manufacturer_status: "active"
+  aliases: ["Gardia R300"]
+  testing:
+    status: "untested"
+    notes: "Not tried on a radar. The layout was read from the Android app."
+  companion_apps:
+    - name: "Bryton Gardia"
+      package: "com.brytonsport.gardia"
+      role: "primary"
+      platform: "android"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "sensor"
+  type: "bike-radar"
+  notes: "A radar and light for the back of a bike. It sends up to eight vehicles over Bluetooth in its\
+    \ own format, which is not the Garmin one."
+  safety_advisory:
+    severity: "warning"
+    summary: "Do not rely on this data to stay safe on the road."
+    detail: "Vehicles can be missed, late or wrong. Keep looking behind you."
+    acknowledge_required: true
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No vendor protocol document was found."
+  identification:
+    local_name_prefixes: ["GARDIAR300L"]
+    service_uuids: ["f3641400-00b0-4240-ba50-05ca45bf8abc"]
+    notes: "The service is a sure sign once connected. The app scans for the standard cycling service 1816\
+      \ instead, so this one may be missing from the broadcast. Then use the name."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {"match": "prefix", "value": "GARDIAR300L"}
+        notes: "The app lists what advertises service 1816, which other bike sensors use too. The name sorts\
+          \ the radar out."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to set up."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        basis: "Bryton Gardia Android app 1.20 (static analysis)"
+        description: "Turn the radar on."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Turn the radar on."
+            actor: "user"
+          - action: "Connect and subscribe to f3641401-00b0-4240-ba50-05ca45bf8abc."
+            actor: "client"
+            expect: "18 or 19 bytes"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "The manual has only a restart: hold the button for 12 seconds. It does not say that anything is erased."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably. Nothing in the sources says a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The sources do not say whether a bond is needed."
+
+helpful_urls:
+  - title: "Gardia R300L manual"
+    url: "https://www.brytonsport.com/download/Manual/UM/GardiaR300L/GardiaR300L_UM_EN.pdf"
+
+services:
+  - uuid: "f3641400-00b0-4240-ba50-05ca45bf8abc"
+    name: "Radar"
+    characteristics:
+      - uuid: "f3641401-00b0-4240-ba50-05ca45bf8abc"
+        name: "Radar data"
+        properties: ["write", "notify"]
+        role: "notify"
+        format:
+          - offset: 0
+            length: 1
+            name: "header"
+            type: "uint8"
+            role: "framing"
+          - offset: 1
+            length: 1
+            name: "threat_1_4"
+            type: "uint8"
+          - offset: 2
+            length: 1
+            name: "side_1_4"
+            type: "uint8"
+          - offset: 3
+            length: 3
+            name: "distance_1_4"
+            type: "bytes"
+          - offset: 6
+            length: 2
+            name: "speed_1_4"
+            type: "bytes"
+          - offset: 8
+            length: 1
+            name: "header_2"
+            type: "uint8"
+            role: "framing"
+          - offset: 9
+            length: 1
+            name: "threat_5_8"
+            type: "uint8"
+          - offset: 10
+            length: 1
+            name: "side_5_8"
+            type: "uint8"
+          - offset: 11
+            length: 3
+            name: "distance_5_8"
+            type: "bytes"
+          - offset: 14
+            length: 2
+            name: "speed_5_8"
+            type: "bytes"
+          - offset: 16
+            length: 1
+            name: "light_mode"
+            type: "uint8"
+            values: {0: "Off", 1: "Day flash", 2: "Night flash", 3: "Group ride", 4: "Low solid", 5: "High solid"}
+          - offset: 17
+            length: 1
+            name: "battery_hours"
+            type: "uint8"
+            unit: "h"
+        notes: "The first vehicle is in the lowest bits. Threat and side take 2 bits each, speed 4. Distance takes\
+          \ 6 bits each from a 24-bit number, low byte first. Byte 0 is 30 and byte 8 is 31. Some radars add byte\
+          \ 18: bit 0 brake light on, bit 1 flash for vehicles on. Writes end with the sum of the bytes before.\
+          \ The number in a light command is not the number in light_mode."
+        commands:
+          light_high_solid:
+            description: "Steady bright light."
+            value: [0xA0, 0x02, 0x01, 0xA3, 0x46]
+            verification: "reported"
+          light_low_solid:
+            description: "Steady dim light."
+            value: [0xA0, 0x02, 0x02, 0xA4, 0x48]
+            verification: "reported"
+          light_group_ride:
+            description: "Light that slowly brightens and dims."
+            value: [0xA0, 0x02, 0x03, 0xA5, 0x4A]
+            verification: "reported"
+          light_night_flash:
+            description: "Soft, fast flashing. The app does not offer it when the serial number starts 2306."
+            value: [0xA0, 0x02, 0x04, 0xA6, 0x4C]
+            verification: "reported"
+          light_day_flash:
+            description: "Strong, fast flashing. The app does not offer it when the serial number starts 2306."
+            value: [0xA0, 0x02, 0x05, 0xA7, 0x4E]
+            verification: "reported"
+          light_off:
+            description: "Light off. The radar keeps working."
+            value: [0xA0, 0x02, 0x06, 0xA8, 0x50]
+            verification: "reported"
+          brake_light_on:
+            description: "Flash when braking is detected."
+            value: [0xA0, 0x01, 0x01, 0x01, 0xA3]
+            verification: "reported"
+          brake_light_off:
+            description: "Do not flash when braking."
+            value: [0xA0, 0x01, 0x01, 0x02, 0xA4]
+            verification: "reported"
+          vehicle_flash_on:
+            description: "Flash when a vehicle comes up behind. Only on radars whose version text starts with R and an odd number."
+            value: [0xA0, 0x01, 0x02, 0x01, 0xA4]
+            verification: "reported"
+          vehicle_flash_off:
+            description: "Do not flash for vehicles. Only on the same radars."
+            value: [0xA0, 0x01, 0x02, 0x02, 0xA5]
+            verification: "reported"
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery level"
+        properties: ["read", "notify"]
+        format:
+          - offset: 0
+            length: 1
+            name: "battery_percent"
+            type: "uint8"
+            unit: "%"
+
+entities:
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "battery_percent"
+  - platform: "sensor"
+    name: "Light Mode"
+    state_characteristic: "f3641401-00b0-4240-ba50-05ca45bf8abc"
+    state_mapping:
+      value: "light_mode"
+
+remaining_unknowns:
+  - "Units of distance and speed."
+  - "What the threat and side numbers mean. Threat 0 is no vehicle."
+  - "Whether a plain R300 uses the same name."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "com.brytonsport.gardia"
+      description: "Read from the Android app. No device was contacted."

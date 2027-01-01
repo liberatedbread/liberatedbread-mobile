@@ -1,0 +1,553 @@
+# Hoymiles DTU gateways and HMS-W microinverters — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: the open library suaveolent/hoymiles-wifi and its Home Assistant
+# integration, and Hoymiles' own Modbus document for DTU-Plus (V1.2, Chinese).
+# Nothing here was run by this project against a device.
+# Example frames and keys are ours, with invented readings
+# (tests/test_hoymiles_dtu_spec.py).
+
+device:
+  name: "Hoymiles DTU and HMS-W Microinverter"
+  manufacturer: "Hoymiles"
+  manufacturer_status: "active"
+  aliases: ["DTU-WLite", "DTU-Pro", "DTU-Pro-S", "HMS-800W-2T", "HMS-2000DW-4T"]
+  type: "solar-gateway"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+    notes: >
+      TCP port 10081 comes from one open library. Its users report it working on
+      HMS-400W-1T, 800W-2T, 1000W-2T and 2000DW-4T, DTU-WLite, DTU-Pro and
+      DTU-Pro-S, and on the hybrids HAS-5.0LV, HYS-4.6LV, HYT-5.0HV and
+      HAT-8.0HV. Solenso H-1000 and DTU_SLS are reported for reading only.
+      Modbus comes from the maker's document. This project has not tried either.
+  protocol: "wifi"
+  transport: "tcp"
+  category: "energy"
+  pictogram: "power-station"
+  notes: >
+    A DTU collects readings from Hoymiles microinverters. HMS-W microinverters
+    have the DTU built in. Both answer on TCP port 10081 with no sign-in. Newer
+    firmware encrypts the messages with a key that anyone can work out from the
+    device's first reply.
+
+    DTU-Plus-C and DTU-Plus-S-C also speak Modbus, described by the maker.
+
+    Not covered: HM and HMS inverters without Wi-Fi (they need a radio, as in
+    OpenDTU), and the DTS-G3, which is set up over Bluetooth.
+
+  safety_advisory:
+    severity: "caution"
+    summary: "Some commands stop inverters or limit their output."
+    detail: "Reading is harmless, but asking too often stops the device from reaching the maker's cloud. Ask no more than once every two minutes. The lasting power limit is written to memory that wears out, so do not use it for regular control."
+
+  security_advisory:
+    severity: "reported"
+    summary: "Port 10081 has no sign-in, and its settings reply contains the home Wi-Fi password."
+    detail: "Anyone on the network can read it and control the inverter. The encryption does not stop them, because the device hands out the seed. Never log the reply to read_config."
+
+  identification:
+    default_port: 10081
+    lan_protocols: ["hoymiles-dtu-10081"]
+    ssid_prefix: "DTU"
+    notes: >
+      Confirm by sending read_info and checking that the reply starts with the
+      letters HM. Setup Wi-Fi names start with DTUL-, DTUP- or DTUBI-. An open
+      port 10081 alone is not enough.
+
+  discovery:
+    none: "No announcement is known. Ask the user for the address, then confirm with read_info."
+    identity:
+      stable_keys: ["dtu_sn"]
+      display: "dtu_sn"
+      notes: "Field 1 of the read_info reply. It is the device's serial number, so do not log it."
+    static_ip_required: true
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Reading needs no setup on a device that is already on the network."
+    methods:
+      - type: "softap_http"
+        name: "Setup Wi-Fi of the device"
+        role: "primary"
+        verified: false
+        description: "The S-Miles Installer app joins the device's own Wi-Fi and sends it the home network. The same settings are fields of the config message on port 10081."
+        softap:
+          ssid_prefix: "DTU"
+          ssid_examples: ["DTUL-00000000", "DTUP-00000000", "DTUBI-000000000000"]
+          open_network: true
+          passphrase_source: "DTUL- and DTUP- are open until the app sets a password. DTUBI- on HMS-W inverters has a password printed on the unit."
+        steps:
+          - action: "Power the device. An HMS-W inverter needs sunlight on its panels."
+            actor: "user"
+          - action: "Join the DTU Wi-Fi network. Its name ends with digits of the serial number."
+            actor: "user"
+          - action: "Set the home Wi-Fi name and password in S-Miles Installer."
+            actor: "user"
+      - type: "wired"
+        name: "Ethernet"
+        role: "variant"
+        verified: false
+        description: "For DTU models with a network socket."
+        steps:
+          - action: "Connect the DTU to the router and send read_info."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "On HMS-W inverters this brings back the printed Wi-Fi password. Whether it clears the home network is not stated. DTU models have a reset button whose hold time and effect are not documented."
+      procedures:
+        - name: "Power cycles on an HMS-W inverter"
+          verified: false
+          basis: "manufacturer manual"
+          steps:
+            - action: "Switch the grid supply off for 5 to 10 seconds, then on for 5 to 10 seconds, then off and on again."
+            - action: "The LED flashes when the password is back to the printed one."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Join the setup Wi-Fi again and choose the new network in S-Miles Installer."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Home Wi-Fi password", "Setup Wi-Fi password"]
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "No sign-in and no pairing. The key for newer firmware comes from the read_info reply."
+
+protocol_handler: "hoymiles_dtu"
+
+services:
+  - uuid: "0000e0ff-3c17-d293-8e48-14fe2e4da212"
+    name: "Bluetooth service named in the maker's apps"
+    notes: "Not studied, and it is not known which models have it. GoodWe dongles use the same UUID, so it does not identify a Hoymiles device."
+    characteristics:
+      - uuid: "0000ffe1-0000-1000-8000-00805f9b34fb"
+        name: "Probably requests"
+        properties: ["write"]
+      - uuid: "0000ffe2-0000-1000-8000-00805f9b34fb"
+        name: "Probably replies"
+        properties: ["notify"]
+
+payload_formats:
+  Frame:
+    description: "Start of every message on port 10081, both ways. The protobuf message follows from byte 10."
+    endianness: "big"
+    fields:
+      - {name: "magic", offset: 0, length: 2, type: "string", role: "framing", description: "HM"}
+      - {name: "tag", offset: 2, type: "uint16", description: "Message type. Requests start A3, 23, DB or C3. Replies normally start A2 where the request starts A3."}
+      - {name: "sequence", offset: 4, type: "uint16", role: "framing"}
+      - {name: "crc", offset: 6, type: "uint16", role: "framing", description: "CRC-16/MODBUS of the message as it stands after encryption, without the 16-byte GCM tag. High byte first."}
+      - {name: "length", offset: 8, type: "uint16", role: "framing", description: "Whole frame, without the GCM tag."}
+    example: "48 4D A2 11 00 01 FD 14 00 5F 0A 0C 54 45 53 54 30 30 30 30 30 30 30 31 10 C0 C3 D9 CA 06 18 01 4A 1B 08 81 80 80 80 90 AC 04 18 FD 11 20 89 27 28 C5 13 38 6D 40 E7 07 48 B8 02 60 01 5A 1A 08 81 80 80 80 90 AC 04 10 01 18 CB 02 20 FA 02 28 E3 09 30 C0 C4 07 38 FA 06 60 C5 13 68 FA 06"
+  ExtendedFrame:
+    description: "Used for gateways and hybrid inverters. The protobuf message follows from byte 24."
+    endianness: "big"
+    fields:
+      - {name: "magic", offset: 0, length: 2, type: "string", role: "framing", description: "HM"}
+      - {name: "tag", offset: 2, type: "uint16"}
+      - {name: "sequence", offset: 4, type: "uint16", role: "framing"}
+      - {name: "crc", offset: 6, type: "uint16", role: "framing"}
+      - {name: "length", offset: 8, type: "uint16", role: "framing"}
+      - {name: "extension_length", offset: 10, type: "uint16", role: "framing", description: "14"}
+      - {name: "gateway_serial", offset: 12, type: "uint64", description: "DTU serial number, read as hex digits."}
+      - {name: "reserved", offset: 20, type: "uint16", description: "0"}
+      - {name: "item_number", offset: 22, type: "uint16", description: "255 for gateway requests, 1 for hybrid requests."}
+    example: "48 4D C3 03 00 01 EA 4F 00 3F 00 0E 00 00 43 00 00 00 00 01 00 00 00 01 08 C0 C3 D9 CA 06 12 13 32 30 32 36 2D 30 31 2D 30 31 20 31 32 3A 30 30 3A 30 30 18 80 E1 01 28 81 80 80 80 90 AC 04"
+  ModbusInverterBlock:
+    description: "DTU-Plus Modbus: input registers 0x38E0 + 0x60 * (n - 1) for inverter n, 46 registers, function 04. Offsets are in bytes of the register data."
+    endianness: "big"
+    fields:
+      - {name: "serial", offset: 0, length: 6, type: "bytes", role: "identity"}
+      - {name: "energy_total", offset: 6, type: "uint32", unit: "Wh"}
+      - {name: "energy_today", offset: 10, type: "uint32", unit: "Wh"}
+      - {name: "active_power", offset: 14, type: "uint16", unit: "W", scale: 0.1}
+      - {name: "reactive_power", offset: 16, type: "uint16", scale: 0.1, description: "var. The document prints VA."}
+      - {name: "power_factor", offset: 18, type: "uint16", scale: 0.001}
+      - {name: "voltage_a", offset: 20, type: "uint16", unit: "V", scale: 0.1}
+      - {name: "voltage_b", offset: 22, type: "uint16", unit: "V", scale: 0.1}
+      - {name: "voltage_c", offset: 24, type: "uint16", unit: "V", scale: 0.1}
+      - {name: "voltage_ab", offset: 26, type: "uint16", unit: "V", scale: 0.1}
+      - {name: "voltage_bc", offset: 28, type: "uint16", unit: "V", scale: 0.1}
+      - {name: "voltage_ca", offset: 30, type: "uint16", unit: "V", scale: 0.1}
+      - {name: "current_a", offset: 32, type: "uint16", unit: "A", scale: 0.01}
+      - {name: "current_b", offset: 34, type: "uint16", unit: "A", scale: 0.01}
+      - {name: "current_c", offset: 36, type: "uint16", unit: "A", scale: 0.01}
+      - {name: "frequency", offset: 38, type: "uint16", unit: "Hz", scale: 0.01}
+      - {name: "temperature", offset: 40, type: "int16", unit: "C", scale: 0.1, description: "The document says unsigned. Signed is our guess for frost."}
+      - {name: "pv1_voltage", offset: 42, type: "uint16", unit: "V", scale: 0.1, description: "PV2 to PV6 follow, 6 bytes each, in the same order."}
+      - {name: "pv1_current", offset: 44, type: "uint16", unit: "A", scale: 0.01}
+      - {name: "pv1_power", offset: 46, type: "uint16", unit: "W", scale: 0.1}
+      - {name: "state", offset: 78, type: "uint16", description: "Values not listed."}
+      - {name: "alarm_1", offset: 80, type: "uint16", description: "Six alarm codes, 2 bytes each. Values not listed."}
+
+commands:
+  read_info:
+    description: "Serial number, versions, signal, inverter list and the encryption seed. Send this first. It is never encrypted. Reply: protocol_details.messages.info_reply."
+    action: "A3 01"
+    arguments: {"1": "{local_time}", "2": 28800, "5": "{unix_time}"}
+    parameters: &clock
+      local_time: {type: "string", description: "YYYY-MM-DD HH:MM:SS."}
+      unix_time: {type: "uint32", unit: "s"}
+    returns: [{name: "Frame", type: "payload_format"}]
+    example_body: "48 4D A3 01 00 01 3C FC 00 29 0A 13 32 30 32 36 2D 30 31 2D 30 31 20 31 32 3A 30 30 3A 30 30 10 80 E1 01 28 C0 C3 D9 CA 06"
+    example_notes: "Argument names are protobuf field numbers."
+    verification: "reported"
+  read_realtime:
+    description: "Power, energy, grid and panel readings. Reply: protocol_details.messages.realtime_reply."
+    action: "A3 11"
+    arguments: {"1": "{local_time}", "2": "{page}", "4": 28800, "5": "{unix_time}"}
+    parameters:
+      local_time: {type: "string", description: "YYYY-MM-DD HH:MM:SS."}
+      page: {type: "uint8", default: 0, description: "Ask again with 1, 2 and so on while the reply's field 3 says there are more pages."}
+      unix_time: {type: "uint32", unit: "s"}
+    returns: [{name: "Frame", type: "payload_format"}]
+    example_body: "48 4D A3 11 00 01 C3 FC 00 29 0A 13 32 30 32 36 2D 30 31 2D 30 31 20 31 32 3A 30 30 3A 30 30 20 80 E1 01 28 C0 C3 D9 CA 06"
+    verification: "reported"
+  read_config:
+    description: "Settings, including the power limit (field 5). The reply also holds the home Wi-Fi name and password. Do not log it."
+    action: "A3 09"
+    arguments: {"1": 28800, "2": "{unix_time}"}
+    parameters: &unix
+      unix_time: {type: "uint32", unit: "s"}
+    example_body: "48 4D A3 09 00 01 F3 76 00 14 08 80 E1 01 10 C0 C3 D9 CA 06"
+    verification: "reported"
+  read_network:
+    description: "Connection type (field 3), state (5), signal (8) and DTU state (9). The values are raw numbers."
+    action: "A3 14"
+    arguments: {"1": 28800, "2": "{unix_time}"}
+    parameters: *unix
+    example_body: "48 4D A3 14 00 01 F3 76 00 14 08 80 E1 01 10 C0 C3 D9 CA 06"
+    verification: "reported"
+  read_power_history:
+    description: "Power through one day. Reply: protocol_details.messages.history_reply."
+    action: "A3 15"
+    arguments: {"1": "{page}", "2": 28800, "3": "{unix_time}", "4": "{day}"}
+    parameters:
+      page: {type: "uint8", default: 0}
+      unix_time: {type: "uint32", unit: "s"}
+      day: {type: "uint32", default: 0, description: "0 for today. Other values were not explained."}
+    example_body: "48 4D A3 15 00 01 C4 F7 00 14 10 80 E1 01 18 C0 C3 D9 CA 06"
+    verification: "reported"
+  heartbeat:
+    description: "Tells the DTU that a client is there. It is never encrypted. Its effect is not recorded."
+    action: "A3 02"
+    arguments: {"1": 28800, "2": "{unix_time}", "3": "{local_time}"}
+    parameters: *clock
+    example_body: "48 4D A3 02 00 01 E1 42 00 29 08 80 E1 01 10 C0 C3 D9 CA 06 1A 13 32 30 32 36 2D 30 31 2D 30 31 20 31 32 3A 30 30 3A 30 30"
+    verification: "reported"
+  request_alarms:
+    description: "Ask for the alarm list: action 50. The warnings arrive in a later message, which was not studied."
+    action: "A3 05"
+    arguments: {"1": "{unix_time}", "2": 50, "4": 1, "6": "{unix_time}"}
+    parameters: *unix
+    example_body: "48 4D A3 05 00 01 FC FD 00 1A 08 C0 C3 D9 CA 06 10 32 20 01 30 C0 C3 D9 CA 06"
+    verification: "reported"
+  set_power_limit:
+    description: "Lasting output limit for all inverters: action 8 with the text A:<tenths of a percent>,B:0,C:0 and a carriage return."
+    action: "A3 05"
+    arguments: {"1": "{unix_time}", "2": 8, "4": 1, "6": "{unix_time}", "7": "A:{tenths},B:0,C:0\r"}
+    parameters:
+      unix_time: {type: "uint32", unit: "s"}
+      tenths: {type: "uint16", min: 0, max: 1000, scale: 0.1, unit: "%", description: "500 is 50 %."}
+    advanced: true
+    advanced_reason: "Cuts production until it is set back, and each write wears the inverter's memory. Use the temporary limit for regular changes."
+    example_body: "48 4D A3 05 00 01 79 92 00 2A 08 C0 C3 D9 CA 06 10 08 20 01 30 C0 C3 D9 CA 06 3A 0E 41 3A 35 30 30 2C 42 3A 30 2C 43 3A 30 0D"
+    verification: "reported"
+  set_temporary_power_limit:
+    description: "Output limit in watts that is not stored: action 211. Needs DTU firmware V01.01.01 or later."
+    action: "A3 05"
+    arguments: {"1": "{unix_time}", "2": 211, "4": 1, "6": "{unix_time}", "7": "S:1,P:{tenths}\r"}
+    parameters:
+      unix_time: {type: "uint32", unit: "s"}
+      tenths: {type: "uint16", min: 1, max: 32767, scale: 0.1, unit: "W", description: "4000 is 400 W."}
+    advanced: true
+    advanced_reason: "Cuts production. How long it lasts is not recorded."
+    example_body: "48 4D A3 05 00 01 FE C3 00 28 08 C0 C3 D9 CA 06 10 D3 01 20 01 30 C0 C3 D9 CA 06 3A 0B 53 3A 31 2C 50 3A 34 30 30 30 0D"
+    verification: "reported"
+  enable_performance_mode:
+    description: "Ask for more frequent data: action 33. What it changes and how to end it are not recorded."
+    action: "A3 05"
+    arguments: {"1": "{unix_time}", "2": 33, "4": 1, "6": "{unix_time}"}
+    parameters: *unix
+    advanced: true
+    advanced_reason: "It is not known how to turn it off again, and it may disturb the maker's cloud."
+    example_body: "48 4D A3 05 00 01 CC 24 00 1A 08 C0 C3 D9 CA 06 10 21 20 01 30 C0 C3 D9 CA 06"
+    verification: "reported"
+  turn_inverter_on:
+    description: "Start one inverter: action 6."
+    action: "23 05"
+    arguments: {"1": "{unix_time}", "2": 6, "3": 1, "4": 1, "6": "{unix_time}", "9": "{inverter_serial}"}
+    parameters: &one_inverter
+      unix_time: {type: "uint32", unit: "s"}
+      inverter_serial: {type: "uint64", description: "The serial number read as hex digits."}
+    advanced: true
+    advanced_reason: "Starts production, which may be unexpected for someone working on the wiring."
+    example_body: "48 4D 23 05 00 01 C5 F1 00 25 08 C0 C3 D9 CA 06 10 06 18 01 20 01 30 C0 C3 D9 CA 06 4A 07 81 80 80 80 90 AC 04"
+    verification: "reported"
+  turn_inverter_off:
+    description: "Stop one inverter: action 7."
+    action: "23 05"
+    arguments: {"1": "{unix_time}", "2": 7, "3": 1, "4": 1, "6": "{unix_time}", "9": "{inverter_serial}"}
+    parameters: *one_inverter
+    advanced: true
+    advanced_reason: "Stops production until turn_inverter_on. It does not make the wiring safe to touch."
+    example_body: "48 4D 23 05 00 01 14 CC 00 25 08 C0 C3 D9 CA 06 10 07 18 01 20 01 30 C0 C3 D9 CA 06 4A 07 81 80 80 80 90 AC 04"
+    verification: "reported"
+  restart_inverter:
+    description: "Restart one inverter: action 8195."
+    action: "23 05"
+    arguments: {"1": "{unix_time}", "2": 8195, "3": 1, "4": 1, "6": "{unix_time}", "9": "{inverter_serial}"}
+    parameters: *one_inverter
+    advanced: true
+    advanced_reason: "Production stops while the inverter restarts."
+    example_body: "48 4D 23 05 00 01 32 65 00 26 08 C0 C3 D9 CA 06 10 83 40 18 01 20 01 30 C0 C3 D9 CA 06 4A 07 81 80 80 80 90 AC 04"
+    verification: "reported"
+  restart_dtu:
+    description: "Restart the DTU: action 1."
+    action: "23 05"
+    arguments: {"1": "{unix_time}", "2": 1, "4": 1, "6": "{unix_time}"}
+    parameters: *unix
+    advanced: true
+    advanced_reason: "The device leaves the network while it restarts."
+    example_body: "48 4D 23 05 00 01 0D BD 00 1A 08 C0 C3 D9 CA 06 10 01 20 01 30 C0 C3 D9 CA 06"
+    verification: "reported"
+  read_hybrid_data:
+    description: "Solar, battery, grid and load of one hybrid inverter. Uses ExtendedFrame with item number 1. Reply: protocol_details.messages.hybrid_reply."
+    action: "C3 03"
+    arguments: {"1": "{unix_time}", "2": "{local_time}", "3": 28800, "4": 0, "5": "{inverter_serial}"}
+    parameters:
+      unix_time: {type: "uint32", unit: "s"}
+      local_time: {type: "string", description: "YYYY-MM-DD HH:MM:SS."}
+      inverter_serial: {type: "uint64", description: "From read_hybrid_list."}
+    returns: [{name: "ExtendedFrame", type: "payload_format"}]
+    example_body: "48 4D C3 03 00 01 EA 4F 00 3F 00 0E 00 00 43 00 00 00 00 01 00 00 00 01 08 C0 C3 D9 CA 06 12 13 32 30 32 36 2D 30 31 2D 30 31 20 31 32 3A 30 30 3A 30 30 18 80 E1 01 28 81 80 80 80 90 AC 04"
+    verification: "reported"
+  read_hybrid_list:
+    description: "Hybrid inverters behind a gateway. Uses ExtendedFrame with item number 1."
+    action: "C3 02"
+    arguments: {"1": "{unix_time}", "2": "{local_time}", "3": 28800, "4": 0}
+    parameters: *clock
+    returns: [{name: "ExtendedFrame", type: "payload_format"}]
+    verification: "reported"
+  read_gateway_info:
+    description: "Versions and signal of a hybrid gateway. Uses ExtendedFrame with item number 255."
+    action: "DB 01"
+    arguments: {"1": 0, "2": "{unix_time}", "3": 28800}
+    parameters: *unix
+    returns: [{name: "ExtendedFrame", type: "payload_format"}]
+    verification: "reported"
+  read_gateway_network:
+    description: "Network state of a hybrid gateway. Uses ExtendedFrame with item number 255."
+    action: "DB 06"
+    arguments: {"1": 28800, "2": "{unix_time}"}
+    parameters: *unix
+    returns: [{name: "ExtendedFrame", type: "payload_format"}]
+    verification: "reported"
+  set_hybrid_mode:
+    description: "Working mode of hybrid inverters. Uses ExtendedFrame. Some modes need more fields, see protocol_details.hybrid_modes."
+    action: "C3 08"
+    arguments: {"1": "{unix_time}", "2": "{unix_time}", "3": "{inverter_serial}", "4": "{mode}", "5": "{reserve}", "6": "{max_power}"}
+    parameters:
+      unix_time: {type: "uint32", unit: "s"}
+      inverter_serial: {type: "uint64"}
+      mode: {type: "uint8", allowed: [1, 2, 3, 4, 5, 6, 7, 8], labels: ["Self use", "Economic", "Backup", "Off grid", "Forced charge", "Forced discharge", "Peak shaving", "Time of use"]}
+      reserve: {type: "uint8", min: 0, max: 100, unit: "%", description: "Battery level to keep."}
+      max_power: {type: "uint16", min: 0, max: 1000, scale: 0.1, unit: "%", description: "Forced charge and discharge only."}
+    advanced: true
+    advanced_reason: "Changes when the battery charges and discharges. Off grid and forced discharge can leave the house without backup power."
+    verification: "reported"
+  modbus_read_totals:
+    description: "DTU-Plus Modbus TCP, port 502: total energy (Wh, 64-bit), energy today (Wh, 64-bit), then power (tenths of W, 32-bit) and reactive power (tenths of var, 32-bit)."
+    body: "{transaction_id} 00 00 {length} {unit_id} 04 31 00 00 0C"
+    body_encoding: "hex"
+    parameters: &mbap
+      transaction_id: {type: "uint16", endianness: "big", auto: "sequence"}
+      length: {type: "uint16", endianness: "big", default: 6}
+      unit_id: {type: "uint8", default: 1, description: "1 in the maker's examples."}
+    example_body: "00 01 00 00 00 06 01 04 31 00 00 0C"
+    verification: "reported"
+  modbus_read_first_inverter:
+    description: "DTU-Plus Modbus TCP, port 502: readings of inverter 1. Add 0x60 to the address for each further one."
+    body: "{transaction_id} 00 00 {length} {unit_id} 04 38 E0 00 2E"
+    body_encoding: "hex"
+    parameters: *mbap
+    returns: [{name: "ModbusInverterBlock", type: "payload_format"}]
+    example_body: "00 01 00 00 00 06 01 04 38 E0 00 2E"
+    verification: "reported"
+  modbus_set_all_switch:
+    description: "DTU-Plus Modbus TCP, port 502: turn all inverters on or off, register 0x6220."
+    body: "{transaction_id} 00 00 {length} {unit_id} 10 62 20 00 01 02 {state}"
+    body_encoding: "hex"
+    parameters:
+      transaction_id: {type: "uint16", endianness: "big", auto: "sequence"}
+      length: {type: "uint16", endianness: "big", default: 9}
+      unit_id: {type: "uint8", default: 1}
+      state: {type: "uint16", endianness: "big", allowed: [0, 1], labels: ["Off", "On"]}
+    advanced: true
+    advanced_reason: "Off stops all solar production."
+    example_body: "00 01 00 00 00 09 01 10 62 20 00 01 02 00 01"
+    example_notes: "The maker's own example writes six registers of one inverter. Writing one register was not shown."
+    verification: "reported"
+  modbus_set_all_limit:
+    description: "DTU-Plus Modbus TCP, port 502: output limit of all inverters, register 0x6221."
+    body: "{transaction_id} 00 00 {length} {unit_id} 10 62 21 00 01 02 {percent}"
+    body_encoding: "hex"
+    parameters:
+      transaction_id: {type: "uint16", endianness: "big", auto: "sequence"}
+      length: {type: "uint16", endianness: "big", default: 9}
+      unit_id: {type: "uint8", default: 1}
+      percent: {type: "uint16", endianness: "big", min: 2, max: 100, unit: "%"}
+    advanced: true
+    advanced_reason: "Cuts production until it is set back. Whether it is written to memory that wears out is not stated."
+    example_body: "00 01 00 00 00 09 01 10 62 21 00 01 02 00 3C"
+    verification: "reported"
+
+entities:
+  - platform: "sensor"
+    name: "Solar Power"
+    device_class: "power"
+    unit: "W"
+    state_command: "read_realtime"
+    notes: "Field 12 of the reply, in tenths of a watt."
+  - platform: "sensor"
+    name: "Energy Today"
+    device_class: "energy"
+    unit: "Wh"
+    state_command: "read_realtime"
+    notes: "Field 13 of the reply."
+
+local_access:
+  status: "native"
+  summary: "Readings and control work on the home network with no account."
+
+protocol_details:
+  connection:
+    one_at_a_time: "One request for each connection. Wait at least 2 seconds between requests."
+    interval: "Ask every 2 minutes or less often. Below about 32 seconds the device stops reaching the maker's cloud."
+    checks: "Check the CRC and length of each reply. The open library does not compare tag or sequence."
+    night: "An HMS-W inverter has no power at night and does not answer."
+  encoding: "Messages are protobuf version 3. Field value 0 is left out. The value 28800 is a fixed time offset in seconds that the library sends for every time zone."
+  clock: "Times in replies follow the device's own clock. Compare it with yours before trusting a time."
+  encryption:
+    when: "Bit 25 of field 24 in the device part of the read_info reply. Reported as always on from firmware V01 and off in V00."
+    seed: "Field 27 of the same part, 16 bytes."
+    cipher: "AES-128-GCM. The 16-byte GCM tag follows the message."
+    key: "First 16 bytes of SHA-256 applied three times to the seed."
+    nonce: "Last 12 bytes of SHA-256 applied three times to message tag, sequence and seed joined. Tag and sequence are 2 bytes each, low byte first here."
+    additional_data: "Message tag and sequence, low byte first."
+    never_encrypted: ["A3 01", "A2 01", "A3 02", "extended frames"]
+    after_failure: "Read the info again. Whether the seed can change is not known."
+    test_vector:
+      seed: "000102030405060708090a0b0c0d0e0f"
+      message_tag: "A3 11"
+      sequence: 1
+      key: "e5477bfc94b8a12bb7655873908fd2c2"
+      nonce: "2a5cb5c478c37530871767bc"
+      additional_data: "11a30100"
+  messages:
+    info_reply:
+      "1": "DTU serial number, text"
+      "2": "Time, Unix seconds"
+      "3": "Number of devices"
+      "4": "Number of inverters"
+      "8": "Device part: 2 software version, 3 hardware version, 9 signal, 11 Wi-Fi version, 24 feature bits, 27 encryption seed"
+      "9": "Meters"
+      "11": "Inverters: 2 serial, 4 software, 6 hardware, 7 grid profile number, 8 grid profile version"
+    realtime_reply:
+      "1": "DTU serial number, text"
+      "2": "Time, Unix seconds"
+      "3": "Number of pages"
+      "4": "This page"
+      "6": "Meters, repeated: 1 type, 2 serial, 3 power total and 4 to 6 by phase (tens of W), 7 power factor (tenths of %), 8 to 11 energy out (tens of Wh), 12 to 15 energy in (tens of Wh), 16 fault, 17 to 19 voltage (0.01 V), 20 to 22 current (0.01 A)"
+      "9": "Single-phase inverters, repeated: 1 serial, 2 firmware, 3 voltage (0.1 V), 4 frequency (0.01 Hz), 5 power (0.1 W), 6 reactive power (0.1 var), 7 current (0.01 A), 8 power factor (0.1 %), 9 temperature (0.1 °C), 10 warning number, 12 link state, 13 power limit"
+      "10": "Three-phase inverters, repeated: 1 serial, 2 firmware, 3 to 5 phase voltage, 6 to 8 line voltage, 9 frequency, 10 power, 11 reactive power, 12 to 14 current, 15 power factor, 16 temperature, 17 warning number, 19 link state. Scales as for single phase"
+      "11": "Panel inputs, repeated: 1 inverter serial, 2 input number, 3 voltage (0.1 V), 4 current (0.01 A), 5 power (0.1 W), 6 energy in total (Wh), 7 energy today (Wh), 8 error"
+      "12": "Power of all inverters (0.1 W)"
+      "13": "Energy today of all inverters (Wh)"
+      example: "48 4D A2 11 00 01 FD 14 00 5F 0A 0C 54 45 53 54 30 30 30 30 30 30 30 31 10 C0 C3 D9 CA 06 18 01 4A 1B 08 81 80 80 80 90 AC 04 18 FD 11 20 89 27 28 C5 13 38 6D 40 E7 07 48 B8 02 60 01 5A 1A 08 81 80 80 80 90 AC 04 10 01 18 CB 02 20 FA 02 28 E3 09 30 C0 C4 07 38 FA 06 60 C5 13 68 FA 06"
+      example_meaning: "One inverter: 230.1 V, 50.01 Hz, 250.1 W, 1.09 A, 31.2 °C. Input 1: 33.1 V, 3.78 A, 125.1 W, 123456 Wh in total, 890 Wh today."
+    history_reply:
+      "2": "Number of pages"
+      "3": "This page"
+      "5 to 8": "Times: start and end values, not fully explained"
+      "9": "Seconds between samples"
+      "11": "Energy in total"
+      "12": "Energy today"
+      "13": "Power samples. The library treats them as tenths of W"
+    hybrid_reply:
+      "1": "Serial number"
+      "4": "Power now"
+      "6": "Solar energy to load, battery and grid (0.1 kWh)"
+      "7": "Energy used from solar, battery and grid (0.1 kWh)"
+      "8": "Panel inputs: 2 voltage (0.1 V), 3 current (0.01 A), 4 power (W), 5 energy (0.1 kWh)"
+      "9": "Battery: 4 charge (%), 5 health (%), 6 voltage (0.1 V), 7 current, 8 power, 9 and 10 charge and discharge limit (0.1 A), 11 and 12 cell voltage (0.01 V), 13 to 16 temperatures (0.1 °C), 17 and 18 energy in and out (0.1 kWh)"
+      "10": "Grid: part 1 has status and frequency (0.01 Hz). Part 2, by phase: 2 voltage (0.1 V), 3 current (0.01 A), 4 power (W), 7 and 8 energy (0.1 kWh)"
+      "11": "Load, by phase: 2 voltage (0.1 V), 3 power (W), 4 energy (0.1 kWh)"
+      "17": "Flow now: 1 solar to load, 2 solar to battery, 3 solar to grid, 4 battery to load, 5 grid to load, 6 battery to grid, 7 battery charge (%)"
+      note: "These scales differ from realtime_reply. The signs of battery current and power are not stated."
+    command_reply: "1 DTU serial, 2 time, 3 action, 4 package, 5 error (0 is accepted), 6 the time sent as field 6"
+  hybrid_modes:
+    peak_shaving: "Fields 9 (battery level) and 10 (grid power limit). The unit of field 10 is not stated."
+    time_of_use: "Field 11, repeated: 1 charge times, 2 charge power (%), 3 discharge times, 4 discharge power (%), 5 lowest and 6 highest battery level (%)."
+    economic: "Field 7, repeated: date range with two week plans of prices and times. See ESUserSet.proto in the open library."
+  other_actions:
+    note: "Action numbers the open library lists but does not use. Not offered as commands."
+    numbers: {"2": "DTU firmware update", "9": "Limit export", "10": "Clear a ground fault", "12": "Lock an inverter", "13": "Unlock an inverter", "14": "Write a grid profile", "36": "RS485 port", "39": "SunSpec", "41": "Read the grid profile", "42": "Clear warnings", "47": "Power factor", "48": "Reactive power"}
+  dtu_plus_modbus:
+    models: "DTU-Plus-C and DTU-Plus-S-C with firmware V00.00.13 or later."
+    rtu: "RS485, 9600 baud, 8 data bits, no parity, 1 stop bit, address 101 to 254. The port must be set to remote control first."
+    tcp: "Over Ethernet, port 502 by default."
+    functions: "04 reads measurements. 03 reads and 10 (hex) writes the 0x6000 range."
+    registers:
+      "0x3000": "DTU serial number, 3 registers"
+      "0x3003": "Number of meters"
+      "0x3004": "Number of inverters"
+      "0x3100": "Energy in total, Wh, 4 registers"
+      "0x3104": "Energy today, Wh, 4 registers"
+      "0x3108": "Power, 0.1 W, 2 registers"
+      "0x310A": "Reactive power, 0.1 var, 2 registers"
+      "0x3160": "Meter 1. Add 0x80 for each further meter"
+      "0x38E0": "Inverter 1. Add 0x60 for each further inverter"
+      "0x6000": "Meter serial numbers, 3 registers, then CT value, 1 register"
+      "0x6040": "Inverter serial numbers, 3 registers each"
+      "0x6220": "All inverters: switch, active limit, reactive limit, power factor limit"
+      "0x6226": "Inverter 1: the same four. Add 6 for each further inverter"
+    values: "Switch: 0 off, 1 on. Limits: 2 to 100 percent. The coding of the power factor limit is not given."
+    size_conflict: "The document calls an inverter's energy values 64-bit but gives them two registers. Its own example fits 32-bit."
+    maker_examples:
+      read_rtu: "65 04 38 E0 00 07 B5 7A"
+      read_rtu_reply: "65 04 0E 11 61 12 34 56 78 00 01 FE CF 00 00 03 7F 76 82"
+      write_rtu: "65 10 62 26 00 06 0C 00 01 00 3C 00 3C 00 3C 00 00 00 00 DF 10"
+
+evidence:
+  documentation_review: "Frame, encryption, messages and scales come from one open library. Modbus registers come from the maker's document."
+  open_questions:
+    - "Does the encryption seed change after a reset?"
+    - "How long does the temporary power limit last?"
+    - "Which models have the Bluetooth service?"
+
+remaining_unknowns:
+  - "Meaning of warning numbers, link state and network state."
+  - "Effect and hold time of the reset button on DTU models."
+  - "Whether blocking the internet changes local access."
+
+helpful_urls:
+  - title: "hoymiles-wifi"
+    url: "https://github.com/suaveolent/hoymiles-wifi"
+    kind: "implementation"
+    description: "Python library for port 10081, with the protobuf files."
+  - title: "ha-hoymiles-wifi"
+    url: "https://github.com/suaveolent/ha-hoymiles-wifi"
+    kind: "implementation"
+    description: "Home Assistant integration. Source of the scales."

@@ -1,0 +1,220 @@
+# Dremel DigiLab 3D printers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - godely/dremel3dpy at 78201707
+#   - Dremel manuals
+
+device:
+  name: Dremel DigiLab 3D20, 3D40 and 3D45
+  manufacturer: Dremel
+  manufacturer_status: active
+  protocol: wifi
+  transport: http
+  category: printer
+  testing:
+    status: untested
+    notes: From the open client dremel3dpy, which its author uses with a real printer. This project used
+      no printer.
+  notes: |
+    3D printers with a local HTTP interface. No login was seen on it. Anyone on the network can start or stop a print. The client sends no password. Keep the printer on a network you trust.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: 3d-printer
+  variants:
+    - model: "3D20"
+    - model: "3D40"
+    - model: "3D45"
+      notes: Has a camera.
+  identification:
+    default_port: 80
+    notes: GETPRINTERINFO gives machine_type, which starts with DREMEL and the model. No announcement
+      on the network is known.
+  setup:
+    required: true
+    confidence: medium
+    notes: The Dremel website account is separate. Local control does not use it.
+    methods:
+      - type: device_ui
+        name: On the printer
+        role: primary
+        description: Use the touch screen, or a network cable on the models that have a port.
+        verified: false
+        steps:
+          - {action: 'Plug in a network cable, or choose your Wi-Fi on the printer screen.', actor: user}
+          - {action: 'Read the address on the screen, next to "Ethernet IP" or "WiFi IP".', actor: user}
+    factory_reset:
+      applicable: true
+      confidence: medium
+      effect: Everything stored on the printer is erased, the Wi-Fi details included.
+      description: The manuals of the 3D40 and 3D45 show this. The 3D20 manual does not.
+      procedures:
+        - name: 3D40 and 3D45 screen
+          verified: false
+          basis: Dremel 3D40 and 3D45 user manuals.
+          steps:
+            - {action: 'On the printer''s screen, open the settings and choose Factory Reset.', actor: user}
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Choose the new network on the screen.
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: [Name and password of the home network]
+  pairing:
+    required: false
+    confidence: medium
+    security_mode: "none"
+    bonding: "none"
+    notes: No pairing and no password.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: false
+http_endpoints:
+  - {method: POST, path: /command, name: Commands, description: 'The body is one word, for example GETPRINTERSTATUS.
+      The answer is JSON.'}
+  - {method: POST, path: /print_file_uploads, name: Upload a print file, description: 'Multipart form,
+      file field print_file, name ending in .gcode.'}
+  - {method: POST, path: /getHomeMessage, name: More values, description: 'HTTPS on port 11134 with the
+      printer''s own certificate. Usage hours, free storage and the highest temperatures.'}
+commands:
+  printer_info:
+    description: Model, serial number, firmware, API version and network addresses.
+    transport: http
+    method: POST
+    path: /command
+    body: GETPRINTERINFO
+    verification: reported
+    body_encoding: text
+  printer_status:
+    description: Temperatures, progress, times and job state.
+    transport: http
+    method: POST
+    path: /command
+    body: GETPRINTERSTATUS
+    verification: reported
+    body_encoding: text
+  pause:
+    description: Pause the print.
+    transport: http
+    method: POST
+    path: /command
+    body: PAUSE
+    notes: error_code 200 in the answer means done.
+    verification: reported
+    body_encoding: text
+  resume:
+    description: Continue a paused print.
+    transport: http
+    method: POST
+    path: /command
+    body: RESUME
+    advanced: true
+    advanced_reason: Starts or changes a print. The printer heats and moves. Look at it before you send
+      this.
+    verification: reported
+    body_encoding: text
+  cancel:
+    description: Stop the print.
+    transport: http
+    method: POST
+    path: /command
+    body: CANCEL
+    advanced: true
+    advanced_reason: The print cannot be continued after this.
+    verification: reported
+    body_encoding: text
+  start_print:
+    description: Print a file that was uploaded before.
+    transport: http
+    method: POST
+    path: /command
+    body: PRINT={filename}
+    parameters:
+      filename: {type: string, description: The name used in the upload. Ten letters and .gcode works.}
+    advanced: true
+    advanced_reason: Starts or changes a print. The printer heats and moves. Look at it before you send
+      this.
+    verification: reported
+    body_encoding: text
+protocol_details:
+  status_fields:
+    temperature: Nozzle temperature, °C
+    extruder_target_temperature: Nozzle target, °C
+    platform_temperature: Bed temperature, °C
+    buildPlate_target_temperature: Bed target, °C
+    chamber_temperature: Chamber temperature, °C
+    progress: Percent done
+    elaspedtime: Seconds since the start. The spelling is the printer's.
+    remaining: Seconds left
+    totalTime: Estimated seconds in all. It can stay 0.
+    jobname: File name
+    jobstatus: building, completed, preparing, pausing, abort, !pausing (paused), !resuming, or empty
+      (idle)
+    status: ready or busy
+    door_open: 1 when the door is open
+    fanSpeed: Fan speed. Unit not known
+    'filament_type ': Filament. The name ends with a space
+    networkBuild: 1 for a print sent over the network, probably
+  info_fields: [machine_type, SN, api_version, firmware_version, ethernet_connected, ethernet_ip, wifi_connected,
+    wifi_ip]
+  extra_fields:
+    UsageCounter: Hours used
+    PrintererAvailabelStorage: Free storage. The spelling is the printer's. Unit not known
+    PrinterBedMessage: Text with the bed range, for example 0-100
+    PrinterNozzleMessage: Text with the nozzle range
+  camera: 'MJPEG on port 10123: /?action=stream for video, /?action=snapshot for one picture. For the
+    3D45.'
+entities:
+  - platform: sensor
+    name: Nozzle temperature
+    state_command: printer_status
+    state_path: temperature
+    unit: "C"
+    device_class: temperature
+  - platform: sensor
+    name: Bed temperature
+    state_command: printer_status
+    state_path: platform_temperature
+    unit: "C"
+    device_class: temperature
+  - platform: sensor
+    name: Chamber temperature
+    state_command: printer_status
+    state_path: chamber_temperature
+    unit: "C"
+    device_class: temperature
+  - platform: sensor
+    name: Progress
+    state_command: printer_status
+    state_path: progress
+    unit: '%'
+  - platform: sensor
+    name: Time left
+    state_command: printer_status
+    state_path: remaining
+    unit: s
+    device_class: duration
+  - platform: button
+    name: Pause
+    key: pause
+    commands:
+      press: pause
+helpful_urls:
+  - title: godely/dremel3dpy
+    url: https://github.com/godely/dremel3dpy
+    kind: implementation
+    description: Python client for the three printers.
+evidence:
+  artifacts:
+    - {type: reference_implementation, artifact: godely/dremel3dpy, revision: "782017072ca4a6b31e41a3dceb467a10cff375c9",
+      files: [dremel3dpy/__init__.py, dremel3dpy/helpers/constants.py]}
+  open_questions:
+    - Does the 3D20 have every field? The client treats all three models the same.
+remaining_unknowns:
+  - The units of fan speed and storage.
+  - How to find the printer without knowing its address.

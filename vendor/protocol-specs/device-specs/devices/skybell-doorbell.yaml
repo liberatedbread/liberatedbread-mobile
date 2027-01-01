@@ -1,0 +1,199 @@
+# SkyBell video doorbells: local set-up — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static reading of SkyBell's two Android apps, the old HD app and the Gen5 app.
+#   - The wiki of homebridge-skybell, for what an HD doorbell sends.
+#   - SkyBell's support pages: buttons, lights, ports, and the end of the HD app.
+# No doorbell was used by this project.
+
+device:
+  name: "SkyBell Video Doorbell"
+  manufacturer: "SkyBell Technologies"
+  manufacturer_status: "active"
+  aliases: ["SkyBell HD", "SkyBell Slim", "SkyBell Trim", "SkyBell Gen5"]
+  companion_apps:
+    - {name: "SkyBell", package: "com.skybell.gen5", role: "primary", platform: "android"}
+    - {name: "SkyBell HD", package: "com.skybell.app", role: "historical", platform: "android"}
+  type: "video-doorbell"
+  protocol: "wifi"
+  transport: "http"
+  category: "camera"
+  pictogram: "ip-camera"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+    notes: "From the apps' code and SkyBell's support pages. This project used no doorbell and has no capture."
+  notes: >
+    Video doorbells that need SkyBell's cloud. The only local way in is the network that the
+    doorbell makes during set-up. With it a program can read the model and the Wi-Fi networks
+    in range. Joining a network also needs a number from the cloud.
+
+    SkyBell closed the cloud for the HD app on 2025-03-03. The HD 4.0, Slim, Trim Plus and Trim
+    II Pro work with the newer app. The HD 3.1 does not, and lost its service.
+
+    The SkyBell Chime has its own spec, skybell-chime, and can be used locally.
+
+  variants:
+    - model: "Gen5"
+      notes: "HTTP on port 3030 during set-up."
+    - model: "HD, Slim, Trim"
+      notes: "CoAP on UDP 5683 during set-up. The newer app still uses it for doorbells whose network starts with SkybellHD_. Only the HD 3.1 has no cloud any more."
+
+  identification:
+    default_port: 3030
+    notes: "Only during set-up: a Wi-Fi network whose name starts with SkyBell_ or SkybellHD_."
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Needs a SkyBell account."
+    methods:
+      - type: "softap_http"
+        name: "Gen5: the doorbell's own network"
+        role: "primary"
+        verified: false
+        basis: "The app's code, and SkyBell's page on set-up mode."
+        description: "Needs a SkyBell account for the last step."
+        softap:
+          ssid_prefix: "SkyBell_"
+          gateway_ip: "192.168.1.1"
+          port: 3030
+        steps:
+          - action: "Hold the button until the light flashes green, then let go."
+            actor: "user"
+            expect: "The light changes between red and green. You have 5 minutes."
+          - action: "Join the network that starts with SkyBell_."
+            actor: "user"
+          - action: "GET /ap/info and /ap/scan."
+            actor: "client"
+            expect: "The model and the networks in range."
+          - action: "POST /ap/provision with the Wi-Fi settings and the invite from the cloud."
+            actor: "client"
+            expect: "The light flashes orange, then blue and green, then stays green."
+      - type: "cloud_account"
+        name: "SkyBell app"
+        role: "alternative"
+        verified: false
+        basis: "SkyBell's support pages."
+        description: "What owners do. It uses the steps above."
+        cloud:
+          provider: "SkyBell"
+          local_alternative: "None known."
+        steps:
+          - action: "Hold the button until the light flashes green, then follow the app."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Back to factory settings. SkyBell says that saved videos are lost."
+      procedures:
+        - name: "Hold the button"
+          verified: false
+          basis: "SkyBell's support page on reset."
+          power_state: "on"
+          steps:
+            - action: "Hold the button. The light blinks green, then red and green, then blue. Keep holding."
+              actor: "user"
+              notes: "Letting go at blue only restarts it."
+            - action: "Let go when the light blinks yellow."
+              actor: "user"
+              expect: "The light stays yellow, or dark blue on the slim models. Then it changes between red and green, ready for set-up."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Set-up mode again, then the app."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Name and password of the home network", "Invite from the cloud"]
+      issued_to_client: []
+      notes: "The set-up requests are not encrypted. Anyone on the set-up network could read the password."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+
+http_endpoints:
+  - method: "GET"
+    path: "/ap/info"
+    name: "Model"
+    description: "Gen5, port 3030, set-up network only. JSON with the model and its revision."
+    verification: "reported"
+  - method: "GET"
+    path: "/ap/scan"
+    name: "Networks in range"
+    description: "Gen5, port 3030, set-up network only. JSON with the name of each network in essid."
+    verification: "reported"
+  - method: "POST"
+    path: "/ap/provision"
+    name: "Join a network"
+    description: "Gen5, port 3030, set-up network only. JSON with invite, account_id, device_id and network, which has essid and psk, or hidden_essid. The place of the fixed-address fields is not sure."
+    advanced: true
+    advanced_reason: "Changes the Wi-Fi network, and needs an invite from SkyBell's cloud."
+    verification: "reported"
+
+cloud:
+  required: true
+  vendor_service: "SkyBell"
+  failure_mode: "No video, alerts or settings. SkyBell says that every doorbell needs the internet all the time to work fully."
+  shutdown_date: "2025-03-03"
+  notes: "The date is for the HD app. The Gen5 service runs."
+
+local_access:
+  status: "none_known"
+  summary: "No local video or control after set-up."
+  covers: []
+  not_covered: ["live video", "button", "motion", "settings"]
+  notes: "On HD models, a router can see when someone rings, without reading the content. See protocol_details.watching."
+
+protocol_details:
+  coap_setup:
+    verification: "reported"
+    applies_to: "HD, Slim and Trim"
+    address: "192.168.1.1, UDP 5683, confirmable requests"
+    requests:
+      - {method: "GET", path: "/system/firmware", use: "firmware in both halves, rootfs-A and rootfs-B"}
+      - {method: "GET", path: "/apscan", use: "networks in range"}
+      - {method: "POST", path: "/invite_token", use: "JSON with token, from the cloud"}
+      - {method: "POST", path: "/provision", use: "Wi-Fi settings"}
+    provision_new: "From firmware 1.081: provision holds wirelessConfig (type, essid or hidden_essid, psk or wep_key0), ipConfig (type dhcp, or manual with ip, mask, gateway, dns0, dns1) and deviceName."
+    provision_old: "Before that: only essid and psk."
+    provision_gen5_app: "The newer app sends one flat JSON: essid, psk, and if used hidden_essid, static_ip, netmask and gateway."
+    state: "The token comes from SkyBell's cloud. The cloud of the old app is closed; the newer app gets its own token. What the doorbell does with a wrong token is not known."
+  watching:
+    verification: "hypothesis"
+    applies_to: "HD"
+    text: "Perhaps useful for an alert: HD doorbells talk to the cloud with encrypted CoAP on UDP 5683. A packet of about 465 bytes went with a ring or motion, 49 bytes with an answer, and about 900 bytes with a call. From the wiki of homebridge-skybell. With the HD cloud closed it may no longer happen."
+  ports:
+    verification: "reported"
+    out: "UDP 53, UDP 123, TCP 443, UDP 5000, TCP 8883"
+    local: "UDP 67 and 68, TCP 3030"
+    unsure: "SkyBell lists 3030 as local. Whether it answers after set-up is not known, and worth a try."
+  media: "From the wiki of homebridge-skybell: H.264 over SRTP as type 96, and sound as type 97, 16-bit, 8 kHz, low byte first."
+  old_lan_events: "SkyBell's old developer program had a UDP broadcast on the home network for the button and motion. We did not find its form."
+  lights: {red_and_blue: "charging", red_and_green: "set-up", flashing_orange: "joining Wi-Fi", blue_and_green: "connecting to SkyBell", green: "ready", white: "in a call", blue_and_yellow: "updating"}
+
+evidence:
+  artifacts:
+    - {type: "app", artifact: "com.skybell.gen5 and com.skybell.app", obtained_via: "APK mirror"}
+  open_questions:
+    - "Does port 3030 answer after set-up?"
+    - "Does a doorbell join Wi-Fi with a made-up invite?"
+    - "What is in the UDP broadcast for the button?"
+
+remaining_unknowns:
+  - "Local video."
+  - "Local alerts."
+  - "A way to use an HD 3.1 again."
+
+helpful_urls:
+  - {title: "Device reset", url: "https://support.skybell.com/hc/en-us/articles/203317075-SkyBell-Video-Doorbell-Device-Reset", kind: "vendor_support", description: "Buttons and lights."}
+  - {title: "Set-up mode", url: "https://support.skybell.com/hc/en-us/articles/26607274769293-How-To-Activate-Sync-Mode-on-Your-SkyBell-Device", kind: "vendor_support", description: "How to start set-up."}
+  - {title: "Ports used", url: "https://support.skybell.com/hc/en-us/articles/28263877611661-Ports-Used", kind: "vendor_support", description: "All ports."}
+  - {title: "The HD app is retired", url: "https://support.skybell.com/hc/en-us/articles/28647407637261-The-SkyBell-HD-App-Is-Retired", kind: "vendor_support", description: "The end of the HD cloud."}

@@ -1,0 +1,209 @@
+# Lume Cube 1.0, 2.0 and Air — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: a static reading of the Lume-X 1.0 and Lumecube 2.0.2 Android
+# apps, a 2021 write-up, and a small open Air client. No light was driven.
+
+device:
+  name: "Lume Cube 1.0 / 2.0 / Air"
+  manufacturer: "Lume Cube"
+  manufacturer_status: "active"
+  aliases: ["LumeCube", "LumeCubeV2", "Lume Cube Air", "Lume Cube Life Lite"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://gist.github.com/ayman/cc45be4bf30994f4c7c42b77bac300e1"
+    notes: "No protocol was published."
+  testing:
+    status: untested
+    notes: >
+      On, off and brightness are well supported: two vendor apps and two
+      outside clients agree, and both clients worked on real lights. Strobe,
+      flash, the light trigger and dive mode come from the two apps only.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "light"
+  type: "photo-video-light"
+  companion_apps:
+    - {platform: "android", name: "Lume-X", package: "com.lumecube.lumex", notes: "Version 1.0 was read. Gone from Google Play."}
+    - {platform: "android", name: "Lumecube", package: "com.lumecube.lumecube", notes: "Version 2.0.2 was read. Gone from Google Play."}
+    - {platform: "ios", name: "Lume-X", url: "https://apps.apple.com/us/app/lume-x/id1276023923", notes: "Last updated in 2020."}
+  safety_advisory:
+    severity: "warning"
+    summary: "Very bright, and it can strobe."
+    detail: "Strobe can set off seizures in people with photosensitive epilepsy. Do not look into the light. It gets hot when left at full."
+    acknowledge_required: false
+  notes: >
+    Small waterproof photo and video lights. A client connects and writes four
+    bytes. There is no login, no encryption and no pairing. The Lume-X app
+    asks for an email and a serial number, but the light does not check them.
+
+    The RGB panels, tubes and the Cube XL do not use this protocol. See
+    lume-cube-panel-pro and lume-control-mesh-lights.
+  identification:
+    local_name_prefix: "LumeCube"
+    service_uuids: ["33826a4c-486a-11e4-a545-022807469bf0"]
+    notes: "The apps look for names that start with LumeCube. A name that starts with LumeCubeV2 is the 2.0, and LumeCubeL is the Air. Whether the service is advertised is not known."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "prefix", value: "LumeCube"}
+        verification: "reported"
+        notes: "The Air uses a random Bluetooth address, by its open client."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to set up."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Turn Bluetooth on at the light, connect and write."
+        steps:
+          - action: "Press the right (Flash) button to turn Bluetooth on. This is for the original Cube."
+            actor: "user"
+            notes: "The quick start gives a short press for Bluetooth and a 3-second hold for the light trigger."
+          - action: "Connect and write a command."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known."
+      description: "No reset was found. Nothing seems to be stored."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Any client can connect at any time."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No account is needed by the light."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    exclusivity:
+      single_connection: "unknown"
+      recovery: "Close the vendor app."
+    enter_pairing_mode:
+      required: false
+    notes: "Anyone in range can control the light."
+  variants:
+    - {model: "Lume Cube 1.0", notes: "The original, from 2014."}
+    - {model: "Lume Cube 2.0", notes: "Name LumeCubeV2. Still sold."}
+    - {model: "Lume Cube Air", notes: "Name LumeCubeL. On and off are known to work from an open client."}
+    - {model: "Life Lite", notes: "The Air's forerunner. Probably the same. Not checked."}
+
+services:
+  - uuid: "33826a4c-486a-11e4-a545-022807469bf0"
+    name: "Light control"
+    characteristics:
+      - uuid: "33826a4d-486a-11e4-a545-022807469bf0"
+        name: "Command"
+        properties: ["write_without_response"]
+        role: "command"
+        notes: "Always four bytes. The first is fc."
+        commands:
+          turn_off:
+            description: "Light off."
+            value: [0xfc, 0xa0, 0x00, 0x00]
+            verification: "reported"
+          turn_on:
+            description: "Steady light at a level, with no timer."
+            template: [0xfc, 0xa1, "{level}", 0x00]
+            parameters:
+              level: {type: "uint8", min: 0, max: 100, unit: "%", description: "Brightness."}
+            verification: "reported"
+          turn_on_timed:
+            description: "Steady light that goes off by itself."
+            template: [0xfc, 0xa1, "{level}", "{timer}"]
+            parameters:
+              level: {type: "uint8", min: 0, max: 100, unit: "%", description: "Brightness."}
+              timer: {type: "uint8", min: 0, max: 7, description: "0 none, 1 30 min, 2 20 min, 3 15 min, 4 10 min, 5 5 min, 6 2 min, 7 1 min."}
+            verification: "reported"
+          strobe:
+            description: "Flash again and again."
+            template: [0xfc, 0xd1, "{level}", "{rate}"]
+            parameters:
+              level: {type: "uint8", min: 0, max: 100, unit: "%", description: "Brightness."}
+              rate: {type: "uint8", min: 0, max: 19, description: "0 0.5 Hz, 1 1 Hz, 2 1.5 Hz, 3 2 Hz, 5 3 Hz, 9 5 Hz, 19 10 Hz."}
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Strobe light can set off seizures."
+            notes: "Both apps know only these seven rates. What other numbers do is not known."
+          flash:
+            description: "One flash."
+            template: [0xfc, 0xf0, "{power}", "{time}"]
+            parameters:
+              power: {type: "uint8", min: 0, max: 8, description: "0 full, 1 3/4, 2 1/2, 3 1/4, 4 1/8, 5 1/16, 6 1/32, 7 1/64, 8 1/128."}
+              time: {type: "uint8", min: 0, max: 13, description: "0 1/8000 s, 1 1/5000, 2 1/2500, 3 1/1000, 4 1/500, 5 1/250, 6 1/125, 7 1/60, 8 1/30, 9 1/15, 10 1/8, 11 1/4, 12 1/2, 13 1 s."}
+            verification: "reported"
+          light_trigger_on:
+            description: "Flash when another flash is seen."
+            value: [0xfc, 0xc0, 0x01, 0x00]
+            verification: "reported"
+          light_trigger_off:
+            description: "Stop flashing with other flashes."
+            value: [0xfc, 0xc0, 0x00, 0x00]
+            verification: "reported"
+          dive_mode_on:
+            description: "Dive mode on. What it changes is not written down."
+            value: [0xfc, 0xc0, 0x03, 0x00]
+            verification: "reported"
+            notes: "Bluetooth does not work under water, so the light may stop answering."
+          dive_mode_off:
+            description: "Dive mode off."
+            value: [0xfc, 0xc0, 0x02, 0x00]
+            verification: "reported"
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery level"
+        properties: ["read"]
+        role: "notify"
+        format:
+          - {offset: 0, length: 1, name: "battery", type: "uint8", unit: "%", device_class: "battery"}
+
+entities:
+  - platform: "light"
+    name: "Light"
+    commands: {turn_on: "turn_on", turn_off: "turn_off", set_brightness: "turn_on"}
+    notes: "No state comes back."
+  - platform: "sensor"
+    name: "Battery"
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    device_class: "battery"
+    unit: "%"
+  - platform: "switch"
+    name: "Light Trigger"
+    commands: {turn_on: "light_trigger_on", turn_off: "light_trigger_off"}
+  - platform: "switch"
+    name: "Dive Mode"
+    commands: {turn_on: "dive_mode_on", turn_off: "dive_mode_off"}
+
+evidence:
+  apps: "Lume-X 1.0 and Lumecube 2.0.2 for Android hold the same table, in separate code."
+  outside: "A 2021 write-up and an Air client both worked on real lights with on, off and brightness."
+  open_questions: "Does every firmware take every mode?"
+  artifacts:
+    - {type: "android_app", artifact: "com.lumecube.lumex 1.0", description: "Vendor app."}
+    - {type: "android_app", artifact: "com.lumecube.lumecube 2.0.2", description: "Vendor app."}
+
+remaining_unknowns:
+  - "Whether the light sends anything by itself."
+  - "What dive mode does."
+  - "Whether the Life Lite is the same."
+  - "How the firmware is updated."
+
+helpful_urls:
+  - {title: "Reverse Engineering a LumeCube", url: "https://www.discretecosine.com/reverse-engineering-a-lumecube/", kind: "protocol_writeup", description: "Brightness writes, tried on a real light."}
+  - {title: "Lume Cube Air on and off", url: "https://gist.github.com/ayman/cc45be4bf30994f4c7c42b77bac300e1", kind: "implementation", description: "Small Python client."}
+  - {title: "Original Lume Cube quick start", url: "https://images-eu.ssl-images-amazon.com/images/I/51Ey5V-IlLS.pdf", kind: "manual", description: "Original Lume Cube: buttons and apps."}
+  - {title: "Which app for which light", url: "https://help.lumecube.com/en-US/what-apps-can-i-use-with-my-lume-cube-products-321666", kind: "vendor_support", description: "Vendor's app table."}

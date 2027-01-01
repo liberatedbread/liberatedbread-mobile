@@ -1,0 +1,345 @@
+# BowFlex C6 / Schwinn IC4 and the JRNY console family — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - pocable/BowflexC6: serial logs of a real C6 (450 bike frames and 46
+#     speed-and-cadence frames, all re-read here).
+#   - cagnulein/qdomyos-zwift, commit 5283c519 (GPL-3.0).
+#   - Static analysis of the JRNY app 2.26.0.
+#   - BowFlex C6 and Max Trainer M6 owner's manuals.
+#   - Bluetooth SIG field definitions.
+
+device:
+  name: "BowFlex C6 / Schwinn IC4"
+  manufacturer: "BowFlex (formerly Nautilus)"
+  manufacturer_status: "active"
+  aliases: ["BowFlex C6", "Schwinn IC4", "Schwinn IC8", "BowFlex IC Bike SE", "BowFlex Max Trainer SE", "JRNY"]
+  testing:
+    status: untested
+    notes: >
+      Not tried on a bike by this project. The bike data layout was checked
+      against 450 frames somebody recorded from a real C6. All 450 are 9 bytes
+      long and carry the same flags. The Schwinn IC4 rests on one open-source
+      app that treats it as the same bike. The other consoles are listed from
+      the vendor app only.
+  companion_apps:
+    - name: "JRNY"
+      package: "com.nautilus.bowflex"
+      role: "primary"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.nautilus.bowflex"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "fitness"
+  type: "exercise-bike"
+  notes: >
+    The C6 is an indoor bike with a small LCD and no screen of its own. It
+    sends standard Fitness Machine data: speed, cadence, power and heart rate.
+    It also has the standard Cycling Speed and Cadence service.
+
+    The resistance knob is mechanical. Nothing here can turn it.
+
+    Older Nautilus and Schwinn consoles use a different protocol; see
+    nautilus-schwinn-consoles. The C7, VeloCore and M9 are touchscreen
+    computers of their own. Do not use this layout for them.
+
+  openness:
+    status: "documented_api"
+    reverse_engineered: true
+    source_code: "https://github.com/pocable/BowflexC6"
+    upstream_docs:
+      - url: "https://www.bluetooth.com/specifications/specs/fitness-machine-service-1-0/"
+        title: "Bluetooth SIG Fitness Machine Service 1.0"
+        covers: "Indoor Bike Data."
+    notes: "The C6 follows the standard. The older JRNY consoles use an unpublished protocol."
+
+  identification:
+    local_names: ["IC Bike", "ICSE", "ICSEG", "QMSE", "QMSEG", "SCH_190U", "SCH_190G", "SCH_290R", "SCH_290G", "SCH_490", "SCH_490U", "SCH_490G", "SCH_590E", "SCH_590G"]
+    service_uuids:
+      - "00001826-0000-1000-8000-00805f9b34fb"
+    require_name_and_service: true
+    notes: >
+      The C6 and IC4 are called "IC Bike". The other names come from the
+      vendor app, which treats them as the same kind of console. Other makers
+      use the Fitness Machine service too, so match the name as well.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids:
+            - "00001826-0000-1000-8000-00805f9b34fb"
+          require_name_and_service: true
+          local_name:
+            match: "regex"
+            value: "(?i)^(IC Bike|ICSEG?|QMSEG?|SCH_(190|290|490|590)[URGE]?)$"
+        verification: "reported"
+        notes: "The vendor app matches whole names. The open-source app ignores case."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "high"
+    notes: "No account is needed to read the bike."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "The C6 manual and two open-source clients."
+        description: "Put the console in app-pairing mode and subscribe."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Hold the console's Bluetooth button for 3 seconds. A quick press is for a heart-rate strap instead."
+            actor: "user"
+          - action: "Connect and subscribe to 00002ad2-0000-1000-8000-00805f9b34fb."
+            actor: "client"
+            expect: "A 9-byte message that starts 44 02."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Resets the console. The manual does not list what is lost."
+      procedures:
+        - name: "Hold RESET (C6)"
+          verified: false
+          basis: "BowFlex C6 manual."
+          hold_seconds: 3
+          steps:
+            - action: "Hold the RESET button on the console for 3 seconds."
+              actor: "user"
+        - name: "Console Setup Mode (Max Trainer M6)"
+          verified: false
+          basis: "BowFlex Max Trainer M6 manual."
+          hold_seconds: 3
+          steps:
+            - action: "Turn the machine on. As it starts, hold Volume and PAUSE/STOP together for 3 seconds."
+              actor: "user"
+            - action: "Step to RESET CONSOLE and choose YES."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: true
+      notes: "Hold the Bluetooth button for 3 seconds."
+      procedures:
+        - name: "Hold the Bluetooth button (C6)"
+          verified: false
+          basis: "BowFlex C6 manual."
+          hold_seconds: 3
+          steps:
+            - action: "Hold the Bluetooth button on the console for 3 seconds."
+              actor: "user"
+
+  variants:
+    - model: "BowFlex C6 / Schwinn IC4"
+      identification:
+        local_name_prefix: "IC Bike"
+      notes: "The layout below is proven on the C6. The IC4 is reported to be the same."
+    - model: "IC Bike SE"
+      identification:
+        local_name_prefix: "ICSE"
+      notes: "Vendor app only. Its own fields have not been seen."
+    - model: "Max Trainer SE"
+      identification:
+        local_name_prefix: "QMSE"
+      notes: "Vendor app only. Its own fields have not been seen."
+    - model: "Schwinn 190 / 290 / 490 / 590"
+      identification:
+        local_name_prefix: "SCH_"
+      notes: "Vendor app only. Its own fields have not been seen."
+
+services:
+  - uuid: "00001826-0000-1000-8000-00805f9b34fb"
+    name: "Fitness Machine"
+    characteristics:
+      - uuid: "00002ad2-0000-1000-8000-00805f9b34fb"
+        name: "Indoor Bike Data"
+        properties: ["notify"]
+        notes: >
+          The layout below is for flags 44 02, the only ones the C6 was seen
+          to send. Check the flags. If they differ, walk the standard field
+          list instead; the SE and Schwinn consoles may send more fields.
+        format_match: {offset: 0, value: 0x44}
+        format:
+          - {offset: 0, length: 2, name: "flags", type: "uint16", endianness: "little", role: "framing", notes: "0244. Speed, cadence, power and heart rate."}
+          - {offset: 2, length: 2, name: "speed", type: "uint16", endianness: "little", scale: 0.01, unit: "km/h", device_class: "speed"}
+          - {offset: 4, length: 2, name: "cadence", type: "uint16", endianness: "little", scale: 0.5, unit: "rpm"}
+          - {offset: 6, length: 2, name: "power", type: "int16", endianness: "little", unit: "W", device_class: "power"}
+          - {offset: 8, length: 1, name: "heart_rate", type: "uint8", unit: "bpm", no_reading: {values: {0: "No heart-rate sensor"}}}
+      - uuid: "00002ad9-0000-1000-8000-00805f9b34fb"
+        name: "Fitness Machine Control Point"
+        properties: ["write", "indicate"]
+        notes: "Present on the C6, but nobody has recorded a write to it. The bike has no motor to obey a resistance command."
+  - uuid: "00001816-0000-1000-8000-00805f9b34fb"
+    name: "Cycling Speed and Cadence"
+    variants: ["BowFlex C6 / Schwinn IC4"]
+    characteristics:
+      - uuid: "00002a5b-0000-1000-8000-00805f9b34fb"
+        name: "CSC Measurement"
+        properties: ["notify"]
+        notes: >
+          Standard. The layout is for flags 03. Cadence is the change in
+          crank_revolutions x 60 / the change in crank_event_time in seconds.
+          The counters wrap. Example: 03 8f a9 01 00 ac fd 4c 78 e9 dc.
+        format_match: {offset: 0, value: 0x03}
+        format:
+          - {offset: 0, length: 1, name: "csc_flags", type: "uint8", role: "framing", notes: "Bit 0 wheel data, bit 1 crank data."}
+          - {offset: 1, length: 4, name: "wheel_revolutions", type: "uint32", endianness: "little"}
+          - {offset: 5, length: 2, name: "wheel_event_time", type: "uint16", endianness: "little", scale: 0.0009765625, unit: "s", role: "timestamp"}
+          - {offset: 7, length: 2, name: "crank_revolutions", type: "uint16", endianness: "little"}
+          - {offset: 9, length: 2, name: "crank_event_time", type: "uint16", endianness: "little", scale: 0.0009765625, unit: "s", role: "timestamp"}
+
+payload_formats:
+  C6BikeData:
+    description: "A real C6 frame, as an example for the 00002ad2 layout."
+    fields:
+      - {name: "speed", unit: "km/h", description: "23.00"}
+      - {name: "cadence", unit: "rpm", description: "53.0"}
+      - {name: "power", unit: "W", description: "80"}
+      - {name: "heart_rate", unit: "bpm", description: "0, so no sensor"}
+    example: "44 02 fc 08 6a 00 50 00 00"
+
+protocol_details:
+  flag_rule: "A field is present when its flag bit is 1. Bit 2 means cadence is there. Table 4.10 in the printed standard reads the other way round, but the SIG's own field list and this bike agree with each other."
+  other_jrny_consoles:
+    verification: "reported"
+    note: >
+      From the JRNY app 2.26.0. It tells these consoles apart by the service
+      they advertise. Their messages are not decoded, so this only helps you
+      say what a machine is.
+    services:
+      fec83ea2-521f-4e89-8792-a1574dc4f0fc: "C10 bike (newer link)"
+      bd0300bb-29f6-4c86-8491-d6615a412410: "Max Trainer M6"
+      4d1dc43d-77f1-4377-a894-11f0748bc91c: "Max Trainer M8. Another table in the app calls it an early M6."
+      8e81829a-7573-4783-9905-4f42b2bc5503: "Max Trainer M8, second version"
+      ebbe6870-d00a-4bf4-bb79-63b35bf4c6b5: "BXT8J treadmill"
+      15b7bf49-1693-481e-b877-69d33ce6bafa: "T6 treadmill"
+      b1216c2e-464e-4c46-b2b4-0b5c8eb23dae: "T16 or T128 treadmill"
+      b5c78780-cad7-11e5-b9f8-0002a5d5c51b: "T116 or T226 treadmill"
+      edff9e80-cad7-11e5-ab63-0002a5d5c51b: "T216 or T326 treadmill"
+      3dbe1a79-9315-48cd-8d95-2decc21c2938: "Schwinn 190"
+      ae63b249-420a-44df-97ee-27e7456f6b0f: "Nautilus console"
+      e1e69ce0-cad5-11e5-862c-0002a5d5c51b: "2015 elliptical, middle model"
+      93c97120-cad7-11e5-b840-0002a5d5c51b: "2015 elliptical, top model"
+      b6492080-7f04-11e4-a8b1-0002a5d5c51b: "Max Trainer M7, 2015"
+      05da75e0-2f49-11e6-93a8-0002a5d5c51b: "Max Trainer, 2016"
+      4f61e700-9df6-11e5-b820-0002a5d5c51b: "Treadmill 618"
+      19df5b20-31c7-11e6-a336-0002a5d5c51b: "Treadmill 628"
+      8332d1a0-7f04-11e4-aad6-0002a5d5c51b: "TreadClimber"
+      3bf58980-3a2f-11e6-9011-0002a5d5c51b: "Schwinn 2016 bike"
+      98186d60-2f47-11e6-8899-0002a5d5c51b: "Schwinn 2016 elliptical"
+      688a15a0-3a30-11e6-b3f8-0002a5d5c51b: "Schwinn 2016 treadmill"
+    newer_link_names: ["C9C10", "BXT318", "BXT218", "BXT118"]
+    newer_link_characteristics:
+      43aea2f2-b7a5-46af-b50b-7de3c24aed13: "write"
+      ff4658db-6c9a-49fd-b717-0eb093a08a10: "notify, stream 0"
+      63397400-c091-4963-9796-13f3cd4bf628: "notify, stream 1"
+      2fd7b7d0-e138-4e8f-a4ff-fdf1696f1ca8: "notify, stream 2"
+      d8b01138-ed1e-4f9b-a3fe-41d716a8fa61: "notify, stream 3"
+      54a8e920-d061-43b6-9f9b-10ced5c90126: "agreed packet size"
+    older_link_characteristics:
+      1717b3c0-9803-11e3-90e1-0002a5d5c51b: "command"
+      35ddd0a0-9803-11e3-9a8b-0002a5d5c51b: "acknowledge"
+      4ed124e0-9803-11e3-b14c-0002a5d5c51b: "data record"
+      5c7d82a0-9803-11e3-8a6c-0002a5d5c51b: "event record"
+      e3f9af20-2674-11e3-879e-0002a5d5c51b: "unique ID"
+      4e349c00-999e-11e3-b341-0002a5d5c51b: "status"
+    older_link_framing:
+      verification: "hypothesis"
+      note: "Read from the app and not checked against a recording."
+      message: "<message id> <sequence> <payload> <CRC-32, 4 bytes>. The CRC starts at ffffffff, uses the usual reflected table (edb88320) and has no final inversion. It is sent high byte first. The newer link puts one more byte in front of the message id, which says what the message is for."
+      packets: "The message is cut into packets of up to 100 bytes. Byte 0 has bit 7 set on the first packet, a 2-bit priority in bits 5-6 and a 5-bit counter. The first packet then has a packet count."
+      writes: "Each packet is cut into writes of up to 27 bytes. The first byte of the first write is (number of writes << 5) + counter. On the others it is only the counter."
+      message_ids: "Older link only. 7 stream control, 8 stream notice, 9 reset console, 14 system information, 17-18 workout record and error log, 24 set resistance target, 25 workout data, 43 heartbeat, 81 workout control, 82 heart rate, 95 stream data."
+      warning: "Do not send 9, 24 or 81. They reset the console, change resistance or control a workout, and the payloads are unknown."
+    advertised_state:
+      verification: "reported"
+      note: "The app reads the console's state from the end of its manufacturer data."
+      c6: "IC Bike. Second-last byte: bit 4 (10) set means in a workout. If not, last byte: bit 7 (80) set means ready, clear means already connected. The T6, T16, T128, T116 to T326 and BXT8J treadmills use the same rule."
+      standard_consoles: "ICSE, QMSE and SCH_ names. Last byte, low two bits: 1 in a workout, 2 already connected, anything else ready."
+      newer_and_older_link: "C10, BXT318 to BXT118, M6, M8 and Schwinn 190 by service. Second-last byte: bits 0 and 2 both set means starting up. Bit 0 clear means already connected. Bit 1 clear means in a workout. Bits 0 and 1 set mean ready."
+
+entities:
+  - platform: "sensor"
+    name: "Speed"
+    device_class: "speed"
+    unit: "km/h"
+    state_characteristic: "00002ad2-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "speed"}
+  - platform: "sensor"
+    name: "Cadence"
+    unit: "rpm"
+    state_characteristic: "00002ad2-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "cadence"}
+  - platform: "sensor"
+    name: "Power"
+    device_class: "power"
+    unit: "W"
+    state_characteristic: "00002ad2-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "power"}
+  - platform: "sensor"
+    name: "Heart rate"
+    unit: "bpm"
+    state_characteristic: "00002ad2-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "heart_rate"}
+
+cloud:
+  required: false
+  notes: "JRNY classes need an account. The bike's own data does not."
+
+remaining_unknowns:
+  - "Whether a real Schwinn IC4 sends exactly the C6 frame. No IC4 recording was found."
+  - "Which fields the SE and Schwinn 190 to 590 consoles send."
+  - "What the control point on the C6 accepts."
+  - "All payloads of the older and newer vendor links."
+
+evidence:
+  artifacts:
+    - type: "capture"
+      artifact: "pocable/BowflexC6 serial logs"
+      url: "https://github.com/pocable/BowflexC6"
+      description: "450 bike frames and 46 speed-and-cadence frames from a C6. All were decoded again for this spec."
+    - type: "public_implementation"
+      artifact: "cagnulein/qdomyos-zwift at 5283c519"
+      url: "https://github.com/cagnulein/qdomyos-zwift"
+      description: "One driver for the C6 and the IC4."
+    - type: "android_app"
+      artifact: "com.nautilus.bowflex 2.26.0"
+      sha256: "595bc76d07182fdf90dcd3e6d29920e7cecf4fe2cd60e8a68d6fcf5368360194"
+      description: "Console names, advertised services, advertised state and link framing."
+    - type: "vendor_documentation"
+      artifact: "BowFlex C6 assembly and owner's manual"
+      url: "https://download.bowflex.com/supportdocs/AM_OM/Bowflex/BFX.C6.AM.OM.WARR.global.EN.pdf"
+      description: "Bluetooth and RESET buttons."
+  open_questions:
+    - "A recording from an IC4, an IC Bike SE or a Max Trainer SE."
+
+helpful_urls:
+  - title: "BowFlex C6 manual (PDF)"
+    url: "https://download.bowflex.com/supportdocs/AM_OM/Bowflex/BFX.C6.AM.OM.WARR.global.EN.pdf"
+    kind: "manual"
+    description: "Console buttons, pairing and reset."
+  - title: "BowflexC6"
+    url: "https://github.com/pocable/BowflexC6"
+    kind: "implementation"
+    description: "Bridge from a C6 to other apps, with logs."
+  - title: "qdomyos-zwift"
+    url: "https://github.com/cagnulein/qdomyos-zwift"
+    kind: "implementation"
+    description: "Open-source app that supports these bikes."

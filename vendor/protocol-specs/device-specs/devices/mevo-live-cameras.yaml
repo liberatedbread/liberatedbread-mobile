@@ -1,0 +1,162 @@
+# Mevo Live Streaming Cameras — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Mevo app for Android (static analysis)
+
+device:
+  name: "Mevo Live Streaming Cameras"
+  manufacturer: "Mevo (Logitech)"
+  manufacturer_status: "active"
+  protocol: "ble"
+  type: "live-camera"
+  category: "camera"
+  integration: "identify_only"
+  notes: >-
+    Live streaming cameras. Bluetooth is for finding and setting up the camera; control is JSON over TCP port 38000.
+    The JSON commands are known. How a message starts and ends on TCP is not.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on hardware by this project."
+  identification:
+    service_uuids: ["ee6d76ba-a90b-415b-9e0d-fd86f6442452", "fc2c5c36-b80f-45c0-bce0-7ca20ab88403"]
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["ee6d76ba-a90b-415b-9e0d-fd86f6442452"]
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["fc2c5c36-b80f-45c0-bce0-7ca20ab88403"]
+        verification: "reported"
+      - type: "mdns"
+        mdns:
+          service_type: "_ls-cameraman._tcp.local."
+          identity_mapping:
+            stable_keys:
+              - {source: "txt", key: "serial_number"}
+        notes: "A camera on the network. See protocol_details.mdns_text for what it says about itself."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "To put the camera on your network. From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "ble_provisioning"
+        name: "Join Wi-Fi"
+        verified: false
+        basis: "Mevo app for Android (static analysis)"
+        description: "Send the configure_sta command over Bluetooth, framed as in protocol_details.ble_messages."
+        steps:
+          - {action: "Switch the camera on near the phone or computer.", actor: "user"}
+          - {action: "Connect, subscribe to the answers, and send get_scanned_wifi_networks_list.", actor: "client", expect: "A list of networks."}
+          - {action: "Send configure_sta with the network name and password.", actor: "client", expect: "result is true, and the camera shows up by mDNS."}
+        ble:
+          pairing_required: false
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Send configure_sta again with the new network."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Wi-Fi password", "Camera password, if one was set"]
+      issued_to_client: []
+      notes: "The app adds no protection of its own to the Wi-Fi password over Bluetooth."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing button was found in the sources."
+
+services:
+  - uuid: "ee6d76ba-a90b-415b-9e0d-fd86f6442452"
+    name: "Camera"
+    notes: "The characteristics may be split between this service and fc2c5c36. That was not settled."
+    characteristics:
+      - uuid: "366dd9b4-3de2-4de9-87e9-db62f47c0bb0"
+        name: "Commands"
+        properties: ["read", "write"]
+      - uuid: "085a3459-728e-4aa3-b969-8f8b5ba6a673"
+        name: "Answers"
+        properties: ["notify"]
+        notes: >-
+          See protocol_details.ble_messages.
+      - uuid: "04450f34-b3fd-453a-abc9-3a9d1ea4d30d"
+        name: "Firmware"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 20, name: "firmware", type: "string"}
+      - uuid: "114bce3c-fc95-4a1d-9342-974b19983aa2"
+        name: "Serial number"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 20, name: "serial", type: "string"}
+      - uuid: "7525ad49-c446-46b1-b700-5006ced77ea3"
+        name: "Wi-Fi state"
+        properties: ["read", "notify"]
+      - uuid: "0f07a62b-2c3b-461f-a5b7-24aa656f541c"
+        name: "Streaming and recording state"
+        properties: ["read", "notify"]
+
+protocol_details:
+  tcp:
+    port: 38000
+    data: "JSON. The same commands as over Bluetooth."
+    not_known: "How one message ends and the next starts, and how a reply is matched to its command. TLS is an option in the app."
+    other_ports: "The maker also lists TCP 38001 and UDP 61000 to 63000. Probably the picture and sound."
+  json_commands:
+    verification: "reported"
+    form: 'The name goes in command, and its fields sit next to it: {"command":"ping"}'
+    reply: "command, result (true or false), error_code and the command's own fields"
+    fields:
+      ping: "none"
+      authorize: "client_type, client_id, app_name, app_version, features, password. First on a camera with a password."
+      get_settings: "settings: a list of setting names"
+      set_settings: "the settings themselves"
+      get_network_configuration: "none"
+      get_scanned_wifi_networks_list: "pos, size. The reply has list."
+      configure_sta: "ssid, security (a number), password, method_type, use_dhcp, and for a fixed address static_ip, prefix_length, subnet_mask, gateway, dns. Joins Wi-Fi."
+      configure_ap: "password, frequency, channel, auto_channel. The camera's own Wi-Fi."
+      forget_preferred_wifi_network: "ssid"
+      set_time: "unix_time, time_zone_gmt_offset_seconds, daylight_saving_time"
+      start_recording: "width, height"
+      stop_recording: "none. The reply has file_info."
+      stream_stop: "none"
+      set_mft_lens_control: "aperture, focus, zoom, ois. Mevo Core."
+      reboot: "none"
+    warning: "update_firmware and receive_firmware change the firmware. Do not send them."
+  ble_messages:
+    verification: "reported"
+    send:
+      - "Read the command characteristic until it says RDY. The app gives up after 20 tries."
+      - "Write CMD, then the JSON text, then EOC."
+    receive:
+      - "The camera sends RSP, then the JSON in pieces, then EOR."
+      - "Answer RSP and every piece with ACK and the number of characters so far, 2 bytes, high byte first. RSP is answered with 0."
+      - "Answer EOR with EOR."
+    applies_to: "One of two Bluetooth code paths in the app. Which cameras need the other is not known."
+  mdns_text:
+    keys: "camera_name, model, hw_id, serial_number, fw_version, ssid, connection_type, wifi_signal_level, camera_charge, boost_charge, busy, streaming, recording, password_protected, ndi_mode, srt_mode, uvc_mode, wireless_webcam_mode, studio_mode, power_status, camera_state, features"
+    note: "Do not log the serial number or the network name."
+  unresolved_characteristic: "41570aad-5383-42a6-b444-419dd94097ff"
+
+evidence:
+  documentation_review: "Mevo app for Android (static analysis)"
+  open_questions: ["How messages are separated on port 38000.", "Which service holds which characteristic."]
+
+remaining_unknowns: ["How messages are separated on port 38000.", "Which service holds which characteristic."]

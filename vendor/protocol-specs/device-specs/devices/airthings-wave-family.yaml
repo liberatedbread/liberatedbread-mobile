@@ -52,6 +52,10 @@ device:
     reads both over BLE, and they reportedly use the same request/response
     characteristics as the View Plus provisioning service (b42eb73a,
     b42ebc9e). Their protocol is not documented here.
+    Their Model Number String (2a24) is reported as 3210 for the Wave
+    Enhance (EU), 3220 for the Wave Enhance (US) and 3250 for the Corentium
+    Home 2. The library asks for firmware T-SUB-2.6.1 or newer on the Enhance
+    and R-SUB-1.3.4 or newer on the Corentium Home 2.
 
     DISCOVERY: Scan for service UUIDs in advertisement. Manufacturer data
     (company ID 820) carries 4-byte serial number followed by 2-byte flags.

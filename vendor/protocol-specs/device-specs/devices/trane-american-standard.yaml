@@ -1,0 +1,124 @@
+# Trane and American Standard thermostats (Bluetooth setup) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: vendor app analysis. Nothing here was run by this project.
+
+device:
+  name: "Trane and American Standard thermostats (Bluetooth setup)"
+  manufacturer: "Trane Technologies"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "The vendor app. No client or capture of the Bluetooth part exists."
+  integration: "identify_only"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "climate"
+  notes: >-
+    Thermostats sold as Trane and American Standard (Nexia, later Trane Home). The app
+    sets up the newer Gold and Priority models over Bluetooth. Older models join Wi-Fi
+    from their own screen or over a hotspot, and this spec does not cover them. Every message is protected by a key exchange with certificates,
+    so this spec only recognises the thermostat. Daily control goes through the cloud.
+  identification:
+    service_uuids: ["65333333-a115-11e2-9e9a-0800200ca100"]
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["65333333-a115-11e2-9e9a-0800200ca100"]
+        verification: "hypothesis"
+        notes: "The app does not filter its scan. It connects to each device it finds and looks for this service, so the service may not be in the advert. If a scan finds nothing, connect and check."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "The app sets the thermostat up over Bluetooth. Somebody must accept it on the\
+      \ thermostat's screen."
+    methods:
+      - type: "ble_provisioning"
+        verified: false
+        description: "The app connects, checks certificates and sends the setup."
+        ble:
+          service_uuid: "65333333-a115-11e2-9e9a-0800200ca100"
+          write_characteristic: "65333333-a115-11e2-9e9a-0800200ca102"
+          read_characteristic: "65333333-a115-11e2-9e9a-0800200ca102"
+        steps:
+          - action: "On the thermostat, open the menu, then Settings, Connect, Bluetooth. Turn broadcasting on. Temporarily On lasts 24 hours."
+            actor: "user"
+          - action: "In the vendor app, add a new device and pick the thermostat by its serial number."
+            actor: "user"
+          - action: "Accept the pairing request on the thermostat."
+            actor: "user"
+          - action: "Choose the Wi-Fi network in the app and give its password."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Clears schedules, Wi-Fi and the account link. The heating and cooling setup stays."
+      procedures:
+        - name: "Reset user settings"
+          verified: false
+          basis: "American Standard help page for the Gold thermostat."
+          steps:
+            - {action: "On the thermostat, open the menu, then Settings, Reset. Confirm with Reset.", actor: "user", expect: "The thermostat restarts."}
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "A thermostat that is already registered refuses to enroll. Reset its user settings first."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi name and password"]
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: true
+      window_seconds: 86400
+      procedures:
+        - name: "Turn Bluetooth on"
+          verified: false
+          basis: "American Standard help page for the Gold thermostat."
+          steps:
+            - {action: "On the thermostat, open the menu, then Settings, Connect, Bluetooth, and choose Temporarily On.", actor: "user"}
+    notes: >-
+      A key exchange on the P-256 curve, certificates and HMAC-SHA256. The exact steps
+      are not worked out.
+
+services:
+  - uuid: "65333333-a115-11e2-9e9a-0800200ca100"
+    name: "Setup"
+    notes: "The app also needs the standard Device Information service (180a). It reads the system ID, maker, model and serial number there to tell the thermostats apart."
+    verification: "reported"
+    characteristics:
+      - uuid: "65333333-a115-11e2-9e9a-0800200ca102"
+        name: "Data"
+        properties: ["write", "notify"]
+        verification: "reported"
+        notes: "Protected messages in both directions."
+
+local_access:
+  status: "none_known"
+  summary: "Control goes through the cloud. The Nexia integration of Home Assistant uses\
+    \ it."
+
+remaining_unknowns: ["The message format.", "Which certificates the thermostat accepts."]
+
+helpful_urls:
+  - title: "Nexia in Home Assistant"
+    url: "https://www.home-assistant.io/integrations/nexia/"
+    kind: "implementation"
+    description: "Control through the cloud."
+  - title: "nexia library"
+    url: "https://github.com/bdraco/nexia"
+    kind: "implementation"
+    description: "Python client for the cloud."

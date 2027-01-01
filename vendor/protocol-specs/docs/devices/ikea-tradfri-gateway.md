@@ -81,6 +81,15 @@ identities, whether a PSK really expires, and which value stops a blind.
 
 See `device-specs/devices/ikea-tradfri-gateway.yaml` for the full spec.
 
+### Firmware feed
+
+IKEA lists firmware at
+`http://fw.ota.homesmart.ikea.net/feed/version_info.json`, with no login. Each
+file has an `NGIS` wrapper around the image. For lights, plugs and remotes the
+image inside is a standard Zigbee OTA file, so a Zigbee coordinator can use it
+once the wrapper is removed. We read the files but did not flash any. The layout
+is in the spec under `protocol_details.firmware_feed`.
+
 ## References
 
 - [home-assistant-libs/pytradfri](https://github.com/home-assistant-libs/pytradfri)

@@ -1,0 +1,348 @@
+# Salus iT600 gateway (UGE600, UG600, UG800) - encrypted JSON over local HTTP
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: two open clients, salus-it600-client and pyit600. The vendor app was
+# only checked for its cloud use. No gateway was used.
+
+device:
+  name: "Salus iT600 Smart Home Gateway"
+  manufacturer: "Salus Controls"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not run against a gateway by this project. Two open clients, one a
+      rewrite of the other, control real homes with these messages. The third
+      cipher, for newer UG800 firmware, is in one of them only.
+  protocol: "wifi"
+  transport: "http"
+  category: "hub"
+  type: "heating-gateway"
+  aliases: ["UGE600", "UG600", "UG800", "Salus Smart Home", "iT600"]
+  notes: >
+    The gateway joins Salus thermostats, radiator valves, plugs, shutters and
+    sensors over Zigbee. It answers JSON on port 80 of the home network. The
+    JSON is encrypted with a key made from the gateway's EUID, 16 hex digits
+    printed on its label.
+  safety_advisory:
+    severity: "caution"
+    summary: "These commands control heating, mains plugs and shutters."
+    detail: "Keep a frost temperature set in winter. Anyone who has read the label can control the gateway from the same network."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/Jordi-14/salus-it600-client"
+    notes: "No vendor document of the local API was found."
+  variants:
+    - {model: "UGE600", notes: "AES-CBC."}
+    - {model: "UG600", notes: "AES-CBC."}
+    - {model: "UG800", notes: "AES-CBC on older firmware, AES-CCM on newer."}
+    - {model: "SQ610", notes: "Thermostat with heating and cooling."}
+    - {model: "FC600", notes: "Fan coil thermostat."}
+    - {model: "TRV3RF, it600MINITRV", notes: "Radiator valves."}
+    - {model: "SP600, SPE600, SR600", notes: "Plugs and relay."}
+    - {model: "RS600", notes: "Shutter switch. It may appear as a shutter and as relays."}
+    - {model: "SW600, OS600, WLS600, SmokeSensor-EM, TS600, PS600, ECM600", notes: "Sensors and energy meter."}
+  identification:
+    default_port: 80
+    default_scheme: "http"
+    notes: "GET / answers. That alone does not identify it. A read_all that decrypts does."
+  discovery:
+    none: "No local discovery is known. Read the address from the router, or try read_all on port 80 with the EUID."
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "The vendor app adds the gateway and its devices first. Then local control must be allowed."
+    methods:
+      - type: "cloud_account"
+        name: "Vendor app, then local mode"
+        cloud:
+          local_alternative: "None known for turning local mode on. After that, local control needs only the EUID from the label."
+        role: "primary"
+        verified: false
+        description: "From the clients' instructions."
+        steps:
+          - action: "Set up the gateway in the vendor app."
+            actor: "user"
+          - action: "In the app's gateway settings set Disable Local WiFi Mode to No."
+            actor: "user"
+          - action: "Turn the gateway's power off and on."
+            actor: "user"
+          - action: "Read the EUID from the label. If it is refused, try 0000000000000000."
+            actor: "client"
+            expect: "read_all returns status success."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+      description: "Not recorded."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Move the network cable. Probably nothing else is needed."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Zigbee network", "Schedules"]
+      issued_to_client: []
+      notes: "The EUID on the label is the only secret."
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "Nothing pairs. The client needs the EUID. It does not change, so a leaked one cannot be replaced."
+
+# Encrypts the JSON body and decrypts the answer. See protocol_details.encryption.
+protocol_handler: "salus_it600"
+
+local_access:
+  status: "native"
+  notes: "Only after Disable Local WiFi Mode is set to No."
+
+cloud:
+  required: false
+  vendor_service: "Salus Smart Home"
+  failure_mode: "The vendor app stops, and so does adding new devices. Local read and write keep working."
+
+http_endpoints:
+  - method: "POST"
+    path: "/deviceid/read"
+    name: "Read"
+    description: "Encrypted JSON both ways. Content type application/json, even though the body is binary."
+  - method: "POST"
+    path: "/deviceid/write"
+    name: "Write"
+    description: "Encrypted JSON both ways. Send one request at a time. The client repeats a failed write once after 0.2 seconds."
+
+commands:
+  read_all:
+    description: "List the gateway and every device with its main values."
+    transport: "http"
+    method: "POST"
+    path: "/deviceid/read"
+    body: "{\"requestAttr\":\"readall\"}"
+    returns:
+      - {name: "status", type: "string", description: "success, or an error text."}
+      - {name: "id", type: "array", description: "One object per device. See protocol_details.readings."}
+    verification: "reported"
+  read_devices:
+    description: "Read all values of some devices."
+    transport: "http"
+    method: "POST"
+    path: "/deviceid/read"
+    body: "{\"requestAttr\":\"deviceid\",\"id\":[{\"data\":{device}}]}"
+    parameters:
+      device: {type: "string", required: true, description: "The data object of the device, as JSON, copied unchanged from read_all."}
+    returns:
+      - {name: "status", type: "string", description: "success, or an error text."}
+      - {name: "id", type: "array", description: "One object per device."}
+    verification: "reported"
+  set_switch:
+    description: "Turn a plug or relay on or off (SP600, SPE600, SR600)."
+    transport: "http"
+    method: "POST"
+    path: "/deviceid/write"
+    body: "{\"requestAttr\":\"write\",\"id\":[{\"data\":{device},\"sOnOffS\":{\"SetOnOff\":{state}}}]}"
+    parameters:
+      device: {type: "string", required: true, description: "The data object of the device, as JSON, copied unchanged from read_all."}
+      state: {type: "integer", required: true, min: 0, max: 1, description: "0 off, 1 on."}
+    advanced: true
+    advanced_reason: "Switches mains power to whatever is plugged in. Do not use it blind on heaters, pumps or motors."
+    verification: "reported"
+  set_cover_position:
+    description: "Move a shutter (RS600)."
+    transport: "http"
+    method: "POST"
+    path: "/deviceid/write"
+    body: "{\"requestAttr\":\"write\",\"id\":[{\"data\":{device},\"sLevelS\":{\"SetMoveToLevel\":\"{level}FFFF\"}}]}"
+    parameters:
+      device: {type: "string", required: true, description: "The data object of the device, as JSON, copied unchanged from read_all."}
+      level: {type: "string", required: true, min_length: 2, max_length: 2, description: "Position 0 to 100 as two lower-case hex digits. 64 is fully open."}
+    advanced: true
+    advanced_reason: "Starts a motor. Make sure nothing is under the shutter."
+    notes: "The client sends the percentage straight as hex, so the range is 00 to 64, not 00 to FF."
+    verification: "reported"
+  set_heating_setpoint:
+    description: "Standard iT600 and SQ610 thermostats: set the heating temperature."
+    transport: "http"
+    method: "POST"
+    path: "/deviceid/write"
+    body: "{\"requestAttr\":\"write\",\"id\":[{\"data\":{device},\"sIT600TH\":{\"SetHeatingSetpoint_x100\":{centidegrees}}}]}"
+    parameters:
+      device: {type: "string", required: true, description: "The data object of the device, as JSON, copied unchanged from read_all."}
+      centidegrees: {type: "integer", required: true, min: 500, max: 3500, scale: 0.01, unit: "C", description: "Temperature times 100, in steps of 50. 2150 is 21.5 C. Each device also reports its own limits."}
+    verification: "reported"
+  set_cooling_setpoint:
+    description: "SQ610: set the cooling temperature."
+    transport: "http"
+    method: "POST"
+    path: "/deviceid/write"
+    body: "{\"requestAttr\":\"write\",\"id\":[{\"data\":{device},\"sIT600TH\":{\"SetCoolingSetpoint_x100\":{centidegrees}}}]}"
+    parameters:
+      device: {type: "string", required: true, description: "The data object of the device, as JSON, copied unchanged from read_all."}
+      centidegrees: {type: "integer", required: true, min: 500, max: 3500, scale: 0.01, unit: "C", description: "Temperature times 100, in steps of 50. 2150 is 21.5 C. Each device also reports its own limits."}
+    verification: "reported"
+  set_hold_type:
+    description: "Standard iT600 and SQ610 thermostats: choose schedule, hold or off."
+    transport: "http"
+    method: "POST"
+    path: "/deviceid/write"
+    body: "{\"requestAttr\":\"write\",\"id\":[{\"data\":{device},\"sIT600TH\":{\"SetHoldType\":{hold}}}]}"
+    parameters:
+      device: {type: "string", required: true, description: "The data object of the device, as JSON, copied unchanged from read_all."}
+      hold: {type: "integer", required: true, min: 0, max: 10, description: "0 follow schedule, 1 until next step, 2 permanent, 6 away, 7 standby (off), 10 eco."}
+    advanced: true
+    advanced_reason: "Can start heating with nobody home, or stop frost protection. Read the old value first so that you can put it back."
+    verification: "reported"
+  set_system_mode:
+    description: "SQ610: choose heat or cool."
+    transport: "http"
+    method: "POST"
+    path: "/deviceid/write"
+    body: "{\"requestAttr\":\"write\",\"id\":[{\"data\":{device},\"sIT600TH\":{\"SetSystemMode\":{mode}}}]}"
+    parameters:
+      device: {type: "string", required: true, description: "The data object of the device, as JSON, copied unchanged from read_all."}
+      mode: {type: "integer", required: true, min: 1, max: 5, description: "1 auto, 3 cool, 4 heat, 5 emergency heat."}
+    advanced: true
+    advanced_reason: "Can start heating with nobody home, or stop frost protection. Read the old value first so that you can put it back."
+    verification: "reported"
+  set_lock:
+    description: "SQ610: lock the keys."
+    transport: "http"
+    method: "POST"
+    path: "/deviceid/write"
+    body: "{\"requestAttr\":\"write\",\"id\":[{\"data\":{device},\"sIT600TH\":{\"SetLockKey\":{locked}}}]}"
+    parameters:
+      device: {type: "string", required: true, description: "The data object of the device, as JSON, copied unchanged from read_all."}
+      locked: {type: "integer", required: true, min: 0, max: 1, description: "0 open, 1 locked."}
+    verification: "reported"
+  set_fan_coil_heating_setpoint:
+    description: "FC600 and TRV3RF: set the heating temperature."
+    transport: "http"
+    method: "POST"
+    path: "/deviceid/write"
+    body: "{\"requestAttr\":\"write\",\"id\":[{\"data\":{device},\"sTherS\":{\"SetHeatingSetpoint_x100\":{centidegrees}}}]}"
+    parameters:
+      device: {type: "string", required: true, description: "The data object of the device, as JSON, copied unchanged from read_all."}
+      centidegrees: {type: "integer", required: true, min: 500, max: 3500, scale: 0.01, unit: "C", description: "Temperature times 100, in steps of 50. 2150 is 21.5 C. Each device also reports its own limits."}
+    verification: "reported"
+  set_fan_coil_cooling_setpoint:
+    description: "FC600: set the cooling temperature."
+    transport: "http"
+    method: "POST"
+    path: "/deviceid/write"
+    body: "{\"requestAttr\":\"write\",\"id\":[{\"data\":{device},\"sTherS\":{\"SetCoolingSetpoint_x100\":{centidegrees}}}]}"
+    parameters:
+      device: {type: "string", required: true, description: "The data object of the device, as JSON, copied unchanged from read_all."}
+      centidegrees: {type: "integer", required: true, min: 500, max: 3500, scale: 0.01, unit: "C", description: "Temperature times 100, in steps of 50. 2150 is 21.5 C. Each device also reports its own limits."}
+    verification: "reported"
+  set_fan_coil_system_mode:
+    description: "FC600 and TRV3RF: choose heat, cool or auto."
+    transport: "http"
+    method: "POST"
+    path: "/deviceid/write"
+    body: "{\"requestAttr\":\"write\",\"id\":[{\"data\":{device},\"sTherS\":{\"SetSystemMode\":{mode}}}]}"
+    parameters:
+      device: {type: "string", required: true, description: "The data object of the device, as JSON, copied unchanged from read_all."}
+      mode: {type: "integer", required: true, min: 1, max: 5, description: "1 auto, 3 cool, 4 heat, 5 emergency heat."}
+    advanced: true
+    advanced_reason: "Can start heating with nobody home, or stop frost protection. Read the old value first so that you can put it back."
+    verification: "reported"
+  set_fan_coil_hold_type:
+    description: "FC600 and TRV3RF: choose schedule, hold or off."
+    transport: "http"
+    method: "POST"
+    path: "/deviceid/write"
+    body: "{\"requestAttr\":\"write\",\"id\":[{\"data\":{device},\"sComm\":{\"SetHoldType\":{hold}}}]}"
+    parameters:
+      device: {type: "string", required: true, description: "The data object of the device, as JSON, copied unchanged from read_all."}
+      hold: {type: "integer", required: true, min: 0, max: 10, description: "0 follow schedule, 1 until next step, 2 permanent, 6 away, 7 standby (off), 10 eco."}
+    advanced: true
+    advanced_reason: "Can start heating with nobody home, or stop frost protection. Read the old value first so that you can put it back."
+    verification: "reported"
+  set_fan_mode:
+    description: "FC600: set the fan."
+    transport: "http"
+    method: "POST"
+    path: "/deviceid/write"
+    body: "{\"requestAttr\":\"write\",\"id\":[{\"data\":{device},\"sFanS\":{\"SetFanMode\":{fan}}}]}"
+    parameters:
+      device: {type: "string", required: true, description: "The data object of the device, as JSON, copied unchanged from read_all."}
+      fan: {type: "integer", required: true, min: 0, max: 5, description: "0 off, 1 low, 2 medium, 3 high, 5 auto."}
+    verification: "reported"
+  set_fan_coil_lock:
+    description: "FC600: lock the keys."
+    transport: "http"
+    method: "POST"
+    path: "/deviceid/write"
+    body: "{\"requestAttr\":\"write\",\"id\":[{\"data\":{device},\"sTherUIS\":{\"SetLockKey\":{locked}}}]}"
+    parameters:
+      device: {type: "string", required: true, description: "The data object of the device, as JSON, copied unchanged from read_all."}
+      locked: {type: "integer", required: true, min: 0, max: 1, description: "0 open, 1 locked."}
+    verification: "reported"
+
+protocol_details:
+  encryption:
+    verification: "reported"
+    order: "Try AES-256-CBC, then AES-128-CBC, then AES-256-CCM. Keep the one that works."
+    aes_256_cbc:
+      key: "MD5 of the text Salus- and the EUID in lower case, then 16 zero bytes."
+      iv: "88a6b0795d85dbfce6e0b3e9a629654b"
+      padding: "PKCS7"
+      answers: "Cut the answer down to a multiple of 16 bytes before you decrypt."
+    aes_128_cbc: "The same, with only the 16 MD5 bytes as the key."
+    aes_256_ccm:
+      verification: "hypothesis"
+      source: "One client only, for newer UG800 firmware."
+      key: "The 8 EUID bytes, then the 24 characters 9a4ba190ac2b5139b32c3528. If the EUID has 12 bytes, put 09 02 in after the third."
+      nonce: "8 bytes: 3 random, a counter (uint16 big-endian), the low 3 bytes of the time in seconds (big-endian)."
+      wire: "Ciphertext, 8-byte tag, nonce."
+    refusal: "A 33-byte answer that ends in AE means the gateway refused the cipher or key. One that ends in AF means the newer protocol."
+    test_vector:
+      euid: "0000000000000000"
+      aes_256_key: "f93bb1e9288c4e112c8d24ee35e7bca800000000000000000000000000000000"
+      plaintext: '{"requestAttr": "readall"}'
+      ciphertext: "64ab31e7df8f66daa543d8548ffaacaa5afab36dea392b101931003223f031cf"
+      notes: "Computed for this spec."
+  write_rules: "Copy the device's data object unchanged from read_all. It holds the device's address. One block of values per write."
+  readings:
+    verification: "reported"
+    scale: "Names ending _x100 are the value times 100. Temperatures are in Celsius."
+    model: "DeviceL.ModelIdentifier_i in read_devices, sBasicS.ModelIdentifier in read_all."
+    gateway: "The object with sGateway.NetworkLANMAC is the gateway itself."
+    thermostat: "sIT600TH: LocalTemperature_x100, HeatingSetpoint_x100, CoolingSetpoint_x100 (SQ610), HoldType, SystemMode, RunningState. Status is packed in Status_d on some models."
+    humidity: "SQ610: sIT600TH.SunnySetpoint_x100 is relative humidity, not a temperature. Some gateways send percent, others percent times 100."
+    fan_coil: "sTherS for temperatures and modes, sFanS for the fan, sComm for HoldType."
+    sensor: "sTempS.MeasuredValue_x100."
+    contact: "sIASZS alarm flags: window, water or smoke, by model."
+    switch: "sOnOffS.OnOff."
+    shutter: "sLevelS.CurrentLevel."
+    energy: "sMeteringS on plugs, sMeterS on the ECM600."
+    hold_type: {0: "follow schedule", 1: "until next step", 2: "permanent", 6: "away", 7: "standby", 10: "eco"}
+    system_mode: {1: "auto", 3: "cool", 4: "heat", 5: "emergency heat"}
+    running_state: {0: "idle", 1: "heating", 2: "cooling", 33: "fan coil heating", 66: "fan coil cooling"}
+    battery_step: {0: 0, 1: 10, 2: 25, 3: 50, 4: 75, 5: 100}
+    errors: "Fields Error01 to Error32. 02 to 04 are floor sensor faults. 05 to 09, 21 and 25 are lost radio links. 22 and 32 are low batteries. 01, 30 and 31 are valve faults. 23 and 24 are pairing faults."
+
+evidence:
+  documentation_review: "The README of salus-it600-client gives the models and the local mode setting."
+  open_source_code: "Ciphers, paths, write names and number meanings are from its code. pyit600 agrees on the first cipher and the paths."
+  open_questions: "Which UG800 firmware changed the cipher."
+
+remaining_unknowns:
+  - "A way to find the gateway on the network."
+  - "Which firmware uses AES-CCM."
+  - "How the gateway handles two clients at once."
+  - "Reset steps."
+
+helpful_urls:
+  - title: "Jordi-14/salus-it600-client"
+    url: "https://github.com/Jordi-14/salus-it600-client"
+    kind: "implementation"
+    description: "Python client with all three ciphers."
+  - title: "epoplavskis/pyit600"
+    url: "https://github.com/epoplavskis/pyit600"
+    kind: "implementation"
+    description: "The older Python client."

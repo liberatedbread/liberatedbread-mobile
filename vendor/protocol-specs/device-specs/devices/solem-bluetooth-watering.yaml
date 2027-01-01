@@ -1,0 +1,488 @@
+# Solem Bluetooth irrigation controllers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: vendor app analysis, and the community clients listed in
+# helpful_urls. Nothing here was run by this project.
+
+device:
+  name: "Solem Bluetooth irrigation controllers"
+  manufacturer: "Solem"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: >-
+      The vendor app's code for the UUID table and frames, and community clients that
+      have run a BL-IP. Both write to characteristic 2 and listen on characteristic 3.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "irrigation"
+  notes: >-
+    Battery or mains irrigation controllers from Solem, also sold by Toro, Irritrol, K-Rain
+    and others. They open valves and run watering programs over Bluetooth. Each product
+    has its own set of UUIDs. The services and commands here are those of the BL-IP. Other
+    products have the same layout of UUIDs, listed in protocol_details, but not always
+    the same commands: a community client found that the BL-NR uses other frames with
+    a checksum.
+  safety_advisory:
+    severity: "caution"
+    summary: "These commands open water valves. Stay near for the first run, and send\
+      \ stop when done."
+  identification:
+    service_uuids:
+      - "108b0001-eab5-bc09-d0ea-0b8f467ce8ee"
+      - "139f0001-86c4-4ae8-9c32-273657d15d87"
+      - "b34f0001-fd88-cd28-b224-e7dcf862edd4"
+      - "a3eb0001-8c8c-b87a-827d-9bf3de08084a"
+      - "16110001-d7ad-4fa3-980f-f56f2d7dd85c"
+      - "49600001-0a67-0a09-627e-42cd67e4cc34"
+      - "a0a00001-5972-4c71-9568-a1c4106dd37d"
+      - "46050001-4b64-462c-adb0-ba1d2910473e"
+      - "2fc20001-a5eb-4a8f-8ee2-7075ffce4f5f"
+      - "a98c0001-53e4-441c-96af-b318e57e3b91"
+      - "3a820001-bc88-4cd2-b128-8ae97a5a940d"
+      - "6c150001-697d-4209-b258-aa06aa133934"
+      - "ac800001-fce5-4bb7-a475-c0237b46a338"
+      - "aa1c0001-eb88-44d3-8e21-6d83f5e221af"
+    notes: >-
+      The last digit of the first group says what a UUID is for: 1 service, 2 and 3 the
+      two data characteristics, 5 authentication.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids:
+            - "108b0001-eab5-bc09-d0ea-0b8f467ce8ee"
+            - "139f0001-86c4-4ae8-9c32-273657d15d87"
+            - "b34f0001-fd88-cd28-b224-e7dcf862edd4"
+            - "a3eb0001-8c8c-b87a-827d-9bf3de08084a"
+            - "16110001-d7ad-4fa3-980f-f56f2d7dd85c"
+            - "49600001-0a67-0a09-627e-42cd67e4cc34"
+            - "a0a00001-5972-4c71-9568-a1c4106dd37d"
+            - "46050001-4b64-462c-adb0-ba1d2910473e"
+            - "2fc20001-a5eb-4a8f-8ee2-7075ffce4f5f"
+            - "a98c0001-53e4-441c-96af-b318e57e3b91"
+            - "3a820001-bc88-4cd2-b128-8ae97a5a940d"
+            - "6c150001-697d-4209-b258-aa06aa133934"
+            - "ac800001-fce5-4bb7-a475-c0237b46a338"
+            - "aa1c0001-eb88-44d3-8e21-6d83f5e221af"
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Connect and send. Some newer models first want the exchange in protocol_details.authentication."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect, subscribe, send."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Connect to a controller that offers one of the listed services."
+            actor: "client"
+          - action: "If characteristic 5 is there, do the authentication exchange."
+            actor: "client"
+          - action: "Subscribe to characteristic 3."
+            actor: "client"
+          - action: "Write the status command to characteristic 2."
+            actor: "client"
+            expect: "Three notifications that start with 3c."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not established."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: false
+    notes: "Older models have no protection: anyone in range can open a valve."
+  variants:
+    - model: "BL-IP (Solem)"
+    - model: "BL-IP V2"
+    - model: "BL-IS"
+    - model: "BL-NR"
+    - model: "BL-NR V2"
+    - model: "BL-OL"
+    - model: "BL-AG"
+    - model: "BL-PC"
+    - model: "Joro"
+    - model: "Joro 2"
+    - model: "Smart-IS"
+    - model: "Toro BL-IP"
+    - model: "Toro Joro"
+    - model: "Irritrol BL-IP"
+
+services:
+  - uuid: "108b0001-eab5-bc09-d0ea-0b8f467ce8ee"
+    name: "BL-IP control"
+    verification: "reported"
+    characteristics:
+      - uuid: "108b0002-eab5-bc09-d0ea-0b8f467ce8ee"
+        name: "Commands"
+        properties: ["write_without_response"]
+        verification: "reported"
+        notes: >-
+          Commands are a code, a length and data. The app and the open clients all write here
+          and get the answers on characteristic 3.
+        commands:
+          status:
+            description: "Ask for the state, and commit the command sent just before.\
+              \ The answer comes in three parts."
+            value: [0x3B, 0x00]
+            verification: "reported"
+          output_status:
+            description: "Ask for the state of the outputs."
+            value: [0x47, 0x00]
+            verification: "reported"
+          read_firmware_version:
+            description: "Ask for the product and firmware version."
+            value: [0x0F, 0x00]
+            verification: "reported"
+          controller_on:
+            description: "Switch the watering programs on."
+            value: [0x31, 0x05, 0xA0, 0x00, 0x00, 0x00, 0x00]
+            notes: "Write 3b 00 right after it: the community clients say that this commits\
+              \ the command."
+            verification: "reported"
+          controller_off:
+            description: "Switch the watering programs off for a number of days. 0 means\
+              \ until switched on again."
+            template: [0x31, 0x05, 0xC0, 0x00, "{days}", 0x00, 0x00]
+            parameters:
+              days:
+                type: "uint8"
+                min: 0
+                max: 15
+                description: "Days, 0 for no end."
+            advanced: true
+            advanced_reason: "With 0 the garden stays dry until somebody switches it on."
+            notes: "Write 3b 00 right after it: the community clients say that this commits\
+              \ the command."
+            verification: "reported"
+          stop:
+            description: "Stop watering by hand."
+            value: [0x31, 0x05, 0x15, 0x00, 0xFF, 0x00, 0x00]
+            notes: "Write 3b 00 right after it: the community clients say that this commits\
+              \ the command."
+            verification: "reported"
+          run_valve:
+            description: "Open one valve for a time."
+            template: [0x31, 0x05, 0x12, "{valve}", "{duration}"]
+            parameters:
+              valve:
+                type: "uint8"
+                min: 1
+                max: 12
+                description: "Valve number, from 1."
+              duration:
+                type: "uint24"
+                endianness: "big"
+                min: 1
+                max: 43200
+                description: "Seconds. The notes name 12 hours as the longest."
+            advanced: true
+            advanced_reason: "Opens a water valve."
+            notes: "Write 3b 00 right after it: the community clients say that this commits\
+              \ the command."
+            verification: "reported"
+          run_valve_app:
+            description: >-
+              Probably also opens one valve for a time. The app has this second code beside
+              0x12, and no client has tried it.
+            template: [0x31, 0x05, 0x13, "{valve}", "{duration}"]
+            parameters:
+              valve:
+                type: "uint8"
+                min: 1
+                max: 12
+                description: "Valve number, from 1."
+              duration:
+                type: "uint24"
+                endianness: "big"
+                min: 1
+                max: 43200
+                description: "Seconds. The notes name 12 hours as the longest."
+            advanced: true
+            advanced_reason: "Opens a water valve."
+            verification: "hypothesis"
+          run_all:
+            description: "Open every valve in turn for a time each."
+            template: [0x31, 0x05, 0x11, 0x00, "{duration}"]
+            parameters:
+              duration:
+                type: "uint24"
+                endianness: "big"
+                min: 1
+                max: 43200
+                description: "Seconds. The notes name 12 hours as the longest."
+            advanced: true
+            advanced_reason: "Opens a water valve."
+            notes: "Write 3b 00 right after it: the community clients say that this commits\
+              \ the command."
+            verification: "reported"
+          run_program:
+            description: "Run one stored program."
+            template: [0x31, 0x05, 0x14, 0x00, "{program}", 0x00, 0x00]
+            parameters:
+              program:
+                type: "uint8"
+                min: 1
+                max: 3
+                description: "Program number, probably 1 to 3 for A to C."
+            advanced: true
+            advanced_reason: "Opens a water valve."
+            notes: "Write 3b 00 right after it: the community clients say that this commits\
+              \ the command."
+            verification: "reported"
+          set_time:
+            description: "Set the clock."
+            template: [0x03, 0x06, 0x00, "{year}", "{month}", "{day}", "{hour}", "{minute}",
+              "{second}"]
+            parameters:
+              year:
+                type: "uint8"
+                min: 100
+                max: 255
+                description: "Year minus 1900."
+              month:
+                type: "uint8"
+                min: 1
+                max: 12
+                description: "Month."
+              day:
+                type: "uint8"
+                min: 1
+                max: 31
+                description: "Day."
+              hour:
+                type: "uint8"
+                min: 0
+                max: 23
+                description: "Hour."
+              minute:
+                type: "uint8"
+                min: 0
+                max: 59
+                description: "Minute."
+              second:
+                type: "uint8"
+                min: 0
+                max: 59
+                description: "Second."
+            advanced: true
+            advanced_reason: "A wrong clock makes the programs run at the wrong time."
+            notes: "Do not send 3b 00 after it. Older firmware (version 3) leaves out the 00 after 03 06."
+            verification: "reported"
+      - uuid: "108b0003-eab5-bc09-d0ea-0b8f467ce8ee"
+        name: "Answers"
+        properties: ["notify"]
+        verification: "reported"
+        notes: "Subscribe here before you write a command to characteristic 2."
+        format_match:
+          offset: 2
+          value: 2
+          notes: "These fields belong to part 2 of the status answer."
+        format:
+          - offset: 0
+            length: 1
+            name: "opcode"
+            type: "uint8"
+            role: "framing"
+            notes: "The code of the command plus 1."
+          - offset: 2
+            length: 1
+            name: "part"
+            type: "uint8"
+            role: "framing"
+            notes: "Counts down to 0. 0xf0 means an error."
+          - offset: 3
+            length: 1
+            name: "sensor_alert"
+            type: "bool"
+            mask: 128
+            notes: "The rain sensor is open."
+          - offset: 3
+            length: 1
+            name: "programs_on"
+            type: "bool"
+            mask: 64
+            notes: "1 when the watering programs are on."
+          - offset: 3
+            length: 1
+            name: "clock_not_set"
+            type: "bool"
+            mask: 32
+            notes: "1 when the clock needs setting."
+          - offset: 4
+            length: 1
+            name: "days_off"
+            type: "uint8"
+            mask: 63
+            notes: "Days left until the programs come back on."
+          - offset: 8
+            length: 1
+            name: "running_program"
+            type: "uint8"
+          - offset: 9
+            length: 1
+            name: "running_station"
+            type: "uint8"
+          - offset: 10
+            length: 1
+            name: "battery_voltage"
+            type: "uint8"
+            unit: "V"
+            scale: 0.1
+            notes: "Tenths of a volt, for a 9 V battery. 0 when there is no battery."
+          - offset: 12
+            length: 3
+            name: "station_1_remaining"
+            type: "uint24"
+            endianness: "big"
+            mask: 1048575
+            unit: "s"
+          - offset: 15
+            length: 3
+            name: "station_2_remaining"
+            type: "uint24"
+            endianness: "big"
+            mask: 1048575
+            unit: "s"
+      - uuid: "108b0005-eab5-bc09-d0ea-0b8f467ce8ee"
+        name: "Authentication"
+        properties: ["read", "write"]
+        verification: "reported"
+        notes: "Only on models that want it."
+
+entities:
+  - platform: "binary_sensor"
+    name: "Programs On"
+    state_characteristic: "108b0003-eab5-bc09-d0ea-0b8f467ce8ee"
+    state_mapping:
+      value: "programs_on"
+  - platform: "binary_sensor"
+    name: "Rain Sensor"
+    state_characteristic: "108b0003-eab5-bc09-d0ea-0b8f467ce8ee"
+    state_mapping:
+      value: "sensor_alert"
+  - platform: "sensor"
+    name: "Running Station"
+    state_characteristic: "108b0003-eab5-bc09-d0ea-0b8f467ce8ee"
+    state_mapping:
+      value: "running_station"
+  - platform: "sensor"
+    name: "Station 1 Time Left"
+    state_characteristic: "108b0003-eab5-bc09-d0ea-0b8f467ce8ee"
+    state_mapping:
+      value: "station_1_remaining"
+    device_class: "duration"
+    unit: "s"
+  - platform: "button"
+    name: "Read State"
+    command_characteristic: "108b0002-eab5-bc09-d0ea-0b8f467ce8ee"
+    commands:
+      press: "status"
+  - platform: "button"
+    name: "Switch Programs On"
+    command_characteristic: "108b0002-eab5-bc09-d0ea-0b8f467ce8ee"
+    commands:
+      press: "controller_on"
+    notes: "Press Read State afterwards to commit it."
+  - platform: "button"
+    name: "Stop Watering"
+    command_characteristic: "108b0002-eab5-bc09-d0ea-0b8f467ce8ee"
+    commands:
+      press: "stop"
+    notes: "Press Read State afterwards to commit it."
+
+local_access:
+  status: "native"
+  summary: "Bluetooth control needs no account."
+
+protocol_details:
+  uuid_families:
+    BL-IP (Solem): "108b0001-eab5-bc09-d0ea-0b8f467ce8ee"
+    BL-IP V2: "139f0001-86c4-4ae8-9c32-273657d15d87"
+    BL-IS: "b34f0001-fd88-cd28-b224-e7dcf862edd4"
+    BL-NR: "a3eb0001-8c8c-b87a-827d-9bf3de08084a"
+    BL-NR V2: "16110001-d7ad-4fa3-980f-f56f2d7dd85c"
+    BL-OL: "49600001-0a67-0a09-627e-42cd67e4cc34"
+    BL-AG: "a0a00001-5972-4c71-9568-a1c4106dd37d"
+    BL-PC: "46050001-4b64-462c-adb0-ba1d2910473e"
+    Joro: "2fc20001-a5eb-4a8f-8ee2-7075ffce4f5f"
+    Joro 2: "a98c0001-53e4-441c-96af-b318e57e3b91"
+    Smart-IS: "3a820001-bc88-4cd2-b128-8ae97a5a940d"
+    Toro BL-IP: "6c150001-697d-4209-b258-aa06aa133934"
+    Toro Joro: "ac800001-fce5-4bb7-a475-c0237b46a338"
+    Irritrol BL-IP: "aa1c0001-eb88-44d3-8e21-6d83f5e221af"
+  uuid_roles:
+    1: "service"
+    2: "commands, from the client"
+    3: "answers, by notification"
+    5: "authentication"
+  status_parts:
+    '2': "The fields above, and bytes 5 to 7: two bits per station, first station in the\
+      \ top bits."
+    '1': "Time left for stations 3 to 7, three bytes each from byte 3."
+    '0': "Time left for stations 8 to 12."
+  authentication:
+    when: "Only if characteristic 5 is there."
+    step_1: "Read 16 bytes from characteristic 5. The text AUTHENTICATED means that steps 2\
+      \ and 3 are not needed."
+    step_2: "Encrypt them with AES-128 in ECB mode, without padding."
+    step_3: "Write the result to characteristic 5."
+    step_4: "From then on, encrypt every command and decrypt every answer with AES-128 in CTR mode, with the same key. The first counter block is the 16 bytes from step 1, and it starts again for each message."
+    after_reconnect: "With the answer AUTHENTICATED there are no new 16 bytes. Use the last ones for this controller."
+    key_hex: "6d680000b74f429c81d47e10e7408105"
+    verification: "reported"
+  bl_nr:
+    source: "An open client, from captures. Write to a3eb0002, answers on a3eb0003. Every frame ends with the sum of its bytes, 16 bits, low byte first."
+    commit: "0d 00 00 0d 00"
+    programs_on: "05 04 00 c0 00 00 00 c9 00"
+    programs_off_days: "05 04 00 a0, days (0 is no end), 00 00, sum"
+    run_station_1: "05 04 00 0a 00, minutes, 00, sum"
+    stop: "05 04 00 90 00 00 00 99 00"
+  not_bound:
+    f1 01 01: "Starts the firmware loader. Do not send it."
+    27 01 00 01: "Program mode on; 00 switches it off. What it changes is not clear."
+    0b 0f: "Sets the name, 15 bytes."
+
+remaining_unknowns:
+  - "The commands of every product except the BL-IP and the BL-NR."
+  - "The difference between run codes 0x12 and 0x13."
+
+helpful_urls:
+  - title: "Solem Home Assistant controller"
+    url: "https://github.com/hcraveiro/Home-Assistant-Solem-Bluetooth-Watering-Controller"
+    kind: "implementation"
+    description: "Runs a BL-IP."
+  - title: "solem-blip-reverse-engineering"
+    url: "https://github.com/pcman75/solem-blip-reverse-engineering"
+    kind: "implementation"
+    description: "First notes on the BL-IP frames."
+  - title: "Solem toolkit"
+    url: "https://github.com/hcraveiro/Home-Assistant-Solem-Toolkit"
+    kind: "implementation"
+    description: "Client for the BL-IP and the BL-NR, with the different BL-NR frames."
+  - title: "solem-blip-ha"
+    url: "https://github.com/beelzetron/solem-blip-ha"
+    kind: "implementation"
+    description: "Another BL-IP client."

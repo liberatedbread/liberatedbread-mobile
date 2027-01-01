@@ -1,0 +1,150 @@
+# Tineco floor washers and vacuums — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: vendor app analysis. Nothing here was run by this project.
+
+device:
+  name: "Tineco floor washers and vacuums"
+  manufacturer: "Tineco"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "The vendor app. No capture exists."
+  integration: "identify_only"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "appliance"
+  notes: >-
+    Cordless floor washers and vacuums. Bluetooth carries the setup of the Wi-Fi models,
+    and after that they talk to the cloud. This spec recognises them. No local control
+    is known.
+  identification:
+    local_name_prefixes: ["T_"]
+    local_name_advisory: true
+    service_uuids: ["0000e0ff-3c17-d293-8e48-14fe2e4da212", "0000d0ff-3c17-d293-8e48-14fe2e4da212"]
+    notes: "The name is T_ and a product code, for example T_BA20120. Cooking machines start with T_KA. The app goes by the name. The prefix is short, so check for one of the services after connecting."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name_prefix: "T_"
+        verification: "reported"
+        notes: "The app finds machines this way. Connect and look for a service below before trusting the match."
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["0000e0ff-3c17-d293-8e48-14fe2e4da212"]
+        verification: "hypothesis"
+        notes: "Whether the service is in the advert is not known. The app does not use it for the search."
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["0000d0ff-3c17-d293-8e48-14fe2e4da212"]
+        verification: "hypothesis"
+        notes: "Whether the service is in the advert is not known. The app does not use it for the search."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "The app sets the machine up over Bluetooth."
+    methods:
+      - type: "ble_provisioning"
+        verified: false
+        description: "The app sends the home network over Bluetooth."
+        ble:
+          service_uuid: "0000e0ff-3c17-d293-8e48-14fe2e4da212"
+          write_characteristic: "0000ffe1-0000-1000-8000-00805f9b34fb"
+          read_characteristic: "0000ffe2-0000-1000-8000-00805f9b34fb"
+        steps:
+          - action: "Use the vendor app."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not established."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Name and password of the home network"]
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "Not recorded."
+
+services:
+  - uuid: "0000e0ff-3c17-d293-8e48-14fe2e4da212"
+    name: "Setup"
+    verification: "reported"
+    characteristics:
+      - uuid: "0000ffe1-0000-1000-8000-00805f9b34fb"
+        name: "To the machine"
+        properties: ["write"]
+        verification: "reported"
+      - uuid: "0000ffe2-0000-1000-8000-00805f9b34fb"
+        name: "From the machine"
+        properties: ["notify"]
+        verification: "reported"
+  - uuid: "0000d0ff-3c17-d293-8e48-14fe2e4da212"
+    name: "Setup, protected form"
+    verification: "reported"
+    characteristics:
+      - uuid: "0000ffd1-0000-1000-8000-00805f9b34fb"
+        name: "To the machine"
+        properties: ["write"]
+        verification: "reported"
+      - uuid: "0000ffd2-0000-1000-8000-00805f9b34fb"
+        name: "From the machine"
+        properties: ["read"]
+        verification: "reported"
+  - uuid: "000000ff-0000-1000-8000-00805f9b34fb"
+    name: "Pure One setup"
+    verification: "reported"
+    notes: "An example UUID of the ESP32 kit. It identifies nothing."
+    characteristics:
+      - uuid: "0000ff01-0000-1000-8000-00805f9b34fb"
+        name: "Data"
+        properties: ["read", "write", "notify"]
+        verification: "reported"
+
+protocol_details:
+  setup_message:
+    verification: "reported"
+    order: "Ask for an MTU of 240, turn on notifications, then write one JSON text."
+    fields:
+      td: "the fixed text SetApConfig"
+      s: "name of the home network"
+      p: "its password"
+      u: "user number of the account"
+      sc: "a one-time value from the vendor cloud"
+      lb: "host name of the vendor cloud"
+    answer: "JSON with ret set to ok."
+    account: "sc and u come from the vendor cloud, so this does not replace the account."
+    protected_form: >-
+      On the service d0ff the same text goes through AES-128 in CFB mode, and so does the answer. Every machine
+      has the same key, so this hides nothing.
+    protected_form_key: "722530C99E037E14F2576C483DA6EF4D"
+    protected_form_iv: "01 and then 15 zero bytes"
+  lan_search_maybe:
+    multicast: "224.0.0.200"
+    port: 39090
+    format: "JSON"
+    verification: "hypothesis"
+
+local_access:
+  status: "none_known"
+  summary: "After setup the machine talks to the cloud."
+
+remaining_unknowns: ["Whether a machine takes a made-up sc value.", "Whether a machine answers the multicast search."]

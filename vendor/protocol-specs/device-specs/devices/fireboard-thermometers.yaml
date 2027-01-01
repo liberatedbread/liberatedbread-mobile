@@ -1,0 +1,176 @@
+# FireBoard thermometers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - FireBoard Android app
+#   - cwmauze/fireboard-ble at a79ca603
+
+device:
+  name: FireBoard thermometer
+  manufacturer: FireBoard Labs
+  manufacturer_status: active
+  protocol: ble
+  transport: ble-gatt
+  category: sensor
+  testing:
+    status: untested
+    notes: From the vendor app and the open Home Assistant client fireboard-ble. This project used no
+      device.
+  notes: |
+    Cloud-connected barbecue thermometers with several probes. Over Bluetooth they send each reading as a short JSON text, with no account.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: food-thermometer
+  companion_apps:
+    - {name: FireBoard, platform: android, role: primary}
+  identification:
+    service_uuids: ["d6131640-d7de-11e4-b9d6-1681e6b88ec1"]
+    local_name_prefixes: ["FireBoard", "FIREBOARD", "fireboard"]
+  discovery:
+    methods:
+      - type: ble_scan
+        ble:
+          service_uuids: ["d6131640-d7de-11e4-b9d6-1681e6b88ec1"]
+        notes: The vendor app scans for this service. The open client also accepts names that start with FireBoard.
+    identity:
+      stable_keys: [ble_address]
+      display: local_name
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: medium
+    notes: Wi-Fi and the account are set up in the vendor app. Bluetooth readings do not need them, as
+      far as the open client shows.
+    methods:
+      - type: ble_direct
+        name: Connect over Bluetooth
+        role: primary
+        description: Connect directly over Bluetooth.
+        verified: false
+        steps:
+          - {action: Close the vendor app on every phone nearby., actor: user}
+          - {action: Scan for the device and connect., actor: client}
+          - {action: Turn on notifications., actor: client}
+          - {action: Write 01 to the control characteristic., actor: client, expect: 'One notification
+              for each probe, again and again.'}
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: Not known.
+      description: No reset steps were found.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Nothing ties the device to one phone as far as we know.
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+  pairing:
+    required: false
+    confidence: low
+    security_mode: "none"
+    bonding: unknown
+    notes: No pairing step was seen in the code we read. It may still happen on a real device.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: unknown
+services:
+  - uuid: "d6131640-d7de-11e4-b9d6-1681e6b88ec1"
+    name: Temperatures
+    characteristics:
+      - uuid: "c2f780ec-45e1-452b-a879-327e3140d1e8"
+        name: Control
+        properties: [write]
+        role: command
+        verification: reported
+        commands:
+          start:
+            description: Start the temperature messages.
+            value: [0x01]
+            verification: reported
+            notes: From the open client. The vendor app sends JSON text here. See protocol_details.requests.
+      - uuid: "c2f780ec-45e1-452b-a879-327e3140d1f1"
+        name: Readings
+        properties: [notify]
+        notes: JSON text, one probe in each message. See payload fields in protocol_details.
+        verification: reported
+      - uuid: "c2f780ec-45e1-452b-a879-327e3140d1f2"
+        name: Sensor log
+        properties: [notify]
+        notes: The app turns notifications on. Not every model has it.
+        verification: reported
+      - uuid: "c2f780ec-45e1-452b-a879-327e3140d1f0"
+        name: Device log
+        properties: [notify]
+        notes: JSON text about the device.
+        verification: reported
+      - uuid: "c2f780ec-45e1-452b-a879-327e3140d1f7"
+        name: Wi-Fi status
+        properties: [notify]
+        notes: JSON text.
+        verification: reported
+      - uuid: "c2f780ec-45e1-452b-a879-327e3140d1e9"
+        name: Device identity
+        properties: [read, notify]
+        notes: JSON text. The app subscribes and then reads it.
+        verification: reported
+      - uuid: "c14f46c2-90d3-4c7c-9619-aa02aa3ddafa"
+        name: Fan drive log
+        properties: [notify]
+        notes: "JSON text. Keys: d fan share, sp setpoint, mt mode, tc control channel, td control device, c date."
+        verification: reported
+      - uuid: "1b34d364-2156-4483-9389-e0eb6ccf8681"
+        name: Alerts
+        properties: [notify]
+        notes: JSON text.
+        verification: reported
+      - uuid: "e2680195-eb8d-4f2b-970a-cffc0b937ea6"
+        name: Missed readings
+        properties: [notify]
+        notes: JSON text. Readings taken while no phone was connected.
+        verification: hypothesis
+      - uuid: "c3f780ec-45e1-452b-a879-327e3140d1f2"
+        name: Wireless probes in range
+        properties: [notify]
+        notes: JSON text, answer to getwirelessdevicesinrange.
+        verification: reported
+protocol_details:
+  long_messages: >-
+    A message that does not fit goes as the text bom, then parts of at most MTU minus 3 bytes, then the text
+    eom. It is used in both directions. After bom and each part, the app writes one zero byte to the characteristic
+    that sent it, and the device then sends the next part. It does not do this for missed readings and the fan
+    drive log. The app always sends its own messages in this form.
+  keep_alive: The app writes one zero byte to the readings characteristic when no reading came for 10 s.
+  requests:
+    how: JSON text written to the control characteristic, as in long_messages.
+    degree_type: '{"request_type":"setdegreetype","degreetype":"1"} sets Celsius, "2" Fahrenheit'
+    night_mode: '{"request_type":"nightmode","value":true}'
+    wifi_scan: '{"request_type":"wifisitescan"}'
+    list_sensors: '{"request_type":"getsensors"}'
+    probes_in_range: '{"request_type":"getwirelessdevicesinrange"}'
+    fan_speed: '{"request_type":"control","t":"fan","p":"0.50"} where p is 0.00 to 1.00. It drives a fan on a live fire'
+    fan_setpoint: '{"request_type":"control","t":"fan","setpoint":"225"} from 0 to 1000, 0 turns the drive off'
+    control_channel: '{"request_type":"control","cc":"1","cd":"<device id>"} picks the probe that steers the fan'
+    reset: 'The types resetrx and purgewifirx clear the device and its Wi-Fi. Do not send them to test.'
+  json_fields:
+    channel: Probe number. 0 is the sensor inside the unit
+    temp: The temperature. 0 means that no probe is plugged in
+    date: Time of the reading
+    degreetype: 1 is Celsius, 2 is Fahrenheit. Sources differ on a missing value - the vendor app takes 1, the open client takes 2
+  example: '{"channel":1,"temp":225.0,"degreetype":2}'
+helpful_urls:
+  - title: cwmauze/fireboard-ble
+    url: https://github.com/cwmauze/fireboard-ble
+    kind: implementation
+    description: Home Assistant client that reads the probes over Bluetooth.
+evidence:
+  artifacts:
+    - {type: reference_implementation, artifact: cwmauze/fireboard-ble, revision: "a79ca603", files: [
+        custom_components/fireboard_ble/sensor.py]}
+  open_questions:
+    - How can a client tell a real 0 degrees from an empty socket?
+remaining_unknowns: [Which models have the fan drive., The exact text form of the date.]

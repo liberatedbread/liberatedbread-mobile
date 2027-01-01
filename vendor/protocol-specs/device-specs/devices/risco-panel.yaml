@@ -1,0 +1,448 @@
+# Risco alarm panels — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - OnFreund/pyrisco, local client
+#   - Risco Android app (static analysis): camera search
+
+device:
+  name: Risco alarm panels
+  manufacturer: Risco Group
+  manufacturer_status: active
+  aliases:
+  - Risco Agility
+  - Risco WiComm
+  - Risco WiCommPro
+  - Risco LightSys
+  - Risco ProsysPlus
+  - Risco GTPlus
+  testing:
+    status: untested
+    notes: Taken from the open-source pyrisco client, which its users run against real panels. Not tried by this
+      project.
+  protocol: lan
+  transport: tcp
+  type: alarm-panel
+  category: hub
+  notes: Burglar alarm panels with an IP module. A client can log in on the home network with the panel's access
+    code, read zones and partitions, and arm or disarm. Risco cameras and doorbells use a different search, kept
+    in protocol_details.
+  safety_advisory:
+    severity: warning
+    acknowledge_required: false
+    summary: This arms and disarms a burglar alarm.
+    detail: Keep the access code secret and the port closed to the internet. The cipher is weak. Check the panel
+      itself after a change.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+    notes: No vendor protocol document was found.
+  identification:
+    default_port: 1000
+    notes: The port is set by the installer. 1000 is the one in the pyrisco example. No broadcast search is known
+      for the panel.
+  discovery:
+    none: No search is known for the panel. The owner enters its address.
+    identity:
+      stable_keys:
+      - panel_id
+      display: panel_type
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: medium
+    notes: Needs an IP module and the panel's access code from the installer.
+    methods:
+    - type: wired
+      name: Log in on the home network
+      verified: false
+      basis: The open-source pyrisco client.
+      description: The panel keeps its cloud link if it has one.
+      steps:
+      - action: Ask the installer for the access code, the panel address and its port.
+        actor: user
+      - action: Connect by TCP and send RID.
+        actor: client
+        expect: The panel ID as hex digits.
+      - action: Send LCL.
+        actor: client
+        expect: ACK
+      - action: Send RMT= and the access code, encrypted if the panel answers encrypted.
+        actor: client
+        expect: ACK
+      - action: Send CLOCK every 5 seconds.
+        actor: client
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: No reset steps were found.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Probably. Nothing in the sources says a reset is needed.
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device:
+      - Access code
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: medium
+    security_mode: app_layer
+    bonding: none
+    enter_pairing_mode:
+      required: false
+    notes: The login is the access code. Wait 5 seconds after DCN before you connect again.
+http_endpoints:
+- method: GET
+  path: /
+  status: placeholder
+  name: No HTTP
+  description: Placeholder only. No HTTP interface is known.
+commands:
+  get_panel_id:
+    description: Panel ID as hex digits. This is the key of the cipher. Always sent plain.
+    transport: tcp-json
+    body: RID
+    body_encoding: text
+    verification: reported
+  local_session:
+    description: Start a local session.
+    transport: tcp-json
+    body: LCL
+    body_encoding: text
+    verification: reported
+  login:
+    description: Log in.
+    transport: tcp-json
+    body: RMT={access_code}
+    body_encoding: text
+    parameters:
+      access_code:
+        type: string
+        source: credential:access_code
+        description: The remote access code of the panel. The installer sets it, and it is not a user code.
+    verification: reported
+  keep_alive:
+    description: Send every 5 seconds.
+    transport: tcp-json
+    body: CLOCK
+    body_encoding: text
+    verification: reported
+  disconnect:
+    description: End the session.
+    transport: tcp-json
+    body: DCN
+    body_encoding: text
+    verification: reported
+  get_panel_type:
+    description: Panel type, such as RP432.
+    transport: tcp-json
+    body: PNLCNF
+    body_encoding: text
+    verification: reported
+  get_firmware:
+    description: Firmware. Only for types that start with RP.
+    transport: tcp-json
+    body: FSVER?
+    body_encoding: text
+    verification: reported
+  get_system_status:
+    description: System flags.
+    transport: tcp-json
+    body: SSTT?
+    body_encoding: text
+    verification: reported
+  get_system_label:
+    description: System name.
+    transport: tcp-json
+    body: SYSLBL?
+    body_encoding: text
+    verification: reported
+  get_partition_status:
+    description: Partition flags.
+    transport: tcp-json
+    body: PSTT{partition}?
+    body_encoding: text
+    parameters:
+      partition:
+        type: uint8
+        min: 1
+        max: 32
+        description: Partition number.
+    verification: reported
+  get_partition_label:
+    description: Partition name.
+    transport: tcp-json
+    body: PLBL{partition}?
+    body_encoding: text
+    parameters:
+      partition:
+        type: uint8
+        min: 1
+        max: 32
+        description: Partition number.
+    verification: reported
+  get_zone_status:
+    description: Zone flags.
+    transport: tcp-json
+    body: ZSTT*{zone}?
+    body_encoding: text
+    parameters:
+      zone:
+        type: uint16
+        min: 1
+        max: 512
+        description: Zone number.
+    verification: reported
+  get_zone_label:
+    description: Zone name.
+    transport: tcp-json
+    body: ZLBL*{zone}?
+    body_encoding: text
+    parameters:
+      zone:
+        type: uint16
+        min: 1
+        max: 512
+        description: Zone number.
+    verification: reported
+  get_zone_type:
+    description: Zone type. 0 is unused.
+    transport: tcp-json
+    body: ZTYPE*{zone}?
+    body_encoding: text
+    parameters:
+      zone:
+        type: uint16
+        min: 1
+        max: 512
+        description: Zone number.
+    verification: reported
+  arm:
+    description: Arm a partition fully.
+    transport: tcp-json
+    body: ARM={partition}
+    body_encoding: text
+    parameters:
+      partition:
+        type: uint8
+        min: 1
+        max: 32
+        description: Partition number.
+    advanced: true
+    advanced_reason: Arms a burglar alarm. Anyone inside can set it off. Send disarm to undo.
+    verification: reported
+  stay:
+    description: Arm a partition for people at home.
+    transport: tcp-json
+    body: STAY={partition}
+    body_encoding: text
+    parameters:
+      partition:
+        type: uint8
+        min: 1
+        max: 32
+        description: Partition number.
+    advanced: true
+    advanced_reason: Arms the outer zones. Send disarm to undo.
+    verification: reported
+  arm_group:
+    description: Arm one group of a partition.
+    transport: tcp-json
+    body: GARM*{group}={partition}
+    body_encoding: text
+    parameters:
+      group:
+        type: uint8
+        min: 1
+        max: 4
+        description: 1 to 4 for A to D.
+      partition:
+        type: uint8
+        min: 1
+        max: 32
+        description: Partition number.
+    advanced: true
+    advanced_reason: Arms part of the alarm. Send disarm to undo.
+    verification: reported
+  disarm:
+    description: Disarm a partition.
+    transport: tcp-json
+    body: DISARM={partition}
+    body_encoding: text
+    parameters:
+      partition:
+        type: uint8
+        min: 1
+        max: 32
+        description: Partition number.
+    advanced: true
+    advanced_reason: Turns the burglar alarm off and leaves the building unprotected. Arm it again to undo.
+    verification: reported
+  toggle_bypass:
+    description: Ignore a zone, or stop ignoring it. The same command does both, so read the zone first.
+    transport: tcp-json
+    body: ZBYPAS={zone}
+    body_encoding: text
+    parameters:
+      zone:
+        type: uint16
+        min: 1
+        max: 512
+        description: Zone number.
+    advanced: true
+    advanced_reason: An ignored zone no longer sets off the alarm. Send it again to undo.
+    verification: reported
+  find_cameras:
+    description: Search for Risco cameras and doorbells. Broadcast it from UDP port 7200 to UDP port 7200.
+    transport: udp
+    body: 57 41 49 30 00 20 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 A8 9E B6 CF 00 00 00 00
+    body_encoding: hex
+    verification: reported
+payload_formats:
+  PanelFrame:
+    description: Every message on the TCP connection, in both directions.
+    fields:
+    - index: 0
+      length: 1
+      name: start
+      type: uint8
+      role: framing
+      description: '02.'
+    - index: 1
+      length: 2
+      name: command_id
+      type: string
+      role: sequence
+      description: 01 to 49 from the client, above 49 from the panel. A frame that is encrypted has 11 hex before
+        this.
+    - index: 3
+      length: 1
+      name: text
+      type: string
+      description: Command or answer.
+    - index: 4
+      length: 1
+      name: separator
+      type: uint8
+      role: framing
+      description: 17 hex.
+    - index: 5
+      length: 4
+      name: crc
+      type: string
+      role: checksum
+      description: Four hex digits.
+    - index: 9
+      length: 1
+      name: end
+      type: uint8
+      role: framing
+      description: '03.'
+    parse_rules:
+    - The text has any length, so the later positions move.
+    - The CRC is CRC-16/MODBUS over the ID, the text and the separator, before encryption.
+    - A 02, 03 or 10 hex inside the body gets a 10 hex in front, after encryption.
+    - Answer a message from the panel with the same ID and ACK.
+    - An answer that starts with N or B is an error.
+    example: 02 30 31 52 49 44 17 34 46 43 41 03
+  CameraSearch:
+    description: Search and answer of cameras and doorbells.
+    fields:
+    - index: 0
+      length: 4
+      name: signature
+      type: string
+      role: framing
+      description: WAI0 or, in Europe, WAI8 to search. WAI1 or WAI9 in an answer.
+    - index: 4
+      length: 2
+      name: packet_length
+      type: uint16
+      endianness: big
+      role: framing
+    - index: 16
+      length: 18
+      name: device_id
+      type: string
+      description: Answer only. Four letters, six digits and five letters with dashes, or the same without dashes.
+    - index: 48
+      length: 16
+      name: camera_model
+      type: string
+      description: Answer only.
+    parse_rules:
+    - 'The last 8 bytes of the 32-byte search start with a 4-byte checksum: the inverse of all 32-bit words XORed
+      together, high byte first, with the checksum as zero.'
+    - In a WAI9 answer, bytes 16 to the fifth from last are XORed with byte 6.
+protocol_details:
+  verification: reported
+  cipher: 'Start with the 16-bit panel ID. For each of 255 key bytes: take the parity of the bits 2, 4, 16 and 32768,
+    shift the ID left by one, put the parity in bit 0, and use the low byte. XOR the body with the key from its
+    start in every frame. ID 0 means no cipher. Encrypt when the last message from the panel was encrypted.'
+  limits:
+    reply_timeout_s: 10
+    commands_in_flight: 4
+    reconnect_wait_s: 5
+  partition_flags:
+    A: armed
+    H: armed at home
+    a: alarm
+    R: ready
+    E: exists
+    1-4: group armed
+  zone_flags:
+    O: open
+    a: alarm
+    A: armed
+    Y: ignored
+    b: battery low
+    N: 'at the end: not present'
+  system_flags:
+    B: battery low
+    A: mains fault
+    1-3: monitoring station 1 to 3 fault
+    P: phone line fault
+    C: clock not set
+    X: box tamper
+    I: installer mode
+  pushed:
+  - ZSTT<n>=
+  - PSTT<n>=
+  - SSTT=
+  - EVENT=
+  - CLOCK
+  panel_types:
+    RW032: 'Agility 4: 32 zones, 3 partitions, 4 outputs'
+    RW132: 'Agility: 36, 3, 4'
+    RW232: 'WiComm: 36, 3, 4'
+    RW332: 'WiCommPro: 36, 3, 4'
+    RP432: 'LightSys: 32, 4, 14; from firmware 3: 50, 4, 32'
+    RP432MP: 'LightSys+: 512, 32, 196'
+    RW432MPV: 'LightSys Air: 128, 32, 4'
+    RP512: 'ProsysPlus and GTPlus: 64 (128 from firmware 1.2.0.7), 32, 262'
+  cameras:
+    verification: reported
+    doorbell: The doorbell broadcasts to UDP port 46100 when pressed. The content was not read.
+    bluetooth_setup: Wi-Fi setup uses 16-bit characteristics fb01, fc01 (session key), fe01 (device ID), ff01 (device
+      information) and fd01 and up (networks). The message layout was not read.
+remaining_unknowns:
+- Whether every IP module allows local access.
+- The factory access code.
+- Output and scene commands.
+helpful_urls:
+- title: pyrisco
+  url: https://pypi.org/project/pyrisco/
+  kind: implementation
+  description: Python client for the local connection and the cloud.
+evidence:
+  artifacts:
+  - type: public_implementation
+    artifact: OnFreund/pyrisco
+    description: Frames, CRC, cipher, login and commands.
+    url: https://github.com/OnFreund/pyrisco
+  - type: static_analysis
+    artifact: Risco app for Android
+    description: Camera search.

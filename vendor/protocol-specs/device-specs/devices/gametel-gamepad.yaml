@@ -1,0 +1,332 @@
+# Fructel Gametel Bluetooth gamepad — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: the FCC user manual (ANRGAMETELB), archived copies of the maker's support
+# site gametel.se (2012-2013), and our own static reading of the
+# vendor's Android app 1.5.3 (message layouts and UUID only; no code is copied).
+# No gamepad was paired or captured.
+
+device:
+  name: "Gametel Bluetooth Gamepad"
+  manufacturer: "Fructel AB"
+  manufacturer_status: "abandoned"
+  aliases: ["Fructel Gametel", "ANRGAMETELB"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No protocol document was published. Android mode was read from the vendor's app. The other three modes are ordinary Bluetooth keyboard or gamepad modes."
+  testing:
+    status: untested
+    notes: >
+      The button and status reports come from readable app code, so they are
+      well supported. The commands a host can send exist in that app as message
+      types, but the app never sends them. No hardware was used.
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  category: "other"
+  type: "gamepad"
+  integration: "identify_only"
+  companion_apps:
+    - platform: "android"
+      name: "Gametel"
+      package: "com.fructel.gametel"
+  notes: >
+    A clip-on phone gamepad with four modes, chosen with buttons at power on.
+    Android mode uses a private RFCOMM service, described here. iOS mode types
+    iCade letters as a Bluetooth keyboard. HID Gamepad and HID Keyboard modes
+    use the host's own HID support.
+
+    It has a d-pad, four action buttons, two shoulder buttons, Start and
+    Select. There are no analog sticks and no rumble.
+
+    The "GameTel" entry in the BluezIME project is a different protocol. It
+    may belong to other hardware sold under a similar name.
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name:
+            match: "exact"
+            value: "Gametel"
+          service_uuids: ["6ae94aad-1f69-4499-9791-e5bc1dbfbbd3"]
+          requires_discoverable_mode: true
+        verification: "reported"
+        notes: >
+          The vendor app lists devices with exactly this name. The service UUID
+          is private to this product. It is only there in Android mode.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "The steps are from the vendor manual and the maker's support site. Nobody here has run them."
+    methods:
+      - type: "bt_classic_pairing"
+        name: "Start in Android mode and pair"
+        verified: false
+        description: "Choose Android mode with the top action button, pair from the phone, then open the private RFCOMM service."
+        steps:
+          - action: "With the gamepad off, hold START and the top action button for about 3 seconds."
+            actor: "user"
+            expect: "The green LED blinks."
+          - action: "Release both, then hold START for about 3 seconds."
+            actor: "user"
+            expect: "The gamepad starts in Android mode and can be paired."
+          - action: "Pick Gametel in the phone's Bluetooth settings. Enter 0000 if asked."
+            actor: "user"
+          - action: "Find service 6ae94aad-1f69-4499-9791-e5bc1dbfbbd3 by SDP and open it. Do not assume a channel number."
+            actor: "client"
+            expect: "Button reports arrive when buttons change."
+          - action: "For later connections, also offer a service with the same UUID on the phone. The vendor app does both, so the gamepad probably connects back by itself."
+            actor: "client"
+        troubleshooting:
+          - symptom: "The private service is missing."
+            causes:
+              - "The gamepad is in another mode. Left button is iOS, right is HID Gamepad, bottom is HID Keyboard."
+              - "Firmware before 1.5 forgets its host when the mode changes. Pair again."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Clears the pairing of the selected mode. No other stored setting is described."
+      description: "The maker's support site gives a button hold that removes the pairing of the selected mode."
+      procedures:
+        - name: "Remove pairing"
+          verified: false
+          basis: "Archived button list on the maker's support site."
+          hold_seconds: 3
+          power_state: "off"
+          steps:
+            - action: "With the gamepad off, hold START and SELECT for about 3 seconds."
+              actor: "user"
+              expect: "The green LED blinks."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Firmware 1.5 remembers one host for each mode."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Bluetooth link keys"]
+      issued_to_client: []
+      notes: "No account or Wi-Fi."
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "legacy_pin"
+    bonding: "required"
+    pin:
+      source: "fixed_default"
+      value: "0000"
+      length: 4
+      notes: "From the maker's support site, for Bluetooth 2.0 hosts. Newer hosts may not ask."
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: "unknown"
+      recovery: "Remove the pairing with START and SELECT, then pair again."
+      notes: "One host per mode on firmware 1.5."
+    enter_pairing_mode:
+      required: true
+      window_seconds: 120
+      indicator: "Blinking green LED."
+      notes: "An unpaired gamepad turns itself off after 2 minutes. A paired one does so after 10 idle minutes."
+  host_compatibility:
+    - stack: "android"
+      status: "compatible"
+      verification: "reported"
+      basis: "The vendor's Android app opened the private RFCOMM service by UUID."
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "none_known"
+      verification: "reported"
+      basis: "CoreBluetooth has no RFCOMM."
+      notes: "iOS can use the gamepad in iOS mode, where it is a keyboard that types iCade letters."
+
+bluetooth_classic:
+  dual_mode: false
+  ble_role: "none"
+  profiles:
+    - profile: "vendor"
+      uuid: "6ae94aad-1f69-4499-9791-e5bc1dbfbbd3"
+      role: "control"
+      secure: true
+      verification: "reported"
+      notes: "Service name \"Gametel\". Android mode only. Find the channel by SDP."
+    - profile: "hid"
+      uuid: "00001124-0000-1000-8000-00805f9b34fb"
+      psm: 17
+      role: "input"
+      secure: true
+      verification: "reported"
+      notes: "iOS, HID Gamepad and HID Keyboard modes. The host's HID support handles it."
+  serial:
+    profile_uuid: "6ae94aad-1f69-4499-9791-e5bc1dbfbbd3"
+    encoding: "binary"
+    correlation: "none"
+    framing:
+      length_prefix: false
+      checksum: "none"
+      rx_start_bytes: ["02"]
+      tx_start_bytes: "02"
+      resync: "scan_to_start_bytes"
+      notes: >
+        A frame is 02, the escaped payload, 03. Inside the payload the bytes
+        02, 03 and 1b are each sent as 1b followed by the byte XOR 20. A
+        decoded payload is at most 100 bytes. There is no checksum and no
+        length byte. Undo the escapes before reading any offset.
+    unsolicited:
+      - name: "button_report"
+        prefix: "02 1b 23 11"
+        verification: "reported"
+        notes: "Sent when buttons change. Undo the escapes, then see protocol_details.reports."
+      - name: "status_report"
+        prefix: "02 1b 23 12"
+        verification: "reported"
+      - name: "feature_report"
+        prefix: "02 1b 23 10"
+        verification: "reported"
+        notes: "Probably sent once at connect. That timing is a guess."
+    notes: "The gamepad sends reports by itself. The vendor app only listens."
+  verification: "reported"
+
+commands:
+  ping:
+    description: "Probably asks the gamepad for an answer. The app defines this message but never sends it."
+    transport: "rfcomm"
+    value: [0x02, 0x01, 0x11, 0x03]
+    verification: "hypothesis"
+    response: {expected: "unknown", notes: "If it works, the reply payload is 02 11 01 (success) or 02 11 80 (failure)."}
+  request_status:
+    description: "Probably asks for the status report. The app never sends it."
+    transport: "rfcomm"
+    value: [0x02, 0x01, 0x13, 0x12, 0x03]
+    verification: "hypothesis"
+    response: {expected: "unknown", notes: "The vendor app never sends this, so no reply was seen. A reply would be 02, the command number, a result byte and any data."}
+  request_features:
+    description: "Probably asks for the firmware and hardware version report. The app never sends it."
+    transport: "rfcomm"
+    value: [0x02, 0x01, 0x13, 0x10, 0x03]
+    verification: "hypothesis"
+    response: {expected: "unknown", notes: "The vendor app never sends this, so no reply was seen. A reply would be 02, the command number, a result byte and any data."}
+  request_address:
+    description: "Probably asks for the gamepad's own Bluetooth address (6 bytes). The app never sends it."
+    transport: "rfcomm"
+    value: [0x02, 0x01, 0x14, 0x03]
+    verification: "hypothesis"
+    response: {expected: "unknown", notes: "The vendor app never sends this, so no reply was seen. A reply would be 02, the command number, a result byte and any data."}
+  forget_current_host:
+    description: "Probably removes the link key of the connected host. The app never sends it."
+    transport: "rfcomm"
+    value: [0x02, 0x01, 0x10, 0x00, 0x03]
+    verification: "hypothesis"
+    advanced: true
+    advanced_reason: "Removes the pairing. You would have to pair the gamepad again."
+    response: {expected: "unknown", notes: "The vendor app never sends this, so no reply was seen. A reply would be 02, the command number, a result byte and any data."}
+  forget_all_hosts:
+    description: "Probably removes every stored link key. The app never sends it."
+    transport: "rfcomm"
+    value: [0x02, 0x01, 0x10, 0x01, 0x03]
+    verification: "hypothesis"
+    advanced: true
+    advanced_reason: "Removes every pairing. Each host would have to pair again."
+    response: {expected: "unknown", notes: "The vendor app never sends this, so no reply was seen. A reply would be 02, the command number, a result byte and any data."}
+
+protocol_details:
+  message_types: {1: "command", 2: "response", 3: "report"}
+  response_layout: "02, command ID, result (01 success, 80 failure), then data if any. Bytes are before escaping."
+  reports:
+    verification: "reported"
+    offsets: "Counted in the payload after the 02 and 03 are removed and the escapes undone."
+    button: {length: 4, layout: "03 11, then a uint16 big-endian button mask. 1 is pressed."}
+    status: {length: 3, layout: "03 12, then flags. Bit 1 (value 2) set means the battery is low. Other bits are unknown."}
+    feature: {length: 8, layout: "03 10, firmware major, firmware minor, hardware major (an ASCII letter), hardware minor, misc (unknown), reserved."}
+  buttons:
+    verification: "reported"
+    chord: "The vendor app opens the keyboard list when bits 12 and 13 are both set. It uses bits 0 to 11 as buttons."
+    bit_order: "Bit 0 is the lowest bit of the 16-bit big-endian value."
+    bits:
+      0: "up"
+      1: "down"
+      2: "left"
+      3: "right"
+      4: "left shoulder"
+      5: "top action button"
+      6: "bottom action button"
+      7: "left action button"
+      8: "right action button"
+      9: "right shoulder"
+      10: "Start, as a normal button. Probably sent when it is let go."
+      11: "Select, as a normal button. Probably sent when it is let go."
+      12: "Start is held"
+      13: "Select is held"
+  examples:
+    battery_low: {frame: "02 1b 23 12 1b 22 03", payload: "03 12 02"}
+    battery_ok: {frame: "02 1b 23 12 00 03", payload: "03 12 00"}
+    all_escapes: {frame: "02 1b 23 11 1b 22 1b 23 1b 3b 03", payload: "03 11 02 03 1b", notes: "Checks the escapes only. It is not a real report."}
+  examples_origin: "Made from the rules, not captured."
+  modes:
+    how: "Gamepad off. Hold START and one action button for 3 seconds until the green LED blinks. Release. Hold START for 3 seconds."
+    top: "Android (private RFCOMM)"
+    left: "iOS (iCade letters)"
+    right: "HID Gamepad"
+    bottom: "HID Keyboard"
+    verification: "reported"
+  icade_mode_letters:
+    verification: "reported"
+    notes: "Press letter, then release letter. These are the defaults. The lost PC tool could change them."
+    up: ["w", "e"]
+    down: ["x", "z"]
+    left: ["a", "q"]
+    right: ["d", "c"]
+    select: ["y", "t"]
+    start: ["u", "f"]
+    left_shoulder: ["h", "r"]
+    right_shoulder: ["j", "n"]
+    action_up: ["i", "m"]
+    action_left: ["k", "p"]
+    action_right: ["o", "g"]
+    action_down: ["l", "v"]
+  power:
+    on_off: "Hold START for 3 seconds."
+    auto_off: "10 minutes when paired, 2 minutes when not."
+    charging: "USB, red LED."
+  several_gamepads: "Up to four in Android mode, by the maker's support site."
+  firmware_update: "USB DFU with a PC tool (v1.3) that is lost. To recover: hold START and SELECT for 10 seconds, release START, hold SELECT 3 more seconds."
+
+evidence:
+  manual: "The FCC manual gives the START hold, the lights and the timers. The archived support site gives the modes, the other holds, the PIN and the multi-gamepad claim."
+  app: "The Android app 1.5.3 gives the UUID, escaping, report layouts and button bits. It parses reports and sends nothing."
+  open_questions: "Does the gamepad answer the commands at all, and what name does each mode show?"
+  artifacts:
+    - type: "fcc_filing"
+      artifact: "ANRGAMETELB user manual"
+      url: "https://fccid.io/ANRGAMETELB/User-Manual/User-manual-1900048.pdf"
+      description: "Pairing and power."
+    - type: "android_app"
+      artifact: "com.fructel.gametel 1.5.3"
+      description: "Private RFCOMM service and message layouts."
+
+remaining_unknowns:
+  - "Whether the gamepad answers any host command."
+  - "The Bluetooth name in each mode."
+  - "When the feature report is sent."
+  - "The HID report layout in gamepad and keyboard modes."
+  - "Where a copy of the USB update tool can be found."
+
+helpful_urls:
+  - title: "Gametel user manual (ANRGAMETELB)"
+    url: "https://fccid.io/ANRGAMETELB/User-Manual/User-manual-1900048.pdf"
+    kind: "manual"
+    description: "Gametel gamepad manual: pairing and power."
+  - title: "Pocket Gamer: hands-on with Gametel"
+    url: "https://www.pocketgamer.com/previews/hands-on-with-the-new-gametel-wireless-controller-for-android/"
+    kind: "other"
+    description: "Early preview of the hardware."
+  - title: "BluezIME issue 180"
+    url: "https://github.com/KunYi/android-bluez-ime/issues/180"
+    kind: "forum"
+    description: "Discussion of Gametel support. Its GameTel driver is a different protocol."

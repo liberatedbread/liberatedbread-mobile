@@ -1,0 +1,631 @@
+# Ryze Tello, Tello EDU and RoboMaster TT drones — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Ryze's Tello SDK 2.0 User Guide (2018.11) and DJI's SDK 3.0 User Guide (2021.04), for the text commands.
+#   - Static reading of the vendor Android app, versions 1.1.1 and 1.2.2 (2018), for the binary protocol.
+#   - TelloPy and gobot, two open drivers, as a cross-check of the binary protocol.
+# No drone was used by this project.
+
+device:
+  name: "Ryze Tello"
+  manufacturer: "Ryze Tech (DJI)"
+  manufacturer_status: "unsupported"
+  aliases: ["Tello", "Tello EDU", "RoboMaster TT", "Tello Talent", "TLW004"]
+  companion_apps:
+    - {name: "Tello", package: "com.ryzerobotics.tello", role: "primary", platform: "android", notes: "Gone from Google Play."}
+  type: "mini-drone"
+  protocol: "wifi"
+  transport: "udp"
+  category: "vehicle"
+  openness:
+    status: "documented_api"
+    reverse_engineered: true
+    upstream_docs:
+      - url: "https://dl-cdn.ryzerobotics.com/downloads/Tello/Tello%20SDK%202.0%20User%20Guide.pdf"
+        title: "Tello SDK 2.0 User Guide"
+        covers: "Text commands, state text and video port"
+      - url: "https://dl.djicdn.com/downloads/RoboMaster+TT/Tello_SDK_3.0_User_Guide_en.pdf"
+        title: "RoboMaster TT SDK 3.0 User Guide"
+        covers: "The same, with later commands"
+    notes: "The text protocol is official. The binary one, which the vendor app uses, is not documented by Ryze."
+  testing:
+    status: untested
+    notes: "From Ryze's own guides, two readable app versions and two open drivers that agree on the framing. This project flew no drone and made no capture."
+  notes: >
+    A small camera drone from 2018. It makes its own Wi-Fi network, and a client flies it with
+    UDP packets to 192.168.10.1 port 8889. No account or key is needed.
+
+    There are two languages on that port. The text one is official: send "command", then words
+    such as "takeoff" and "land". The binary one is what the phone app speaks; it can also
+    take photos and change limits. Whether both work at the same time is not known.
+
+    Anyone on the drone's network can fly it. Set a Wi-Fi password.
+  safety_advisory:
+    severity: "danger"
+    summary: "These commands start propellers and fly the drone. 'emergency' stops the motors in the air, and the drone falls."
+    detail: >
+      Keep people and animals away, and take the propellers off while you test code. In text
+      mode the drone lands by itself after 15 seconds without a command. What it does when
+      the binary stick packets stop is not known.
+    acknowledge_required: true
+  security_advisory:
+    severity: "reported"
+    summary: "The Wi-Fi network is open as shipped, and the protocol has no password. Anyone in range can take control."
+    mitigation:
+      summary: "Set a Wi-Fi password with the 'wifi' command."
+
+  variants:
+    - model: "Tello (TLW004)"
+      notes: "Joins no other network. SDK 2.0 is written for the EDU; which of its commands an ordinary Tello accepts depends on its firmware."
+    - model: "Tello EDU"
+      notes: "Adds mission pads and can join your own Wi-Fi network."
+    - model: "RoboMaster TT (Tello Talent)"
+      notes: "Has an ESP32 controller on top. The network name then starts with RMTT-."
+
+  identification:
+    ssid_prefix: "TELLO-"
+    default_port: 8889
+    notes: "Ryze's quick start guide prints the name as Tello-XXXXXX and the SDK guide as TELLO-. Compare without case. RMTT- is the RoboMaster TT. Port 8889 is UDP."
+
+  discovery:
+    none: >
+      No discovery protocol is known. Join the drone's network, TELLO- and six characters, and
+      use the fixed address 192.168.10.1. To check, send the text "command" to UDP port 8889
+      and wait for "ok".
+    identity:
+      stable_keys: ["serial"]
+      display: "ssid"
+      notes: "The text command 'sn?' returns the serial number in SDK 2.0."
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "2.4 GHz Wi-Fi."
+    methods:
+      - type: "softap_udp"
+        name: "Join the drone's network"
+        role: "primary"
+        verified: false
+        basis: "Ryze's SDK 2.0 guide and quick start guide."
+        description: "Nothing is stored. Do it each time you fly."
+        softap:
+          ssid_prefix: "TELLO-"
+          open_network: true
+          gateway_ip: "192.168.10.1"
+          port: 8889
+        steps:
+          - action: "Press the power button once."
+            actor: "user"
+            expect: "The light flashes yellow."
+          - action: "Join the network TELLO-XXXXXX. It has no password unless you set one."
+            actor: "user"
+          - action: "Send the text 'command' to 192.168.10.1, UDP port 8889."
+            actor: "client"
+            expect: "The drone answers 'ok'."
+      - type: "softap_udp"
+        name: "Put a Tello EDU on your own network"
+        role: "alternative"
+        verified: false
+        basis: "Ryze's SDK 2.0 guide. Not for the ordinary Tello."
+        description: "The drone then gets its address from your router."
+        softap:
+          ssid_prefix: "TELLO-"
+          open_network: true
+          gateway_ip: "192.168.10.1"
+          port: 8889
+        steps:
+          - action: "Join the drone's network and send 'command'."
+            actor: "client"
+            expect: "ok"
+          - action: "Send 'ap SSID PASSWORD' with the name and password of your network."
+            actor: "client"
+            expect: "The drone answers ok and restarts after about 3 seconds."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "The Wi-Fi name and password go back to the defaults: no password. Other settings are not mentioned."
+      procedures:
+        - name: "Hold the power button"
+          verified: false
+          basis: "Ryze's SDK 2.0 guide and DJI's SDK 3.0 guide."
+          hold_seconds: 5
+          power_state: "on"
+          indicator: "The light goes out, then flashes yellow. Fast flashing means it is done."
+          steps:
+            - action: "With the drone on, hold the power button for 5 seconds."
+              actor: "user"
+              expect: "The light goes out and the drone restarts. Then it flashes yellow quickly."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "An ordinary Tello has no network to rejoin. An EDU takes a new 'ap' command, or a reset."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Password of its own network", "On an EDU, name and password of your network"]
+      issued_to_client: []
+      notes: "The text commands carry passwords in the clear."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "Being on the network is enough."
+
+protocol_handler: "tello_sdk_text"
+
+commands:
+  enter_sdk_mode:
+    description: "Switch on the text protocol. Send this first."
+    transport: "udp"
+    body: "command"
+    body_encoding: "text"
+    returns:
+      - {name: "reply", type: "string", description: "ok, or error. SDK 3.0 also lists 'unactive'."}
+    verification: "reported"
+  takeoff:
+    description: "Take off and hover."
+    transport: "udp"
+    body: "takeoff"
+    body_encoding: "text"
+    advanced: true
+    advanced_reason: "Starts the propellers."
+    returns:
+      - {name: "reply", type: "string", description: "ok or error."}
+    verification: "reported"
+  land:
+    description: "Land."
+    transport: "udp"
+    body: "land"
+    body_encoding: "text"
+    returns:
+      - {name: "reply", type: "string", description: "ok or error."}
+    verification: "reported"
+  stop:
+    description: "Stop moving and hover."
+    transport: "udp"
+    body: "stop"
+    body_encoding: "text"
+    verification: "reported"
+  emergency:
+    description: "Stop all motors at once. In the air, the drone falls."
+    transport: "udp"
+    body: "emergency"
+    body_encoding: "text"
+    advanced: true
+    advanced_reason: "The drone drops from the air."
+    verification: "reported"
+  move_up:
+    description: "Fly up."
+    transport: "udp"
+    body: "up {distance}"
+    body_encoding: "text"
+    parameters:
+      distance: {type: "integer", min: 20, max: 500, unit: "cm", description: "How far."}
+    advanced: true
+    advanced_reason: "Moves the drone."
+    example_body: "up 50"
+    verification: "reported"
+  move_down:
+    description: "Fly down."
+    transport: "udp"
+    body: "down {distance}"
+    body_encoding: "text"
+    parameters:
+      distance: {type: "integer", min: 20, max: 500, unit: "cm", description: "How far."}
+    advanced: true
+    advanced_reason: "Moves the drone."
+    example_body: "down 50"
+    verification: "reported"
+  move_left:
+    description: "Fly to its left."
+    transport: "udp"
+    body: "left {distance}"
+    body_encoding: "text"
+    parameters:
+      distance: {type: "integer", min: 20, max: 500, unit: "cm", description: "How far."}
+    advanced: true
+    advanced_reason: "Moves the drone."
+    example_body: "left 50"
+    verification: "reported"
+  move_right:
+    description: "Fly to its right."
+    transport: "udp"
+    body: "right {distance}"
+    body_encoding: "text"
+    parameters:
+      distance: {type: "integer", min: 20, max: 500, unit: "cm", description: "How far."}
+    advanced: true
+    advanced_reason: "Moves the drone."
+    example_body: "right 50"
+    verification: "reported"
+  move_forward:
+    description: "Fly forward."
+    transport: "udp"
+    body: "forward {distance}"
+    body_encoding: "text"
+    parameters:
+      distance: {type: "integer", min: 20, max: 500, unit: "cm", description: "How far."}
+    advanced: true
+    advanced_reason: "Moves the drone."
+    example_body: "forward 50"
+    verification: "reported"
+  move_back:
+    description: "Fly backward."
+    transport: "udp"
+    body: "back {distance}"
+    body_encoding: "text"
+    parameters:
+      distance: {type: "integer", min: 20, max: 500, unit: "cm", description: "How far."}
+    advanced: true
+    advanced_reason: "Moves the drone."
+    example_body: "back 50"
+    verification: "reported"
+  turn_right:
+    description: "Turn on the spot, clockwise."
+    transport: "udp"
+    body: "cw {angle}"
+    body_encoding: "text"
+    parameters:
+      angle: {type: "integer", min: 1, max: 360, unit: "°", description: "How far."}
+    advanced: true
+    advanced_reason: "Moves the drone."
+    example_body: "cw 90"
+    verification: "reported"
+  turn_left:
+    description: "Turn on the spot, counterclockwise."
+    transport: "udp"
+    body: "ccw {angle}"
+    body_encoding: "text"
+    parameters:
+      angle: {type: "integer", min: 1, max: 360, unit: "°", description: "How far."}
+    advanced: true
+    advanced_reason: "Moves the drone."
+    example_body: "ccw 90"
+    verification: "reported"
+  flip:
+    description: "Flip."
+    transport: "udp"
+    body: "flip {direction}"
+    body_encoding: "text"
+    parameters:
+      direction: {type: "string", enum: ["l", "r", "f", "b"], description: "Left, right, forward, back."}
+    advanced: true
+    advanced_reason: "Needs free space around the drone."
+    verification: "reported"
+  go:
+    description: "Fly to a point, measured from where the drone is."
+    transport: "udp"
+    body: "go {x} {y} {z} {speed}"
+    body_encoding: "text"
+    parameters:
+      x: {type: "integer", min: -500, max: 500, unit: "cm", description: "Not all of x, y and z may lie between -20 and 20."}
+      y: {type: "integer", min: -500, max: 500, unit: "cm", description: "See x."}
+      z: {type: "integer", min: -500, max: 500, unit: "cm", description: "See x."}
+      speed: {type: "integer", min: 10, max: 100, unit: "cm/s", description: "Speed."}
+    advanced: true
+    advanced_reason: "Moves the drone."
+    verification: "reported"
+  sticks:
+    description: "Set the four sticks, as on a remote control. The drone keeps the last values."
+    transport: "udp"
+    body: "rc {roll} {pitch} {throttle} {yaw}"
+    body_encoding: "text"
+    parameters:
+      roll: {type: "integer", min: -100, max: 100, description: "Left and right."}
+      pitch: {type: "integer", min: -100, max: 100, description: "Back and forward."}
+      throttle: {type: "integer", min: -100, max: 100, description: "Down and up."}
+      yaw: {type: "integer", min: -100, max: 100, description: "Turn."}
+    advanced: true
+    advanced_reason: "Moves the drone."
+    notes: "No answer. That the last values stay in force is our reading, not stated in the guide."
+    verification: "reported"
+  set_speed:
+    description: "Set the speed for later moves."
+    transport: "udp"
+    body: "speed {speed}"
+    body_encoding: "text"
+    parameters:
+      speed: {type: "integer", min: 10, max: 100, unit: "cm/s", description: "Speed."}
+    verification: "reported"
+  video_on:
+    description: "Start the video. It arrives at UDP port 11111 on the client."
+    transport: "udp"
+    body: "streamon"
+    body_encoding: "text"
+    verification: "reported"
+  video_off:
+    description: "Stop the video."
+    transport: "udp"
+    body: "streamoff"
+    body_encoding: "text"
+    verification: "reported"
+  set_wifi:
+    description: "Change the name and password of the drone's own network."
+    transport: "udp"
+    body: "wifi {ssid} {password}"
+    body_encoding: "text"
+    parameters:
+      ssid: {type: "string", description: "New name. SDK 3.0 says the drone puts TELLO- in front."}
+      password: {type: "string", description: "New password."}
+    advanced: true
+    advanced_reason: "Changes the Wi-Fi password. The drone restarts."
+    verification: "reported"
+  join_wifi:
+    description: "Tello EDU and TT: join your network."
+    transport: "udp"
+    body: "ap {ssid} {password}"
+    body_encoding: "text"
+    parameters:
+      ssid: {type: "string", description: "Name of your network."}
+      password: {type: "string", description: "Its password."}
+    advanced: true
+    advanced_reason: "The drone leaves its own network. Getting it back may need a reset."
+    verification: "reported"
+  get_battery:
+    description: "Ask for the battery level."
+    transport: "udp"
+    body: "battery?"
+    body_encoding: "text"
+    returns:
+      - {name: "battery", type: "integer", unit: "%", description: "The answer is the number as text."}
+    verification: "reported"
+  get_speed:
+    description: "Ask for the speed setting."
+    transport: "udp"
+    body: "speed?"
+    body_encoding: "text"
+    returns:
+      - {name: "speed", type: "number", unit: "cm/s", description: "The answer is the number as text."}
+    verification: "reported"
+  get_flight_time:
+    description: "Ask for the flight time."
+    transport: "udp"
+    body: "time?"
+    body_encoding: "text"
+    returns:
+      - {name: "time", type: "string", description: "The guide gives no format or unit."}
+    verification: "reported"
+  get_wifi_snr:
+    description: "Ask how good the Wi-Fi signal is."
+    transport: "udp"
+    body: "wifi?"
+    body_encoding: "text"
+    returns:
+      - {name: "snr", type: "integer", description: "Signal to noise ratio. No unit given."}
+    verification: "reported"
+  get_sdk_version:
+    description: "Ask for the SDK version."
+    transport: "udp"
+    body: "sdk?"
+    body_encoding: "text"
+    returns:
+      - {name: "version", type: "string", description: "SDK 2.0 and later."}
+    verification: "reported"
+  get_serial:
+    description: "Ask for the serial number."
+    transport: "udp"
+    body: "sn?"
+    body_encoding: "text"
+    returns:
+      - {name: "serial", type: "string", description: "SDK 2.0 and later."}
+    verification: "reported"
+
+entities:
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    state_command: "get_battery"
+    state_field: "BatteryReply.battery"
+  - platform: "button"
+    name: "Land"
+    commands:
+      press: "land"
+    notes: "Takeoff is not an entity on purpose."
+
+payload_formats:
+  BatteryReply:
+    description: "Answer to battery?. The whole text is the number."
+    fields:
+      - {index: 0, name: "battery", description: "0 to 100, %."}
+  StateText:
+    description: "Sent to UDP port 8890 on the client once text mode is on. One line, name:value with semicolons between, ending in CR LF."
+    delimiter: ";"
+    fields:
+      - {name: "pitch", description: "Degrees."}
+      - {name: "roll", description: "Degrees."}
+      - {name: "yaw", description: "Degrees."}
+      - {name: "vgx", description: "Speed along x. No unit given."}
+      - {name: "vgy", description: "Speed along y. No unit given."}
+      - {name: "vgz", description: "Speed along z. No unit given."}
+      - {name: "templ", description: "Lowest temperature, °C."}
+      - {name: "temph", description: "Highest temperature, °C."}
+      - {name: "tof", description: "Distance sensor, cm."}
+      - {name: "h", description: "Height, cm."}
+      - {name: "bat", description: "Battery, %."}
+      - {name: "baro", description: "Barometer height. The guide says cm."}
+      - {name: "time", description: "Time the motors have run. No unit given."}
+      - {name: "agx", description: "Acceleration along x. No unit given."}
+      - {name: "agy", description: "Acceleration along y. No unit given."}
+      - {name: "agz", description: "Acceleration along z. No unit given."}
+    parse_rules:
+      - "Read by name, not by position. With mission pads on, mid, x, y, z and perhaps more come first."
+      - "mid is -1 when no pad is seen."
+
+cloud:
+  required: false
+  vendor_service: "Ryze and DJI, for firmware and activation"
+  failure_mode: >
+    Flying does not use the cloud in the two app versions we could read. The last app, 1.6.8.0,
+    has a "Not Activated" message among its reasons for a failed takeoff. So a drone that was
+    never activated may refuse to fly with newer firmware. That is a guess from text in the app.
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "UDP on the drone's own Wi-Fi, without an account."
+  covers: ["flight", "video", "photos", "telemetry", "settings"]
+  not_covered: ["activation of a new drone", "firmware files"]
+  software:
+    - {name: "TelloPy", role: "reference_implementation", url: "https://github.com/hanyazou/TelloPy", language: "Python", covers: "The binary protocol"}
+    - {name: "gobot", role: "reference_implementation", url: "https://github.com/hybridgroup/gobot", language: "Go", covers: "The binary protocol"}
+
+protocol_details:
+  ports:
+    - {port: 8889, side: "drone", protocol: "udp", use: "Commands, text and binary."}
+    - {port: 8890, side: "client", protocol: "udp", use: "State text, in text mode."}
+    - {port: 11111, side: "client", protocol: "udp", use: "H.264 video, in text mode. In binary mode the client chooses the port."}
+  more_text_commands:
+    verification: "reported"
+    source: "SDK 2.0 and 3.0 guides"
+    curve: "curve x1 y1 z1 x2 y2 z2 speed: 10 to 60 cm/s, radius 0.5 to 10 m"
+    mission_pads: "mon, moff, mdirection 0|1|2, and go, curve and jump with pad ids m1 to m8"
+    sdk_3_only:
+      - "motoron and motoroff: run the propellers on the ground"
+      - "throwfly: throw within 5 seconds"
+      - "reboot: no answer when it works"
+      - "port INFO VIDEO: change the state and video ports, 1025 to 65535"
+      - "setfps high|middle|low: 30, 15 or 5 frames per second"
+      - "wifisetchannel N: only with the TT controller"
+  binary:
+    summary: "What the phone app speaks, on the same port 8889. All numbers are low byte first. No password and no encryption."
+    verification: "reported"
+    connect:
+      send: "The ASCII text conn_req: followed by the client's video port as two bytes. Port 6038 is 96 17."
+      repeat: "About once a second until video arrives."
+      answer: "conn_ack: and the same two bytes. The vendor app never reads it; TelloPy does."
+      connected: "While flight data (0x0056) arrives. The app gives up after 3 seconds without it."
+    frame:
+      - {offset: 0, length: 1, name: "start", description: "cc"}
+      - {offset: 1, length: 2, name: "length", description: "Length of the whole frame, shifted left by 3."}
+      - {offset: 3, length: 1, name: "crc8", description: "Over bytes 0 to 2."}
+      - {offset: 4, length: 1, name: "type", description: "See each command. In replies, bit 4 tells a request from an answer."}
+      - {offset: 5, length: 2, name: "command"}
+      - {offset: 7, length: 2, name: "sequence", description: "Goes up by one. Always 0 for stick frames."}
+      - {offset: 9, name: "payload", description: "length minus 11 bytes"}
+      - {offset: "length-2", length: 2, name: "crc16", description: "Over everything before it."}
+    crc8: {polynomial: "0x31, reflected (0x8c)", start: 0x77, final_xor: 0}
+    crc16: {polynomial: "0x1021, reflected (0x8408)", start: 0x3692, final_xor: 0}
+    retry: "The app sends the same frame again twice, 500 ms apart, if no answer has the same sequence number."
+    answers: "Byte 0 of the payload is a status. 0 is good."
+    sticks:
+      command: 0x0050
+      type: 0x60
+      every_ms: 20
+      layout: "22 bytes. Payload bytes 0 to 5 are one 48-bit number; then hour, minute and second, one byte each, and milliseconds, two bytes."
+      bits:
+        - {bits: "0-10", name: "roll"}
+        - {bits: "11-21", name: "pitch"}
+        - {bits: "22-32", name: "throttle"}
+        - {bits: "33-43", name: "yaw"}
+        - {bits: "44", name: "fast", description: "1 is fast. The app clears it at each connect."}
+      values: "1024 is the middle. The app uses 364 to 1684."
+    commands:
+      - {id: 0x0011, type: 0x48, name: "get Wi-Fi name"}
+      - {id: 0x0012, type: 0x68, name: "set Wi-Fi name", payload: "text", caution: "changes the network"}
+      - {id: 0x0014, type: 0x68, name: "set Wi-Fi password", payload: "text", caution: "changes the password. Empty is probably an open network."}
+      - {id: 0x0015, type: 0x48, name: "get Wi-Fi country"}
+      - {id: 0x0016, type: 0x68, name: "set Wi-Fi country", payload: "2 letters"}
+      - {id: 0x0019, type: 0x48, name: "probably: use the new Wi-Fi settings", verification: "hypothesis"}
+      - {id: 0x0020, type: 0x68, name: "video bitrate", payload: "1 byte, 0 is automatic"}
+      - {id: 0x0021, type: 0x68, name: "changing bitrate on or off", payload: "1 or 0"}
+      - {id: 0x0024, type: 0x68, name: "image stabiliser", payload: "1 or 0"}
+      - {id: 0x0025, type: 0x60, name: "start video, or ask for a full picture"}
+      - {id: 0x0028, type: 0x48, name: "get bitrate"}
+      - {id: 0x0030, type: 0x68, name: "take a photo", description: "The drone then sends the JPEG with 0x0062 to 0x0064."}
+      - {id: 0x0031, type: 0x68, name: "camera mode", payload: "0 photo 960x720, 1 video 1280x720", verification: "hypothesis"}
+      - {id: 0x0032, type: 0x68, name: "start recording", payload: "1 byte", verification: "hypothesis"}
+      - {id: 0x0034, type: 0x48, name: "exposure", payload: "1 byte, 0 is normal"}
+      - {id: 0x0037, type: 0x68, name: "JPEG quality", payload: "1 byte"}
+      - {id: 0x0045, type: 0x48, name: "get firmware version"}
+      - {id: 0x0047, type: 0x48, name: "get activation date, serial numbers of drone and battery"}
+      - {id: 0x0049, type: 0x48, name: "get loader version"}
+      - {id: 0x0054, type: 0x68, name: "take off", caution: "starts the propellers"}
+      - {id: 0x0055, type: 0x68, name: "land", payload: "0 land, 1 cancel the landing"}
+      - {id: 0x0058, type: 0x68, name: "set height limit", payload: "2 bytes, metres. The app offers 20 to 120.", caution: "flight limit"}
+      - {id: 0x005a, type: 0x48, name: "start IMU calibration", caution: "only on a flat table"}
+      - {id: 0x005b, type: 0x48, name: "IMU calibration state"}
+      - {id: 0x005c, type: 0x70, name: "flip", payload: "0 to 7. By gobot: 0 forward, 1 left, 2 back, 3 right, 4 to 7 diagonal.", caution: "moves the drone"}
+      - {id: 0x005d, type: 0x48, name: "throw and go", caution: "starts the propellers"}
+      - {id: 0x005e, type: 0x48, name: "land on a hand"}
+      - {id: 0x0080, type: 0x68, name: "smart video", payload: "(action & 3) | (mode & 7) << 2. Modes: 1 full turn, 2 circle, 3 up and away.", verification: "hypothesis", caution: "moves the drone"}
+      - {id: 0x1053, type: 0x68, name: "bounce", payload: "0x31 on, 0x30 off", caution: "moves the drone"}
+      - {id: 0x1054, type: 0x68, name: "probably a calibration", payload: "1 or 2", verification: "hypothesis", caution: "only on the app's test screen"}
+      - {id: 0x1055, type: 0x68, name: "set low battery warning", payload: "2 bytes, %"}
+      - {id: 0x1056, type: 0x48, name: "get height limit"}
+      - {id: 0x1057, type: 0x48, name: "get low battery warning"}
+      - {id: 0x1058, type: 0x68, name: "set tilt limit", payload: "float, 4 bytes", caution: "flight limit"}
+      - {id: 0x1059, type: 0x48, name: "get tilt limit"}
+    from_drone:
+      - {id: 0x001a, name: "Wi-Fi quality", payload: "strength, interference"}
+      - {id: 0x0035, name: "light level"}
+      - {id: 0x0043, name: "error text"}
+      - {id: 0x0044, name: "hint text"}
+      - {id: 0x0046, name: "asks for the time", description: "Two sources disagree on the answer. Vendor app: 0, then year, month, day, hour, minute, second, ms, two bytes each. TelloPy and gobot: 0, then hour, minute, second and ms only. Type 0x50."}
+      - {id: 0x0081, name: "smart video state", description: "Answer with type 0x50 and payload 0."}
+      - {id: 0x1050, name: "flight log start", description: "Answer with 0 and the log id, type 0x50. TelloPy sends only 0."}
+      - {id: 0x1051, name: "flight log data"}
+      - {id: 0x1052, name: "flight log settings"}
+    no_emergency_stop: "The binary protocol has no motor stop. Only the text command 'emergency' does that."
+    flight_data:
+      command: 0x0056
+      verification: "reported"
+      notes: "Two bytes each unless stated, signed. Scales are not written in the app, so treat numbers as raw."
+      fields:
+        - {offset: 0, name: "height"}
+        - {offset: 2, name: "speed north"}
+        - {offset: 4, name: "speed east"}
+        - {offset: 6, name: "speed over ground"}
+        - {offset: 8, name: "flight time"}
+        - {offset: 10, length: 1, name: "status bits", description: "0 IMU, 1 barometer, 2 down camera, 3 power, 4 battery, 5 gravity, 7 wind"}
+        - {offset: 11, length: 1, name: "IMU calibration"}
+        - {offset: 12, length: 1, name: "battery", unit: "%"}
+        - {offset: 13, name: "flight time left", description: "Vendor app and gobot. TelloPy swaps this and the next one."}
+        - {offset: 15, name: "battery left"}
+        - {offset: 17, length: 1, name: "flags", description: "0 flying, 1 on the ground, 2 motors on, 3 hovering, 4 outage recording, 5 battery low, 6 battery very low, 7 factory mode"}
+        - {offset: 18, length: 1, name: "flight mode", description: "12 is landing"}
+        - {offset: 19, length: 1, name: "throw countdown"}
+        - {offset: 20, length: 1, name: "camera state"}
+        - {offset: 21, length: 1, name: "motor state"}
+        - {offset: 22, length: 1, name: "front sensor", description: "bits 0 to 2"}
+    video:
+      header: "2 bytes before the data: a picture number, then the part number in bits 0 to 6 with bit 7 on the last part."
+      data: "H.264 with start codes. Join the parts of a picture. If one is missing, drop the picture and send 0x0025."
+    photo_transfer:
+      - "Drone: 0x0062 with type, size (4 bytes) and file id (2 bytes). Answer 0x0062, type 0x50, payload 0."
+      - "Drone: 0x0063 with file id (2), piece (4), part (4), length (2) and up to 1024 bytes. Eight parts make a piece."
+      - "After each piece answer 0x0063, type 0x50: 0, file id, piece."
+      - "At the end answer 1, file id, piece, and then send 0x0064, type 0x48: file id, size."
+    firmware_update:
+      caution: "0x0070 to 0x0075 write firmware. Not declared as commands. Whether the drone checks a signature is not known."
+      outline: "0x70 start, 0x71 state, 0x72 size and MD5, file with 0x62 to 0x65, 0x74 done, 0x75 restart."
+  test_vectors:
+    - {name: "binary takeoff, sequence 0x01e4", bytes: "cc 58 00 7c 68 54 00 e4 01 c2 16", source: "Published frame. Both CRCs recomputed by this project."}
+    - {name: "connect, video port 6038", bytes: "63 6f 6e 6e 5f 72 65 71 3a 96 17"}
+
+evidence:
+  artifacts:
+    - {type: "app", artifact: "com.ryzerobotics.tello", obtained_via: "APK mirror", notes: "1.1.1 and 1.2.2 are readable. 1.6.8.0 is packed: only its names and texts could be read."}
+  open_questions:
+    - "Does newer firmware refuse to fly without activation?"
+    - "What does the drone do when binary stick packets stop?"
+    - "Which time format does the drone expect in answer to 0x0046?"
+    - "Which SDK 2.0 commands does an ordinary Tello take?"
+
+remaining_unknowns:
+  - "Commands added to the app after version 1.2.2."
+  - "Scales of the binary flight data."
+  - "If text and binary can be used together."
+
+helpful_urls:
+  - {title: "Tello SDK 2.0 User Guide (PDF)", url: "https://dl-cdn.ryzerobotics.com/downloads/Tello/Tello%20SDK%202.0%20User%20Guide.pdf", kind: "manual", description: "Official text protocol."}
+  - {title: "RoboMaster TT SDK 3.0 User Guide (PDF)", url: "https://dl.djicdn.com/downloads/RoboMaster+TT/Tello_SDK_3.0_User_Guide_en.pdf", kind: "manual", description: "Later commands."}
+  - {title: "Mission Pad User Guide (PDF)", url: "https://dl-cdn.ryzerobotics.com/downloads/Tello/Tello%20Mission%20Pad%20User%20Guide.pdf", kind: "manual", description: "Pads for the EDU."}
+  - {title: "Quick Start Guide (PDF)", url: "https://dl-cdn.ryzerobotics.com/downloads/Tello/20180212/Tello+Quick+Start+Guide_V1.2+multi.pdf", kind: "manual", description: "Power button and network name."}
+  - {title: "TelloPy", url: "https://github.com/hanyazou/TelloPy", kind: "implementation", description: "Binary protocol in Python."}

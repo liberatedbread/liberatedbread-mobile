@@ -1,0 +1,441 @@
+# FlashForge 3D printers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - Parallel-7/flashforge-api-docs at 7e3bc8b8 and its wiki at 885702f5
+#   - Slugger2k/FlashForgePrinterApi at b988385c
+#   - Flash Maker Android app 2.2.1 (command names)
+
+device:
+  name: FlashForge 3D printers
+  manufacturer: FlashForge
+  manufacturer_status: active
+  protocol: wifi
+  transport: http
+  category: printer
+  testing:
+    status: untested
+    notes: From community documentation that was made from firmware and network traffic, and from an open
+      Java client. This project used no printer.
+  notes: |
+    Local control on the home network. The HTTP interface needs the serial number and a check code from the printer screen. The text interface on port 8899 has no login: anyone on the network can heat or move the printer.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: 3d-printer
+  variants:
+    - model: Adventurer 5M, 5M Pro
+      notes: HTTP on 8898 and text commands on 8899. Product id 35 and 36.
+    - model: AD5X
+      notes: The same, and a filament changer. Product id 38.
+    - model: Creator 5, Creator 5 Pro
+      notes: HTTP only. Product id 40 and 41.
+    - model: Adventurer 3 and 4 series
+      notes: Text commands on 8899 only, without a login.
+  companion_apps:
+    - {name: Flash Maker, platform: android, role: primary, package: com.flashforge.flashmaker, notes: Version
+        2.2.1 was read.}
+  identification:
+    default_port: 8898
+    default_scheme: http
+    lan_protocols: [flashforge-udp]
+    notes: Older printers answer on port 8899 only.
+  discovery:
+    methods:
+      - type: udp_broadcast
+        udp_broadcast:
+          port: 48899
+          probe_hex: "00"
+          passive_ok: false
+          response_format: binary
+          identity_mapping:
+            stable_keys:
+              - {source: payload, key: serial_number}
+            display: {source: payload, key: machine_name}
+        notes: Any packet works as a question. The answer has 276 bytes or more. Field positions are in
+          protocol_details.discovery_answer.
+      - type: udp_broadcast
+        udp_broadcast:
+          port: 19000
+          multicast_group: "225.0.0.9"
+          probe_hex: "00"
+          passive_ok: false
+          response_format: binary
+          identity_mapping:
+            stable_keys:
+              - {source: payload, key: serial_number}
+            display: {source: payload, key: machine_name}
+        notes: The same answer, over multicast.
+      - type: udp_broadcast
+        udp_broadcast:
+          port: 8899
+          multicast_group: "225.0.0.9"
+          probe_hex: "00"
+          passive_ok: false
+          response_format: binary
+          identity_mapping:
+            stable_keys:
+              - {source: payload, key: machine_name}
+            display: {source: payload, key: machine_name}
+        notes: Adventurer 3 and 4. The answer has 140 bytes and no serial number. Ask ~M115 for it.
+    identity:
+      stable_keys: [serial]
+      display: payload
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: medium
+    notes: Code -2 in an answer means that LAN-only mode is off. In LAN-only mode the cloud app does not
+      work.
+    methods:
+      - type: device_ui
+        name: On the printer
+        role: primary
+        description: Join the Wi-Fi on the screen and read the codes.
+        verified: false
+        steps:
+          - {action: 'Join the Wi-Fi on the printer screen, or plug in a cable.', actor: user}
+          - {action: Turn on LAN-only mode in the network settings. Some firmware also answers without
+              it., actor: user}
+          - {action: Write down the serial number and the check code., actor: user}
+          - {action: Send check_login., actor: client, expect: code 0 in the answer.}
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: Not known.
+      description: No reset steps were found.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Choose the new network on the screen. Read the check code again if you made a new one.
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: [Name and password of the home network]
+  pairing:
+    required: true
+    confidence: medium
+    security_mode: app_layer
+    bonding: "none"
+    notes: HTTP needs the serial number and the check code in every request. Port 8899 needs nothing.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: unknown
+http_endpoints:
+  - {method: POST, path: /checkCode, name: Check the login}
+  - {method: POST, path: /detail, name: Status}
+  - {method: POST, path: /product, name: Abilities}
+  - {method: POST, path: /control, name: Commands, description: The payload has cmd and args.}
+  - {method: POST, path: /gcodeList, name: File list}
+  - {method: POST, path: /gcodeThumb, name: Picture of a file, description: fileName in the body. Base64
+      in the answer.}
+  - {method: POST, path: /printGcode, name: Print a file}
+  - {method: POST, path: /uploadGcode, name: Upload a file, description: 'Form field gcodeFile. The headers
+      serialNumber, checkCode, fileSize, printNow and levelingBeforePrint go with it.'}
+  - {method: GET, path: /getThum, name: Picture of the running print, description: BMP. No login.}
+commands:
+  check_login:
+    description: Check the serial number and the code.
+    transport: http
+    method: POST
+    path: /checkCode
+    body: '{"serialNumber":"{serial_number}","checkCode":"{check_code}"}'
+    parameters:
+      serial_number: {type: string, source: 'credential:serial_number', description: 'Serial number. On
+          the printer screen, under the device information.'}
+      check_code: {type: string, source: 'credential:check_code', description: 'Check code or access code.
+          On the printer screen, next to the LAN-only switch.'}
+    verification: reported
+    body_encoding: json
+  status:
+    description: 'Everything: temperatures, progress, lights, fans and job.'
+    transport: http
+    method: POST
+    path: /detail
+    body: '{"serialNumber":"{serial_number}","checkCode":"{check_code}"}'
+    parameters:
+      serial_number: {type: string, source: 'credential:serial_number', description: 'Serial number. On
+          the printer screen, under the device information.'}
+      check_code: {type: string, source: 'credential:check_code', description: 'Check code or access code.
+          On the printer screen, next to the LAN-only switch.'}
+    verification: reported
+    body_encoding: json
+  product:
+    description: Which parts can be controlled.
+    transport: http
+    method: POST
+    path: /product
+    body: '{"serialNumber":"{serial_number}","checkCode":"{check_code}"}'
+    parameters:
+      serial_number: {type: string, source: 'credential:serial_number', description: 'Serial number. On
+          the printer screen, under the device information.'}
+      check_code: {type: string, source: 'credential:check_code', description: 'Check code or access code.
+          On the printer screen, next to the LAN-only switch.'}
+    verification: reported
+    body_encoding: json
+  list_files:
+    description: List the files that can be printed.
+    transport: http
+    method: POST
+    path: /gcodeList
+    body: '{"serialNumber":"{serial_number}","checkCode":"{check_code}"}'
+    parameters:
+      serial_number: {type: string, source: 'credential:serial_number', description: 'Serial number. On
+          the printer screen, under the device information.'}
+      check_code: {type: string, source: 'credential:check_code', description: 'Check code or access code.
+          On the printer screen, next to the LAN-only switch.'}
+    verification: reported
+    body_encoding: json
+  light_on:
+    description: Light on.
+    transport: http
+    method: POST
+    path: /control
+    body: '{"serialNumber":"{serial_number}","checkCode":"{check_code}","payload":{"cmd":"lightControl_cmd","args":{"status":"open"}}}'
+    parameters:
+      serial_number: {type: string, source: 'credential:serial_number', description: 'Serial number. On
+          the printer screen, under the device information.'}
+      check_code: {type: string, source: 'credential:check_code', description: 'Check code or access code.
+          On the printer screen, next to the LAN-only switch.'}
+    verification: reported
+    body_encoding: json
+  light_off:
+    description: Light off.
+    transport: http
+    method: POST
+    path: /control
+    body: '{"serialNumber":"{serial_number}","checkCode":"{check_code}","payload":{"cmd":"lightControl_cmd","args":{"status":"close"}}}'
+    parameters:
+      serial_number: {type: string, source: 'credential:serial_number', description: 'Serial number. On
+          the printer screen, under the device information.'}
+      check_code: {type: string, source: 'credential:check_code', description: 'Check code or access code.
+          On the printer screen, next to the LAN-only switch.'}
+    verification: reported
+    body_encoding: json
+  pause:
+    description: Pause the print.
+    transport: http
+    method: POST
+    path: /control
+    body: '{"serialNumber":"{serial_number}","checkCode":"{check_code}","payload":{"cmd":"jobCtl_cmd","args":{"jobID":"","action":"pause"}}}'
+    parameters:
+      serial_number: {type: string, source: 'credential:serial_number', description: 'Serial number. On
+          the printer screen, under the device information.'}
+      check_code: {type: string, source: 'credential:check_code', description: 'Check code or access code.
+          On the printer screen, next to the LAN-only switch.'}
+    notes: The community pages send an empty jobID.
+    verification: reported
+    body_encoding: json
+  resume:
+    description: Continue the print.
+    transport: http
+    method: POST
+    path: /control
+    body: '{"serialNumber":"{serial_number}","checkCode":"{check_code}","payload":{"cmd":"jobCtl_cmd","args":{"jobID":"","action":"continue"}}}'
+    parameters:
+      serial_number: {type: string, source: 'credential:serial_number', description: 'Serial number. On
+          the printer screen, under the device information.'}
+      check_code: {type: string, source: 'credential:check_code', description: 'Check code or access code.
+          On the printer screen, next to the LAN-only switch.'}
+    advanced: true
+    advanced_reason: It heats parts or moves the printer. Look at it first.
+    verification: reported
+    body_encoding: json
+  cancel:
+    description: Stop the print.
+    transport: http
+    method: POST
+    path: /control
+    body: '{"serialNumber":"{serial_number}","checkCode":"{check_code}","payload":{"cmd":"jobCtl_cmd","args":{"jobID":"","action":"cancel"}}}'
+    parameters:
+      serial_number: {type: string, source: 'credential:serial_number', description: 'Serial number. On
+          the printer screen, under the device information.'}
+      check_code: {type: string, source: 'credential:check_code', description: 'Check code or access code.
+          On the printer screen, next to the LAN-only switch.'}
+    advanced: true
+    advanced_reason: The print cannot be continued after this.
+    verification: reported
+    body_encoding: json
+  set_bed_temperature:
+    description: Set the bed temperature. Everything else stays.
+    transport: http
+    method: POST
+    path: /control
+    body: '{"serialNumber":"{serial_number}","checkCode":"{check_code}","payload":{"cmd":"temperatureCtl_cmd","args":{"platform":{temperature},"rightNozzle":-200,"leftNozzle":-200,"chamber":-200}}}'
+    parameters:
+      serial_number: {type: string, source: 'credential:serial_number', description: 'Serial number. On
+          the printer screen, under the device information.'}
+      check_code: {type: string, source: 'credential:check_code', description: 'Check code or access code.
+          On the printer screen, next to the LAN-only switch.'}
+      temperature: {type: int16, min: 0, max: 100, unit: "C", description: 'Target of the bed. -100 turns
+          it off, outside this range.'}
+    advanced: true
+    advanced_reason: It heats parts or moves the printer. Look at it first.
+    notes: -200 means no change. The top of the range depends on the model.
+    verification: reported
+    body_encoding: json
+  set_nozzle_temperature:
+    description: Set the main nozzle temperature. Everything else stays.
+    transport: http
+    method: POST
+    path: /control
+    body: '{"serialNumber":"{serial_number}","checkCode":"{check_code}","payload":{"cmd":"temperatureCtl_cmd","args":{"platform":-200,"rightNozzle":{temperature},"leftNozzle":-200,"chamber":-200}}}'
+    parameters:
+      serial_number: {type: string, source: 'credential:serial_number', description: 'Serial number. On
+          the printer screen, under the device information.'}
+      check_code: {type: string, source: 'credential:check_code', description: 'Check code or access code.
+          On the printer screen, next to the LAN-only switch.'}
+      temperature: {type: int16, min: 0, max: 265, unit: "C", description: Target of the nozzle.}
+    advanced: true
+    advanced_reason: It heats parts or moves the printer. Look at it first.
+    notes: -200 means no change, -100 means off. The top of the range depends on the model.
+    verification: reported
+    body_encoding: json
+  heaters_off:
+    description: Turn all heaters off.
+    transport: http
+    method: POST
+    path: /control
+    body: '{"serialNumber":"{serial_number}","checkCode":"{check_code}","payload":{"cmd":"temperatureCtl_cmd","args":{"platform":-100,"rightNozzle":-100,"leftNozzle":-100,"chamber":-100}}}'
+    parameters:
+      serial_number: {type: string, source: 'credential:serial_number', description: 'Serial number. On
+          the printer screen, under the device information.'}
+      check_code: {type: string, source: 'credential:check_code', description: 'Check code or access code.
+          On the printer screen, next to the LAN-only switch.'}
+    advanced: true
+    advanced_reason: It ruins a print that is running.
+    verification: reported
+    body_encoding: json
+  filter_fans:
+    description: Set the air filter fans.
+    transport: http
+    method: POST
+    path: /control
+    body: '{"serialNumber":"{serial_number}","checkCode":"{check_code}","payload":{"cmd":"circulateCtl_cmd","args":{"internal":"{inside}","external":"{outside}"}}}'
+    parameters:
+      serial_number: {type: string, source: 'credential:serial_number', description: 'Serial number. On
+          the printer screen, under the device information.'}
+      check_code: {type: string, source: 'credential:check_code', description: 'Check code or access code.
+          On the printer screen, next to the LAN-only switch.'}
+      inside: {type: string, description: open or close. Recirculates the air.}
+      outside: {type: string, description: open or close. Blows the air out.}
+    verification: reported
+    body_encoding: json
+  print_file:
+    description: Print a stored file.
+    transport: http
+    method: POST
+    path: /printGcode
+    body: '{"serialNumber":"{serial_number}","checkCode":"{check_code}","fileName":"{file_name}","levelingBeforePrint":{level_first}}'
+    parameters:
+      serial_number: {type: string, source: 'credential:serial_number', description: 'Serial number. On
+          the printer screen, under the device information.'}
+      check_code: {type: string, source: 'credential:check_code', description: 'Check code or access code.
+          On the printer screen, next to the LAN-only switch.'}
+      file_name: {type: string, description: A name from list_files.}
+      level_first: {type: string, description: true or false.}
+    advanced: true
+    advanced_reason: It heats parts or moves the printer. Look at it first.
+    verification: reported
+    body_encoding: json
+protocol_details:
+  answers: 'HTTP status is always 200. Read code: 0 good, -1 wrong parameter, -2 LAN-only mode is off,
+    1 wrong serial number or code, 2 busy, 3 no such file.'
+  discovery_answer:
+    0x00 (128): Machine name, text that ends with 0
+    0x84 (2): Text command port, 8899
+    0x86 (2): Vendor id, 0x2b71
+    0x88 (2): Product id
+    0x8a (2): Session state, not the printer state
+    0x8c (2): Product type
+    0x8e (2): HTTP port, 8898
+    0x90 (1): 0 LAN-only mode, 1 cloud mode
+    0x91 (1): 1 when connected to the cloud
+    0x92 (128): Serial number, text that ends with 0
+  discovery_byte_order: High byte first.
+  status_fields:
+    platTemp, platTargetTemp: Bed, Celsius
+    rightTemp, rightTargetTemp: Main nozzle, Celsius
+    leftTemp, leftTargetTemp: Second nozzle, Celsius
+    chamberTemp: Chamber, Celsius
+    printProgress: Part of the whole, 0 to 1. Multiply by 100 for percent
+    estimatedTime: Seconds left
+    printDuration: Seconds since the start
+    status: State, text
+    doorStatus, lightStatus: open or close. For the light, open means on. The 5M series has no door sensor and always says close
+    tvoc: Air quality. Unit not known
+    cameraStreamUrl: Address of the camera picture, port 8080, empty when off
+  text_interface: TCP port 8899. Each command starts with ~ and ends with a line end. Use ~M601 S1 first
+    and ~M602 last.
+  text_commands:
+    ~M601 S1: Take control. Send it first
+    ~M602: Give control back
+    ~M115: Model, name, firmware and serial number
+    ~M119: Machine state
+    ~M105: Temperatures, as T0:now/target B:now/target
+    ~M27: Print progress
+    ~M114: Position
+    ~M146 r255 g255 b255 F0: Light on
+    ~M146 r0 g0 b0 F0: Light off
+    ~M23 0:/user/NAME: Choose and start a file (moves and heats)
+    ~M24: Start or go on (moves and heats)
+    ~M25: Pause
+    ~M26: Stop the print
+    ~M28 SIZE 0:/user/NAME: Start a file upload of SIZE bytes
+    ~M29: End the upload
+    ~M104 S200: Set the nozzle temperature (heats)
+    ~M140 S60: Set the bed temperature (heats)
+entities:
+  - platform: sensor
+    name: Bed temperature
+    state_command: status
+    state_path: detail.platTemp
+    unit: "C"
+    device_class: temperature
+  - platform: sensor
+    name: Nozzle temperature
+    state_command: status
+    state_path: detail.rightTemp
+    unit: "C"
+    device_class: temperature
+  - platform: sensor
+    name: State
+    state_command: status
+    state_path: detail.status
+  - platform: sensor
+    name: Time left
+    state_command: status
+    state_path: detail.estimatedTime
+    unit: s
+    device_class: duration
+  - platform: light
+    name: Light
+    commands:
+      turn_on: light_on
+      turn_off: light_off
+  - platform: button
+    name: Pause
+    commands:
+      press: pause
+helpful_urls:
+  - title: FlashForge API documentation
+    url: https://github.com/Parallel-7/flashforge-api-docs
+    kind: protocol_writeup
+    description: Community pages on all printer families. New versions are on GitLab.
+  - title: Slugger2k/FlashForgePrinterApi
+    url: https://github.com/Slugger2k/FlashForgePrinterApi
+    kind: implementation
+    description: Java client for port 8899 of the Adventurer 3.
+evidence:
+  artifacts:
+    - {type: protocol_document, artifact: Parallel-7/flashforge-api-docs, revision: "7e3bc8b8d196f0bab25205cf0fde2c99c010798b",
+      description: 'Endpoint lists, and the wiki at 885702f5.'}
+    - {type: reference_implementation, artifact: Slugger2k/FlashForgePrinterApi, revision: "b988385c8c90c00dc94c573709aa9ddc92ee4f0d"}
+    - {type: app_static_analysis, artifact: Flash Maker 2.2.1, description: 'The vendor''s Android app,
+        read for interoperability.'}
+  open_questions: ['What is the highest temperature on each model?']
+remaining_unknowns:
+  - The highest temperatures of each model.
+  - The filament changer commands of the AD5X and the Creator 5. The community pages have them.

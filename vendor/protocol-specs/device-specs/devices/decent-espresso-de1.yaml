@@ -1,0 +1,841 @@
+# Decent Espresso DE1 (BLE) device spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - decentespresso/de1app, the maker's own open-source app
+#   - tadelv/reaprime, a second open-source client
+#   - Nothing was run on a machine.
+
+device:
+  name: "Decent Espresso DE1"
+  manufacturer: "Decent Espresso"
+  manufacturer_status: "active"
+  aliases: ["DE1", "DE1+", "DE1PRO", "DE1XL", "DE1CAFE", "DE1XXL", "DE1XXXL", "Bengle"]
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "appliance"
+  type: "espresso-machine"
+  companion_apps:
+    - name: "Decent DE1 app"
+      role: "primary"
+      url: "https://github.com/decentespresso/de1app"
+      notes: "The maker’s own open-source tablet app."
+    - name: "reaprime"
+      role: "alternative"
+      url: "https://github.com/tadelv/reaprime"
+      notes: "Newer open-source tablet app with a local HTTP gateway."
+  openness:
+    status: "open_by_design"
+    reverse_engineered: false
+    source_code: "https://github.com/decentespresso/de1app"
+    notes: "The maker publishes its tablet app. Every layout here is read from that app or from reaprime."
+  testing:
+    status: "untested"
+    notes: >-
+      From reading de1app (commit d83a7f46) and reaprime (commit 44170e0f). Two working open-source clients agree on most of it. Nothing
+      was run on a machine by this project.
+  safety_advisory:
+    severity: "warning"
+    summary: "This machine makes pressurised hot water and steam, and a Bluetooth client can start them."
+    detail: >-
+      Start espresso, steam, hot water, flush, clean and descale only with someone at the machine. Machines with touch controls on the group
+      head refuse a remote start. Older ones do not. Never treat telemetry as a safety cut-out.
+    acknowledge_required: true
+  notes: >-
+    The tablet is only a Bluetooth client, so any client can take its place. Multi-byte values are big-endian. The one exception is the 4-byte
+    data word of a memory-mapped register, which is little-endian.
+  identification:
+    local_name_prefixes: ["DE1", "Bengle", "BENGLE"]
+    notes: >-
+      reaprime also accepts the exact name nrf5x, which is a generic radio-module name, so it is not a matcher here. It lists 0xFFFF as the
+      advertised service, which is just as generic. Confirm with service 0000a000 after connecting.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {local_name: {match: "prefix", values: ["DE1", "Bengle", "BENGLE"]}}
+        verification: "reported"
+        notes: "Then require service 0000a000-0000-1000-8000-00805f9b34fb and read the version characteristic."
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to provision."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect without pairing."
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Close the tablet app. The machine talks to one client at a time.", actor: "user"}
+          - {action: "Connect and read a001. It gives the firmware and API versions.", actor: "client"}
+          - action: "Subscribe to a00e, a00d and a011, then read a00e for the state now."
+            actor: "client"
+            expect: "State and substate, for example idle and ready."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not established."
+      description: "No reset procedure is known."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership. A new client just connects."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Shot settings and the last profile sent"]
+      issued_to_client: []
+      notes: "No credential is used."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    notes: "Neither open client pairs or sends a key."
+    enter_pairing_mode: {required: false}
+    exclusivity: {single_connection: true, recovery: "Close the tablet app, then connect."}
+
+initialization:
+  - {characteristic: "0000a00e-0000-1000-8000-00805f9b34fb", subscribe: true}
+  - {characteristic: "0000a00d-0000-1000-8000-00805f9b34fb", subscribe: true}
+  - {characteristic: "0000a011-0000-1000-8000-00805f9b34fb", subscribe: true}
+
+services:
+  - uuid: "0000a000-0000-1000-8000-00805f9b34fb"
+    name: "DE1 service"
+    notes: >-
+      Read, write and notify flags are inferred from how the two clients use each characteristic. Also present but not used by the clients
+      read: a003 set time, a004 shot directory, a007 shot map request, a008 delete shot range, a00a temperatures, a00c old shot description.
+    characteristics:
+      - uuid: "0000a001-0000-1000-8000-00805f9b34fb"
+        name: "Version"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 1, name: "ble_api_version", type: "uint8"}
+          - offset: 1
+            length: 1
+            name: "ble_release"
+            type: "uint8"
+            notes: "Coded: see protocol_details.f8_1_7."
+          - {offset: 2, length: 2, name: "ble_commits", type: "uint16", endianness: "big"}
+          - {offset: 4, length: 1, name: "ble_changes", type: "uint8"}
+          - {offset: 5, length: 4, name: "ble_build_id", type: "uint32", notes: "Git hash.", endianness: "big"}
+          - {offset: 9, length: 1, name: "firmware_api_version", type: "uint8"}
+          - offset: 10
+            length: 1
+            name: "firmware_release"
+            type: "uint8"
+            notes: "Coded: see protocol_details.f8_1_7."
+          - {offset: 11, length: 2, name: "firmware_commits", type: "uint16", endianness: "big"}
+          - {offset: 13, length: 1, name: "firmware_changes", type: "uint8"}
+          - offset: 14
+            length: 4
+            name: "firmware_build_id"
+            type: "uint32"
+            notes: "Git hash."
+            endianness: "big"
+        notes: "Registers over a005 and a006 need ble_api_version above 3."
+      - uuid: "0000a002-0000-1000-8000-00805f9b34fb"
+        name: "Requested state"
+        properties: ["write"]
+        role: "command"
+        commands:
+          request_idle:
+            description: "Go to idle. Stops espresso, steam, hot water or flush, and wakes a sleeping machine."
+            verification: "reported"
+            value: [2]
+            notes: >-
+              From sleep this starts the heaters. It is not marked advanced because it is also the only way to stop a pour, and a stop must
+              stay one tap away.
+          request_sleep: {description: "Go to sleep. Heaters off.", verification: "reported", value: [0]}
+          start_espresso:
+            description: "Start an espresso shot with the stored profile."
+            verification: "reported"
+            value: [4]
+            advanced: true
+            advanced_reason: "Pumps hot water or steam at once. Someone must be at the machine with a cup or jug in place."
+          start_steam:
+            description: "Start steam."
+            verification: "reported"
+            value: [5]
+            advanced: true
+            advanced_reason: "Pumps hot water or steam at once. Someone must be at the machine with a cup or jug in place."
+          start_hot_water:
+            description: "Start hot water."
+            verification: "reported"
+            value: [6]
+            advanced: true
+            advanced_reason: "Pumps hot water or steam at once. Someone must be at the machine with a cup or jug in place."
+          start_flush:
+            description: "Flush the group with hot water."
+            verification: "reported"
+            value: [15]
+            advanced: true
+            advanced_reason: "Pumps hot water or steam at once. Someone must be at the machine with a cup or jug in place."
+          skip_to_next_step:
+            description: "Move to the next step of the running profile."
+            verification: "reported"
+            value: [14]
+            advanced: true
+            advanced_reason: "Changes pressure or flow in the middle of a shot."
+          start_steam_rinse:
+            description: "Rinse the steam wand."
+            verification: "reported"
+            value: [16]
+            advanced: true
+            advanced_reason: "Pumps hot water or steam at once. Someone must be at the machine with a cup or jug in place."
+          start_descale:
+            description: "Start the descale cycle."
+            verification: "reported"
+            value: [10]
+            advanced: true
+            advanced_reason: "Runs a long cycle that needs descaling liquid in the tank."
+          start_clean:
+            description: "Start the cleaning cycle."
+            verification: "reported"
+            value: [18]
+            advanced: true
+            advanced_reason: "Runs a long cycle that needs detergent and a blind basket."
+          start_air_purge:
+            description: "Push the water out, for shipping."
+            verification: "reported"
+            value: [20]
+            advanced: true
+            advanced_reason: "Empties the machine."
+      - uuid: "0000a005-0000-1000-8000-00805f9b34fb"
+        name: "Register read"
+        properties: ["write", "notify"]
+        notes: >-
+          Write a 20-byte request. The answer is notified here with the same address. Wait up to 4 s. Frame and addresses: protocol_details.registers.
+        format:
+          - {offset: 0, length: 1, name: "byte_count", type: "uint8", role: "framing"}
+          - offset: 1
+            length: 3
+            name: "register_address"
+            type: "uint24"
+            role: "framing"
+            endianness: "big"
+          - offset: 4
+            length: 4
+            name: "register_value"
+            type: "uint32"
+            notes: "Little-endian, unlike everything else. More words follow if more were asked for."
+        commands:
+          read_machine_model:
+            description: "Read the model number."
+            verification: "reported"
+            value: [0, 128, 0, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+          read_firmware_build:
+            description: "Read the firmware build number."
+            verification: "reported"
+            value: [0, 128, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+          read_head_controller:
+            description: >-
+              Read the group head controller bits. Value 4 set means the touch controls are active, and such machines refuse remote starts.
+            verification: "reported"
+            value: [0, 128, 56, 28, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      - uuid: "0000a006-0000-1000-8000-00805f9b34fb"
+        name: "Register write"
+        properties: ["write"]
+        notes: "Also carries firmware blocks."
+        commands:
+          usb_charger_on:
+            description: "Turn on the tablet charging port."
+            verification: "reported"
+            value: [4, 128, 56, 84, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+          usb_charger_off:
+            description: "Turn off the tablet charging port."
+            verification: "reported"
+            value: [4, 128, 56, 84, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+          set_steam_flow:
+            description: "Set the steam flow."
+            verification: "reported"
+            template: [4, 128, 56, 40, "{flow}", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+            parameters:
+              flow:
+                type: "uint8"
+                min: 40
+                max: 250
+                scale: 0.01
+                unit: "mL/s"
+                description: "Steam flow in hundredths of mL/s. The limits are a cautious choice, not the machine’s."
+            advanced: true
+            advanced_reason: "Changes how the steam heater is loaded."
+      - uuid: "0000a009-0000-1000-8000-00805f9b34fb"
+        name: "Firmware map request"
+        properties: ["read", "write", "notify"]
+        notes: "Firmware update only. See protocol_details.firmware_update. No command is offered."
+      - uuid: "0000a00b-0000-1000-8000-00805f9b34fb"
+        name: "Shot settings"
+        properties: ["read", "write"]
+        format:
+          - offset: 0
+            length: 1
+            name: "steam_settings"
+            type: "uint8"
+            notes: "Flag bits. Meaning not worked out."
+          - offset: 1
+            length: 1
+            name: "target_steam_temperature"
+            type: "uint8"
+            endianness: "big"
+            scale: 1
+            unit: "C"
+            device_class: "temperature"
+            notes: "0 is off. The maker’s app turns any value below 135 into 0."
+          - {offset: 2, length: 1, name: "target_steam_time", type: "uint8", unit: "s"}
+          - offset: 3
+            length: 1
+            name: "target_hot_water_temperature"
+            type: "uint8"
+            endianness: "big"
+            scale: 1
+            unit: "C"
+            device_class: "temperature"
+          - {offset: 4, length: 1, name: "target_hot_water_volume", type: "uint8", unit: "mL"}
+          - {offset: 5, length: 1, name: "target_hot_water_time", type: "uint8", unit: "s"}
+          - {offset: 6, length: 1, name: "target_espresso_volume", type: "uint8", unit: "mL"}
+          - offset: 7
+            length: 2
+            name: "target_group_temperature"
+            type: "uint16"
+            endianness: "big"
+            scale: 0.00390625
+            unit: "C"
+            device_class: "temperature"
+        commands:
+          write_shot_settings:
+            description: "Write all nine bytes of the shot settings. Read them first and change only what you need."
+            verification: "reported"
+            template:
+              - "{steam_settings}"
+              - "{steam_temp}"
+              - "{steam_time}"
+              - "{water_temp}"
+              - "{water_volume}"
+              - "{water_time}"
+              - "{espresso_volume}"
+              - "{group_temp}"
+            parameters:
+              steam_settings: {type: "uint8", min: 0, max: 255, description: "Send back what was read."}
+              steam_temp: {type: "uint8", min: 0, max: 170, unit: "C", description: "0 is off."}
+              steam_time: {type: "uint8", min: 0, max: 255, unit: "s", description: "Steam time limit."}
+              water_temp: {type: "uint8", min: 0, max: 100, unit: "C", description: "Hot water temperature."}
+              water_volume: {type: "uint8", min: 0, max: 255, unit: "mL", description: "Hot water volume."}
+              water_time: {type: "uint8", min: 0, max: 255, unit: "s", description: "Hot water time limit."}
+              espresso_volume: {type: "uint8", min: 0, max: 255, unit: "mL", description: "Espresso volume limit."}
+              group_temp:
+                type: "uint16"
+                endianness: "big"
+                min: 0
+                max: 26880
+                scale: 0.00390625
+                unit: "C"
+                description: "Group temperature."
+            advanced: true
+            advanced_reason: "Changes boiler and group temperatures for everyone who uses the machine."
+      - uuid: "0000a00d-0000-1000-8000-00805f9b34fb"
+        name: "Shot sample"
+        properties: ["notify"]
+        role: "stream"
+        notes: >-
+          19 bytes, several a second while running. Old firmware sends 17 bytes: see protocol_details.old_shot_sample. Do not decode those
+          with this layout.
+        format:
+          - offset: 0
+            length: 2
+            name: "sample_time"
+            type: "uint16"
+            notes: "Mains half-cycles since the shot began, so 100 or 120 a second."
+            endianness: "big"
+          - offset: 2
+            length: 2
+            name: "group_pressure"
+            type: "uint16"
+            scale: 0.000244140625
+            unit: "bar"
+            device_class: "pressure"
+            endianness: "big"
+          - offset: 4
+            length: 2
+            name: "group_flow"
+            type: "uint16"
+            scale: 0.000244140625
+            unit: "mL/s"
+            endianness: "big"
+          - offset: 6
+            length: 2
+            name: "mix_temperature"
+            type: "uint16"
+            endianness: "big"
+            scale: 0.00390625
+            unit: "C"
+            device_class: "temperature"
+          - offset: 8
+            length: 3
+            name: "head_temperature"
+            type: "uint24"
+            endianness: "big"
+            scale: 1.52587890625e-05
+            unit: "C"
+            device_class: "temperature"
+          - offset: 11
+            length: 2
+            name: "mix_temperature_target"
+            type: "uint16"
+            endianness: "big"
+            scale: 0.00390625
+            unit: "C"
+            device_class: "temperature"
+          - offset: 13
+            length: 2
+            name: "head_temperature_target"
+            type: "uint16"
+            endianness: "big"
+            scale: 0.00390625
+            unit: "C"
+            device_class: "temperature"
+          - offset: 15
+            length: 1
+            name: "pressure_target"
+            type: "uint8"
+            scale: 0.0625
+            unit: "bar"
+            device_class: "pressure"
+          - {offset: 16, length: 1, name: "flow_target", type: "uint8", scale: 0.0625, unit: "mL/s"}
+          - {offset: 17, length: 1, name: "profile_step", type: "uint8"}
+          - offset: 18
+            length: 1
+            name: "steam_temperature"
+            type: "uint8"
+            endianness: "big"
+            scale: 1
+            unit: "C"
+            device_class: "temperature"
+      - uuid: "0000a00e-0000-1000-8000-00805f9b34fb"
+        name: "State"
+        properties: ["read", "notify"]
+        role: "notify"
+        format:
+          - offset: 0
+            length: 1
+            name: "state"
+            type: "uint8"
+            values:
+              0: "sleep"
+              1: "going to sleep"
+              2: "idle"
+              3: "busy"
+              4: "espresso"
+              5: "steam"
+              6: "hot water"
+              7: "short calibration"
+              8: "self test"
+              9: "long calibration"
+              10: "descale"
+              11: "fatal error"
+              12: "starting up"
+              13: "no request"
+              14: "skip to next step"
+              15: "hot water rinse (flush)"
+              16: "steam rinse"
+              17: "refill"
+              18: "clean"
+              19: "in boot loader"
+              20: "air purge"
+              21: "scheduled idle"
+              22: "firmware upgrade"
+          - offset: 1
+            length: 1
+            name: "substate"
+            type: "uint8"
+            values:
+              0: "ready"
+              1: "heating"
+              2: "final heating"
+              3: "stabilising"
+              4: "preinfusion"
+              5: "pouring"
+              6: "ending"
+              7: "steaming"
+              8: "descale: start"
+              9: "descale: fill group"
+              10: "descale: return"
+              11: "descale: group"
+              12: "descale: steam"
+              13: "clean: start"
+              14: "clean: fill group"
+              15: "clean: soak"
+              16: "clean: group"
+              17: "refill"
+              18: "steam paused"
+              19: "user not present"
+              20: "puffing"
+              200: "error: not a number"
+              201: "error: infinity"
+              202: "error: generic"
+              203: "error: ACC"
+              204: "error: temperature sensor"
+              205: "error: pressure sensor"
+              206: "error: water level sensor"
+              207: "error: DIP"
+              208: "error: assertion"
+              209: "error: unsafe"
+              210: "error: invalid parameter"
+              211: "error: flash"
+              212: "error: out of memory"
+              213: "error: deadline"
+              214: "error: high current"
+              215: "error: low current"
+              216: "error: boot fill"
+              217: "error: no AC, front button off"
+      - uuid: "0000a00f-0000-1000-8000-00805f9b34fb"
+        name: "Profile header"
+        properties: ["write"]
+        notes: "See protocol_details.profile. No command is offered."
+      - uuid: "0000a010-0000-1000-8000-00805f9b34fb"
+        name: "Profile frame"
+        properties: ["write"]
+        notes: "See protocol_details.profile. No command is offered."
+      - uuid: "0000a011-0000-1000-8000-00805f9b34fb"
+        name: "Water level"
+        properties: ["read", "write", "notify"]
+        format:
+          - offset: 0
+            length: 2
+            name: "water_level"
+            type: "uint16"
+            scale: 0.00390625
+            unit: "mm"
+            notes: "Height of the water in the tank. The clients treat it as millimetres."
+            endianness: "big"
+          - offset: 2
+            length: 2
+            name: "refill_level"
+            type: "uint16"
+            scale: 0.00390625
+            unit: "mm"
+            notes: "The machine asks for a refill below this."
+            endianness: "big"
+        commands:
+          set_refill_level:
+            description: "Set the level below which the machine asks for water."
+            verification: "reported"
+            template: [0, 0, "{level}"]
+            parameters:
+              level:
+                type: "uint16"
+                endianness: "big"
+                min: 0
+                max: 17920
+                scale: 0.00390625
+                unit: "mm"
+                description: "Refill level."
+      - uuid: "0000a012-0000-1000-8000-00805f9b34fb"
+        name: "Calibration"
+        properties: ["write", "notify"]
+        notes: >-
+          14 bytes, big-endian. See protocol_details.calibration. No command is offered: a wrong value spoils every later reading.
+      - uuid: "0000a013-0000-1000-8000-00805f9b34fb"
+        name: "Bengle shot sample"
+        properties: ["notify"]
+        role: "stream"
+        notes: "Bengle only. 28 bytes, replaces a00d. From one client, reaprime."
+        format:
+          - {offset: 0, length: 2, name: "sample_time", type: "uint16", endianness: "big"}
+          - offset: 2
+            length: 2
+            name: "group_pressure"
+            type: "uint16"
+            scale: 0.01
+            unit: "bar"
+            device_class: "pressure"
+            endianness: "big"
+          - offset: 4
+            length: 2
+            name: "pressure_target"
+            type: "uint16"
+            scale: 0.01
+            unit: "bar"
+            device_class: "pressure"
+            endianness: "big"
+          - offset: 6
+            length: 2
+            name: "group_flow"
+            type: "uint16"
+            scale: 0.01
+            unit: "mL/s"
+            endianness: "big"
+          - offset: 8
+            length: 2
+            name: "flow_target"
+            type: "uint16"
+            scale: 0.01
+            unit: "mL/s"
+            endianness: "big"
+          - offset: 10
+            length: 2
+            name: "weight_flow"
+            type: "uint16"
+            scale: 0.01
+            unit: "g/s"
+            endianness: "big"
+          - offset: 12
+            length: 2
+            name: "mix_temperature"
+            type: "uint16"
+            endianness: "big"
+            scale: 0.01
+            unit: "C"
+            device_class: "temperature"
+          - offset: 14
+            length: 2
+            name: "head_temperature"
+            type: "uint16"
+            endianness: "big"
+            scale: 0.01
+            unit: "C"
+            device_class: "temperature"
+          - offset: 16
+            length: 2
+            name: "mix_temperature_target"
+            type: "uint16"
+            endianness: "big"
+            scale: 0.01
+            unit: "C"
+            device_class: "temperature"
+          - offset: 18
+            length: 2
+            name: "head_temperature_target"
+            type: "uint16"
+            endianness: "big"
+            scale: 0.01
+            unit: "C"
+            device_class: "temperature"
+          - offset: 20
+            length: 2
+            name: "weight"
+            type: "int16"
+            scale: 0.0625
+            unit: "g"
+            device_class: "weight"
+            endianness: "big"
+          - {offset: 22, length: 1, name: "profile_step", type: "uint8"}
+          - offset: 23
+            length: 2
+            name: "steam_temperature"
+            type: "uint16"
+            endianness: "big"
+            scale: 0.01
+            unit: "C"
+            device_class: "temperature"
+          - offset: 25
+            length: 2
+            name: "milk_temperature"
+            type: "uint16"
+            endianness: "big"
+            scale: 0.01
+            unit: "C"
+            device_class: "temperature"
+            no_reading: {values: {0: "no probe"}}
+          - {offset: 27, length: 1, name: "flags", type: "uint8", notes: "Bit 0: the firmware tared the scale."}
+
+entities:
+  - platform: "sensor"
+    name: "State"
+    state_characteristic: "0000a00e-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "state"}
+  - platform: "sensor"
+    name: "Substate"
+    state_characteristic: "0000a00e-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "substate"}
+  - platform: "sensor"
+    name: "Group pressure"
+    state_characteristic: "0000a00d-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "group_pressure"}
+    unit: "bar"
+    device_class: "pressure"
+  - platform: "sensor"
+    name: "Group flow"
+    state_characteristic: "0000a00d-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "group_flow"}
+    unit: "mL/s"
+  - platform: "sensor"
+    name: "Group temperature"
+    state_characteristic: "0000a00d-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "head_temperature"}
+    unit: "C"
+    device_class: "temperature"
+  - platform: "sensor"
+    name: "Mix temperature"
+    state_characteristic: "0000a00d-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "mix_temperature"}
+    unit: "C"
+    device_class: "temperature"
+  - platform: "sensor"
+    name: "Steam temperature"
+    state_characteristic: "0000a00d-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "steam_temperature"}
+    unit: "C"
+    device_class: "temperature"
+  - platform: "sensor"
+    name: "Water level"
+    state_characteristic: "0000a011-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "water_level"}
+    unit: "mm"
+  - platform: "button"
+    name: "Stop or wake"
+    command_characteristic: "0000a002-0000-1000-8000-00805f9b34fb"
+    commands: {press: "request_idle"}
+  - platform: "button"
+    name: "Sleep"
+    command_characteristic: "0000a002-0000-1000-8000-00805f9b34fb"
+    commands: {press: "request_sleep"}
+
+helpful_urls:
+  - url: "https://github.com/decentespresso/de1app"
+    title: "de1app: the maker’s open-source tablet app"
+    kind: "implementation"
+  - url: "https://github.com/tadelv/reaprime"
+    title: "reaprime: open-source tablet app and gateway"
+    kind: "implementation"
+  - url: "https://github.com/ulope/hass-decent.app"
+    title: "Home Assistant integration for the gateway"
+    kind: "implementation"
+  - url: "https://github.com/randomcoffeesnob/decent-advanced-rest-api"
+    title: "Older REST plugin for the tablet app"
+    kind: "implementation"
+  - url: "https://decentespresso.com/doc/quickstart/quickstart.pdf"
+    title: "DE1 quick start"
+    kind: "manual"
+    description: "Owner quick start for the DE1. It does not describe the protocol."
+
+protocol_details:
+  f8_1_7: >-
+    One-byte time used in profiles and versions. Top bit clear: value / 10. Top bit set: the low 7 bits are whole units. Encode s below 12.75
+    as round(s x 10), otherwise round(s) | 0x80, 127 at most.
+  registers:
+    frame: "20 bytes: length, 3-byte big-endian address, 16 data bytes."
+    read: >-
+      Write to a005 with length = number of 4-byte words minus 1, so 0 reads 4 bytes. The answer is a notification on a005 with the same
+      address.
+    write: >-
+      Write to a006 with length = number of data bytes, so 4, and the value as a little-endian 4-byte word. Both open clients do it this
+      way.
+    note: >-
+      An old reading of this project’s research called the write length ambiguous. The two clients settle it.
+    addresses:
+      '0x800008': "CPU board number x 1000"
+      '0x80000C': "Model: 1 DE1, 2 DE1+, 3 Pro, 4 XL, 5 Cafe, 6 XXL, 7 XXXL, 128 and up Bengle"
+      '0x800010': "Firmware build number"
+      0x802800 / 0x802804: "Debug log length and buffer"
+      '0x803804': "Debug configuration"
+      '0x803808': "Fan starts above this temperature, °C (0-50)"
+      '0x80380C': "Water tank heats to this temperature, °C"
+      0x803810 / 0x803814: "Heater warm-up flow, phase 1 and 2, x0.1 mL/s"
+      '0x803818': "Water heater idle temperature, x0.1 °C"
+      '0x80381C': "Group head controller bits: 1 LED, 2 touch, 4 active, 0x80000000 factory mode"
+      '0x803820': "Group head controller mode, read and written by the reference app"
+      '0x803828': "Steam flow, x0.01 mL/s"
+      '0x80382C': >-
+        Seconds of high steam flow at the start, x0.01 (0-4.0). The reference app warns that 0 may overheat the steam heater
+      '0x803830': "Serial number"
+      '0x803834': "Heater voltage, 1000 added once it has been set"
+      '0x803838': "Heater warm-up phase 2 timeout, x0.1 s"
+      '0x80383C': "Flow calibration multiplier, x0.001 (130-2000)"
+      0x803840 / 44 / 48: "Flush flow x0.1 mL/s, temperature x0.1 °C, timeout x0.1 s"
+      '0x80384C': "Hot water flow, x0.1 mL/s"
+      '0x803850': "Steam purge mode (two-tap stop)"
+      '0x803854': "USB charging port, 0 or 1"
+      '0x803858': "Feature flags set by the app"
+      '0x80385C': "Refill kit present or forced"
+      '0x803860': "Write 1: a user is present"
+      '0x803864': "Bengle: stop at this weight, g x100"
+      '0x803874': "Bengle: cup warmer setpoint, °C (0-80)"
+      0x803880 / 84 / 88: "Bengle: scale calibration command (0-5), state, and weight x0.1 g"
+      '0x80388C': "Bengle: write 1 to tare the built-in scale"
+      0x803890 / 94: "Bengle: front and rear LED colour now, 0xRRGGBB"
+      0x803898 / 9C / A0 / A4: "Bengle: LED colours when awake (front, rear) and asleep (front, rear)"
+      '0x8038A8': "Bengle: target milk temperature, x0.1 °C (0-850)"
+      '0x8038AC': "Bengle: cup warmer on or off"
+      0x8038B4 / B8: "Bengle: cup warmer drive in percent, and fault"
+      '0x8038BC': "Bengle: sleep after this many idle minutes (0-240)"
+      '0x8038C0': "Bengle: local time, seconds since Sunday 00:00"
+      '0x8038C4': "Bengle: add a wake schedule entry: (day << 22) | (start minute << 11) | end minute, 32 at most"
+      '0x8038C8': "Bengle: schedule control, 0 clears, 1 enables"
+      '0x8038CC': "Bengle: mat temperature, x0.1 °C"
+      0x8038D0 / D4 / D8: "Bengle: preheat enable, lead minutes (0-120), active"
+  old_shot_sample: >-
+    17 bytes. sample_time u16, pressure u8/16, flow u8/16, mix temperature u16/256, head temperature u16/256, mix target u16/256, head target
+    u16/256, pressure target u8/16, flow target u8/16, step u8, steam temperature u16/256. The maker’s app picks this layout when the newer
+    one comes up short, not by version number.
+  profile:
+    header: >-
+      a00f, 5 bytes: version 1, number of frames, number of preinfusion frames, minimum pressure x16, maximum flow x16.
+    frame: >-
+      a010, 8 bytes: frame number, flags, set value x16, temperature x2 (°C), length as f8_1_7, trigger value x16, maximum volume u16 (low
+      10 bits). Frame numbers run from 0. Send a tail frame after the last.
+    flags:
+      '0x01': "control flow, otherwise pressure"
+      '0x02': "leave early on a comparison"
+      '0x04': "compare greater than, otherwise less than"
+      '0x08': "compare flow, otherwise pressure"
+      '0x10': "use the mix temperature as the target"
+      '0x20': "ramp smoothly to the value"
+      '0x40': "ignore the minimum pressure and maximum flow"
+      '0x80': "compare power (new firmware)"
+    extension: >-
+      Probably newer firmware only: frame number + 32, then a limit, its range, a mode (0 old, 1 power, 2 lever, 3 hold pressure, 4 hold
+      flow, 5 hold weight) and lever values x10. Version 2 profiles scale by 10 where version 1 scales by 16. From one client.
+  calibration: >-
+    a012: key u32 (1 to read, 0xCAFEF00D to write, 0 in replies), command u8 (0 current, 1 write, 2 reset, 3 factory value), target u8 (0
+    flow, 1 pressure, 2 temperature), then the value the machine reported and the value you measured, both signed 32-bit / 65536.
+  firmware_update:
+    - "Put the machine to sleep."
+    - >-
+      Write 00 00 01 01 ff ff ff to a009 to erase. Wait until the erase byte in the notification is 0.
+    - "Send the image on a006 as: 0x10, 3-byte big-endian offset, 16 bytes."
+    - "Write 00 00 00 01 ff ff ff to a009 to verify. ff ff fd in the last three bytes means success."
+    - >-
+      The image header carries the board marker 0xDE100001. A failed update can leave a machine that will not start.
+  usb_serial: >-
+    The same messages go over USB serial at 115200 8N1. Each characteristic a001 to a013 becomes a letter, A to S.
+  tablet_gateway:
+    what: "Not the machine: a tablet running reaprime serves HTTP on port 8080 without a password."
+    read:
+      - "GET /api/v1/info"
+      - "GET /api/v1/machine/info"
+      - "GET /api/v1/machine/state"
+      - "GET /api/v1/machine/settings"
+      - "GET /api/v1/machine/shotSettings"
+      - "GET /api/v1/machine/waterLevels"
+      - "GET /api/v1/devices"
+    control: >-
+      PUT /api/v1/machine/state/{newState}, with idle, sleeping, espresso, hotWater, flush, steam, skipStep, cleaning or descaling.
+    websockets:
+      - "/ws/v1/machine/snapshot"
+      - "/ws/v1/machine/shotSettings"
+      - "/ws/v1/machine/waterLevels"
+      - "/ws/v1/machine/shotState"
+      - "/ws/v1/scale/snapshot"
+      - "/ws/v1/devices"
+    older: "An older plugin listens on port 8888 and may want an auth query parameter."
+    warning: "Anyone on the network can then start the machine."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "decentespresso/de1app commit d83a7f46341c98c1367bb828b36d282e9214308c"
+      url: "https://github.com/decentespresso/de1app"
+      description: "The maker’s app. Every DE1 layout."
+    - type: "public_implementation"
+      artifact: "tadelv/reaprime commit 44170e0f2a4b26683c93e6f7606153fffd58b0f7"
+      url: "https://github.com/tadelv/reaprime"
+      description: "Confirms the DE1 layouts. The only source for Bengle."
+  open_questions: ["What the steam settings bits mean.", "Whether the water level is exactly millimetres."]
+
+remaining_unknowns:
+  - "Real characteristic properties, MTU and notification rate."
+  - "Layout of a00a, and whether a003, a004, a007 and a008 still work."
+  - "Bengle values, which come from one client."

@@ -1,0 +1,340 @@
+# iConsole+ fitness machines — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - qdomyos-zwift issue 2901, published capture of an iConsole+ rower
+#   - iConsole+ Training Android app 1.11.26, static reading
+
+device:
+  name: "iConsole+ fitness machines"
+  manufacturer: "Changyow"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: >-
+      The frame and the rower values come from a published capture of a real rower, plus the vendor app.
+      Bike and treadmill layouts come from the app only.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "fitness"
+  type: "exercise-machine-console"
+  notes: >-
+    Many bikes, rowers, treadmills and cross trainers sold under many brands have an iConsole+ console.
+    The console sends time, speed, distance, heart rate and power over Bluetooth, and takes a resistance
+    level. Every frame starts with f0 and ends with a sum. Newer machines may use the standard fitness
+    service instead.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/cagnulein/qdomyos-zwift"
+  identification:
+    local_name_prefixes: ["iConsole+"]
+    notes: >-
+      Four digits follow the name. The service is a chip maker default that many products share, so the
+      name must match.
+  companion_apps:
+    - {name: "iConsole+ Training", package: "com.changyow.icp4th", platform: "android"}
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "prefix", value: "iConsole+"}
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        description: "Connect, subscribe and greet the machine."
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Subscribe to 49535343-1e4d-4bd9-ba61-23c647249616.", actor: "client"}
+          - action: >-
+              Write hello, ack, get_max_level, set_mode, clear_targets and start in that order.
+            actor: "client"
+          - {action: "Write get_status about once a second.", actor: "client"}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded in our research. Follow the manual."
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    notes: "The app connects without bonding."
+
+services:
+  - uuid: "49535343-fe7d-4ae5-8fa9-9fafd205e455"
+    name: "Console"
+    characteristics:
+      - uuid: "49535343-8841-43f4-a8d4-ecbe34729bb3"
+        name: "Command"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        notes: "Commands here carry the rower type e7."
+        commands:
+          hello:
+            description: "First message. The machine answers with its type."
+            encoding: "bytes"
+            value: [0xf0, 0xa0, 0x01, 0x00, 0x91]
+            verification: "reported"
+            notes: "Captured."
+          ack:
+            description: "Greet the machine with its type."
+            encoding: "bytes"
+            value: [0xf0, 0xa0, 0x01, 0xe7, 0x78]
+            verification: "reported"
+            notes: "Captured on a rower, type e7. Use the type byte your machine sent."
+          get_max_level:
+            description: "Read the highest resistance level."
+            encoding: "bytes"
+            value: [0xf0, 0xa1, 0x01, 0xe7, 0x79]
+            verification: "reported"
+            notes: "Captured on a rower."
+          get_status:
+            description: "Read the live workout values. Send about once a second."
+            encoding: "bytes"
+            value: [0xf0, 0xa2, 0x01, 0xe7, 0x7a]
+            verification: "reported"
+            notes: "Captured on a rower."
+          set_mode:
+            description: "Choose the workout mode."
+            encoding: "bytes"
+            value: [0xf0, 0xa3, 0x01, 0xe7, 0x01, 0x7c]
+            verification: "reported"
+            notes: "Captured on a rower."
+          clear_targets:
+            description: "Set no targets."
+            encoding: "bytes"
+            value: [0xf0, 0xa4, 0x01, 0xe7, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x83]
+            verification: "reported"
+            notes: "Captured on a rower. Bikes take a longer frame, see protocol_details."
+          start:
+            description: "Start the workout."
+            encoding: "bytes"
+            value: [0xf0, 0xa5, 0x01, 0xe7, 0x02, 0x7f]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Can start a machine or change its load while somebody is on it."
+            notes: "Captured on a rower."
+          set_resistance:
+            description: "Set the resistance level."
+            encoding: "bytes"
+            template: [0xf0, 0xa6, 0x01, 0xe7, "{level_plus_one}", "{checksum}"]
+            parameters:
+              level_plus_one: {type: "uint8", min: 2, max: 33, notes: "The level plus 1."}
+              checksum: {type: "uint8", notes: "Sum of all bytes before it, low 8 bits."}
+            verification: "hypothesis"
+            advanced: true
+            advanced_reason: "Can start a machine or change its load while somebody is on it."
+            notes: >-
+              Probably right: read in the app, but not in the capture. The largest level comes from get_max_level.
+      - uuid: "49535343-1e4d-4bd9-ba61-23c647249616"
+        name: "Reply"
+        properties: ["notify"]
+        role: "notify"
+        notes: "See payload_formats."
+
+payload_formats:
+  StatusAll:
+    description: >-
+      Reply f0 b2. Take 1 from every byte after the second before you read it, except the last one. Offsets
+      are from the start of the frame.
+    fields:
+      - {name: "start", offset: 0, type: "uint8", description: "f0"}
+      - {name: "action", offset: 1, type: "uint8", description: "b2"}
+  BikeStatus:
+    description: "21 bytes. From the app."
+    fields:
+      - {name: "minutes", offset: 4, type: "uint8"}
+      - {name: "seconds", offset: 5, type: "uint8"}
+      - name: "speed"
+        offset: 6
+        type: "bytes"
+        length: 2
+        description: "High part times 100 plus low part, then divide by 10."
+      - name: "cadence"
+        offset: 8
+        type: "bytes"
+        length: 2
+        description: "High part times 100 plus low part (rpm)."
+      - name: "distance"
+        offset: 10
+        type: "bytes"
+        length: 2
+        description: "High part times 100 plus low part, then divide by 10."
+      - name: "energy"
+        offset: 12
+        type: "bytes"
+        length: 2
+        description: "High part times 100 plus low part (kcal)."
+      - name: "pulse"
+        offset: 14
+        type: "bytes"
+        length: 2
+        description: "High part times 100 plus low part (bpm)."
+      - name: "power"
+        offset: 16
+        type: "bytes"
+        length: 2
+        description: "High part times 100 plus low part, then divide by 10 (W)."
+      - {name: "level", offset: 18, type: "uint8"}
+      - {name: "state", offset: 19, type: "uint8"}
+  RowerStatus:
+    description: "23 bytes. Captured."
+    fields:
+      - {name: "minutes", offset: 4, type: "uint8"}
+      - {name: "seconds", offset: 5, type: "uint8"}
+      - name: "strokes"
+        offset: 6
+        type: "bytes"
+        length: 2
+        description: "High part times 100 plus low part. Name worked out from the capture."
+      - name: "stroke_rate"
+        offset: 8
+        type: "bytes"
+        length: 2
+        description: >-
+          High part times 100 plus low part (strokes per minute). Name worked out from the capture.
+      - name: "distance"
+        offset: 10
+        type: "bytes"
+        length: 2
+        description: "High part times 100 plus low part (m)."
+      - name: "energy"
+        offset: 12
+        type: "bytes"
+        length: 2
+        description: "High part times 100 plus low part (kcal)."
+      - name: "pulse"
+        offset: 14
+        type: "bytes"
+        length: 2
+        description: "High part times 100 plus low part (bpm)."
+      - name: "power"
+        offset: 16
+        type: "bytes"
+        length: 2
+        description: "High part times 100 plus low part (W)."
+      - name: "split_minutes"
+        offset: 18
+        type: "uint8"
+        description: "Time for 500 m."
+      - {name: "split_seconds", offset: 19, type: "uint8"}
+      - {name: "level", offset: 20, type: "uint8"}
+      - {name: "state", offset: 21, type: "uint8"}
+  TreadmillStatus:
+    description: "19 bytes. From the app. Seconds come before minutes here."
+    fields:
+      - {name: "seconds", offset: 4, type: "uint8"}
+      - {name: "minutes", offset: 5, type: "uint8"}
+      - name: "distance"
+        offset: 6
+        type: "bytes"
+        length: 2
+        description: "High part times 100 plus low part, then divide by 100."
+      - name: "energy"
+        offset: 8
+        type: "bytes"
+        length: 2
+        description: "High part times 100 plus low part (kcal)."
+      - name: "pulse"
+        offset: 10
+        type: "bytes"
+        length: 2
+        description: "High part times 100 plus low part (bpm)."
+      - name: "speed"
+        offset: 12
+        type: "bytes"
+        length: 2
+        description: "High part times 100 plus low part, then divide by 10."
+      - {name: "level", offset: 14, type: "uint8"}
+      - {name: "state", offset: 15, type: "uint8"}
+
+protocol_details:
+  frame: "f0, action, client, machine type, data, sum of all bytes before it."
+  reply: "The action goes up by 0x10, so a2 is answered by b2."
+  plus_one: "Data bytes are sent with 1 added. Some old machine types skip this."
+  actions:
+    a0: "greet"
+    a1: >-
+      limits. Bikes answer with the highest level in byte 4, treadmills with lowest speed, highest speed,
+      level mode, lowest level and highest level
+    a2: "status"
+    a3: "mode"
+    a4: >-
+      targets. Bikes take 10 data bytes: minutes, then distance in tenths, energy, pulse and power in tenths as two bytes
+      each, then the unit. The captured rower took 7 data bytes
+    a5: "control: 1 start, 2 stop on bikes. The app also uses 3, 4 and 5"
+    a6: "resistance level"
+    b7: "machine type, sent on its own after hello"
+  machine_types:
+    "0": "bike"
+    "5": "stride bike"
+    "48": "bike with power"
+    "80, 81": "ski"
+    "112 to 114": "curved treadmill"
+    "127, 128": "lateral trainer"
+    "159, 160": "stair climber"
+    "199, 200": "i-Biking"
+    "210": "treadmill"
+    "213": "treadmill with incline"
+    "219, 220": "stepper"
+    "230": "rower"
+    "231": "rower with outside level control"
+  machine_types_note: >-
+    Two readings are possible for the captured rower. Its byte e7 is 231, or 230 with 1 added.
+  rower_session:
+    source: "qdomyos-zwift issue 2901."
+    sent: ["f0a0010091", "f0a001e778", "f0a101e779", "f0a301e7017c", "f0a401e70101010101010183", "f0a501e7027f",
+      "f0a201e77a"]
+    received: ["f0b701e70493", "f0b001e788", "f0b101e7028b", "f0b301e7018c", "f0b501e7028f", "f0b201e7011f0108011a011f0102010101240425020245"]
+  other_services: >-
+    Newer machines may also offer the standard fitness service 1826, or the vendor services 00001000-0000-4d58-9070-612150a3410f
+    and 00001000-0000-4008-82e9-8c6a5bc29794. Another serial service is 0bf669f0-45f2-11e7-9598-0800200c9a66.
+  older_machines: >-
+    Older consoles use the same frames over a Bluetooth Classic serial port. See the qdomyos-zwift iConsole
+    bike code.
+
+evidence:
+  artifacts:
+    - type: "apk"
+      artifact: "com.changyow.icp4th 1.11.26"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. Not redistributed."
+  open_questions: ["Is the machine type byte sent with 1 added?"]
+
+remaining_unknowns: ["Meaning of control values 3, 4 and 5.", "Whether a treadmill belt starts on the start command\
+    \ alone."]
+
+helpful_urls:
+  - title: "qdomyos-zwift iConsole+ rower capture, issue 2901"
+    url: "https://github.com/cagnulein/qdomyos-zwift/issues/2901"
+    kind: "other"
+    description: "The captured rower session."
+  - title: "qdomyos-zwift issue 2442"
+    url: "https://github.com/cagnulein/qdomyos-zwift/issues/2442"
+    kind: "other"
+    description: "Another iConsole+ report."
+  - title: "qdomyos-zwift iConsole bike"
+    url: >-
+      https://github.com/cagnulein/qdomyos-zwift/tree/afd4f90db35ed7ee29c76a6c19b84de4cf558922/src/devices/iconsolebike
+    kind: "implementation"
+    description: "Open client for the older Bluetooth Classic machines."
+  - title: "iConsole+ app manual"
+    url: "https://cdn.insportline.eu/file/iConsole___EN.pdf"
+    kind: "manual"
+    description: >-
+      inSPORTline guide to the iConsole+ app and how to pair a machine with it.

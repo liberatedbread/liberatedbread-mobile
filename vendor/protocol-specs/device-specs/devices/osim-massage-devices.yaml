@@ -1,0 +1,128 @@
+# OSIM uJolly 2 and uSqueez 2 massagers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - OSIM Android app, read statically
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "OSIM uJolly 2 and uSqueez 2 massagers"
+  aliases: ["uJolly 2", "uSqueez 2"]
+  manufacturer: "OSIM"
+  manufacturer_status: "active"
+  companion_apps:
+  - {name: "OSIM", package: "com.osim.diy", platform: "android", role: "primary"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "Product numbers and setting names come from the vendor app. Nothing was run on a device."
+  protocol: "wifi"
+  transport: "udp"
+  category: "personal_care"
+  type: "massager"
+  integration: "identify_only"
+  notes: >-
+    Massage devices with a Wi-Fi module by BroadLink. The app holds a product number and a list of settings
+    for each. We have not worked out how to send a setting on the local network, so this spec only helps
+    to recognise them.
+  identification:
+    lan_protocols: ["broadlink-udp"]
+    default_port: 80
+    notes: >-
+      Product numbers 1ea50000 (uJolly 2) and 67a50000 (uSqueez 2). Read as little-endian numbers they
+      are 0xA51E and 0xA567.
+  discovery:
+    methods:
+    - type: "udp_broadcast"
+      udp_broadcast:
+        port: 80
+        broadcast_address: "255.255.255.255"
+        response_format: "binary"
+      verification: "hypothesis"
+      notes: >-
+        Probably. Other BroadLink devices answer a search on UDP port 80 and give their product number.
+        The app runs the same kind of search with
+        the BroadLink library, but we did not read its message.
+    identity:
+      stable_keys: ["mac"]
+      display: "name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "softap_udp"
+      name: "Setup network of the device"
+      role: "primary"
+      verified: false
+      description: >-
+        The device opens its own Wi-Fi network, and the app gives it the home network there. The names
+        start with OS290S_ (uJolly 2) and OS393S_ (uSqueez 2). The setup message was not read. It is
+        probably the usual BroadLink one.
+      softap:
+        ssid_prefix: "OS"
+      steps:
+      - action: "uJolly 2: on the remote, hold Stop and then also Lumbar for 5 seconds. uSqueez 2: on the panel, hold Stop and then also Width for 5 seconds."
+        actor: "user"
+        expect: "The blue Wi-Fi light blinks twice at a time."
+      - action: "Join the network whose name starts with OS290S_ or OS393S_."
+        actor: "client"
+    - type: "cloud_account"
+      name: "OSIM app"
+      role: "alternative"
+      verified: false
+      description: "The app puts the device on Wi-Fi and ties it to an account."
+      cloud:
+        account_required: true
+        local_alternative: "None known."
+      steps:
+      - action: "Follow the app."
+        actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No full reset was found. For Wi-Fi only, hold Stop with Neck & Shoulders (uJolly 2) or with Program (uSqueez 2) for 5 seconds until the blue light blinks slowly."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Not recorded."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+      - "Wi-Fi details"
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The sources do not show whether the device asks for a bond."
+
+protocol_details:
+  settings_usqueez_2:
+  - "mg_program 0 to 6. mg_button 0 to 4. mg_presetpro 0 to 3. mg_timereset 0 to 3."
+  - "mg_Kneading 0 to 4. mg_Vibration 0 to 4. mg_CalfWidth 0 to 2. mg_airswitch 0 to 2."
+  - "Read only: mg_heateron, mg_massagetime (0 to 15), mg_temp, mg_errorcodes, mg_emergencystop."
+  settings_ujolly_2:
+  - "mg_dcommandmode 0 to 4. mg_dcommand0 to mg_dcommand5. mg_app_command1 0 to 4."
+  - >-
+    Read only: mg_mainmode 0 to 2, mg_runautomode 0 to 3, mg_hotair, mg_intensity, mg_massagetime (0 to
+    15), mg_errorcodes.
+  note: "These are names that the device uses on its link. What each number does is mostly not known."
+
+evidence:
+  artifacts:
+  - type: "android_app"
+    artifact: "com.osim.diy"
+    description: "Product numbers and setting lists."
+  open_questions:
+  - "Does the device answer the usual BroadLink search?"
+
+remaining_unknowns:
+- "The local messages."
+- "Whether other OSIM chairs use the same module."

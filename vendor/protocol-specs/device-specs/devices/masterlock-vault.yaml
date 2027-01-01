@@ -1,0 +1,119 @@
+# Master Lock Bluetooth Locks — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Master Lock Android app (static analysis)
+#   - Edward-Knight/master_lock_api, an open-source cloud client
+
+device:
+  name: "Master Lock Bluetooth Locks"
+  manufacturer: "Master Lock"
+  manufacturer_status: "active"
+  protocol: "ble"
+  type: "smart-padlock"
+  category: "lock"
+  integration: "identify_only"
+  notes: >-
+    Padlocks and lock boxes of the Master Lock Vault range. They can be recognised, but each session needs a key
+    from the maker's server.
+  companion_apps:
+    - {name: "Master Lock Vault Home", package: "com.masterlock.home.mlhome", role: "primary", platform: "android"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on hardware by this project."
+  safety_advisory:
+    severity: "warning"
+    summary: "This is a padlock or key box. Opening it gives access to what is behind it."
+    detail: "Only test a lock you own, and keep the key or code that opens it by hand. A lock left open gives no protection, and a lock that stops answering can shut you out."
+  identification:
+    service_uuids: ["94e00000-5d5b-11e4-846f-4437e6b36dfb", "94e00001-5d5b-11e4-846f-4437e6b36dfb"]
+    manufacturer_data:
+      description: >-
+        16 or more bytes, low byte first: company (2), product number (4), lock id (6), firmware (4), key number.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["94e00001-5d5b-11e4-846f-4437e6b36dfb"]
+        verification: "reported"
+        notes: "A lock in normal use."
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["94e00000-5d5b-11e4-846f-4437e6b36dfb"]
+        verification: "reported"
+        notes: "A lock waiting for a firmware update. The app marks it as being in firmware mode when it sees this one."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: >-
+          Master Lock Android app (static analysis); Edward-Knight/master_lock_api, an open-source cloud client
+        description: "Connect and turn on notifications."
+        ble:
+          pairing_required: false
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Session keys"]
+      issued_to_client: []
+      notes: "A signed-in account gets the keys from the maker."
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "none"
+    notes: "Sessions are encrypted with keys from the maker's server."
+    enter_pairing_mode:
+      required: "unknown"
+      notes: "No pairing button was found in the sources."
+
+services:
+  - uuid: "94e00001-5d5b-11e4-846f-4437e6b36dfb"
+    name: "Lock"
+    notes: "In firmware update mode the service is 94e00000 instead, with the same characteristic."
+    characteristics:
+      - uuid: "94e00002-5d5b-11e4-846f-4437e6b36dfb"
+        name: "Messages"
+        properties: ["write", "notify"]
+        notes: "Encrypted."
+cloud:
+  required: true
+  vendor_service: "Master Lock Vault"
+  notes: "Gives out the keys."
+
+protocol_details:
+  functions: >-
+    Unlock, read state, battery, temperature, clock and the log of openings all exist inside the encrypted session.
+
+helpful_urls:
+  - title: "master_lock_api"
+    url: "https://github.com/Edward-Knight/master_lock_api"
+    description: "Open client for the maker's cloud."
+
+evidence:
+  documentation_review: >-
+    Master Lock Android app (static analysis); Edward-Knight/master_lock_api, an open-source cloud client
+  open_questions:
+    - "Whether keys keep working when the account is gone."
+
+remaining_unknowns:
+  - "Whether keys keep working when the account is gone."

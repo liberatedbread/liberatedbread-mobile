@@ -1,0 +1,490 @@
+# Linksys Velop and other JNAP routers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only, no vendor app code):
+#   - Static analysis of the Linksys Android app 3.6.1
+#   - pyvelop (open Python client behind a Home Assistant integration)
+#   - Linksys Velop user guides
+#
+# NEVER COMMIT a real admin password, serial, MAC, SSID or recovery code.
+
+device:
+  name: "Linksys Velop Mesh Wi-Fi"
+  manufacturer: "Linksys"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. The vendor's app and
+      pyvelop agree on the address, headers, envelope and most calls. The
+      Bluetooth setup channel comes from the app alone.
+  protocol: "wifi"
+  transport: "http"
+  category: "network"
+  type: "mesh-router"
+  pictogram: "router"
+  admin_url: "http://{address}/"
+  aliases: ["Velop WHW03", "Velop WHW01", "Velop WHW01P", "Velop MX4200", "Velop MX5300", "Linksys MR9600", "Linksys MX8500", "Linksys EA series"]
+  companion_apps:
+    - name: "Linksys"
+      package: "com.cisco.connect.cloud"
+      role: "primary"
+      platform: "android"
+  notes: >
+    Linksys routers answer JSON calls named JNAP on the LAN. They need the
+    admin password and no cloud. Send them to the main node. Child nodes
+    answer too, but refuse admin calls.
+
+    EA routers use the same calls, without the mesh ones. Very old firmware
+    wants http://cisco.com/jnap in place of http://linksys.com/jnap. The
+    newest models (MBE7000, LN series) were not checked.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  security_advisory:
+    severity: "reported"
+    summary: "The admin password goes with every call in a form anyone can read on plain HTTP. An unconfigured node takes setup commands over Bluetooth from any phone nearby."
+    detail: "Use HTTPS where the node offers it. Set up a reset node at once."
+
+  identification:
+    default_port: 80
+    default_scheme: "http"
+    mdns_service_type: "_omsg._tcp.local."
+    tls:
+      self_signed: true
+      verification: "trust_on_first_use"
+      notes: "The app tries HTTPS first and accepts any certificate. Pin it on first use. Who issues it is not known."
+    notes: >
+      Send get_device_info to any candidate. A reply with result OK and
+      services that start with http://linksys.com/jnap/ is a Linksys router. A
+      service with /nodes/ in it means a mesh node.
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_omsg._tcp.local."
+          identity_mapping:
+            stable_keys: [{source: "http:/JNAP/#output.serialNumber", key: "serial"}]
+            display: {source: "instance_name"}
+        notes: "The app also browses _http._tcp and tries the gateway address, because not every node announces itself. An instance name that contains master is probably the main node."
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Linksys steers setup through its app and account. The app also has a path without an account, called Skip for now. It has not been tried."
+    methods:
+      - type: "ble_provisioning"
+        name: "Linksys app over Bluetooth"
+        role: "primary"
+        verified: false
+        description: >
+          The app finds an unconfigured node over Bluetooth and sends it the
+          same JNAP calls. It then finishes over Wi-Fi: SetDeviceMode Master,
+          then SetSimpleWiFiSettings. Bluetooth alone is not known to be
+          enough. See protocol_details.ble_tunnel.
+        ble:
+          protocol: "JNAP over GATT"
+          service_uuid: "00002080-8eab-46c2-b788-0e9440016fd1"
+          write_characteristic: "00002082-8eab-46c2-b788-0e9440016fd1"
+          notify_characteristic: "00002081-8eab-46c2-b788-0e9440016fd1"
+          read_characteristic: "00002082-8eab-46c2-b788-0e9440016fd1"
+          pairing_required: false
+        issues_credentials:
+          admin_password:
+            user_entered: true
+            notes: "The router admin password, chosen at setup."
+          jnap_basic:
+            user_entered: true
+            notes: "The router admin password, chosen at setup. Send base64 of admin:<password>."
+        steps:
+          - action: "Plug in the node and wait for the top light to turn solid purple."
+            actor: "user"
+          - action: "Follow the Linksys app. To stay off the cloud, choose Skip for now if it is offered."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Erases the network name, passwords and settings. Resetting the main node resets every child node too."
+      procedures:
+        - name: "Reset button"
+          verified: false
+          basis: "Linksys Velop WHW03 user guide"
+          power_state: "on"
+          indicator: "The top light pulses red and fades, goes out, then turns bright red."
+          steps:
+            - action: "With the node on, hold the Reset button on the bottom. Keep holding until the light goes out and turns bright red."
+              actor: "user"
+              notes: "On the plug-in WHW01P the button is on the side."
+    rejoin:
+      requires_factory_reset: false
+      in_place_supported: true
+      notes: "The main node is the router."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Admin password", "Wi-Fi names and passwords"]
+      notes: "A five digit code on the label lets you set a new admin password (nodes/setup/VerifyRouterResetCode)."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    pin:
+      source: "user_chosen"
+      notes: "The admin password from setup. The user name is always admin."
+    exclusivity: {single_connection: false, single_bond: false}
+    enter_pairing_mode: {required: false}
+    unpair: {supported: false}
+    notes: "Nothing is stored for a client. Too many wrong passwords lock the admin account for a time, so stop after one refusal."
+
+protocol_handler: "http"
+
+auth_schemes:
+  jnap_admin:
+    type: "header"
+    credential: "jnap_basic"
+    headers:
+      X-JNAP-Authorization: "Basic {jnap_basic}"
+    description: "jnap_basic is base64 of admin:<admin password>. The person types the router's admin password. This is not the normal Authorization header."
+
+protocol_details:
+  envelope:
+    request: "POST /JNAP/. The X-JNAP-Action header names the call. The body is a JSON object and must be {} when there is nothing to send."
+    reply: "{\"result\":\"OK\",\"output\":{...}}. Any other result is an error."
+    errors: ["_ErrorUnauthorized", "_ErrorUnknownAction", "_ErrorInvalidInput", "_ErrorNotReady", "ErrorDeviceNotInMasterMode", "ErrorInvalidAdminPassword"]
+    old_firmware: "On _ErrorUnknownAction, try the same call with http://cisco.com/jnap."
+    batch: >
+      core/Transaction takes a JSON list of {action, request} and returns
+      responses in the same order. Later firmware may refuse a list that mixes
+      calls that need a login with calls that do not. Allow 16 seconds.
+    side_effects: >
+      A reply may list sideEffects. DeviceRestart: wait 40 seconds, then ask
+      get_device_info until the same serial number answers, up to 3 minutes.
+      WirelessInterruption: wait 10 seconds. WANInterruption: 5 seconds.
+  versions:
+    description: "A number at the end of a call is its version. Use it only when get_device_info lists the service."
+    rules:
+      GetWANStatus3: "Router5"
+      GetWANStatus2: "Router3"
+      GetWANSettings5: "Router10"
+      GetDevices3: "DeviceList4"
+      GetRadioInfo3: "WirelessAP4"
+      CheckAdminPassword3: "Core7"
+      GetBackhaulInfo2: "Diagnostics6"
+      GetGuestRadioSettings2: "GuestNetwork4"
+      SetLedNightModeSetting2: "RouterLEDs4"
+  ble_tunnel:
+    verification: "reported"
+    service: "00002080-8eab-46c2-b788-0e9440016fd1"
+    control: "00002081-8eab-46c2-b788-0e9440016fd1"
+    data: "00002082-8eab-46c2-b788-0e9440016fd1"
+    manufacturer_data: >
+      Four bytes. Two bytes company, low byte first: 5c00 (Belkin) or ee0b
+      (labelled Linksys in the app, not checked). Then 1 when the internet
+      cable works. Then the role: 0 any, 4 child only, 8 main only, 1 already
+      set up.
+    sequence:
+      - "Subscribe to control."
+      - "Write 0001 to control. The node answers 0001."
+      - "Write 0002. The node answers 0002."
+      - "Write 0003 and the request length as two bytes, high byte first. The node repeats it."
+      - "Write the request text to data. The node answers 04000000."
+      - "Write 0005. The node answers 0005."
+      - "Read data. It holds the JSON reply."
+    request_text: >
+      Lines ending in a line feed, no space after the colon: Host,
+      X-JNAP-Action, X-JNAP-Authorization with the factory admin login,
+      Content-Type, then the JSON body and a line feed.
+    calls: ["nodes/setup/GetVersionInfo", "nodes/setup/GetSerialNumber", "nodes/setup/GetWANDetectionStatus", "nodes/setup/GetInternetConnectionStatus", "nodes/setup/SetWANPort", "nodes/smartconnect/GetSmartConnectPIN", "nodes/smartconnect/StartSmartConnectClient", "nodes/bluetooth/BTSelfDisconnect"]
+    notes: "The app counts the length in characters, so letters with accents may break it. How the text is split over small packets is not known."
+  call_index:
+    description: "Every call named in the app. Put http://linksys.com/jnap/ and the group in front. Inputs are not recorded unless the call is under commands."
+    verification: "hypothesis"
+    groups:
+      core: [CheckAdminPassword, CheckAdminPassword3, GetAdminPasswordAuthStatus, GetAdminPasswordHint, GetDataUploadUserConsent, GetDeviceInfo, GetUnsecuredWiFiWarning, IsAdminPasswordDefault, IsServiceSupported, Reboot, SetAdminPassword, SetAdminPassword2, SetAdminPassword3, SetDataUploadUserConsent, SetUnsecuredWiFiWarning, Transaction]
+      ddns: [GetDDNSStatus, GetDDNSStatus2]
+      devicelist: [DeleteDevice, GetDevices, GetDevices3, SetDeviceProperties]
+      diagnostics: [GetScheduledRebootSettings, GetSysinfoRequestStatus, RequestSysinfoData, SendSysinfoEmail, SetScheduledRebootSettings, UploadSysinfoData]
+      firewall: [GetPortRangeForwardingRules, GetPortRangeTriggeringRules, GetSinglePortForwardingRules, SetPortRangeForwardingRules, SetPortRangeTriggeringRules, SetSinglePortForwardingRules]
+      firmwareupdate: [GetFirmwareUpdateSettings, GetFirmwareUpdateStatus, SetFirmwareUpdateSettings, UpdateFirmwareNow]
+      gamingprioritization: [GetGamingPrioritizationSettings, SetGamingPrioritizationSettings]
+      guestnetwork: [GetGuestNetworkClients, GetGuestNetworkSettings, GetGuestRadioSettings, GetGuestRadioSettings2, SetGuestNetworkSettings, SetGuestRadioSettings, SetGuestRadioSettings2]
+      healthcheck: [GetHealthCheckResults, GetHealthCheckStatus, GetSupportedHealthCheckModules, RunHealthCheck, StopHealthCheck]
+      homekit: [GenerateProofOfOwnershipToken, GetHomeKitSettings, GetProofOfOwnershipToken, GetSetupPayload, SetHomeKitSettings, UnpairHomeKitRouter]
+      linkaggregation: [GetLinkAggregationSettings, SetLinkAggregationSettings]
+      locale: [GetLocalTime, GetTimeSettings, SetTimeSettings]
+      lvvp: [GetLVVPSettings, SetLVVPSettings]
+      macfilter: [GetMACFilterSettings, SetMACFilterSettings]
+      motionsensing: [AddMotionSensingBots, GetActiveMotionSensingBots, GetAvailableMotionSensingBots, GetBotScanningStatus, GetMotionSensingCapableSlaves, GetMotionSensingSettings, RemoveMotionSensingBots, SetMotionSensingSettings, StartMotionSensingBotScanning]
+      networkconnections: [GetNetworkConnections, GetNetworkConnections2]
+      networksecurity: [GetBackupConfigurationInfo, GetNetworkSecuritySettings, GetNetworkSecuritySettings2, GetSubscriptionStatus, GetThreatSignatureStatus, RestoreConfiguration, SetNetworkSecuritySettings, SetNetworkSecuritySettings2]
+      nodes/autoonboarding: [GetBluetoothAutoOnboardingStatus, GetBluetoothAutoOnboardingStatus2, SetBluetoothAutoOnboardingSettings, StartBluetoothAutoOnboarding, StartBluetoothAutoOnboarding2]
+      nodes/bluetooth: [BTGetConnectResult, BTGetConnectResult2, BTGetDisconnectResult, BTGetDisconnectResult2, BTGetScanResult, BTGetScanUnconfiguredResult2, BTRequestConnect, BTRequestConnect2, BTRequestDisconnect, BTRequestDisconnect2, BTRequestScanUnconfigured, BTRequestScanUnconfigured2, BTRequestScanUnconfigured2Result, BTRequestScanUnconfiguredResult, BTSelfDisconnect]
+      nodes/btsmartconnect: [BTGetVersionInfoResult, BTRequestGetVersionInfo, BTSmartConnect, BTSmartConnect2, BTSmartConnect3]
+      nodes/cognitivemesh: [GetNetworkTopologyInfo, GetNetworkTopologyNeighbors, GetTopologyConfigurationStatus, SetNetworkTopologyConfiguration]
+      nodes/diagnostics: [GetBackhaulInfo, GetBackhaulInfo2, UploadSysinfoData]
+      nodes/firmwareupdate: [GetFirmwareUpdateStatus, UpdateFirmwareNow]
+      nodes/healthcheck: [GetHealthCheckResults, GetHealthCheckStatus, GetSupportedHealthCheckModules, RunHealthCheck, StopHealthCheck]
+      nodes/networkconnections: [GetNodesWirelessNetworkConnections, GetNodesWirelessNetworkConnections2, RefreshNodesWirelessNetworkConnections]
+      nodes/setup: [GetConnectedNodesDeviceID, GetDeviceID, GetDiscoveredUnconfiguredWirelessNodes, GetInternetConnectionStatus, GetMACAddress, GetNodesWirelessConnectionInfo, GetPortConnectionStatus, GetSelectedChannels, GetSerialNumber, GetSimpleWiFiSettings, GetVersionInfo, GetWANDetectionStatus, GetWANPort, IsAdminPasswordSetByUser, SetAdminPassword, SetAdminPassword2, SetSimpleWiFiSettings, SetUserAcknowledgedAutoConfiguration, SetWANPort, StartAutoChannelSelection, StartBlinkingNodeLed, StartCloudProvisioning, StartDiscoverUnconfiguredWirelessNodes, StopBlinkingNodeLed, VerifyRouterResetCode]
+      nodes/smartconnect: [BTGetSmartConnectPINResult, BTGetStartSmartConnectClientResult, BTRequestGetSmartConnectPIN, BTRequestStartSmartConnectClient, GetSetupAP, GetSlaveSetupStatus, GetSmartConnectPIN, StartSmartConnectClient, StartSmartConnectServer, StartSmartConnectServer2]
+      nodes/smartmode: [GetDeviceMode, GetSupportedDeviceModes, SetDeviceMode]
+      nodes/storage: [GetNodesPartitions, GetSMBServerSettings, RefreshStorageDevices, RemoveStorageDevice, SetSMBServerSettings]
+      ownednetwork: [GetOwnedNetworkID, IsOwnedNetwork, SetNetworkOwner]
+      parentalcontrol: [GetParentalControlSettings, SetParentalControlSettings]
+      powertable: [GetPowerTableSettings, SetPowerTableSettings]
+      qos: [GetQoSSettings, SetQoSSettings]
+      router/broadcom: [GetCTFSettings, SetCTFSettings]
+      router: [GetCTFSettings, GetDHCPClientLeases, GetIPv6Settings, GetIPv6Settings2, GetLANSettings, GetMACAddressCloneSettings, GetWANSettings, GetWANSettings2, GetWANSettings4, GetWANSettings5, GetWANStatus, GetWANStatus2, GetWANStatus3, RenewDHCPIPv6WANLease, RenewDHCPWANLease, SetCTFSettings, SetIPv6Settings, SetIPv6Settings2, SetLANSettings, SetMACAddressCloneSettings, SetWANSettings, SetWANSettings2, SetWANSettings3, SetWANSettings4]
+      routerleds: [GetLedNightModeSetting, SetLedNightModeSetting, SetLedNightModeSetting2]
+      routermanagement: [GetManagementSettings, GetManagementSettings2, SetManagementSettings, SetManagementSettings2]
+      routerstatus: [GetHeartbeatInterval, SetHeartbeatInterval]
+      storage: [GetFTPServerSettings, GetMountedPartitions, GetPartitions, GetUPnPMediaServerSettings, RemoveStorageDevice]
+      vlantagging: [GetVLANTaggingSettings, GetVLANTaggingSettings2, SetVLANTaggingSettings, SetVLANTaggingSettings2]
+      wirelessap: [GetDFSSettings, GetMLOSettings, GetRadioInfo, GetRadioInfo2, GetRadioInfo3, GetWPSServerSessionStatus, GetWPSServerSettings, SetDFSSettings, SetMLOSettings, SetRadioSettings, SetRadioSettings2, SetRadioSettings3, SetWPSServerSettings, StartWPSServerSession, StopWPSServerSession]
+      wirelessscheduler: [GetWirelessSchedulerSettings]
+    also_in_pyvelop: ["diagnostics/GetSystemStats", "router/GetEthernetPortConnections", "firewall/GetALGSettings", "router/GetExpressForwardingSettings", "nodes/topologyoptimization/GetTopologyOptimizationSettings", "routerupnp/GetUPnPSettings", "routerupnp/SetUPnPSettings", "healthcheck/ClearHealthCheckHistory"]
+
+commands:
+  get_device_info:
+    description: "Model, firmware and the list of services. No login."
+    transport: "http"
+    method: "POST"
+    path: "/JNAP/"
+    headers: {X-JNAP-Action: "http://linksys.com/jnap/core/GetDeviceInfo", Content-Type: "application/json; charset=UTF-8"}
+    body: '{}'
+    returns:
+      - {name: "output.modelNumber", type: "string", description: "Probably. The field name was not checked."}
+      - {name: "output.serialNumber", type: "string"}
+      - {name: "output.services", type: "array", description: "Service addresses such as http://linksys.com/jnap/core/Core7."}
+    verification: "reported"
+  get_device_mode:
+    description: "Is this the main node? No login. Slave means a child node, so send admin calls elsewhere."
+    transport: "http"
+    method: "POST"
+    path: "/JNAP/"
+    headers: {X-JNAP-Action: "http://linksys.com/jnap/nodes/smartmode/GetDeviceMode", Content-Type: "application/json; charset=UTF-8"}
+    body: '{}'
+    returns:
+      - {name: "output.mode", type: "string", description: "Master, Slave or Unconfigured"}
+    verification: "reported"
+  check_password:
+    description: "Test the admin password. Needs the Core7 service. No header login."
+    transport: "http"
+    method: "POST"
+    path: "/JNAP/"
+    headers: {X-JNAP-Action: "http://linksys.com/jnap/core/CheckAdminPassword3", Content-Type: "application/json; charset=UTF-8"}
+    body: '{"adminPassword":"{password}"}'
+    returns:
+      - {name: "output.isPasswordValid", type: "boolean"}
+    parameters:
+      password: {type: "string", source: "credential:admin_password", description: "The router's admin password, chosen at setup in the Linksys app."}
+    notes: "Errors: ErrorInvalidAdminPassword, ErrorPasswordCheckDelayed, ErrorInvalidAdminPasswordLastAttempt, ErrorAdminAccountLocked. Read attemptsRemaining and delayTimeRemaining (seconds). Never retry by itself."
+    verification: "reported"
+  get_wan_status:
+    description: "Internet state and address. pyvelop sends it without a login. Needs Router5. Older firmware has GetWANStatus2 or GetWANStatus."
+    transport: "http"
+    method: "POST"
+    path: "/JNAP/"
+    headers: {X-JNAP-Action: "http://linksys.com/jnap/router/GetWANStatus3", Content-Type: "application/json; charset=UTF-8"}
+    body: '{}'
+    returns:
+      - {name: "output.wanStatus", type: "string", description: "Connected and others"}
+      - {name: "output.detectedWANType", type: "string", description: "Bridge when in bridge mode"}
+      - {name: "output.wanConnection.ipAddress", type: "string"}
+      - {name: "output.wanConnection.gateway", type: "string"}
+    verification: "reported"
+  get_devices:
+    description: "Nodes and clients. 0 asks for all. Later send the last revision to get changes only. Needs DeviceList4."
+    transport: "http"
+    method: "POST"
+    path: "/JNAP/"
+    headers: {X-JNAP-Action: "http://linksys.com/jnap/devicelist/GetDevices3", Content-Type: "application/json; charset=UTF-8"}
+    auth: ["jnap_admin"]
+    body: '{"sinceRevision":{revision}}'
+    returns:
+      - {name: "output.revision", type: "integer", description: "If it goes down, read everything again."}
+      - {name: "output.devices[].deviceID", type: "string"}
+      - {name: "output.devices[].nodeType", type: "string", description: "Master or Slave. Missing on clients."}
+      - {name: "output.devices[].friendlyName", type: "string"}
+      - {name: "output.devices[].connections[].ipAddress", type: "string", description: "Empty list means offline."}
+      - {name: "output.devices[].connections[].parentDeviceID", type: "string", description: "Node it is joined to."}
+      - {name: "output.deletedDeviceIDs", type: "array"}
+    parameters:
+      revision: {type: "integer", default: 0}
+    verification: "reported"
+  get_backhaul:
+    description: "How each child node reaches the main node."
+    transport: "http"
+    method: "POST"
+    path: "/JNAP/"
+    headers: {X-JNAP-Action: "http://linksys.com/jnap/nodes/diagnostics/GetBackhaulInfo", Content-Type: "application/json; charset=UTF-8"}
+    auth: ["jnap_admin"]
+    body: '{}'
+    returns:
+      - {name: "output.backhaulDevices[].deviceUUID", type: "string"}
+      - {name: "output.backhaulDevices[].connectionType", type: "string", description: "Wired or Wireless"}
+      - {name: "output.backhaulDevices[].wirelessConnectionInfo.stationRSSI", type: "integer", description: "dBm, probably"}
+    verification: "reported"
+  get_guest_wifi:
+    description: "Guest network state. Needs GuestNetwork4. Contains the guest password."
+    transport: "http"
+    method: "POST"
+    path: "/JNAP/"
+    headers: {X-JNAP-Action: "http://linksys.com/jnap/guestnetwork/GetGuestRadioSettings2", Content-Type: "application/json; charset=UTF-8"}
+    auth: ["jnap_admin"]
+    body: '{}'
+    returns:
+      - {name: "output.isGuestNetworkEnabled", type: "boolean"}
+      - {name: "output.radios[].radioID", type: "string"}
+      - {name: "output.radios[].isEnabled", type: "boolean"}
+      - {name: "output.radios[].guestSSID", type: "string"}
+    verification: "reported"
+  set_guest_wifi:
+    description: "Turn guest Wi-Fi on or off. Read get_guest_wifi, change isEnabled and broadcastGuestSSID in every radio, and send the whole list back."
+    transport: "http"
+    method: "POST"
+    path: "/JNAP/"
+    headers: {X-JNAP-Action: "http://linksys.com/jnap/guestnetwork/SetGuestRadioSettings2", Content-Type: "application/json; charset=UTF-8"}
+    auth: ["jnap_admin"]
+    body: '{"isGuestNetworkEnabled":{enabled},"radios":{radios}}'
+    parameters:
+      enabled: {type: "boolean", required: true}
+      radios: {type: "string", required: true, description: "JSON list from get_guest_wifi, edited."}
+    notes: "Wi-Fi may drop for some seconds."
+    verification: "reported"
+  get_night_lights:
+    description: "When the node lights are off."
+    transport: "http"
+    method: "POST"
+    path: "/JNAP/"
+    headers: {X-JNAP-Action: "http://linksys.com/jnap/routerleds/GetLedNightModeSetting", Content-Type: "application/json; charset=UTF-8"}
+    auth: ["jnap_admin"]
+    body: '{}'
+    returns:
+      - {name: "output.Enable", type: "boolean"}
+      - {name: "output.StartingTime", type: "integer", description: "Hour, 0 to 24"}
+      - {name: "output.EndingTime", type: "integer", description: "Hour, 0 to 24"}
+    verification: "reported"
+  night_lights_on:
+    description: "Lights off from 20:00 to 08:00. Needs RouterLEDs4. For always off send 0 and 24."
+    transport: "http"
+    method: "POST"
+    path: "/JNAP/"
+    headers: {X-JNAP-Action: "http://linksys.com/jnap/routerleds/SetLedNightModeSetting2", Content-Type: "application/json; charset=UTF-8"}
+    auth: ["jnap_admin"]
+    body: '{"Enabled":true,"StartingTime":20,"EndingTime":8}'
+    notes: "The write says Enabled, the read says Enable. That is how pyvelop has it."
+    verification: "reported"
+  night_lights_off:
+    description: "Lights stay on all night. Needs RouterLEDs4."
+    transport: "http"
+    method: "POST"
+    path: "/JNAP/"
+    headers: {X-JNAP-Action: "http://linksys.com/jnap/routerleds/SetLedNightModeSetting2", Content-Type: "application/json; charset=UTF-8"}
+    auth: ["jnap_admin"]
+    body: '{"Enabled":false}'
+    verification: "reported"
+  start_speed_test:
+    description: "Start an internet speed test on the main node."
+    transport: "http"
+    method: "POST"
+    path: "/JNAP/"
+    headers: {X-JNAP-Action: "http://linksys.com/jnap/healthcheck/RunHealthCheck", Content-Type: "application/json; charset=UTF-8"}
+    auth: ["jnap_admin"]
+    body: '{"runHealthCheckModule":"SpeedTest"}'
+    verification: "reported"
+  get_speed_tests:
+    description: "The last speed tests."
+    transport: "http"
+    method: "POST"
+    path: "/JNAP/"
+    headers: {X-JNAP-Action: "http://linksys.com/jnap/healthcheck/GetHealthCheckResults", Content-Type: "application/json; charset=UTF-8"}
+    auth: ["jnap_admin"]
+    body: '{"healthCheckModule":"SpeedTest","includeModuleResults":true,"lastNumberOfResults":10}'
+    returns:
+      - {name: "output.healthCheckResults[].speedTestResult.downloadBandwidth", type: "integer", description: "Probably kbit/s. Unit not confirmed."}
+      - {name: "output.healthCheckResults[].speedTestResult.uploadBandwidth", type: "integer", description: "As download."}
+      - {name: "output.healthCheckResults[].speedTestResult.latency", type: "integer", description: "Probably ms."}
+    verification: "reported"
+  reboot:
+    description: "Restart the node you send it to. On the main node the whole network drops for some minutes."
+    transport: "http"
+    method: "POST"
+    path: "/JNAP/"
+    headers: {X-JNAP-Action: "http://linksys.com/jnap/core/Reboot", Content-Type: "application/json; charset=UTF-8"}
+    auth: ["jnap_admin"]
+    body: '{}'
+    verification: "reported"
+
+entities:
+  - platform: "sensor"
+    name: "Internet"
+    icon: "mdi:web"
+    state_command: "get_wan_status"
+    state_mapping: {value: "output.wanStatus"}
+  - platform: "sensor"
+    name: "Internet Address"
+    icon: "mdi:ip-network"
+    state_command: "get_wan_status"
+    state_mapping: {value: "output.wanConnection.ipAddress"}
+  - platform: "switch"
+    name: "Lights Off at Night"
+    icon: "mdi:led-off"
+    state_command: "get_night_lights"
+    state_mapping: {is_on: "output.Enable"}
+    commands: {turn_on: "night_lights_on", turn_off: "night_lights_off"}
+  - platform: "button"
+    name: "Start Speed Test"
+    icon: "mdi:speedometer"
+    commands: {press: "start_speed_test"}
+  - platform: "button"
+    name: "Restart"
+    device_class: "restart"
+    commands: {press: "reboot"}
+
+cloud:
+  required: false
+  vendor_service: "Linksys account"
+  failure_mode: "LAN calls keep working with the admin password. Remote control, subscriptions and the normal setup path stop."
+
+local_access:
+  status: "native"
+  summary: "Status, nodes, clients, guest Wi-Fi, lights and restart work on the LAN."
+  covers: ["Internet status", "Nodes and clients", "Guest Wi-Fi", "Night lights", "Speed test", "Restart"]
+  not_covered: ["Subscriptions"]
+  software:
+    - name: "pyvelop"
+      url: "https://github.com/uvjim/pyvelop"
+      role: "reference_implementation"
+      language: "Python"
+      verification: "reported"
+
+helpful_urls:
+  - title: "Velop WHW03 user guide (PDF)"
+    url: "https://downloads.linksys.com/downloads/userguide/Velop_UG_EN_20170106_1324PST.pdf"
+    kind: "manual"
+    description: "Velop WHW03, 2017: lights, reset, setup."
+  - title: "Velop Plug-in WHW01P user guide (PDF)"
+    url: "https://downloads.linksys.com/downloads/userguide/Velop%20Plug-in%20WHW01P%20User%20Guide%20RevA00.pdf"
+    kind: "manual"
+    description: "Plug-in node WHW01P: side reset button."
+  - title: "MX8500 user guide (PDF)"
+    url: "https://downloads.linksys.com/support/assets/userguide/MX8500_USERGUIDE_EN.pdf"
+    kind: "manual"
+    description: "Atlas Max 6E MX8500 only."
+
+evidence:
+  sources:
+    - "Linksys Android app 3.6.1, static analysis"
+    - "pyvelop action_registry.py, jnap.py and mesh.py"
+  conflicts:
+    - "pyvelop uses plain HTTP only. The app tries HTTPS first."
+  open_questions:
+    - "Which models still serve plain HTTP, and who signs the HTTPS certificate."
+    - "Does a configured node still offer the Bluetooth service?"
+remaining_unknowns:
+  - "Units of the speed test."
+  - "Inputs of most calls in the index."
+  - "Whether setup without a Linksys account works from start to end."

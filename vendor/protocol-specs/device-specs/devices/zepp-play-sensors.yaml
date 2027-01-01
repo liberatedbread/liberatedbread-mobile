@@ -1,0 +1,266 @@
+# Zepp sports sensors (Zepp 1 and Zepp 2) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Zepp Baseball for Android, static analysis.
+#   - Zepp Baseball user guides.
+
+device:
+  name: "Zepp sports sensors (Zepp 1 and Zepp 2)"
+  manufacturer: "Zepp Labs"
+  manufacturer_status: "abandoned"
+  aliases: ["Zepp Golf", "Zepp Baseball", "Zepp Tennis", "Zepp 2 Tennis", "Zepp 2 Baseball", "Zepp\
+      \ 2 Golf", "GolfSense"]
+  testing: {status: "untested", notes: "Read from the vendor app, which has heavily scrambled names.\
+      \ No sensor or capture was available."}
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "fitness"
+  type: "swing-sensor"
+  companion_apps:
+    - {name: "Zepp Baseball", package: "com.zepp.baseball", role: "primary", platform: "android"}
+  notes: >-
+    Small motion sensors that clip to a glove, bat or racket and record swings. Zepp 2 uses Bluetooth
+    LE; Zepp 1 uses Bluetooth Classic. Both speak the same packets. The apps are gone from the stores.
+    The swing numbers are computed in the app from raw motion data, and that part has not been worked
+    out.
+  openness: {status: "undocumented", reverse_engineered: true, notes: "No open client was found."}
+  identification:
+    mac_prefixes: ["00:04:3E"]
+    notes: >-
+      The address prefix is for Zepp 1, the Bluetooth Classic sensor. The app treats every other
+      address as a Zepp 2. For Zepp 2 the app keeps scan results that advertise service fee9 or the
+      Nordic serial service, and that carry a name. Other products use both services too, and the
+      name itself was not recorded. So show the names and let the user choose.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["0000fee9-0000-1000-8000-00805f9b34fb"]}
+        verification: "reported"
+        notes: "Zepp 2. Other products use this service too. Low confidence by itself."
+  setup:
+    confidence: "medium"
+    notes: "Switch it on and connect. Zepp 1 has to be paired in the phone's settings first."
+    methods:
+      - type: "ble_direct"
+        name: "Zepp 2"
+        role: "primary"
+        description: "Connect over Bluetooth LE."
+        verified: false
+        basis: "The app's connection code."
+        steps:
+          - {action: "Press the sensor's button to wake it.", actor: "user"}
+          - {action: "Scan for service fee9 or the Nordic serial service. Connect, subscribe and read register 05.", actor: "client"}
+      - type: "bt_classic_pairing"
+        name: "Zepp 1"
+        role: "alternative"
+        description: "Pair in the phone's settings."
+        verified: false
+        basis: "Zepp Baseball user guide, 2015."
+        steps:
+          - {action: "Hold the button for at least 4 seconds to switch the sensor on.", actor: "user"}
+          - {action: "Pick it in the phone's Bluetooth settings. It can take 15 to 30 seconds to appear.",
+            actor: "user"}
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "All stored swings are erased."
+      procedures:
+        - name: "Button"
+          verified: false
+          basis: "Zepp Baseball user guide, 2014."
+          steps:
+            - {action: "Hold the button for 10 seconds.", actor: "user"}
+    credentials: {stored_on_device: ["Recorded swings"], wifi_passphrase_protection: "not_applicable",
+      issued_to_client: []}
+    required: false
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Nothing to rejoin: there\
+        \ is no network setup."}
+  pairing:
+    enter_pairing_mode: {required: "unknown"}
+    required: "unknown"
+    confidence: "low"
+    notes: >-
+      Zepp 1 is paired in the phone's settings. To use another phone, remove it from the first one.
+      No bonding step was seen for Zepp 2.
+    security_mode: "unknown"
+    bonding: "unknown"
+
+services:
+  - uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "Serial port"
+    characteristics:
+      - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Packets, both ways"
+        properties: ["write", "notify"]
+        role: "command"
+        notes: >-
+          The app uses this one for both directions. That is not how the Nordic service usually works,
+          so check 6e400003 too. Short packets have 16 bytes and long ones 168.
+        commands:
+          read_battery: {description: "Ask for the battery.", value: [0xAA, 0x55, 0x01, 0x00, 0x28,
+              0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x5A, 0x45, 0x50, 0x50], verification: "reported"}
+          read_mode:
+            description: "Ask which mode the sensor is in. The app sends this right after the connection timing. Byte 11 of the answer is 1 when the sensor is in its updater."
+            value: [0xAA, 0x55, 0x01, 0x00, 0x05, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x5A,
+              0x45, 0x50, 0x50]
+            verification: "reported"
+          read_identity:
+            description: "Ask for address and versions. The answer is a long packet."
+            value: [0xAA, 0x55, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x98, 0x00, 0x00, 0x00, 0x5A,
+              0x45, 0x50, 0x50]
+            verification: "reported"
+          read_status:
+            description: "Ask for clock, battery, swing counts and sport. The answer is a long packet."
+            value: [0xAA, 0x55, 0x04, 0x00, 0x26, 0x00, 0x00, 0x00, 0x68, 0x00, 0x00, 0x00, 0x5A,
+              0x45, 0x50, 0x50]
+            verification: "reported"
+          set_sport:
+            description: "Set the sport."
+            template: [0xAA, 0x55, 0x02, 0x00, 0x36, 0x00, 0x00, 0x00, "{sport}", 0x00, 0x00, 0x00,
+              0x5A, 0x45, 0x50, 0x50]
+            parameters:
+              sport: {type: "uint8", allowed: [32, 48, 65, 80, 96], labels: ["Golf", "Baseball", "Tennis",
+                  "Basketball", "Soccer"]}
+            verification: "reported"
+          clear_memory:
+            description: "Erase the recorded swings."
+            value: [0xAA, 0x55, 0x02, 0x00, 0x51, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x5A,
+              0x45, 0x50, 0x50]
+            advanced: true
+            advanced_reason: "Deletes swings that were not synced. It cannot be undone."
+            verification: "reported"
+        format_match: {offset: 2, value: 0x11}
+        format:
+          - {offset: 0, length: 4, name: "header", type: "bytes", role: "framing"}
+          - offset: 4
+            length: 1
+            name: "register"
+            type: "uint8"
+            role: "framing"
+            notes: "28 is the battery. Other registers use the same packet."
+          - offset: 8
+            length: 1
+            name: "battery_raw"
+            type: "uint8"
+            notes: "Only valid when register is 28. Probably percent. The app's log calls it a voltage."
+          - offset: 9
+            length: 1
+            name: "charging"
+            type: "uint8"
+            values: {33: "probably charging"}
+  - uuid: "0000fee9-0000-1000-8000-00805f9b34fb"
+    name: "Older serial port"
+    notes: "The app falls back to it."
+    characteristics:
+      - {uuid: "d44bc439-abfd-45a2-b575-925416129600", name: "Packets, both ways", properties: ["write",
+          "notify"], role: "command"}
+
+bluetooth_classic:
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "required"
+    enter_pairing_mode: {required: "unknown"}
+    notes: "Zepp 1 is paired in the phone's settings and stays with one phone."
+  profiles:
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      role: "control"
+      secure: false
+      verification: "reported"
+      notes: "Zepp 1. The same packets."
+  notes: "Zepp 1 only."
+
+entities:
+  - platform: "button"
+    name: "Ask for Battery"
+    command_characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+    commands: {press: "read_battery"}
+
+local_access: {status: "native", internet_block_safe: true, summary: "The sensor needs no server.\
+    \ The swing analysis was done in the app."}
+
+protocol_details:
+  packet:
+    verification: "reported"
+    layout: "aa 55 | type | 00 | register | mask | 00 00 | data | 5a 45 50 50"
+    notes: >-
+      The last four bytes spell ZEPP. There is no checksum. 16 bytes, or 168 for the long types. Numbers
+      are low byte first.
+  types_to_sensor:
+    "01": "read register"
+    "02": "write register"
+    "03": "read a stored swing"
+    "04": "read memory"
+    "05": "write memory, long"
+    "07": "start calibration"
+    "0b": "read error log"
+    "21": "firmware length"
+    "22": "firmware block, long"
+    "23": "enter updater"
+    "24": "firmware done"
+    "46": "factory restart"
+    "85": "rename"
+    "88": "connection timing"
+  types_from_sensor:
+    "11": "register value"
+    "12": "write done"
+    "13": "swing data, long"
+    "14": "memory, long"
+    "15": "tracking result, long"
+    "16": "swing header, long"
+    "17": "calibration, long"
+    "18": "unknown, long"
+    "19": "swing was starred"
+    "1b": "error log, long"
+    "95": "rename done"
+    "98": "timing done"
+  swing:
+    verification: "reported"
+    header: >-
+      Type 16. Byte 5 number of data packets, byte 6 is 1 for a live swing, byte 7 is fe for a starred
+      one, bytes 8-15 time, bytes 16-19 running swing number.
+    data: >-
+      Type 13. Byte 7 is 1 for packed data and ff for plain data. The packets join to 7800 bytes.
+      What is inside is not known.
+  clock:
+    verification: "reported"
+    notes: >-
+      Register 26. A 32-bit number: year minus 1984 from bit 26, month from 22, day from 17, hour
+      from 12, minute from 6, second from 0.
+  status_memory:
+    verification: "reported"
+    notes: "Offsets in the long answer to read_status."
+    fields: {"12-15": "clock", "20": "battery", "44-47": "stored swings", "56-59": "stored tracking\
+        \ swings", "76": "sport", "96-99": "error log entries", "16-19": "ticks since the clock was set, 2.5024414 ms each",
+        "21": "33 when charging, as in the battery answer"}
+  identity_memory:
+    verification: "reported"
+    notes: "Offsets in the long answer to read_identity."
+    fields: {"12-17": "Bluetooth address, last byte first", "28-31": "hardware version",
+        "32-34": "firmware version, low byte first", "36-39": "Bluetooth firmware version"}
+  stored_swings:
+    verification: "reported"
+    notes: >-
+      Type 03 with a number in byte 8 asks for stored swings: 1 swings, 2 basketball practice,
+      3 tracking swings. They arrive as types 16, 13 and 15, with byte 6 not 1.
+
+evidence:
+  artifacts:
+    - {type: "android_app", artifact: "com.zepp.baseball", description: "Packets, registers and the\
+        \ connection sequence, for both generations."}
+    - {type: "vendor_documentation", artifact: "Zepp Baseball user guide, April 2015", description: "Button\
+        \ and pairing of Zepp 1."}
+  open_questions: ["The motion data inside a swing.", "Which characteristic really notifies."]
+
+helpful_urls:
+  - title: "Zepp guide, archived copy"
+    url: "https://archive.org/download/manualzilla-id-5792353/5792353.pdf"
+    kind: "manual"
+    description: "Zepp Baseball user guide of April 2015, for the Zepp 1 sensor."
+
+remaining_unknowns: ["The motion data inside a swing.", "Whether the battery byte is a percentage.",
+  "The advertised name of Zepp 2."]

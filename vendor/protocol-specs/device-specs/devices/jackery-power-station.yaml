@@ -1,0 +1,146 @@
+# Jackery Explorer power stations — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The maker's Android app Jackery 2.4.1 (static analysis).
+# Nothing here was run on a device by this project.
+
+device:
+  name: "Jackery Explorer Power Stations"
+  aliases: ["Explorer 300 Plus", "Explorer 600 Plus", "Explorer 700 Plus", "Explorer 1000 Plus", "Explorer 2000 Plus", "Explorer 3000 Pro", "Explorer 3600 Plus", "Explorer 5000 Plus", "JE-300B", "JE-1000C"]
+  manufacturer: "Jackery"
+  manufacturer_status: "active"
+  openness: {status: "undocumented", reverse_engineered: true}
+  testing: {status: untested, notes: "Read from the vendor app. Nothing was sent to a station."}
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "energy"
+  type: "portable-power-station"
+  companion_apps:
+    - {name: "Jackery", package: "com.hbxn.jackery", role: "primary", platform: "android"}
+  notes: "Battery packs with mains, USB and car outputs. Models with Wi-Fi also talk to the cloud by MQTT with the same JSON. Older models without Bluetooth are not covered. Home batteries and accessories from the same app use the same service and similar frames."
+  safety_advisory:
+    severity: "warning"
+    summary: "Turning the AC output on puts mains voltage on the sockets. Turning it off cuts power to what is plugged in, such as a fridge or a medical device."
+  identification:
+    service_uuids: ["0000bdee-0000-1000-8000-00805f9b34fb"]
+    notes: "The manufacturer data holds no real company number. Its bytes in order are 02 and then the serial number as text. 08 and 09 as first byte are accessories. Do not publish what you scan."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["0000bdee-0000-1000-8000-00805f9b34fb"]}
+        verification: "reported"
+        notes: "The app reads service data under this UUID: 14 bytes for stations, 13 for accessories. See protocol_details.advertisement."
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: true
+    confidence: "low"
+    notes: "The key for each unit comes from Jackery's server once."
+    methods:
+      - type: "cloud_account"
+        role: "primary"
+        name: "Add the station to a Jackery account"
+        verified: false
+        basis: "The vendor app."
+        description: "The server then lists a Bluetooth key for the unit. Keep it: the station takes it without internet."
+        account: {vendor: "Jackery", required: true, purpose: "Gives the Bluetooth key."}
+        cloud: {local_alternative: "None known for getting the key. Once you have it, no internet is needed."}
+        steps: [{action: "Add the station in the Jackery app.", actor: "user"}, {action: "Take the Bluetooth key from the server's device list and keep it.", actor: "client"}]
+    factory_reset: {applicable: "unknown", confidence: "low", effect: "No reset steps were found."}
+    rejoin: {requires_factory_reset: false, notes: "The key is probably fixed for the unit."}
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi details", "Bluetooth key"]
+      issued_to_client: ["Bluetooth key"]
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The app handles a system pairing question if the station asks for one. Some models may do so."
+services:
+  - uuid: "0000bdee-0000-1000-8000-00805f9b34fb"
+    name: "Station"
+    initialization:
+      - {characteristic: "0000ee02-0000-1000-8000-00805f9b34fb", subscribe: true}
+    characteristics:
+      - {uuid: "0000ee01-0000-1000-8000-00805f9b34fb", name: "To the station", properties: ["write_without_response"], role: "command", framing: {description: "An encrypted frame, see protocol_details. Long messages are split into pages of at most MTU minus 60 bytes."}}
+      - {uuid: "0000ee02-0000-1000-8000-00805f9b34fb", name: "From the station", properties: ["read", "notify"], role: "notify", framing: {description: "Same encryption and frame."}}
+protocol_details:
+  advertisement:
+    verification: "reported"
+    steps:
+      - "Take the serial number from the manufacturer data: drop the first byte."
+      - "RC4 key = first 3 letters of the serial number + its last 5 + LYx*G!6u9#, as text."
+      - "Decrypt the 14 bytes of service data with RC4."
+      - "The last 2 bytes are the checksum of the 12 before them."
+      - "Byte 11 is a random number. XOR bytes 0 to 10 with it."
+      - "Bytes 0-1: model number, high byte first. Bytes 2-7: six bytes, probably the address. Byte 8 and bytes 9-10: not explained."
+  checksum: "CRC-16/MODBUS: start ffff, polynomial a001 reflected, low byte first."
+  frame_1:
+    verification: "reported"
+    single: "df ec 00, command (1), kind (1), length (1), JSON, random (1), checksum (2)"
+    paged: "df ec 80, command (1), kind (1), length (2), page (2, from 1), pages (2), JSON part, random (1), checksum (2)"
+    encryption:
+      fixed_iv: "AES-128-CBC, PKCS7 padding. Key: the Bluetooth key after Base64 decoding. The IV is the same as the key."
+      rc4: "XOR everything before the random byte with the random byte, then add the random byte and the checksum of it all, then RC4 with the decoded key."
+  frame_2:
+    verification: "reported"
+    layout: "df ed 00 01, page (2, from 1), pages (2), command (2), kind (2), 00 01, length (2), JSON part, random (2), checksum (2). High byte first."
+    encryption: "AES-128-CBC, PKCS7 padding, a new random IV each time. Send the 16 IV bytes in front."
+  models:
+    verification: "reported"
+    by_model_number:
+      notes: "The model number is in bytes 0-1 of the decrypted advertisement. This is the safest way to choose."
+      frame_1_rc4: [1, 2, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 22, 25, 35]
+      frame_1_fixed_iv: [20, 21, 23, 24, 38]
+      frame_2: [26, 27, 28, 29, 30, 31, 32, 33, 34, 36, 37]
+    frame_1_rc4: ["E300Plus", "E600Plus", "E700Plus", "E240", "E280Plus", "E900", "E1800", "E3000", "E1000Plus", "E1000Pro2", "E1100Pro2", "E1500Ultra", "E2000Plus", "E2000Pro2", "E3000Pro", "E5000Plus", "HP3000", "HP5000Plus"]
+    frame_1_fixed_iv: ["E1500 Pro 2", "E3600Plus", "HP3600Plus", "HP3600Plus RC", "HP10000"]
+    frame_2: ["HP1000Plus RC", "HP2000Plus RC", "HP3600 Pro Max", "FridgeGuard", "newer E1000, E1000Plus, E2000, E2000Plus and E3000"]
+    notes: "E and HP names are the app's own. The same name appears in two lists for old and new hardware. If decryption fails, try the other kind; the checksum tells."
+  commands:
+    verification: "reported"
+    notes: "Number in decimal, kind, JSON. Switches take 1 and 0. Kind 4 means change a setting."
+    table:
+      - {number: 6, kind: 3, meaning: "read everything. The JSON may be empty"}
+      - {number: 10, kind: 4, json: '{"odc": 1}', meaning: "DC outputs"}
+      - {number: 11, kind: 4, json: '{"odcu": 1}', meaning: "USB outputs"}
+      - {number: 12, kind: 4, json: '{"odcc": 1}', meaning: "car socket"}
+      - {number: 13, kind: 4, json: '{"oac": 1}', meaning: "AC outputs. Mains voltage"}
+      - {number: 14, kind: 4, json: '{"oac2": 1}', meaning: "240 V output. Mains voltage"}
+      - {number: 17, kind: 4, json: '{"lm": n}', meaning: "light mode"}
+      - {number: 18, kind: 4, json: '{"slt": n}', meaning: "screen"}
+      - {number: 19, kind: 4, json: '{"ast": n}', meaning: "auto shutdown time in minutes. 0 is never"}
+      - {number: 20, kind: 4, json: '{"pm": n}', meaning: "energy saving time in minutes. 0 is never"}
+      - {number: 21, kind: 4, json: '{"cs": n}', meaning: "charging speed: 0 fast, 1 quiet, 2 own limit. Number 38 with csc sets the limit"}
+      - {number: 22, kind: 4, json: '{"lps": n}', meaning: "battery care: 0 full charge, 1 save the battery, 2 own limits"}
+      - {number: 23, kind: 4, json: '{"sfc": n}', meaning: "fast charging"}
+      - {number: 24, kind: 4, json: '{"ups": n}', meaning: "UPS mode"}
+      - {number: 7, kind: 2, json: '{"s": name, "p": password}', meaning: "Wi-Fi details. Do not log"}
+      - {number: 45, kind: 96, meaning: "restart. Cuts the outputs"}
+      - {number: 46, kind: 97, meaning: "power off. It may need its button to come back"}
+    not_to_send: "Kinds 100 to 103 carry firmware."
+    example: {description: "AC on, before encryption, random byte 01, frame_1", hex: "df ec 00 0d 04 09 7b 22 6f 61 63 22 3a 31 7d 01 0f 19"}
+  state_keys:
+    verification: "hypothesis"
+    notes: "Probably as follows, from the names and how the app uses them. Log the answer and compare it with the screen before you trust a number."
+    rb: "battery, percent"
+    "oac, odc, odcu, odcc": "outputs on or off"
+    "ip, op": "power in and out, unit not checked"
+    "it, ot": "time left to full and to empty, unit not checked"
+    bt: "battery temperature, scale not checked"
+    ec: "error code"
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Bluetooth works without the internet once you have the unit's key."
+evidence:
+  app_static_analysis: "Frames, ciphers, command numbers, JSON keys and the model list from Jackery 2.4.1."
+  open_questions: ["Is the key really fixed for a unit, or does adding it to another account change it?"]
+remaining_unknowns: ["Units of most numbers in the answer.", "Meaning of the numbers for the light and the screen."]
+helpful_urls:
+  - {title: "Explorer 1000 Plus user manual", url: "https://mm.jackery.com/content/dam/jackery/mm/user-guide/pps/Jackery%20Explorer%201000%20Plus%20User%20Manual.pdf", kind: "manual", description: "Manual for the Explorer 1000 Plus, JE-1000C."}

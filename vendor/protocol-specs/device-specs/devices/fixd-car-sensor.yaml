@@ -1,0 +1,127 @@
+# FIXD car sensor — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - FIXD Android app 26.22
+
+device:
+  name: FIXD car sensor
+  manufacturer: FIXD
+  manufacturer_status: active
+  protocol: ble
+  transport: ble-gatt
+  category: vehicle
+  testing:
+    status: untested
+    notes: From the FIXD app 26.22. This project used no device.
+  notes: |
+    A plug for the diagnostic port of a car. The app talks to it over Bluetooth with the text commands of ELM327 adapters. Two service layouts exist, fff0 and 18f0. Newer names are FIXD2, Appraisal PRO and Auto Assist. The first model, called OBDII, uses classic Bluetooth serial.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: obd-adapter
+  companion_apps:
+    - {name: FIXD, platform: android, role: primary, package: com.fixdapp.two, notes: Version 26.22 was
+        read.}
+  identification:
+    local_names: [FIXD, FIXD2, Appraisal PRO, Auto Assist]
+    notes: The services fff0 and 18f0 are used by many products. Go by the name, then check for fff0 or 18f0.
+      The old model is called OBDII, like many others, so do not identify it by name.
+  discovery:
+    methods:
+      - type: ble_scan
+        ble:
+          local_name: {match: prefix, value: FIXD}
+        notes: We do not know if a service is in the scan data. Appraisal PRO and Auto Assist have other names.
+    identity:
+      stable_keys: [ble_address]
+      display: local_name
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: low
+    notes: No account or login was seen on the Bluetooth side.
+    methods:
+      - type: ble_direct
+        name: Connect over Bluetooth
+        role: primary
+        description: Connect directly over Bluetooth.
+        verified: false
+        steps:
+          - {action: Plug the sensor into the diagnostic port and turn on the ignition., actor: user}
+          - {action: Close the vendor app on every phone nearby., actor: user}
+          - {action: Scan for the device and connect., actor: client}
+          - {action: Turn on notifications., actor: client}
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: Not known.
+      description: No reset steps were found.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Nothing ties the device to one phone as far as we know.
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+  pairing:
+    required: false
+    confidence: low
+    security_mode: "none"
+    bonding: unknown
+    notes: No pairing step was seen in the code we read. It may still happen on a real device.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: unknown
+services:
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: Serial link
+    characteristics:
+      - uuid: "0000fff1-0000-1000-8000-00805f9b34fb"
+        name: From the sensor
+        properties: [read, notify]
+        notes: Probably notify. The app calls it the read side.
+        verification: hypothesis
+      - uuid: "0000fff2-0000-1000-8000-00805f9b34fb"
+        name: To the sensor
+        properties: [write]
+        notes: "ELM327-style text, each command ending in a carriage return (0d). See protocol_details.text_commands."
+        verification: reported
+  - uuid: "000018f0-0000-1000-8000-00805f9b34fb"
+    name: Serial link, second layout
+    verification: reported
+    notes: "One model named FIXD has this service and not fff0. The app knows it by the first half of its address, 00:11:67 or 00:19:5D. Simply look for both services after connecting."
+    characteristics:
+      - uuid: "00002af0-0000-1000-8000-00805f9b34fb"
+        name: From the sensor, second layout
+        properties: [read, notify]
+        verification: reported
+      - uuid: "00002af1-0000-1000-8000-00805f9b34fb"
+        name: To the sensor, second layout
+        properties: [write]
+        notes: "The same text commands as on fff2."
+        verification: reported
+protocol_details:
+  old_model: Classic Bluetooth serial port, service 00001101-0000-1000-8000-00805f9b34fb. Name OBDII.
+  requests: The app builds normal car diagnostic requests, a mode and a number. See obd2-pid-reference
+    for the numbers.
+  text_commands:
+    verification: reported
+    ending: "One carriage return, 0d."
+    used_by_the_app:
+      ATRV: "battery voltage"
+      ATDPN: "number of the car protocol in use"
+      "ATSH <header>": "set the header of the next requests"
+      ATAR: "receive answers automatically"
+    never_send: "ATUPGRADE, ATPROMODE and ATAPPERA belong to the firmware update and erase the adapter's program. Do not send them."
+evidence:
+  artifacts:
+    - {type: app_static_analysis, artifact: FIXD 26.22, description: 'The vendor''s Android app, read
+        for interoperability.'}
+  open_questions: ['Does it answer ATI like an ELM327 adapter?']
+remaining_unknowns:
+  - The end of each answer. Probably the > prompt of ELM327 adapters.
+  - If Auto Assist needs a login. Its profile in the app has "authenticated" in its description, but no login step was found.

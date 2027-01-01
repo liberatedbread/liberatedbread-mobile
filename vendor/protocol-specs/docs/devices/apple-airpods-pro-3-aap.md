@@ -257,6 +257,24 @@ Deliberately deferred:
 
 The independent test is `tests/test_airpods_pro_3_aap_spec.py`.
 
+## More of the protocol, and how sure we are
+
+The open clients know more than the commands above. The YAML lists it under
+`protocol_details.less_certain_surface`, so that you can use it. None of it is a
+declared command.
+
+- **Well supported, not seen by us:** controls for ear detection (`0x0A`),
+  noise cancelling with one earbud (`0x1B`), Personalized Volume (`0x26`),
+  Conversation Awareness (`0x28`) and sleep detection (`0x35`). All use 1 for on
+  and 2 for off. Conversation events come as message `0x004B`.
+- **Two sources disagree:** Adaptive Audio noise (`0x2E`, 0 to 100).
+  LibrePods says that 100 filters most. CAPod sends the opposite number.
+- **Guesses:** the charge limit (`0x3B`, where only the value 1 was seen), the
+  press bits of `0x39`, and the heart-rate messages (`0x0017`), which come from
+  an experimental branch of LibrePods.
+- **Meaning not known:** the case information reply (`0x0023`) and the charge
+  message `0x0059`.
+
 ## Linux observations on one Pro 3 pair
 
 Six Calvados session logs from one bonded pair on CachyOS (earbuds on

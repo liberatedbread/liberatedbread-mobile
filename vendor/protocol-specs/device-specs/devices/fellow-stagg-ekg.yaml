@@ -1,0 +1,210 @@
+# Fellow Stagg EKG+ kettle (BLE) device spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - tlyakhov/fellow-stagg-ekg-plus and calvinmclean/stagg-ekg-plus
+#   - Fellow's Bluetooth support page
+#   - Nothing was run on a kettle.
+
+device:
+  name: "Fellow Stagg EKG+"
+  manufacturer: "Fellow"
+  manufacturer_status: "active"
+  aliases: ["Stagg EKG Plus", "EKG+"]
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "appliance"
+  type: "kettle"
+  companion_apps:
+    - name: "Brewmaster"
+      package: "co.acaia.brewmaster.android"
+      role: "primary"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=co.acaia.brewmaster.android"
+      notes: "Acaia’s app. Whether it still controls the kettle was not checked."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/tlyakhov/fellow-stagg-ekg-plus"
+  testing:
+    status: "untested"
+    notes: >-
+      Two independent open clients, both written against real kettles, agree on the handshake and commands. Their frames were recomputed.
+      Nothing was run on a kettle by this project.
+  safety_advisory:
+    severity: "danger"
+    summary: "A Bluetooth client can turn on the heater, even with no water in the kettle."
+    detail: >-
+      No reading says how much water there is, and no source confirms dry-boil protection. Do not switch it on unless you can see water in
+      it. Never leave it unattended or use a reading as a safety cut-out.
+    acknowledge_required: true
+  notes: >-
+    The Bluetooth kettle only. The EKG Pro and Pro Studio use Wi-Fi and have their own spec, fellow-stagg-ekg-pro. The plain EKG has no radio.
+    Acaia made the radio part, so it shares its service with old Acaia scales.
+  identification:
+    notes: >-
+      No source records the advertised name. The kettle advertises service 00001820, a standard number that older Acaia scales use too, so
+      it cannot be a matcher by itself. To confirm a candidate, send the handshake and look for frames ef dd 02, 03 and 08.
+  discovery:
+    none: >-
+      Nothing known sets it apart from an older Acaia scale in a scan: both advertise service 00001820-0000-1000-8000-00805f9b34fb, and the
+      kettle’s name was never written down. Let the user pick it from a list.
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to provision. Bluetooth is on as delivered."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect without pairing."
+        ble: {pairing_required: false}
+        steps:
+          - action: >-
+              Lift the kettle, press the knob to turn it on, then hold the knob for at least 5 seconds. Turn it to "Bluetooth enabled" and
+              press to save.
+            actor: "user"
+            expect: "Needed only if Bluetooth was switched off."
+          - {action: "Put the kettle back on the base and close any other app that uses it.", actor: "user"}
+          - action: "Connect, subscribe to 00002a80, and write the 20-byte handshake without response."
+            actor: "client"
+            expect: "Frames starting ef dd, several a second."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not established."
+      description: "No reset procedure is known."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership. A new client just connects."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "The handshake is the same fixed text for every kettle."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    notes: "Neither client pairs. Whether the kettle would accept a bond was not tested."
+    enter_pairing_mode: {required: false}
+
+initialization:
+  - {characteristic: "00002a80-0000-1000-8000-00805f9b34fb", subscribe: true}
+  - characteristic: "00002a80-0000-1000-8000-00805f9b34fb"
+    write: [239, 221, 11, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 48, 49, 50, 51, 52, 154, 109]
+    notes: "Fixed handshake. What the last two bytes mean is not known."
+
+services:
+  - uuid: "00001820-0000-1000-8000-00805f9b34fb"
+    name: "Serial service"
+    characteristics:
+      - uuid: "00002a80-0000-1000-8000-00805f9b34fb"
+        name: "State and commands"
+        properties: ["write_without_response", "notify"]
+        role: "command"
+        notes: >-
+          A byte stream. A notification can hold part of a frame or several. Join the bytes and split on ef dd. This layout is the current
+          temperature frame. The others are in payload_formats.
+        format_match: {offset: 2, value: 3}
+        format:
+          - {offset: 0, length: 2, name: "header", type: "bytes", role: "framing", notes: "ef dd."}
+          - {offset: 2, length: 1, name: "frame_type", type: "uint8", role: "framing"}
+          - offset: 3
+            length: 1
+            name: "current_temperature"
+            type: "uint8"
+            notes: "In the unit the next byte gives, so it has no unit here."
+          - {offset: 4, length: 1, name: "temperature_unit", type: "uint8", values: {0: "C", 1: "F"}}
+          - {offset: 5, length: 1, name: "unknown_byte", type: "uint8", role: "framing"}
+        commands:
+          heat_on:
+            description: "Turn the heater on."
+            verification: "reported"
+            value: [239, 221, 10, 0, 0, 1, 1, 0]
+            advanced: true
+            advanced_reason: "Starts heating. There must be water in the kettle and someone near it."
+          heat_off: {description: "Turn the heater off.", verification: "reported", value: [239, 221, 10, 4, 0, 0, 4, 0]}
+          set_target_temperature:
+            description: "Set the target temperature, in the unit the kettle shows."
+            verification: "reported"
+            template: [239, 221, 10, 0, 1, "{temperature}", "{temperature}", 1]
+            parameters:
+              temperature:
+                type: "uint8"
+                min: 40
+                max: 212
+                description: >-
+                  Whole degrees in the kettle’s own unit. Read temperature_unit first. The open clients allow 65-100 C, and 160-212 F or
+                  104-212 F. These are their choices, not the maker’s limits.
+            notes: >-
+              Changes the target only. The byte after the temperature is the sum of the counter, here 0, and the temperature, so it repeats
+              the temperature.
+
+entities:
+  - platform: "sensor"
+    name: "Current temperature (kettle’s own unit)"
+    state_characteristic: "00002a80-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "current_temperature"}
+  - platform: "sensor"
+    name: "Temperature unit"
+    state_characteristic: "00002a80-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "temperature_unit"}
+  - platform: "button"
+    name: "Turn heat off"
+    command_characteristic: "00002a80-0000-1000-8000-00805f9b34fb"
+    commands: {press: "heat_off"}
+
+payload_formats:
+  StateFrames:
+    description: "Every frame is ef dd, a type, then the bytes below. The value is the first byte after the type."
+    parse_rules:
+      - "00, 2 bytes: power. 0 off, 1 on."
+      - "01, 2 bytes: hold. 0 off, 1 on."
+      - "02, 3 bytes: target temperature, then unit (0 C, 1 F)."
+      - "03, 3 bytes: current temperature, then unit."
+      - >-
+        04, 3 bytes: a countdown. Probably the hold time left or the time since the kettle was lifted. The unit is not known.
+      - "05, 3 bytes: unknown, often ff ff ff."
+      - "06, 2 bytes: unknown. 07, 2 bytes: unknown."
+      - "08, 2 bytes: 0 lifted, 1 on the base. Easy to read the wrong way round."
+
+helpful_urls:
+  - url: "https://github.com/tlyakhov/fellow-stagg-ekg-plus"
+    title: "ESP32 bridge with the fullest decoder"
+    kind: "implementation"
+  - {url: "https://github.com/calvinmclean/stagg-ekg-plus", title: "Python client", kind: "implementation"}
+  - url: >-
+      https://help.fellowproducts.com/hc/en-us/articles/360021369371-How-to-enable-Bluetooth-on-the-Stagg-EKG-Electric-Kettle
+    title: "Fellow: how to enable Bluetooth on the EKG+"
+    kind: "vendor_support"
+    description: "Covers the Stagg EKG+ only, not the EKG Pro."
+  - url: "https://acaia.co/blogs/news/how-to-acaia-brewbar-and-stagg-ekg"
+    title: "Acaia: Brewbar and the Stagg EKG+"
+    kind: "vendor_support"
+    description: "Covers the Stagg EKG+ (the Bluetooth model) only."
+
+protocol_details:
+  command_frame: >-
+    ef dd 0a, counter, type (0 power, 1 target temperature), value, (counter + value) modulo 256, type again.
+  counter: >-
+    One client adds 1 for each command. The other always sends 0 for heat on and temperature, and 4 for heat off, and that works too. The
+    fixed commands here copy the second.
+  fcc_id: "2AABGBTAC1000"
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "tlyakhov/fellow-stagg-ekg-plus commit 04892d3a0f46dcef7f418103ade9d675dea1a820"
+      url: "https://github.com/tlyakhov/fellow-stagg-ekg-plus"
+      description: "State frames and the counter."
+    - type: "public_implementation"
+      artifact: "calvinmclean/stagg-ekg-plus commit d3c0dbfd6d1c0764bb8ababd6f27112c4c116920"
+      url: "https://github.com/calvinmclean/stagg-ekg-plus"
+      description: "The same handshake and commands, written separately."
+  open_questions: ["The advertised name.", "The unit of the countdown."]
+
+remaining_unknowns: ["Frame types 05, 06 and 07.", "The maker’s temperature limits.", "The last two bytes of the handshake."]

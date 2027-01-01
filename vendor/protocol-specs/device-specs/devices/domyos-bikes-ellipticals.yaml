@@ -1,0 +1,247 @@
+# Domyos bikes and ellipticals — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - Domyos Connected Android app 5.1.4
+#   - cagnulein/qdomyos-zwift at afd4f90d (src/devices/domyosbike, src/devices/domyoselliptical)
+
+device:
+  name: Domyos connected bikes and ellipticals
+  manufacturer: Domyos (Decathlon)
+  manufacturer_status: active
+  protocol: ble
+  transport: ble-gatt
+  category: fitness
+  testing:
+    status: untested
+    notes: From the Domyos Connected app 5.1.4. The open program qdomyos-zwift supports the same machines.
+      This project used no machine.
+  notes: |
+    Exercise bikes and elliptical trainers from Decathlon. They send one 26-byte message with every value. Newer ones may use the standard Fitness Machine service; see ftms-fitness-machine-service.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: exercise-machine
+  companion_apps:
+    - {name: Domyos Connected, platform: android, role: primary, package: com.tymate.domyos.connected,
+      notes: Version 5.1.4 was read.}
+  identification:
+    local_name_prefixes: [Domyos-Bike, Domyos-EL]
+    service_uuids: ["49535343-fe7d-4ae5-8fa9-9fafd205e455"]
+    notes: The service belongs to a common Microchip module, so the name must match too. DomyosBridge
+      is another product.
+  discovery:
+    methods:
+      - type: ble_scan
+        ble:
+          local_name: {match: prefix, value: Domyos-}
+        notes: Leave out DomyosBridge. We do not know if the service is in the scan data.
+    identity:
+      stable_keys: [ble_address]
+      display: local_name
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: medium
+    notes: The time between polls is our choice.
+    methods:
+      - type: ble_direct
+        name: Connect over Bluetooth
+        role: primary
+        description: Connect directly over Bluetooth.
+        verified: false
+        steps:
+          - {action: Close the vendor app on every phone nearby., actor: user}
+          - {action: Scan for the device and connect., actor: client}
+          - {action: Turn on notifications., actor: client}
+          - {action: Send init_1 and init_2., actor: client}
+          - {action: Send poll again and again. Every two hundred milliseconds is a good start., actor: client,
+            expect: Values arrive.}
+          - {action: Join the two parts of each message., actor: client, expect: 26 bytes.}
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: Not known.
+      description: No reset steps were found.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Nothing ties the device to one phone as far as we know.
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+  pairing:
+    required: false
+    confidence: low
+    security_mode: "none"
+    bonding: unknown
+    notes: No pairing step was seen in the code we read. It may still happen on a real device.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: unknown
+services:
+  - uuid: "49535343-fe7d-4ae5-8fa9-9fafd205e455"
+    name: Serial link
+    characteristics:
+      - uuid: "49535343-8841-43f4-a8d4-ecbe34729bb3"
+        name: Command
+        properties: [write, write_without_response]
+        role: command
+        notes: Every command ends with a sum byte.
+        verification: reported
+        commands:
+          poll:
+            description: Ask for the values. Send it again and again.
+            value: [0xf0, 0xac, 0x9c]
+            verification: reported
+          init_1:
+            description: First message after connecting.
+            value: [0xf0, 0xc8, 0x01, 0xb9]
+            verification: reported
+          init_2:
+            description: Second message after connecting.
+            value: [0xf0, 0xc9, 0xb9]
+            verification: reported
+          begin_1:
+            description: Start of a session, part 1.
+            value: [0xf0, 0xa3, 0x93]
+            verification: reported
+          begin_2:
+            description: Start of a session, part 2.
+            value: [0xf0, 0xa4, 0x94]
+            verification: reported
+          begin_3:
+            description: Start of a session, part 3.
+            value: [0xf0, 0xa5, 0x95]
+            verification: reported
+          begin_4:
+            description: Start of a session, part 4.
+            value: [0xf0, 0xab, 0x9b]
+            verification: reported
+          begin_5:
+            description: Start of a session, part 5.
+            value: [0xf0, 0xc4, 0x03, 0xb7]
+            notes: After this the open program also sends long messages for the console display. They
+              are not in this spec.
+            verification: reported
+          stop:
+            description: Stop the session.
+            value: [0xf0, 0xc8, 0x00, 0xb8]
+            notes: The open program has this message but does not use it on bikes.
+            verification: hypothesis
+          set_resistance:
+            description: Set the resistance step.
+            template: [0xf0, 0xad, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, '{step}', 0xff, 0xff,
+              0xff, 0xff, 0xff, 0xff, 0x00, 0x01, 0xff, 0xff, 0xff, '{sum}']
+            parameters:
+              step: {type: uint8, min: 1, max: 15, description: 'Step, not a unit. The vendor app allows up
+                  to 32.'}
+              sum: {type: uint8, auto: checksum, checksum_start: 0, description: Low byte of the sum of
+                  all bytes before it.}
+            advanced: true
+            advanced_reason: It changes how hard or how steep the machine is. Nobody should be surprised
+              by it.
+            notes: 23 bytes. The open program sends it as 20 bytes and then 3 bytes.
+            verification: reported
+          set_incline:
+            description: 'Ellipticals only. Set the incline. Two sources disagree: the open program sends
+              the incline plus 1, the vendor app sends the plain number, 0 to 15.'
+            template: [0xf0, 0xe3, '{incline_code}', '{sum}']
+            parameters:
+              incline_code: {type: uint8, min: 0, max: 16, description: 'The incline, or the incline plus
+                  1. Start low and watch the machine.'}
+              sum: {type: uint8, auto: checksum, checksum_start: 0, description: Low byte of the sum of
+                  all bytes before it.}
+            advanced: true
+            advanced_reason: It changes how hard or how steep the machine is. Nobody should be surprised
+              by it.
+            verification: hypothesis
+      - uuid: "49535343-1e4d-4bd9-ba61-23c647249616"
+        name: Values
+        properties: [notify]
+        notes: Each message comes in two parts, 20 and 6 bytes. Messages that start with f0 bc, f0 db
+          or f0 dd are 20 and 7. Join them first.
+        verification: reported
+        format:
+          - {offset: 4, length: 2, name: power, type: uint16, endianness: big, unit: W}
+          - {offset: 6, length: 2, name: speed, type: uint16, endianness: big, scale: 0.1, unit: km/h}
+          - {offset: 9, length: 1, name: cadence, type: uint8, unit: rpm}
+          - {offset: 10, length: 2, name: energy, type: uint16, endianness: big, unit: kcal, notes: ff
+              ff means none.}
+          - {offset: 12, length: 2, name: distance, type: uint16, endianness: big, scale: 0.1, unit: km}
+          - {offset: 14, length: 1, name: resistance, type: uint8, notes: 'Step, not a unit.'}
+          - {offset: 15, length: 1, name: error, type: uint8, notes: Error number. 0 is none.}
+          - {offset: 18, length: 1, name: heart_rate, type: uint8, unit: bpm, notes: 0 when nobody is
+              measured.}
+          - {offset: 21, length: 1, name: incline, type: uint8, notes: Only 0 to 15 is valid. Probably
+              percent. Only the open program reads this byte; the app skips it.}
+          - {offset: 22, length: 1, name: button, type: uint8, notes: 'The last button on the console.
+              On bikes 06 is start and 07 is stop. On ellipticals the open program takes them for incline
+              up and down.'}
+          - {offset: 25, length: 1, name: sum, type: uint8, role: framing, notes: Low byte of the sum of
+              the 25 bytes before it.}
+entities:
+  - platform: sensor
+    name: Speed
+    state_characteristic: "49535343-1e4d-4bd9-ba61-23c647249616"
+    state_mapping:
+      value: speed
+    unit: km/h
+  - platform: sensor
+    name: Power
+    device_class: power
+    state_characteristic: "49535343-1e4d-4bd9-ba61-23c647249616"
+    state_mapping:
+      value: power
+    unit: W
+  - platform: sensor
+    name: Cadence
+    state_characteristic: "49535343-1e4d-4bd9-ba61-23c647249616"
+    state_mapping:
+      value: cadence
+    unit: rpm
+  - platform: sensor
+    name: Distance
+    state_characteristic: "49535343-1e4d-4bd9-ba61-23c647249616"
+    state_mapping:
+      value: distance
+    unit: km
+  - platform: sensor
+    name: Energy burned
+    state_characteristic: "49535343-1e4d-4bd9-ba61-23c647249616"
+    state_mapping:
+      value: energy
+    unit: kcal
+  - platform: sensor
+    name: Heart rate
+    state_characteristic: "49535343-1e4d-4bd9-ba61-23c647249616"
+    state_mapping:
+      value: heart_rate
+    unit: bpm
+  - platform: sensor
+    name: Resistance
+    state_characteristic: "49535343-1e4d-4bd9-ba61-23c647249616"
+    state_mapping:
+      value: resistance
+protocol_details:
+  test_vector: {hex: "f0 bc 00 00 00 78 00 fa 00 50 00 64 00 1e 05 00 00 00 78 00 00 02 00 00 00 6f",
+    meaning: 'made up for checking: 120 W, 25.0 km/h, 80 rpm, 100 kcal, 3.0 km, step 5, 120 bpm, incline 2'}
+helpful_urls:
+  - title: qdomyos-zwift, Domyos bike
+    url: https://github.com/cagnulein/qdomyos-zwift/tree/afd4f90db35ed7ee29c76a6c19b84de4cf558922/src/devices/domyosbike
+    kind: implementation
+    description: The open program that uses these commands. Ellipticals are in the folder next to it.
+evidence:
+  artifacts:
+    - {type: app_static_analysis, artifact: Domyos Connected 5.1.4, description: 'The vendor''s Android
+        app, read for interoperability.'}
+    - {type: reference_implementation, artifact: cagnulein/qdomyos-zwift, revision: "afd4f90db35ed7ee29c76a6c19b84de4cf558922",
+      files: [src/devices/domyosbike/domyosbike.cpp, src/devices/domyoselliptical/domyoselliptical.cpp]}
+  open_questions: ['Do ellipticals fill every field?']
+remaining_unknowns:
+  - The long messages that fill the console display.
+  - Most button codes.
+  - Treadmills. The app treats them in another way.

@@ -1,0 +1,224 @@
+# Tractive MOTION pet activity tracker — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only):
+#   - Static read of the vendor app com.tractive.android.motion 2.3.0 for
+#     interoperability: UUIDs, message framing, command numbers, history
+#     layout. No app code or names are reproduced.
+#   - Tractive MOTION user manual 1.3 (TRAPB1)
+
+device:
+  name: "Tractive MOTION Pet Activity Tracker"
+  manufacturer: "Tractive"
+  manufacturer_status: "unsupported"
+  model: "TRAPB1"
+  testing:
+    status: untested
+    notes: "Code evidence only. No tracker was connected and no capture was available."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "tracker"
+  type: "pet-activity-tracker"
+  notes: >
+    A Bluetooth collar tag that records a pet's activity, light and
+    temperature for about seven days. It has no GPS. Tractive's GPS trackers
+    are different products. The app left the stores, so a local client is the
+    only way to read one.
+
+    The app also holds a second protocol for a "version 2" tracker, with
+    service 69af0002-f994-3a57-749b-0e0aad3fca18. It is not the one described
+    here. If a tag shows that service instead, do not use these commands.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No open client was found."
+  identification:
+    service_uuids: ["6e400002-b5a3-f393-e0a9-e50e24dcca9e"]
+    notes: >
+      Low confidence. This number looks like Nordic's UART service, but
+      there 6e400001 is the service and 6e400002 a characteristic. Here
+      6e400002 is the service itself. The app scans for it. Confirm 6e400003
+      and 6e400004 after connecting. No name is known.
+  companion_apps:
+    - name: "Tractive MOTION"
+      package: "com.tractive.android.motion"
+      platform: "android"
+      notes: "No longer in the store."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["6e400002-b5a3-f393-e0a9-e50e24dcca9e"]
+        notes: "Use as a hint only, and check the characteristics before sending anything."
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "No account is needed for the local protocol."
+    methods:
+      - type: "ble_direct"
+        name: "Connect and read history"
+        verified: false
+        description: "The app's order, without its erase step."
+        ble: {pairing_required: false}
+        steps:
+          - action: "Hold the tag's button for 3 seconds to switch it on."
+            actor: "user"
+          - action: "Connect and enable notifications on 6e400004-b5a3-f393-e0a9-e50e24dcca9e."
+            actor: "client"
+          - action: "Send get_time, get_activity, get_light and get_temperature, one after the other. Join the notifications of each answer."
+            actor: "client"
+            expect: "Each answer starts with its own length."
+    factory_reset:
+      applicable: true
+      confidence: medium
+      effect: "Resets the tag. The manual recommends it before use with another pet. What it erases is not stated."
+      description: "Two buttons."
+      procedures:
+        - name: "Main and reset button"
+          verified: false
+          basis: "manual"
+          steps:
+            - action: "Press and hold the main button."
+            - action: "Press the reset button on the back briefly with a pen tip."
+            - action: "Release the main button when the display turns off."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Not confirmed. The manual recommends a reset only when the tag goes to another pet."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["About seven days of activity, light and temperature", "Pet name and goal"]
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    exclusivity: {single_connection: "unknown", single_bond: "unknown"}
+    enter_pairing_mode:
+      required: "unknown"
+      notes: "The manual says the phone pairs by itself after the tag is switched on and added in the app."
+    unpair: {supported: "unknown"}
+
+services:
+  - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "MOTION messages"
+    characteristics:
+      - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Commands"
+        properties: ["write"]
+        role: "command"
+        notes: >
+          A message is a u16 little-endian length, then the command byte and
+          its data. The length does not count itself. Over 20 bytes, split
+          into 20-byte writes 70 ms apart and fill the last one with zeros.
+          No checksum. The write type is not confirmed.
+        commands:
+          get_time:
+            description: "Read the clock. Answer: length, u32 little-endian local time, time zone in half hours."
+            encoding: "bytes"
+            value: [0x01, 0x00, 0x02]
+            verification: "reported"
+          get_configuration:
+            description: "Read the configuration. See payload_formats.Configuration."
+            encoding: "bytes"
+            value: [0x01, 0x00, 0x06]
+            verification: "reported"
+          get_light:
+            description: "Read the light history, one sample every 3 minutes."
+            encoding: "bytes"
+            value: [0x01, 0x00, 0x0d]
+            verification: "reported"
+          get_temperature:
+            description: "Read the temperature history, one sample every 10 minutes."
+            encoding: "bytes"
+            value: [0x01, 0x00, 0x0e]
+            verification: "reported"
+          get_activity:
+            description: "Read the activity history, one sample every minute."
+            encoding: "bytes"
+            value: [0x01, 0x00, 0x12]
+            verification: "reported"
+          clear_history:
+            description: "Erase stored history. The app sends this after every sync. The last byte 1 means keep today's data, going by the app. 0 would erase today too."
+            encoding: "bytes"
+            value: [0x02, 0x00, 0x10, 0x01]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Erases data that may exist nowhere else. Keep a checked copy of all three histories first."
+      - uuid: "6e400004-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Answers"
+        properties: ["notify"]
+        role: "notify"
+        notes: "Starts with a u16 little-endian length that does not count itself. Join notifications until it is complete. Answers carry no command byte, so ask one thing at a time."
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery level"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 1, name: "battery", type: "uint8", unit: "%", device_class: "battery"}
+
+entities:
+  - {platform: "sensor", name: "Battery", device_class: "battery", unit: "%", state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb", state_mapping: {value: "battery"}}
+
+payload_formats:
+  History:
+    description: "Answer to the three history commands."
+    fields:
+      - {name: "length", description: "Bytes 0-1, u16 little-endian: 4 plus the number of samples."}
+      - {name: "start", description: "Bytes 2-5, u32 little-endian: time of the first sample. Seconds in local time, so take away the time zone offset."}
+      - {name: "samples", description: "One byte each. Activity: 0-255, ff missing. Light: ff missing; the app counts a value above 10 as daylight. Temperature: signed, 7f missing; probably degrees C."}
+    parse_rules:
+      - "Constructed example: start 1577836800, activity samples 5, 7 and one missing."
+    example: "07 00 00 e1 0b 5e 05 07 ff"
+  Configuration:
+    description: "Answer to get_configuration, after the two length bytes."
+    fields:
+      - {name: "flags", description: "Byte 0: bit 0 imperial units, bit 1 24-hour clock, bit 2 test mode, bits 3-4 mode (0 time, 1 sleep, 2 viewer), bit 7 assigned to a pet."}
+      - {name: "thresholds", description: "Bytes 1-7: step high, low and debounce; sleep high, low and debounce; most steps. Raw."}
+      - {name: "last_sleep", description: "Bytes 8-11, u32 little-endian, local seconds."}
+      - {name: "advertising_interval", description: "Byte 12, divided by 16. Unit not stated."}
+      - {name: "advertising_duration", description: "Bytes 13-14, u16 little-endian. Unit not stated."}
+      - {name: "transmit_power", description: "Byte 15, raw."}
+      - {name: "display_pages", description: "Byte 16: bit 0 time, 1 steps, 2 distance, 3 calories, 4 active time."}
+
+protocol_details:
+  new_tag: "Byte 23 of the raw advertisement, counted from 0, is 0 on a tag that no pet has yet. The app looks for this during setup."
+  other_commands:
+    set_time: "06 00 01, then local seconds since 1970 as u32 little-endian, then the time zone in half hours. Around a daylight-saving change the app's sums are inconsistent."
+    set_goal_and_name: "03. Goal as u16 little-endian at data bytes 8-9, then the name. The app sends the first eight bytes as zeros. Byte 10 is the length of the name and the letters follow, coded as in show_text. Names need firmware 1.20 or later."
+    set_configuration: "12 00 05 and 17 bytes. The byte order on writing does not match the reply above, so do not send it."
+    show_text: "09 and the text. 0-9 are 0 to 9, A-Z are 10 to 35, anything else is 36."
+  version_2_tracker:
+    service: "69af0002-f994-3a57-749b-0e0aad3fca18"
+    write: "69af0003-f994-3a57-749b-0e0aad3fca18"
+    notify: "69af0004-f994-3a57-749b-0e0aad3fca18"
+    framing: "The same u16 little-endian length, then the command byte. An answer starts with the length and its own number."
+    commands: "1 device id, 2 read settings, 5 position, 6 network, 7 hardware, 8 light, 10 error log, 12 read clock, 25 buzzer, 26 sensors. Answers: 129 id, 131 position, 132 network, 133 hardware, 141 sensors. In the same table 17 to 23 write or erase memory or reset. Do not send those."
+    notes: "For a GPS tracker, not for the MOTION tag. Only the numbers are listed here."
+  firmware_update: "The app holds Nordic's legacy update service number (00001530-1212-efde-1523-785feabcd123). No sign that this tag uses it."
+
+evidence:
+  artifacts:
+    - type: "apk"
+      artifact: "com.tractive.android.motion 2.3.0"
+      sha256: "704b44ea1b81672df0ffe9113dfd000eaefd3dd54b23d90ff94e9db75205548b"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. Not redistributed."
+  open_questions:
+    - "Does a TRAPB1 show the 6e400002 service?"
+    - "What do the activity numbers measure?"
+
+remaining_unknowns:
+  - "Any confirmation from hardware."
+  - "Advertised name and pairing."
+  - "Units of activity, light and temperature."
+
+helpful_urls:
+  - {title: "Tractive MOTION user manual 1.3", url: "https://i00.eu/file/403/5632-tractive-motion-manual.pdf", kind: "manual", description: "User manual for the Tractive MOTION (TRAPB1): charging, sync and the two-button reset."}
+  - {title: "PCMag review of Tractive Motion (2017)", url: "https://www.pcmag.com/reviews/tractive-motion", kind: "other", description: "Independent review. Confirms Bluetooth only, no GPS."}

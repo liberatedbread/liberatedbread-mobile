@@ -1,0 +1,226 @@
+# Boogey Lights GEN1 LED controllers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Boogey Lights GEN1 app for Android, versions 16 and 19, static analysis.
+#   - The vendor's GEN1 app manual.
+
+device:
+  name: "Boogey Lights GEN1 LED Controllers"
+  manufacturer: "Boogey Inc. (Boogey Lights)"
+  manufacturer_status: "active"
+  aliases: ["BLRC-003", "BLRC-008", "BLRC-009", "BLRC-011DZ", "Boogey Lights GEN1"]
+  testing:
+    status: untested
+    notes: >
+      Everything here comes from one source, the vendor's app. Nobody is known to have
+      tried it without the app, and the app computes the checksum in two different ways.
+  protocol: "ble"
+  type: "led-controller"
+  category: "light"
+  category_hierarchy: ["light", "led"]
+  companion_apps:
+    - name: "Boogey Lights GEN1"
+      package: "com.geek.ble_uart"
+      role: "primary"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.geek.ble_uart"
+      notes: "Version codes 16 and 19 were read. The iOS app is id 944104444."
+  notes: >
+    12 V LED controllers sold before June 2023. The model on the face has no G2 in it.
+    Newer ones use a different protocol; see boogey-lights-gen2.
+
+    Commands are ASCII text that ends with a semicolon, and every one carries the
+    password. Only the on and off commands below can be sent as they are, because
+    their checksum is already worked out for the factory password 0000. To build
+    others, follow protocol_details.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The vendor publishes manuals and an app, but no protocol."
+
+  safety_advisory:
+    severity: "caution"
+    acknowledge_required: false
+    summary: >-
+      These lights are fitted to vehicles. Do not change them while riding or driving.
+    detail: >-
+      Some effects strobe, which can trigger seizures in people with photosensitive
+      epilepsy. Coloured or flashing lights on a moving vehicle are illegal in many
+      places.
+
+  identification:
+    local_name_prefixes: ["BOOGEYL"]
+    notes: >
+      The app accepts BOOGEYL anywhere in the name. An older scan in the same app also
+      looks for addresses starting 00:1A:C0, which is weak evidence and is not used
+      as a matcher here. The service UUID is a generic one.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "BOOGEYL"
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "low"
+    notes: "From the app only."
+    methods:
+      - type: "ble_direct"
+        name: "Connect and read the password"
+        verified: false
+        basis: "Static analysis of the vendor's app."
+        description: "Connect, ask for the password, and use it in every later command."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Connect and turn on notifications on 0000ffe2."
+            actor: "client"
+          - action: "Send get_password."
+            actor: "client"
+            expect: "Text whose third and fourth characters are W=, then the password."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was recorded for GEN1."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["A four-character password"]
+      issued_to_client: []
+      notes: "The controller tells the password to anyone who asks, so it protects nothing."
+
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "A four-character password inside each command, not a Bluetooth pairing."
+
+services:
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: "Controller"
+    characteristics:
+      - uuid: "0000fff5-0000-1000-8000-00805f9b34fb"
+        name: "Command"
+        properties: ["write"]
+        notes: "ASCII text. Whether it takes writes with or without a response is not known."
+        commands:
+          get_password:
+            description: "Ask for the password. The text is :GET=PW?;"
+            value: [0x3A, 0x47, 0x45, 0x54, 0x3D, 0x50, 0x57, 0x3F, 0x3B]
+            verification: "reported"
+          lights_on:
+            description: "Full white, steady, all zones. Only for the factory password 0000. The text is :0000FFFFFFFF000050;"
+            value: [0x3A, 0x30, 0x30, 0x30, 0x30, 0x46, 0x46, 0x46, 0x46, 0x46, 0x46, 0x46, 0x46, 0x30, 0x30, 0x30, 0x30, 0x35, 0x30, 0x3B]
+            verification: "reported"
+          lights_off:
+            description: "Off, all zones. Only for the factory password 0000. The text is :000000000000000000;"
+            value: [0x3A, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x30, 0x3B]
+            verification: "reported"
+          set_password:
+            description: "Change the password. The text is :SET=<old>:<new>;"
+            advanced: true
+            advanced_reason: "Every command must carry the password, so other apps stop working until they have the new one. No reset was recorded for GEN1, though the password can be read back."
+            template: [0x3A, 0x53, 0x45, 0x54, 0x3D, "{old_password}", 0x3A, "{new_password}", 0x3B]
+            parameters:
+              old_password: {type: "string", min_length: 4, max_length: 4, description: "The current password. 0000 from the factory."}
+              new_password: {type: "string", min_length: 4, max_length: 4, description: "Four ASCII characters."}
+            verification: "reported"
+      - uuid: "0000ffe2-0000-1000-8000-00805f9b34fb"
+        name: "Reply"
+        properties: ["notify"]
+        notes: "ASCII text. The app does not say which service this is in; look for it in every service."
+
+protocol_details:
+  normal_frame: >
+    PREFIX EFFECT SPEED RED GREEN BLUE BRIGHTNESS PASSWORD CHECKSUM ; with no spaces.
+    Each number is two capital hex digits. PASSWORD is four characters.
+  prefixes:
+    ":": "All zones, or a single-colour controller"
+    "#": "Zone 1"
+    "%": "Zone 2"
+  effects:
+    notes: "Probably the app's buttons F1 to F7, counted from 0. The manual says what the buttons do; only 0 (used for on and off) is certain in the app."
+    0: "Steady"
+    1: "Strobe"
+    2: "Seven-colour strobe"
+    3: "Seven-colour switching"
+    4: "Breathing"
+    5: "Seven-colour breathing"
+    6: "Multi-colour blend"
+  checksum: >
+    Two parts of the app disagree. Both add up the character codes of the text before
+    the checksum, in capitals, then negate the sum and keep the low byte as two capital
+    hex digits. The main path, used for on, off and effects, leaves out the prefix
+    character. The square colour picker includes it. Try the main path first. The
+    controller may not check it at all.
+  colour_rotation: >
+    PREFIX, effect (07 rolling, 08 breathing), SPEED, RED, GREEN, BLUE, one character
+    with code brightness + 80 (brightness 0 to 9), the colour's number 1 to 3,
+    PASSWORD, CHECKSUM, ';'. At brightness 0 those two characters are 00. One frame
+    per colour, and the app sends the set of three, three times. For two colours the
+    third is black.
+  three_zone_single_colour: >
+    ':' then four hex digits for each of three zones, PASSWORD, CHECKSUM, ';'. In each
+    zone the first digit is the effect, the second the speed and the last two the
+    brightness.
+  vectors:
+    origin: "Worked out here from the rules above. Not captured."
+    full_white: {without_checksum: ":0000FFFFFFFF0000", prefix_left_out: "50", prefix_included: "16"}
+    lights_off: {without_checksum: ":0000000000000000", prefix_left_out: "00", prefix_included: "C6"}
+    full_green: {without_checksum: ":0000FF0000FF0000", prefix_left_out: "A8", prefix_included: "6E"}
+
+entities:
+  - platform: "switch"
+    name: "Lights"
+    key: "power"
+    command_characteristic: "0000fff5-0000-1000-8000-00805f9b34fb"
+    commands:
+      turn_on: "lights_on"
+      turn_off: "lights_off"
+
+remaining_unknowns:
+  - "Which of the two checksums the controller wants, or whether it checks at all."
+  - "Which service holds 0000ffe2."
+  - "Whether a password other than 0000 may contain letters in small case, since the checksum turns them into capitals."
+
+helpful_urls:
+  - title: "GEN1 or GEN2?"
+    url: "https://www.boogeylights.com/boogey-lights-gen1-vs-gen2-led-controllers/"
+    description: "How to tell the two kinds of controller apart."
+  - title: "GEN1 app"
+    url: "https://www.boogeylights.com/boogey-lights-bluetooth-smartphone-app/"
+    description: "The vendor's page for the app."
+  - title: "GEN1 app manual"
+    url: "https://docs.boogeylights.net/?wpdmdl=112"
+    kind: "manual"
+    description: "Operating the Boogey Lights GEN1 app."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Boogey Lights GEN1 for Android, com.geek.ble_uart version code 19"
+      sha256: "ebd3254d54b22ed60af62fadb0ea997bd23a0257b2f7e6ce003369c792528ded"
+      description: "Hash of the APK. Names, frames, checksums and password."
+    - type: "static_analysis"
+      artifact: "Boogey Lights GEN1 for Android, com.geek.ble_uart version code 16"
+      sha256: "bf1c4ca33a8c2a253eea97927669b41b7151447138cce7ad22f2ed2d33acd9f8"
+      description: "Hash of the APK. An older build, for comparison."
+  open_questions:
+    - "No capture from a GEN1 controller is available."

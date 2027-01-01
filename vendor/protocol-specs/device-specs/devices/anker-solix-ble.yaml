@@ -1,0 +1,284 @@
+# Anker SOLIX power stations (Bluetooth) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - flip-dots/SolixBLE (MIT): packet layout, handshake, commands and field maps.
+
+device:
+  name: "Anker SOLIX power stations (Bluetooth)"
+  manufacturer: "Anker"
+  manufacturer_status: "active"
+  aliases: ["SOLIX C300", "SOLIX C800", "SOLIX C1000", "SOLIX F2000", "SOLIX F3800", "SOLIX Solarbank 2", "SOLIX\
+      \ Solarbank 3"]
+  testing:
+    status: "untested"
+    notes: "Written from the open SolixBLE library. Its author and users tried the models listed under field_maps.\
+      \ This project has not tried one."
+  protocol: "ble"
+  type: "power-station"
+  category: "energy"
+  notes: "Portable power stations and home batteries that report battery level and power over Bluetooth. Each\
+    \ connection starts with a key exchange, and after that everything is encrypted. No account is needed for the\
+    \ older models listed here."
+  safety_advisory:
+    severity: "caution"
+    acknowledge_required: false
+    summary: "Turning an outlet off cuts power to what is plugged in."
+    detail: "Turning it on may start a device. Check what is connected first, and never rely on this for medical\
+      \ equipment."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The maker publishes no protocol."
+  identification:
+    service_uuids: ["0000ff09-0000-1000-8000-00805f9b34fb"]
+    notes: "Chargers from Anker Prime advertise the same number and use another handshake."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["0000ff09-0000-1000-8000-00805f9b34fb"]
+        notes: "The number is not registered to Anker. Confirm that the device has the characteristic 8c850002-0302-41c5-b46e-cf057c562025."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No account. The phone app and another client cannot be connected together."
+    methods:
+      - type: "ble_direct"
+        name: "Connect and exchange keys"
+        verified: false
+        basis: "The SolixBLE library."
+        description: "No account. The phone app and another client cannot be connected together."
+        steps:
+          - action: "Turn on Bluetooth on the unit and close the Anker app, which would hold the connection."
+            actor: "user"
+          - action: "Subscribe to the notify characteristic."
+            actor: "client"
+          - action: "Send the five handshake messages in order."
+            actor: "client"
+            expect: "An answer to each one."
+          - action: "Work out the shared key, send the time and start reading."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Do the key exchange again. Nothing is stored."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "The key exchange replaces Bluetooth pairing. See protocol_details.handshake."
+
+services:
+  - uuid: "0000ff09-0000-1000-8000-00805f9b34fb"
+    name: "Power station service"
+    notes: "Hypothesis: the advertised number is also the service that holds these two characteristics. The library\
+      \ finds them by their own numbers."
+    characteristics:
+      - uuid: "8c850002-0302-41c5-b46e-cf057c562025"
+        name: "Commands"
+        properties: ["write", "write_without_response"]
+        notes: "Takes a Packet. After the handshake the payload is encrypted, so no fixed command can be given."
+      - uuid: "8c850003-0302-41c5-b46e-cf057c562025"
+        name: "Answers and readings"
+        properties: ["notify"]
+        notes: "Sends a Packet."
+
+payload_formats:
+  Packet:
+    description: "Used in both directions. The example is the first handshake message that the library\
+      \ sends, command 0001."
+    fields:
+      - {"index": 0, "length": 2, "name": "start", "type": "bytes", "role": "framing", "description": "ff 09."}
+      - {"index": 2, "length": 2, "name": "length", "type": "uint16", "endianness": "little", "role": "framing",
+        description: "Whole packet, with the check byte."}
+      - {"index": 4, "length": 3, "name": "pattern", "type": "bytes", "description": "03 00 01 handshake, 03 00\
+          \ 0f command, 03 01 0f or 03 01 11 reading."}
+      - {"index": 7, "length": 2, "name": "command", "type": "bytes"}
+      - {"index": 9, "length": 44, "name": "payload", "type": "bytes", "description": "Parameters, often encrypted.\
+          \ The length varies."}
+    parse_rules:
+      - "The last byte is the XOR of all bytes before it."
+      - "A payload holds parameters one after another: key, length, then the value. If the length is more than 1,\
+        \ the first value byte is a type number. Values are low byte first."
+      - "A plain payload may start with 00. Skip it."
+      - "Long readings come in pieces. The first payload byte then has the piece number in the high 4 bits, from 1, and the\
+        \ number of pieces in the low 4 bits. The library expects pieces only when a packet is as long as the MTU from\
+        \ the handshake. Join the pieces before you decrypt."
+    example: "ff 09 36 00 03 00 01 00 01 a1 04 42 ad 8c 69 a2 24 62 32 64 63 30 62 31 37 2d 62 37 35 64 2d 34 61 62 66 2d 62 61 36 65 2d 65 63 37 63 39 39 37 63 32 33 65 37 b9"
+
+entities:
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    notes: "battery_percentage in the field map of the model."
+  - platform: "sensor"
+    name: "Power In"
+    device_class: "power"
+    unit: "W"
+    notes: "power_in."
+  - platform: "sensor"
+    name: "Power Out"
+    device_class: "power"
+    unit: "W"
+    notes: "power_out."
+  - platform: "sensor"
+    name: "Solar Power"
+    device_class: "power"
+    unit: "W"
+    notes: "solar_power_in."
+  - platform: "sensor"
+    name: "Temperature"
+    device_class: "temperature"
+    unit: "C"
+    notes: "temperature, signed."
+  - platform: "sensor"
+    name: "Time Left"
+    device_class: "duration"
+    unit: "h"
+    notes: "time_remaining, tenths of an hour."
+
+protocol_details:
+  verification: "reported"
+  handshake:
+    pattern: "03 00 01"
+    order: "Send 0001, 0003, 0029, 0005, 0021. The unit answers 0801, 0803, 0829, 0805, 0821."
+    parameters: "a1 is the time, 4 bytes, low byte first. a2 is a random UUID written as text. 0003 adds a3 =\
+      \ 20 and a4 = 00 f0. 0005 also adds a5 = 40."
+    mtu: "The answer to 0003 gives the MTU in a2."
+    keys: "0021 carries the 64-byte P-256 public key of the client in a1, without the leading 04. 0821 carries\
+      \ the key of the unit in a1. Make a new key pair for each client."
+    cipher: "Take the X number of the ECDH result. The first 16 bytes are the AES key and the last 16 are the\
+      \ IV. Use AES-128-CBC with PKCS7."
+    finish: "Send 4022, encrypted: a1 the time, a2 the client UUID, a3 = 20, a4 = 00 00 00 00 and a5 the time\
+      \ zone as POSIX text. Some models answer with 4822. Nothing more is sent after it."
+  commands:
+    pattern: "03 00 0f"
+    payload: "a1 = 21, then a2 with type 1 and one value byte, then fe with type 3 and the time. Encrypt all of\
+      \ it."
+    ac_outlets: "404a: 1 on, 0 off"
+    dc_outlets: "404b: 1 on, 0 off"
+    light: "404f: 0 off, 1 low, 2 medium, 3 high, 4 SOS"
+    display_brightness: "404c"
+    display_timeout: "4046: a2 has type 2 and two bytes, seconds: 20, 30, 60, 300 or 1800"
+    display: "4052: 1 on, 0 off"
+    read_state: "4040, with a1 only. The answer is c840."
+    f2600_extra: "4042 (AC) and 4043 (DC) switch-off timers: a2 has type 2 and four bytes, seconds, 0 cancels. 4044 charging\
+      \ power: a2 has type 2 and two bytes, 100 to 1440 W. 404e power saving: 1 on, 0 off."
+    c1000_gen2: "4100, with a1 only, starts the readings. This model sends nothing before it. 4101 is AC and 4102\
+      \ is DC, 1 on and 0 off."
+  readings: "Patterns 03 01 0f and 03 01 11. Command 0300 is not encrypted. Commands c402, 4300 and c405 are. The C1000 Gen\
+    \ 2 uses c421 and c900 in place of those."
+  field_maps:
+    how_to_read: "Name, parameter key, then what to do with the value. Skip the type byte, which is byte 0. Where\
+      \ byte numbers are given, they count from that type byte, so byte 1 is the first one after it. Power is in W, temperature\
+      \ in C, timers in s, time_remaining in hours, energy in kWh."
+    c300: {"model": "C300 and C300X", "fields": "ac_timer_remaining a2; dc_timer_remaining a3; time_remaining\
+        \ a4 /10; ac_power_in a5; ac_power_out a6; usb_c1_power a7; usb_c2_power a8; usb_c3_power a9; usb_a1_power\
+        \ aa; dc_power_out ab; solar_power_in ac; power_in ad; power_out ae; software_version b1; ac_output b7;\
+        \ temperature b9 signed; charging_status ba; battery_percentage bb; usb_port_c1 bd; usb_port_c2 be; usb_port_c3\
+        \ bf; usb_port_a1 c0; dc_output c1; light cf; serial_number c5 text."}
+    c300dc: {"model": "C300 DC", "fields": "dc_timer_remaining a2; time_remaining a3 /10; usb_c1_power a4; usb_c2_power\
+        \ a5; usb_c3_power a6; usb_c4_power a7; usb_a1_power a8; usb_a2_power a9; dc_power_out aa; solar_power_in\
+        \ ab; power_in ac; power_out ad; battery_capacity af; software_version b0; temperature b5 signed; charging_status\
+        \ b6; battery_percentage b7; battery_health b8; usb_port_c1 b9; usb_port_c2 ba; usb_port_c3 bb; usb_port_c4\
+        \ bc; usb_port_a1 bd; usb_port_a2 be; dc_output bf; device_overload c1; serial_number c3 text; device_timeout\
+        \ c4; display_timeout c5; display_mode c7; light c8; temperature_unit c9; is_display_on ca; light_timeout\
+        \ cb; solar_port cd; dc_12v_auto_on f7."}
+    c800: {"model": "C800", "fields": "ac_timer_remaining a2; time_remaining a4 /10; ac_power_in a5; ac_power_out\
+        \ a6; usb_c1_power a7; usb_c2_power a8; usb_a1_power a9; usb_a2_power aa; solar_power_in ae; power_in af;\
+        \ power_out b0; software_version b3; ac_output bb; temperature bd signed; battery_percentage c1; battery_health\
+        \ c3; serial_number d0 text."}
+    c1000: {"model": "C1000 and C1000X", "fields": "ac_timer_remaining a2; time_remaining a4 /10; ac_power_in\
+        \ a5; ac_power_out a6; usb_c1_power a7; usb_c2_power a8; usb_a1_power a9; usb_a2_power aa; solar_power_in\
+        \ ae; power_in af; power_out b0; dc_output b2 byte 1; dc_power_out b2 bytes 2 on; software_version b3; software_version_expansion\
+        \ b9; software_version_controller ba; ac_output bb; temperature bd signed; temperature_expansion be signed;\
+        \ battery_percentage c1; battery_percentage_expansion c2; battery_health c3; battery_health_expansion c4;\
+        \ num_expansion c5; serial_number d0 text."}
+    c1000g2: {"model": "C1000 Gen 2", "fields": "serial_number a2 bytes 3 to 19 text; part_number a2 bytes 22\
+        \ to 26 text; temperature a5 byte 1 signed; battery_percentage a5 byte 3; battery_health a5 byte 4; power_out\
+        \ a6 bytes 1 to 2; ac_power_in a6 bytes 3 to 4; ac_output a7 byte 1; ac_power_out a7 bytes 2 to 3; solar_port\
+        \ a8 byte 1; solar_power_in a8 bytes 2 on; usb_port_c1 aa byte 1; usb_c1_power aa bytes 2 on; usb_port_c2\
+        \ ab byte 1; usb_c2_power ab bytes 2 on; usb_port_c3 ac byte 1; usb_c3_power ac bytes 2 on; usb_port_a1\
+        \ ae byte 1; usb_a1_power ae bytes 2 on; dc_output b2 byte 1; dc_power_out b2 bytes 2 on; max_battery_percentage\
+        \ d9 byte 4; min_battery_percentage d9 byte 5."}
+    f2000: {"model": "F2000 (767)", "fields": "time_remaining a4 /10; ac_to_battery a5; ac_power_out_sockets a6;\
+        \ usb_c1_power a7; usb_c2_power a8; usb_c3_power a9; usb_a1_power aa; usb_a2_power ab; dc_1_power_out ac;\
+        \ dc_2_power_out ad; solar_power_in ae; ac_power_in af; ac_power_out b0; software_version b3; software_version_expansion\
+        \ b9; software_version_controller ba; temperature bd signed; temperature_expansion be signed; battery_percentage\
+        \ c1; battery_percentage_expansion c2; battery_health c3; battery_health_expansion c4; num_expansion c5;\
+        \ serial_number d0 text."}
+    f2600: {"model": "F2600", "fields": "charging_status bc; ac_timer_remaining a2; dc_timer_remaining a3; light\
+        \ cf; ac_output bb; dc_output cb; usb_port_c1 c6; usb_port_c2 c7; usb_port_c3 c8; usb_port_a1 c9; usb_port_a2\
+        \ ca; ac_power_out a6; power_out b0; solar_port bf; power_in af; ac_power_in a5; ac_charging_power d1; display_timeout\
+        \ d3; power_saving_mode_enabled db; is_display_on de; display_mode d9."}
+    f3800: {"model": "F3800", "fields": "time_remaining a4 /10; ac_power_in a5; ac_power_out a6; usb_c1_power\
+        \ a7; usb_c2_power a8; usb_c3_power a9; usb_a1_power aa; usb_a2_power ab; dc_output ac; battery_percentage\
+        \ ad; solar_power_in ae; solar_pv_1_power_in af; solar_pv_2_power_in b0; battery_charge_power b1; power_out\
+        \ b2; battery_discharge_power b4; software_version b5; software_version_expansion ba; ac_output bc; charging_status\
+        \ bd; temperature be signed; battery_percentage_aggregate c0; max_battery_percentage c1; usb_port_c1 c2;\
+        \ usb_port_c2 c3; usb_port_c3 c4; usb_port_a1 c5; usb_port_a2 c6; serial_number cc text; display_timeout\
+        \ cf."}
+    solarbank2: {"model": "Solarbank 2", "fields": "serial_number a2 text; battery_percentage a3; software_version\
+        \ a6; software_version_controller a7; software_version_expansion a8; temperature aa signed; solar_power_in\
+        \ ab /10; ac_power_out ac /10; battery_percentage_aggregate ad; battery_charge_power b0 /100; pv_yield b1\
+        \ /10000; charged_energy b2 /100000; output_energy b3 /10000; battery_discharge_power b7 /100; grid_to_home_power\
+        \ bc /10; pv_to_grid_power bd /10; grid_import_energy be /10000; grid_export_energy bf /10000; house_demand\
+        \ c4 /10; ac_power_out_sockets c8 /10; consumed_energy c9 /10000; solar_pv_1_power_in ca /10; solar_pv_2_power_in\
+        \ cb /10; solar_pv_3_power_in cc /10; solar_pv_4_power_in cd /10; power_out d3 /10; error_code a5; temperature_unit\
+        \ a9; output_cutoff_data b4; lowpower_input_data b5; input_cutoff_data b6; max_load c2; usage_mode c6; home_load_preset\
+        \ c7; light_mode d2; grid_status e0; light_on e1; battery_heating e8."}
+    solarbank3: {"model": "Solarbank 3", "fields": "serial_number a2 text; battery_percentage_aggregate a5 /10;\
+        \ battery_health a6 /10; battery_percentage a7; solar_power_in ab; pv_yield ac; house_demand b1; house_consumption\
+        \ b2; battery_power b6 signed; charged_energy b7; discharged_energy b8; grid_power bd signed; grid_import_energy\
+        \ be; grid_export_energy bf; solar_pv_1_power_in c7; solar_pv_2_power_in c8; solar_pv_3_power_in c9; solar_pv_4_power_in\
+        \ ca; temperature cc signed; power_out d3; grid_to_home_power d5."}
+    maggo_3in1: {"model": "MagGo 3-in-1 charger", "fields": "pad_1 a2 byte 1; pad_1_power a2 bytes 6 to 7 /100;\
+        \ pad_2 a3 byte 1; pad_2_power a3 bytes 6 to 7 /100; pad_3 a4 byte 1; pad_3_power a4 bytes 6 to 7 /100."}
+  prime:
+    verification: "hypothesis"
+    description: "Probably enough to recognise, not to control. Anker Prime chargers and power banks advertise\
+      \ the same number but start with other messages, 4001 to 4027, and another cipher with a fixed first key.\
+      \ The library supports three of them."
+    commands: "4200 starts the readings, 4207 a USB port, 4209 a timer, 420b keeps the link open."
+
+remaining_unknowns:
+  - "The field maps come from one library. Names for error codes and port states are not listed."
+  - "Whether newer firmware asks for an account."
+  - "The Prime handshake."
+  - "The encrypted commands cannot be written as fixed bytes, so no button is offered."
+
+helpful_urls:
+  - title: "SolixBLE"
+    url: "https://github.com/flip-dots/SolixBLE"
+    kind: "implementation"
+    description: "Python library with the field map of every model."
+  - title: "HaSolixBLE"
+    url: "https://github.com/flip-dots/HaSolixBLE"
+    kind: "implementation"
+    description: "Home Assistant integration."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "flip-dots/SolixBLE, commit 6862a70ad3a6f1a3554bf987cc65091084ba2e9d"
+      url: "https://github.com/flip-dots/SolixBLE/tree/6862a70ad3a6f1a3554bf987cc65091084ba2e9d"
+      description: "Packet, handshake, commands and field maps. The check byte fits its test packets."

@@ -1,0 +1,146 @@
+# Sure Petcare Wi-Fi feeder (Wi-Fi setup) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - Sure Petcare Android app (static analysis)
+
+device:
+  name: Sure Petcare Wi-Fi feeder (Wi-Fi setup)
+  manufacturer: Sure Petcare
+  manufacturer_status: active
+  aliases:
+  - Sure Petcare Feeder Connect with Wi-Fi
+  testing:
+    status: untested
+    notes: Read in the vendor's Android app. Not tried on a device by this project.
+  companion_apps:
+  - name: Sure Petcare
+    package: com.sureflap.surepetcare
+    role: primary
+    platform: android
+  protocol: wifi
+  transport: http
+  type: pet-feeder
+  category: appliance
+  integration: identify_only
+  notes: Setup of the newer Sure Petcare product that joins Wi-Fi by itself, without the hub. The app text points
+    to a feeder. After setup it is controlled through the maker's cloud. The older products with a hub are not covered.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+    notes: No vendor protocol document was found.
+  identification:
+    notes: In setup mode the device has its own Wi-Fi network and answers on 192.168.4.1. The network name was not
+      found. Its password is probably SurePetcare, from a text in the app. GET /product tells what it is.
+  discovery:
+    none: Join the setup network of the device. The address is then always 192.168.4.1.
+    identity:
+      stable_keys:
+      - product
+      display: product
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: medium
+    notes: The device joins the home network over its own setup network. To use it, it must still be added to an
+      account in the vendor app.
+    methods:
+    - type: softap_http
+      name: Send Wi-Fi details over the setup network
+      verified: false
+      basis: The vendor's Android app (static analysis).
+      description: Plain HTTP with JSON.
+      softap:
+        gateway_ip: 192.168.4.1
+        port: 80
+      steps:
+      - action: Put the device in Wi-Fi setup mode as its manual says.
+        actor: user
+      - action: Join the Wi-Fi network of the device.
+        actor: user
+      - action: GET /product and compare the product.
+        actor: client
+      - action: GET /scan_for_wifi and let the owner choose.
+        actor: client
+      - action: POST /connect_to_wifi.
+        actor: client
+      - action: 'GET /check until Wi-Fi, internet and server are good and FirmwareUpdate is 100.'
+        actor: client
+      - action: GET /closeap.
+        actor: client
+        expect: The setup network goes away.
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: No reset steps were found.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Probably. Nothing in the sources says a reset is needed.
+    credentials:
+      wifi_passphrase_protection: plaintext
+      stored_on_device:
+      - Wi-Fi name and password
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: low
+    security_mode: app_layer
+    bonding: none
+    enter_pairing_mode:
+      required: true
+      notes: The setup mode starts the network. The button for it is in the manual.
+    notes: A pairing code made by the app links the device to the account. It is 32 random hex digits. The app then sends the same code to the cloud.
+http_endpoints:
+- method: GET
+  path: /product
+  name: Product
+  status: unverified
+  description: JSON with the field product. The app waits 6 seconds.
+- method: GET
+  path: /scan_for_wifi
+  name: Networks
+  status: unverified
+  description: List with ssid and rssi. The app waits 10 seconds.
+- method: POST
+  path: /connect_to_wifi
+  name: Join Wi-Fi
+  status: unverified
+  description: Sends the home Wi-Fi details as JSON text. The app labels it text/plain.
+  request_body:
+    content_type: text/plain
+    fields:
+    - name: ssid
+      type: string
+      description: Network name.
+    - name: password
+      type: string
+      description: Network password.
+    - name: pairing_code
+      type: string
+      description: 32 random hex digits, made by the app to link the account. Whether the device accepts an empty one is not known.
+- method: GET
+  path: /check
+  name: Check
+  status: unverified
+  description: >-
+    JSON with wifi_status, internet, spc_server_status, mqtt_status and FirmwareUpdate. Good is connected, Pass or
+    true. FirmwareUpdate is the percent done, 100 is ready. Minus 100 and minus 200 are a failed update. After minus
+    200 the device cannot recover by itself.
+- method: GET
+  path: /closeap
+  name: End setup
+  status: unverified
+  description: Closes the setup network.
+cloud:
+  required: true
+remaining_unknowns:
+- Which product it is.
+- The name of the setup network.
+- Any local control after setup.
+evidence:
+  artifacts:
+  - type: static_analysis
+    artifact: Sure Petcare for Android, com.sureflap.surepetcare
+    description: Setup address, paths and fields.

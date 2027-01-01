@@ -1,0 +1,211 @@
+# ecobee setup over Bluetooth — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - ecobee Android app 26.17.0
+
+device:
+  name: ecobee thermostats and cameras (setup)
+  manufacturer: ecobee
+  manufacturer_status: active
+  protocol: ble
+  transport: ble-gatt
+  category: climate
+  testing:
+    status: untested
+    notes: From the ecobee app 26.17.0. This project used no device.
+  notes: |
+    The Bluetooth side of ecobee devices, used for the first setup. After that the vendor app works through the cloud. Many ecobee thermostats are also sold with HomeKit, which would be a local way. Our sources here do not describe it.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: thermostat
+  companion_apps:
+    - {name: ecobee, platform: android, role: primary, package: com.ecobee.athenamobile, notes: Version
+        26.17.0 was read.}
+  identification:
+    local_name_prefixes: ["ecobee-", "ecobee Inc. - "]
+    manufacturer_data:
+      company_id: 2006
+      company_id_hex: "0x07D6"
+      description: "The app reads the first byte after the id. It probably tells the kind of device."
+    notes: The app looks at the name only. The services are checked after connecting. Nothing says that they are in the scan data.
+  discovery:
+    methods:
+      - type: ble_scan
+        ble:
+          local_name: {match: "regex", value: "^(ecobee-|ecobee Inc\\. - )"}
+        notes: Only while the device is in setup.
+    identity:
+      stable_keys: [ble_address]
+      display: local_name
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: low
+    notes: The messages are known from the app, but nobody here has tried them.
+    methods:
+      - type: ble_provisioning
+        name: Over Bluetooth
+        role: primary
+        description: The vendor app sets up the device.
+        verified: false
+        steps:
+          - {action: Put the device in setup mode on its screen., actor: user}
+          - {action: Connect and read the system information., actor: client}
+          - {action: Send the Wi-Fi details and watch the status., actor: client}
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: Not known.
+      description: No reset steps were found.
+    rejoin:
+      requires_factory_reset: false
+      notes: Not checked. We expect that new Wi-Fi details can be given without a reset.
+    credentials:
+      wifi_passphrase_protection: unknown
+      stored_on_device: [Name and password of the home network]
+  pairing:
+    required: unknown
+    confidence: low
+    security_mode: unknown
+    bonding: unknown
+    notes: The device belongs to an account. Older devices give a public key and take the Wi-Fi details encrypted
+      with it.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: unknown
+services:
+  - uuid: "03010000-d3a7-4b20-b612-1c53ef06ab71"
+    name: Thermostat
+    characteristics:
+      - uuid: "03010001-d3a7-4b20-b612-1c53ef06ab71"
+        name: System information
+        properties: [read]
+        notes: "Protobuf: 1 config version, 2 firmware version, 3 serial number."
+        verification: reported
+      - uuid: "03010002-d3a7-4b20-b612-1c53ef06ab71"
+        name: Status
+        properties: [read, notify]
+        notes: "Protobuf: 3 registered (0 no, 1 waiting, 2 yes, 3 failed), 4 update (0 unknown, 1 up to date, 2 downloading, 3 downloaded), 5 update progress; 6 wiring, 7 equipment, 8 and 9 accessories, 10 preferences (each 0 not required, 1 incomplete, 2 complete)."
+        verification: reported
+      - uuid: "03010003-d3a7-4b20-b612-1c53ef06ab71"
+        name: Command
+        properties: [write]
+        notes: "Protobuf: 1 operation (0 heartbeat, 1 set up Wi-Fi, 2 show equipment, 3 show preferences, 4 complete, 5 install update, 6 register, 7 show wiring, 8 show download, 9 new setup)."
+        verification: reported
+      - uuid: "03010004-d3a7-4b20-b612-1c53ef06ab71"
+        name: Error
+        properties: [read, notify]
+        notes: "Protobuf: 1 wiring, 2 equipment, 3 and 4 accessories, 5 preferences, 6 operation (0 none, 1 wiring not set, 2 equipment not set, 3 preferences not set, 4 no Wi-Fi, 5 no download)."
+        verification: reported
+      - uuid: "03010005-d3a7-4b20-b612-1c53ef06ab71"
+        name: Wiring
+        properties: [read, write]
+        notes: "Protobuf, one field for each terminal: 1 Rc, 2 Rh, 3 C, 4 G, 5 Y1, 6 W1, 7 O/B, 8 Y2, 9 W2, 10 PEK, 11 ACC1, 12 ACC2, 13 G2, 14 G3, 15 S1, 16 S2. Values: 0 not supported, 1 not connected, 2 connected, 4 humidifier, 5 dehumidifier, 6 ventilator, 7 to 9 the same three with two wires."
+        verification: reported
+      - uuid: "03010006-d3a7-4b20-b612-1c53ef06ab71"
+        name: Heating and cooling setup
+        properties: [write]
+        notes: "Protobuf: 1 boiler, 2 fan control required, 3 ground water heat pump, 4 reversal valve on in cooling, 5 heat pump with auxiliary heat, 6 lowest outdoor temperature for the compressor, 7 fan coil pipes, 8 aquastat in heating mode, 9 fan coil uses auxiliary heat, 10 compressor protection is automatic."
+        verification: reported
+      - uuid: "03010007-d3a7-4b20-b612-1c53ef06ab71"
+        name: Preferences
+        properties: [write]
+        notes: "Protobuf: 1 mode (0 off, 1 heat, 2 cool, 3 auto, 4 auxiliary), 2 use Celsius, 3 home, 4 away, 5 sleep. Each of 3 to 5 holds 1 heat target, 2 cool target, 3 ignore heat, 4 ignore cool. The unit of the targets is not known."
+        verification: reported
+      - uuid: "03010008-d3a7-4b20-b612-1c53ef06ab71"
+        name: Registration
+        properties: [notify]
+        notes: "Protobuf: 1 code (text)."
+        verification: reported
+      - uuid: "03010009-d3a7-4b20-b612-1c53ef06ab71"
+        name: Time
+        properties: [read, write]
+        notes: "Protobuf: 1 current time (timestamp message)."
+        verification: reported
+  - uuid: "01010000-d3a7-4b20-b612-1c53ef06ab71"
+    name: Wi-Fi
+    characteristics:
+      - uuid: "01010001-d3a7-4b20-b612-1c53ef06ab71"
+        name: Wi-Fi information
+        properties: [read]
+        notes: "Protobuf: 1 version, 2 firmware version, 3 serial number."
+        verification: reported
+      - uuid: "01010002-d3a7-4b20-b612-1c53ef06ab71"
+        name: Wi-Fi status
+        properties: [read, notify]
+        notes: "Protobuf: 1 state (0 scanning, 1 disconnected, 2 connecting, 3 connected), 2 error (0 none, 1 wrong name, 2 wrong password, 3 unstable, 4 no internet)."
+        verification: reported
+      - uuid: "01010003-d3a7-4b20-b612-1c53ef06ab71"
+        name: Networks in range
+        properties: [notify]
+        notes: "Protobuf: 1 networks (repeated). Each has 1 name, 2 signal (0 poor, 1 average, 2 great, 3 amazing), 3 protection."
+        verification: reported
+      - uuid: "01010004-d3a7-4b20-b612-1c53ef06ab71"
+        name: Wi-Fi details
+        properties: [write]
+        notes: "Protobuf: 1 name (text), 2 password (text), 3 protection (0 not supported, 1 WPA2 or WPA3, 2 open)."
+        verification: reported
+      - uuid: "01010005-d3a7-4b20-b612-1c53ef06ab71"
+        name: Wi-Fi command
+        properties: [write]
+        notes: "Protobuf: 1 operation. 0 starts a scan."
+        verification: reported
+  - uuid: "04010000-d3a7-4b20-b612-1c53ef06ab71"
+    name: Camera
+    characteristics:
+      - uuid: "04010001-d3a7-4b20-b612-1c53ef06ab71"
+        name: Camera status
+        properties: [notify]
+        notes: "Protobuf: 1 state (0 unknown, 1 busy, 2 success, 3 failed, 4 needs upgrade, 5 ready), 2 progress, 3 error, 4 instance id."
+        verification: reported
+      - uuid: "04010002-d3a7-4b20-b612-1c53ef06ab71"
+        name: Camera nonce
+        properties: [write]
+        notes: "Protobuf: 1 nonce (text)."
+        verification: reported
+  - uuid: "2f3e1139-b49b-476f-8de6-1dcf9ffb7e49"
+    name: Registration (older devices)
+    characteristics:
+      - uuid: "356211d2-7e2c-4d00-951c-9a1f26e4b47b"
+        name: Networks in range
+        properties: [read, notify]
+        notes: "Text. For each network: one character whose code is the length of the name, the name, one digit for the signal, then L (locked) or U (open)."
+        verification: reported
+      - uuid: "0eaee495-73f6-4bc6-b920-5bac7faab220"
+        name: Wi-Fi details
+        properties: [write]
+        notes: "One character whose code is the length of the name, the name, the same for the password. All of it is encrypted with RSA-OAEP (SHA-256, also in MGF1)."
+        verification: reported
+      - uuid: "12b5f11e-f044-4aa6-9875-a6dc4c01c90a"
+        name: Status
+        properties: [read, notify]
+        notes: Layout not known.
+        verification: reported
+      - uuid: "3f3d5fde-4dfe-486f-97aa-a89a4e1d473b"
+        name: Public key
+        properties: [read]
+        notes: "RSA key as PEM text."
+        verification: reported
+      - uuid: "58a43bdc-4881-4b7e-a4ce-fbbeccdf5153"
+        name: Error
+        properties: [read, notify]
+        notes: Layout not known.
+        verification: reported
+      - uuid: "4645dcb2-947a-4296-ba97-e75b460349ab"
+        name: Progress
+        properties: [read, notify]
+        notes: Layout not known.
+        verification: reported
+cloud:
+  required: true
+evidence:
+  artifacts:
+    - {type: app_static_analysis, artifact: ecobee 26.17.0, description: 'The vendor''s Android app, read
+        for interoperability.'}
+  open_questions: ['Do the Bluetooth commands work after setup?']
+remaining_unknowns: [The unit of the target temperatures., If the Bluetooth commands work after setup.]

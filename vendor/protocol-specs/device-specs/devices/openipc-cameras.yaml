@@ -1,0 +1,222 @@
+# IP cameras with OpenIPC firmware — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - OpenIPC wiki (github.com/OpenIPC/wiki), commit 5008c2b
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "IP cameras with OpenIPC firmware"
+  aliases: ["OpenIPC", "Majestic"]
+  manufacturer: "OpenIPC"
+  manufacturer_status: "active"
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+  testing:
+    status: "untested"
+    notes: "The project publishes its own interface. We have not run it on a camera."
+  protocol: "wifi"
+  transport: "http"
+  category: "camera"
+  type: "ip-camera"
+  notes: >-
+    OpenIPC is open firmware for many cheap network cameras. It removes the vendor cloud. Once it is on
+    the camera, video and settings are on the local network with one password.
+  identification:
+    default_port: 80
+    dhcp_hostnames: ["openipc"]
+    notes: "The camera answers to openipc.local and also to its own host name."
+  discovery:
+    none: >-
+      Open http://openipc.local or type in the address. The camera also answers the ONVIF search, but
+      so do many other cameras.
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "device_ui"
+      name: "Set the first password"
+      verified: false
+      description: >-
+        A new camera has no password and shows no video. Open its web page, or log in with SSH as root,
+        and set one. The same password is used for the web page, SSH, RTSP and ONVIF.
+      steps:
+      - action: "Open the web page of the camera and set a password."
+        actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "Removes all settings and the password."
+      procedures:
+      - name: "From the web page"
+        steps:
+        - action: "Log in and choose System, Backup & Restore, Reset firmware."
+          actor: "user"
+      - name: "From the command line"
+        steps:
+        - action: "Log in with SSH and run the firstboot command. The camera restarts with no password."
+          actor: "user"
+    rejoin:
+      requires_factory_reset: false
+      notes: "Not recorded."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+      - "Wi-Fi details"
+      - "Root password"
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "Log in with the system account root, or with a second account for pictures only."
+
+http_endpoints:
+- method: "GET"
+  path: "/image.jpg"
+  name: "Still picture"
+  description: "Values: width, height, qfactor (1 to 100), gray=1, crop=XxYxWxH and channel."
+- method: "GET"
+  path: "/mjpeg"
+  name: "Motion JPEG"
+- method: "GET"
+  path: "/metrics"
+  name: "Counters"
+  description: "Prometheus text. Needs root. Parts: /metrics/isp, /metrics/night, /metrics/motion and\
+    \ /metrics/venc."
+- method: "GET"
+  path: "/night/on"
+  name: "Night mode on"
+  description: "Answers 1."
+- method: "GET"
+  path: "/night/off"
+  name: "Night mode off"
+  description: "Answers 0."
+- method: "GET"
+  path: "/night/toggle"
+  name: "Toggle night mode"
+- method: "GET"
+  path: "/night/light"
+  name: "Toggle lamp"
+  description: "Probably a toggle."
+- method: "GET"
+  path: "/night/ircut"
+  name: "Toggle infrared filter"
+  description: "Probably a toggle."
+- method: "GET"
+  path: "/night/white"
+  name: "Toggle white lamp"
+  description: "Only when the white lamp is set to manual."
+- method: "GET"
+  path: "/audio.pcm"
+  name: "Live sound"
+  description: "Raw sound from the microphone. Also /audio.opus and /audio.ulaw. Needs root. Not in every build."
+- method: "GET"
+  path: "/api/v1/config.json"
+  name: "All settings of this build"
+  description: "Needs root."
+- method: "GET"
+  path: "/api/v1/set?{key}={value}"
+  name: "Change one setting"
+  description: "For example video0.fps=10. The change is kept. Needs root."
+  advanced: true
+  advanced_reason: "A wrong value can stop the video."
+- method: "POST"
+  path: "/api/v1/config"
+  name: "Change several settings"
+  description: "JSON, grouped like the settings file. Needs root."
+  advanced: true
+  advanced_reason: "A wrong value can stop the video."
+- method: "POST"
+  path: "/play_audio"
+  name: "Play a sound"
+  description: "Plays raw sound (16-bit low byte first, 8000 Hz, one channel on the cameras described) or an Opus file on the speaker. Needs root. Not in every build."
+
+commands:
+  night_on:
+    description: "Go to night mode."
+    transport: "http"
+    method: "GET"
+    path: "/night/on"
+    verification: "reported"
+  night_off:
+    description: "Go to day mode."
+    transport: "http"
+    method: "GET"
+    path: "/night/off"
+    verification: "reported"
+camera:
+  streams:
+  - name: "Main"
+    transport: "rtsp"
+    url_template: "rtsp://{user}:{password}@{address}:554/stream=0"
+    default_port: 554
+    auth: "user"
+  - name: "Small"
+    transport: "rtsp"
+    url_template: "rtsp://{user}:{password}@{address}:554/stream=1"
+    default_port: 554
+    auth: "user"
+    notes: "If the second video channel is on."
+  - name: "Motion JPEG"
+    transport: "mjpeg"
+    url_template: "http://{user}:{password}@{address}/mjpeg"
+    auth: "user"
+  - name: "Still picture"
+    transport: "mjpeg_snapshot_poll"
+    url_template: "http://{user}:{password}@{address}/image.jpg"
+    auth: "user"
+
+entities:
+- platform: "switch"
+  name: "Night mode"
+  commands: {turn_on: "night_on", turn_off: "night_off"}
+
+protocol_details:
+  other_ways_in:
+  - "ONVIF is on by default."
+  - "WebSocket video: /ws/video?stream=0."
+  - "HLS: /hls."
+  - "SSH on port 22."
+  second_account: "An account other than root may only read pictures, video and motion data and use the\
+    \ night switches. It also works for RTSP and ONVIF."
+  before_you_flash: >-
+    Save the whole original flash first. Each camera chip needs its own image. A wrong one can leave the
+    camera dead until it is repaired with a programmer.
+  build_differences: "A setting or address that a build lacks gives error 404."
+
+evidence:
+  artifacts:
+  - type: "public_repository"
+    artifact: "OpenIPC/wiki"
+    url: "https://github.com/OpenIPC/wiki/tree/5008c2ba72f7dfe6024beb4ee2b0aa40ad3ff507"
+    description: "Documents by the project."
+  open_questions:
+  - "Which mDNS service records does the camera send?"
+
+remaining_unknowns:
+- "Which functions each build has. Ask the camera for its settings list."
+
+helpful_urls:
+- title: "OpenIPC wiki"
+  url: "https://github.com/OpenIPC/wiki/tree/5008c2ba72f7dfe6024beb4ee2b0aa40ad3ff507"
+  kind: "protocol_writeup"
+  description: "Project documents."
+- title: "First start"
+  url: "https://github.com/OpenIPC/wiki/blob/5008c2ba72f7dfe6024beb4ee2b0aa40ad3ff507/en/first-boot.md"
+  kind: "manual"
+  description: "First start and password, for all OpenIPC cameras."
+- title: "Save the original firmware"
+  url: "https://github.com/OpenIPC/wiki/blob/5008c2ba72f7dfe6024beb4ee2b0aa40ad3ff507/en/backup-stock-firmware.md"
+  kind: "manual"
+  description: "How to save the original flash, for all cameras."
+- title: "Supported hardware"
+  url: "https://openipc.org/supported-hardware/"
+  kind: "other"
+  description: "List of camera chips."

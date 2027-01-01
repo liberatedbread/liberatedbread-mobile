@@ -1,0 +1,239 @@
+# GL.iNet routers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - tomtana/python-glinet, open client
+#   - GL.iNet public documentation
+
+device:
+  name: "GL.iNet routers"
+  manufacturer: "GL.iNet"
+  manufacturer_status: "active"
+  aliases: ["GL-MT3000", "GL-MT6000", "GL-MT2500", "GL-AX1800", "GL-AXT1800", "GL-X3000", "GL-XE3000",
+    "GL-MT3600BE", "GL-BE14000"]
+  testing:
+    status: "untested"
+    notes: >-
+      The login comes from an open client and its stored copy of the vendor's method list. We did not
+      read firmware or the app, and did not try a router.
+  protocol: "lan"
+  transport: "http"
+  category: "network"
+  type: "router"
+  admin_url: "http://{address}/"
+  notes: >-
+    GL.iNet travel, home and cellular routers. Firmware 4.x has a local JSON-RPC interface at /rpc with
+    the admin password. Firmware 3.x has older paths under /cgi-bin/api/router/. A router with plain OpenWrt
+    has neither.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/tomtana/python-glinet"
+  identification:
+    default_port: 80
+    default_scheme: "http"
+    notes: >-
+      The usual address is 192.168.8.1. It also answers on https with its own certificate.
+  companion_apps:
+    - {name: "GL.iNet", package: "xyz.goodcloud.glinet", platform: "android"}
+  discovery:
+    none: >-
+      The router is normally the default gateway. How the app finds it is not known.
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "none"
+        name: "Log in to a running router"
+        verified: false
+        description: "Use the admin password."
+        steps:
+          - {action: "Set the admin password on the router's web page.", actor: "user"}
+          - {action: "Call challenge, work out the hash, call login.", actor: "client"}
+        issues_credentials:
+          login_hash: {user_entered: true, notes: "Made from the admin password and the challenge."}
+          session_id: {command: "login", reply_path: "result.sid", notes: "Send it in every call."}
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Erases every setting. A short press of 3 to 4 seconds repairs only the network settings."
+      procedures:
+        - name: "Reset button"
+          verified: false
+          basis: "The vendor's guides for the GL-MT3000 and the GL-B3000. Other models may differ."
+          hold_seconds: 10
+          power_state: "on"
+          steps:
+            - {action: "Hold the Reset button for 10 seconds, then let go.", actor: "user", expect: "On the GL-MT3000 the light flashes blue fast, then stays blue."}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi password", "VPN keys"]
+      issued_to_client: ["Session number"]
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    notes: "Admin password."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "The router answers on its own network. GoodCloud is optional."
+
+http_endpoints:
+  - method: "POST"
+    path: "/rpc"
+    name: "JSON-RPC"
+    description: "All calls of firmware 4.x go here."
+
+commands:
+  challenge:
+    description: "Ask for the login numbers."
+    transport: "http"
+    method: "POST"
+    path: "/rpc"
+    headers: {Content-Type: "application/json"}
+    body: >-
+      {"jsonrpc":"2.0","id":1,"method":"challenge","params":{"username":"root"}}
+    returns:
+      - name: "result.alg"
+        type: "integer"
+        description: "Password hash: 1 MD5-crypt, 5 SHA-256-crypt, 6 SHA-512-crypt."
+      - {name: "result.salt", type: "string", description: "Salt."}
+      - {name: "result.nonce", type: "string", description: "Use once."}
+      - name: "result.hash-method"
+        type: "string"
+        description: "Hash for the last step. MD5 when missing."
+    verification: "reported"
+  login:
+    description: "Log in."
+    transport: "http"
+    method: "POST"
+    path: "/rpc"
+    headers: {Content-Type: "application/json"}
+    body: >-
+      {"jsonrpc":"2.0","id":1,"method":"login","params":{"username":"root","hash":"{hash}"}}
+    parameters:
+      hash:
+        type: "string"
+        source: "credential:login_hash"
+        description: "See protocol_details.login."
+    returns:
+      - {name: "result.sid", type: "string", description: "Session number."}
+    verification: "reported"
+  alive:
+    description: "Check and extend the session."
+    transport: "http"
+    method: "POST"
+    path: "/rpc"
+    headers: {Content-Type: "application/json"}
+    body: "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"alive\",\"params\":{\"sid\":\"{sid}\"}}"
+    parameters:
+      sid: {type: "string", source: "credential:session_id", description: "From login."}
+    verification: "reported"
+  logout:
+    description: "End the session."
+    transport: "http"
+    method: "POST"
+    path: "/rpc"
+    headers: {Content-Type: "application/json"}
+    body: "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"logout\",\"params\":{\"sid\":\"{sid}\"}}"
+    parameters:
+      sid: {type: "string", source: "credential:session_id", description: "From login."}
+    verification: "reported"
+  get_status:
+    description: "Read system status."
+    transport: "http"
+    method: "POST"
+    path: "/rpc"
+    headers: {Content-Type: "application/json"}
+    body: >-
+      {"jsonrpc":"2.0","id":1,"method":"call","params":["{sid}","system","get_status",{}]}
+    parameters:
+      sid: {type: "string", source: "credential:session_id", description: "From login."}
+    verification: "reported"
+  call:
+    description: "Call any method of an object."
+    transport: "http"
+    method: "POST"
+    path: "/rpc"
+    headers: {Content-Type: "application/json"}
+    body: >-
+      {"jsonrpc":"2.0","id":1,"method":"call","params":["{sid}","{object}","{method}",{arguments}]}
+    parameters:
+      sid: {type: "string", source: "credential:session_id", description: "From login."}
+      object: {type: "string", required: true, description: "Object, such as wifi."}
+      method: {type: "string", required: true, description: "Method of the object."}
+      arguments: {type: "string", required: true, description: "JSON object."}
+    notes: "See protocol_details.objects."
+    advanced: true
+    advanced_reason: "Some methods change or erase settings."
+    verification: "reported"
+
+protocol_details:
+  login:
+    step_1: "Hash the password with the given salt in Unix crypt form."
+    step_2: "Ask for a second challenge and use its nonce, so that it is fresh."
+    step_3: >-
+      Hash the text root:crypted password:nonce with the hash-method and write it in hex. MD5 when none
+      is given.
+  errors:
+    "-32000": "access denied; log in again"
+    "-32601": "no such method"
+    "-32602": "wrong parameters"
+  objects:
+    status: ["system", "network", "clients", "diag", "logread", "led", "fan", "upgrade"]
+    network: ["lan", "cable", "wifi", "repeater", "tethering", "netmode", "ipv6", "dns", "macclone"]
+    services: ["firewall", "acl", "qos", "vpn_policy", "ddns", "samba", "dlna", "adguardhome", "plugins"]
+    vpn: ["wg_client", "wg_server", "ovpn_client", "ovpn_server", "s2s"]
+    remote: ["rtty", "cloud"]
+    hardware: ["modem", "rs485", "switch_button"]
+  objects_note: >-
+    Which objects exist depends on model and firmware. Read before you write.
+  firmware_3: >-
+    Paths such as /cgi-bin/api/router/switch/set. Known from one forum post only. Do not send 4.x calls
+    to it.
+  avoid:
+    paths: ["/cgi-bin/glc", "/cgi-bin/luci/rpc"]
+    reason: "Linked to published security holes. A client has no need for them."
+  recovery: >-
+    The recovery page is at http://192.168.1.1. It erases settings. Use the vendor guide.
+
+evidence:
+  artifacts:
+    - type: "other"
+      artifact: "tomtana/python-glinet"
+      description: "Open client, read for the login and the method list."
+  open_questions: ["How does the app find a router?"]
+
+remaining_unknowns: ["How long a session lasts.", "How many wrong passwords lock the login.", "Methods\
+    \ that changed between 4.x versions."]
+
+helpful_urls:
+  - title: "tomtana/python-glinet"
+    url: "https://github.com/tomtana/python-glinet"
+    kind: "implementation"
+    description: "Python client for firmware 4.x."
+  - title: "Stored API description"
+    url: >-
+      https://raw.githubusercontent.com/tomtana/python-glinet/master/pyglinet/api/api_description.json
+    kind: "protocol_writeup"
+    description: "Copy of the 4.x method list that GL.iNet once published."
+  - title: "HarvsG/ha-glinet4-integration"
+    url: "https://github.com/HarvsG/ha-glinet4-integration"
+    kind: "implementation"
+    description: "Home Assistant integration."
+  - title: "GL.iNet recovery guide"
+    url: "https://docs.gl-inet.com/router/en/4/faq/debrick/"
+    kind: "vendor_support"
+    description: "How to recover a router, with button and LED steps per model."
+  - title: "GL.iNet remote access guide"
+    url: "https://docs.gl-inet.com/router/en/4/faq/remote_access_web_admin_panel/"
+    kind: "vendor_support"
+    description: "The optional GoodCloud service."

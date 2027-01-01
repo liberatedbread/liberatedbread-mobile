@@ -1,0 +1,140 @@
+# Nextbase Series 2 dash cams — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - Nextbase Android apps, read statically
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "Nextbase Series 2 dash cams"
+  aliases: ["322GW", "422GW", "522GW", "622GW"]
+  manufacturer: "Nextbase"
+  manufacturer_status: "active"
+  companion_apps:
+  - {name: "Nextbase Connect", package: "com.mynextbase.connect", platform: "android", role: "primary"}
+  - {name: "Nextbase", package: "com.nextbase.app", platform: "android", role: "alternative"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "Names, address and folders were read from the vendor apps. No camera was used."
+  protocol: "wifi"
+  transport: "rtsp"
+  category: "camera"
+  type: "dash-cam"
+  integration: "identify_only"
+  notes: >-
+    The camera makes its own Wi-Fi network. Bluetooth is used to switch that network on and read its password.
+    The app then shows live video and copies recordings. Control is the JSON protocol of Ambarella camera chips,
+    over a Bluetooth Classic serial link or over TCP port 7878 on the camera network. The message numbers are in
+    protocol_details. We have no captured message, so there are no ready commands here.
+  identification:
+    local_name_prefixes: ["NBDVR322GW", "NBDVR323GW", "NBDVR324GW", "NBDVR325GW", "NBDVR385GW", "NBDVR422GW",
+      "NBDVR522GW", "NBDVR622GW"]
+    notes: "The same model name is used for Bluetooth and for the Wi-Fi network. A region letter or two\
+      \ follows."
+  discovery:
+    methods:
+    - type: "ble_scan"
+      ble:
+        local_name:
+          match: "prefix"
+          values: ["NBDVR322GW", "NBDVR323GW", "NBDVR324GW", "NBDVR325GW", "NBDVR385GW", "NBDVR422GW",
+            "NBDVR522GW", "NBDVR622GW"]
+      verification: "reported"
+      notes: "The Bluetooth name starts with the model."
+    identity:
+      stable_keys: ["address"]
+      display: "name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "device_ui"
+      name: "Join the camera network"
+      verified: false
+      description: "Turn on Wi-Fi in the camera menu and join its network. The password is shown in the\
+        \ camera menu."
+      steps:
+      - action: "Turn on Wi-Fi in the camera menu."
+        actor: "user"
+      - action: "Join the network named after the camera model."
+        actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not found in our sources."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Not recorded."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The app pairs over Bluetooth to read the Wi-Fi password. The details were not found."
+
+protocol_details:
+  camera_address:
+    gateway_ip: "192.168.42.1"
+    notes: "The older app opens plain HTTP at this address."
+  folders:
+    video: "/tmp/SD0/DCIM/VIDEO"
+    photo: "/tmp/SD0/DCIM/PHOTO"
+    protected: "/tmp/SD0/DCIM/PROTECTED"
+  json_socket:
+    verification: "reported"
+    command_port: 7878
+    description: >-
+      JSON texts over TCP with no length in front. Every message has msg_id and token. Answers have msg_id and rval,
+      and rval 0 is success. Count the braces to find the end of a text.
+    data_port: "Probably 8787, for file data. The number is in the app without context."
+  bluetooth_serial:
+    verification: "reported"
+    description: "The same JSON texts over Bluetooth Classic RFCOMM. One service is for commands and one for file data."
+    newest: {command: "1981bc72-883f-4fbe-93d3-7fefa6d155fb", data: "aac88070-fd7d-4825-a1e6-b6f4766ce8ab", used_by: "323GW, 324GW, 325GW, 622GW from firmware 10.0, and others from 20.0"}
+    middle: {command: "4e424443-0000-1000-8000-00805f9b34fb", data: "4e424444-0000-1000-8000-00805f9b34fb", used_by: "Older 622GW firmware, and others from 17.5"}
+    oldest: {command: "00001102-0000-1000-8000-00805f9b34fb", data: "00001103-0000-1000-8000-00805f9b34fb", used_by: "322GW, 422GW and 522GW before 17.5"}
+  session:
+    verification: "reported"
+    start: "msg_id 257. The answer has the session token in param. Put it in token from then on."
+    holder_question: "While a session starts, the camera may ask msg_id 1793. Answer msg_id 1793 with rval 0 and the old token, or rval -1 and token 0."
+  message_numbers:
+    verification: "reported"
+    read: {1: "one setting", 3: "all settings", 5: "card space", 9: "choices of a setting", 11: "device information", 13: "battery", 1026: "file information", 1282: "list files", 1283: "change folder", 1539: "Wi-Fi settings", 1542: "Wi-Fi status"}
+    act: {2: "change a setting", 257: "start session", 258: "stop session", 259: "start live video", 260: "stop live video", 513: "start recording", 514: "stop recording", 769: "take a photo", 1285: "get a file", 1540: "Wi-Fi off", 1541: "Wi-Fi on"}
+    do_not_send: {4: "format the card", 8: "write firmware", 1281: "delete a file"}
+  live_video: "RTSP. The path was not found."
+
+evidence:
+  artifacts:
+  - type: "android_app"
+    artifact: "com.mynextbase.connect"
+    description: "Model names, folder names, Bluetooth service numbers, the TCP port and the message numbers."
+  open_questions:
+  - "Does the camera ask for a Bluetooth bond first?"
+
+remaining_unknowns:
+- "Values for the first token and the extra fields of each message."
+- "The RTSP path."
+- "Whether the 385GW uses the same links."
+
+helpful_urls:
+- title: "Nextbase help and support"
+  url: "https://nextbase.co.uk/help-and-support/"
+  kind: "vendor_support"
+  description: "Manuals and support articles for all models."
+- title: "622GW firmware update guide (PDF)"
+  url: "https://cdn.nextbase.co.uk/web/622GW_Firmware_Update_Instructions.pdf"
+  kind: "manual"
+  description: "622GW firmware update from a card."

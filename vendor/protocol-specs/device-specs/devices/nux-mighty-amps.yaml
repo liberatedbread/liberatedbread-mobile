@@ -1,0 +1,306 @@
+# NUX Mighty guitar amps — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - tuntorius/mightier_amp (MIT), commit e05b6d0
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "NUX Mighty guitar amps"
+  aliases: ["Mighty Plug", "Mighty Plug Pro", "Mighty Air", "Mighty Lite BT", "Mighty 8BT", "Mighty 20BT",
+    "Mighty 40BT", "Mighty Space"]
+  manufacturer: "NUX (Cherub Technology)"
+  manufacturer_status: "active"
+  companion_apps:
+  - {name: "Mighty Amp", package: "com.nux.mightylite", platform: "android", role: "primary"}
+  - {name: "Mightier Amp", package: "com.tuntori.mightieramp", platform: "android", role: "alternative"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "Mightier Amp is a widely used open-source app for these amps. Its messages were read, not\
+      \ run by us."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "other"
+  type: "guitar-amplifier"
+  notes: >-
+    Practice amps and headphone amps with effects. They take normal MIDI over Bluetooth LE. Simple knobs
+    are MIDI control changes. Presets and settings are system-exclusive messages. Two message families
+    exist: an older one, and a newer one for the Plug Pro, Space and MkII models.
+  safety_advisory:
+    severity: "caution"
+    summary: "These commands can change the volume."
+    detail: "Take the headphones off while you test."
+    acknowledge_required: false
+  identification:
+    local_name_prefixes: ["NUX MIGHTY", "NUX NGA-", "MIGHTY LITE BT MKII", "MIGHTY 8BT MKII",
+        "MIGHTY PLUG PRO", "MIGHTY SPACE", "AirBorne GO", "GUO AN"]
+    notes: "The MIDI service is shared by many instruments. Match on the name."
+  discovery:
+    methods:
+    - type: "ble_scan"
+      ble:
+        local_name:
+          match: "prefix"
+          values: ["NUX MIGHTY", "NUX NGA-", "MIGHTY LITE BT MKII", "MIGHTY 8BT MKII", "MIGHTY PLUG PRO", "MIGHTY SPACE", "AirBorne GO", "GUO AN"]
+      verification: "reported"
+      notes: "Names seen in the open-source app. AirBorne GO and GUO AN are a Mighty Lite with another label."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "ble_direct"
+      name: "Connect directly"
+      verified: false
+      description: "Connect over Bluetooth LE. No network or account step is known to be needed."
+      ble:
+        pairing_required: false
+      steps:
+      - action: "Wake the device and bring it close."
+        actor: "user"
+      - action: "Connect and discover services."
+        actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not found in our sources."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: false
+    notes: >-
+      The open-source app connects without a bond. The Bluetooth sound link is separate and is paired
+      in the phone settings.
+  variants:
+  - model: "Mighty Plug, Mighty Air"
+    notes: "Older messages. Seven channels, changed with control 49. Has a battery report."
+  - model: "Mighty Lite, Mighty 8BT"
+    notes: "Older messages. Three channels, changed with control 75."
+  - model: "Mighty 20BT, Mighty 40BT"
+    notes: "Older messages. Eight channels, changed with control 78."
+  - model: "Mighty Plug Pro, Mighty Space, Lite BT MkII, 8BT MkII"
+    notes: "Newer messages. Other control numbers. See protocol_details.newer_models."
+
+services:
+- uuid: "03b80e5a-ede8-4b33-a751-6ce34ec4c700"
+  name: "MIDI over Bluetooth LE"
+  characteristics:
+  - uuid: "7772e5db-3868-4112-a1a9-f2669d106bf3"
+    name: "MIDI messages"
+    properties: ["read", "write_without_response", "notify"]
+    commands:
+      set_gain:
+        description: "Amp gain. Older models."
+        encoding: "bytes"
+        template: [0x80, 0x80, 0xb0, 0x4f, "{value}"]
+        parameters:
+          value: {type: "uint8", min: 0, max: 127}
+        verification: "reported"
+      set_bass:
+        description: "Amp bass. Older models."
+        encoding: "bytes"
+        template: [0x80, 0x80, 0xb0, 0x67, "{value}"]
+        parameters:
+          value: {type: "uint8", min: 0, max: 127}
+        verification: "reported"
+      set_middle:
+        description: "Amp middle. Older models."
+        encoding: "bytes"
+        template: [0x80, 0x80, 0xb0, 0x68, "{value}"]
+        parameters:
+          value: {type: "uint8", min: 0, max: 127}
+        verification: "reported"
+      set_treble:
+        description: "Amp treble. Older models."
+        encoding: "bytes"
+        template: [0x80, 0x80, 0xb0, 0x69, "{value}"]
+        parameters:
+          value: {type: "uint8", min: 0, max: 127}
+        verification: "reported"
+      set_amp_level:
+        description: "Amp level. Older models."
+        encoding: "bytes"
+        template: [0x80, 0x80, 0xb0, 0x51, "{value}"]
+        parameters:
+          value: {type: "uint8", min: 0, max: 127}
+        verification: "reported"
+      set_gate_enabled:
+        description: "Noise gate. Older models."
+        encoding: "bytes"
+        template: [0x80, 0x80, 0xb0, 0x16, "{value}"]
+        parameters:
+          value: {type: "uint8", min: 0, max: 127, description: "127 on, 0 off."}
+        verification: "reported"
+      set_delay_enabled:
+        description: "Delay. Older models."
+        encoding: "bytes"
+        template: [0x80, 0x80, 0xb0, 0x1c, "{value}"]
+        parameters:
+          value: {type: "uint8", min: 0, max: 127, description: "127 on, 0 off."}
+        verification: "reported"
+      set_reverb_enabled:
+        description: "Reverb. Older models."
+        encoding: "bytes"
+        template: [0x80, 0x80, 0xb0, 0x24, "{value}"]
+        parameters:
+          value: {type: "uint8", min: 0, max: 127, description: "127 on, 0 off."}
+        verification: "reported"
+      drums_on:
+        description: "Start the drum machine. Older models."
+        encoding: "bytes"
+        value: [0x80, 0x80, 0xb0, 0x7a, 0x7f]
+        verification: "reported"
+      drums_off:
+        description: "Stop the drum machine. Older models."
+        encoding: "bytes"
+        value: [0x80, 0x80, 0xb0, 0x7a, 0x00]
+        verification: "reported"
+      set_drum_style:
+        description: "Choose a drum pattern. Older models."
+        encoding: "bytes"
+        template: [0x80, 0x80, 0xb0, 0x7b, "{value}"]
+        parameters:
+          value: {type: "uint8", min: 0, max: 127}
+        verification: "reported"
+      set_drum_level:
+        description: "Drum volume. Older models."
+        encoding: "bytes"
+        template: [0x80, 0x80, 0xb0, 0x7d, "{value}"]
+        parameters:
+          value: {type: "uint8", min: 0, max: 127}
+        verification: "reported"
+      select_channel_plug_air:
+        description: "Choose a channel on the Plug or Air."
+        encoding: "bytes"
+        template: [0x80, 0x80, 0xb0, 0x31, "{channel}"]
+        parameters:
+          channel: {type: "uint8", min: 0, max: 6}
+        verification: "reported"
+      select_channel_lite_8bt:
+        description: "Choose a channel on the Lite or 8BT."
+        encoding: "bytes"
+        template: [0x80, 0x80, 0xb0, 0x4b, "{channel}"]
+        parameters:
+          channel: {type: "uint8", min: 0, max: 2}
+        verification: "reported"
+      select_channel_20_40bt:
+        description: "Choose a channel on the 20BT or 40BT."
+        encoding: "bytes"
+        template: [0x80, 0x80, 0xb0, 0x4e, "{channel}"]
+        parameters:
+          channel: {type: "uint8", min: 0, max: 7}
+        verification: "reported"
+      request_preset_plug_air:
+        description: "Ask for a stored preset on the Plug or Air. It comes in pieces."
+        encoding: "bytes"
+        template: [0x80, 0x80, 0xf0, 0x00, 0x11, 0x22, 0x30, 0x00, 0x70, 0x06, "{channel}", 0x80, 0xf7]
+        parameters:
+          channel: {type: "uint8", min: 0, max: 6}
+        verification: "reported"
+      request_battery_plug_air:
+        description: "Ask for the battery level on the Plug or Air."
+        encoding: "bytes"
+        value: [0x80, 0x80, 0xf0, 0x00, 0x11, 0x22, 0x30, 0x00, 0x70, 0x05, 0x42, 0x00, 0x00, 0x00, 0x00,
+          0x80, 0xf7]
+        verification: "reported"
+      save_preset:
+        description: "Save the sound to the channel. Older models."
+        encoding: "bytes"
+        value: [0x80, 0x80, 0xb0, 0x7f, 0x7e]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Overwrites the stored preset."
+      reset_presets:
+        description: "Put the factory presets back. Older models."
+        encoding: "bytes"
+        value: [0x80, 0x80, 0xb0, 0x7f, 0x7f]
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Erases all stored presets."
+    notes: "Two time bytes come first. The clients always send 80 80."
+
+protocol_details:
+  older_models:
+    system_exclusive: >-
+      80 80, f0 00, vendor number 11 22, product number as two bytes, low byte first (48 for most, 64
+      for the Lite), 70, message number, data, 80 f7.
+    messages:
+      "5": "settings and battery"
+      "6": "ask for a preset"
+      "7": "a preset piece"
+      "22": "ask for manual settings"
+    battery_answer: "80 80 f0 00 11 22 30 00 70 05 42, then the charge in percent."
+    drum_tempo: >-
+      Value = (beats per minute minus 40) divided by 200, times 16384. Send control 98 with 6, 99 with
+      38, 6 with the high seven bits and 38 with the low seven bits.
+  newer_models:
+    system_exclusive: "80 80, f0 43 58, a privacy byte, message number, direction, data, 80 f7."
+    directions:
+      "0": "get"
+      "1": "set"
+      "2": "request"
+      "3": "yes"
+      "4": "command"
+    messages_hex:
+      "0b": "preset"
+      "0c": "current channel"
+      "0d": "effect order"
+      "14": "system settings"
+      "19": "drums"
+      "75": "save and reset"
+    privacy_byte: "70 (hex)"
+    controls:
+      effect switches: "0 to 10: wah, compressor, effect, amp, equaliser, gate, modulation, delay, reverb,\
+        \ cabinet, loop"
+      switch value: "The effect's type number, plus 64 to turn it off. For modulation the app reads the 64 the other way round."
+      patch level: "73"
+      drums on: "77, value 1 on, 0 off"
+      drum style: "78"
+      drum level: "79"
+    examples:
+      ask for a preset: "80 80 f0 43 58 70 0b 02, channel, 80 f7"
+      save to a channel: "80 80 f0 43 58 70 75 01 30, channel, 80 f7. Overwrites it."
+      reset all presets: "80 80 f0 43 58 70 75 01 32 80 f7. Erases every stored preset."
+    notes: "Channels change with a MIDI program change: 80 80 c0 and the channel number."
+
+evidence:
+  artifacts:
+  - type: "public_repository"
+    artifact: "tuntorius/mightier_amp"
+    url: "https://github.com/tuntorius/mightier_amp"
+    description: "Names, MIDI numbers and message builders for all models."
+  open_questions:
+  - "Do all firmware versions accept the same control numbers?"
+
+remaining_unknowns:
+- "How the sound editor values map to real units."
+- "The preset layout of the newer models."
+
+helpful_urls:
+- title: "Mightier Amp"
+  url: "https://github.com/tuntorius/mightier_amp"
+  kind: "implementation"
+  description: "Open-source app for Android and iPhone."
+- title: "NUX MIDI Footswitch"
+  url: "https://github.com/MicroMidi/NUX-MIDI-Footswitch"
+  kind: "implementation"
+  description: "ESP32 foot switch for the Plug and Air."

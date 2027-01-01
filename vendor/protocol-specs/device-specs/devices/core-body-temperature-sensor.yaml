@@ -1,0 +1,266 @@
+# CORE body temperature sensor — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - CoreBodyTemp/CoreBodyTemp at 6e058de6: BLE service specification 2.2 and implementation notes
+
+device:
+  name: "CORE body temperature sensor"
+  manufacturer: "greenTEG"
+  manufacturer_status: "active"
+  aliases: ["CORE 2"]
+  testing:
+    status: "untested"
+    notes: "Not tried on a sensor. Everything comes from the maker's own documents."
+  companion_apps:
+    - name: "CORE"
+      package: "com.greenteg.core.app"
+      role: "primary"
+      platform: "android"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "sensor"
+  notes: "A small sensor worn on a heart rate strap. It estimates core body temperature and sends it over\
+    \ Bluetooth and ANT+. The maker publishes the Bluetooth format."
+  safety_advisory:
+    severity: "caution"
+    summary: "Not a medical device."
+    detail: "The temperature is an estimate. Do not use it to judge heat illness."
+    acknowledge_required: true
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - title: "CoreBodyTemp specifications"
+        url: "https://github.com/CoreBodyTemp/CoreBodyTemp"
+  identification:
+    service_uuids: ["00002100-5b1e-4347-b07c-97b514dae121", "00004200-f366-40b2-ac37-70cce0aa83b1"]
+    manufacturer_data:
+      company_id: 62987
+      description: "Byte 0 is the version, byte 1 the state, bytes 2-3 the core temperature in 0.001 °C,\
+        \ low byte first. Company number F60B, sent as 0b f6."
+    notes: "The maker says not to rely on the name CORE."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["00002100-5b1e-4347-b07c-97b514dae121"]
+        verification: "reported"
+        notes: "In the scan response, so scan actively."
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["00004200-f366-40b2-ac37-70cce0aa83b1"]
+        verification: "reported"
+        notes: "Older firmware."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to set up. Pairing a heart rate strap improves the estimate."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        basis: "CoreBodyTemp/CoreBodyTemp at 6e058de6: BLE service specification 2.2 and implementation\
+          \ notes"
+        description: "Put the sensor on."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Put the sensor on."
+            actor: "user"
+          - action: "Connect and subscribe to 00002101-5b1e-4347-b07c-97b514dae121."
+            actor: "client"
+            expect: "About one message each second"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably. Nothing in the sources says a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "The maker's documents do not ask for a bond."
+
+helpful_urls:
+  - title: "CORE developer information"
+    url: "https://help.corebodytemp.com/hc/en-us/articles/34477210707602-Developer-Information"
+
+services:
+  - uuid: "00002100-5b1e-4347-b07c-97b514dae121"
+    name: "Core body temperature"
+    characteristics:
+      - uuid: "00002101-5b1e-4347-b07c-97b514dae121"
+        name: "Core body temperature"
+        properties: ["notify"]
+        role: "notify"
+        format:
+          - offset: 0
+            length: 1
+            name: "flags"
+            type: "uint8"
+            notes: "Bit 0 skin valid, 2 quality valid, 3 °F, 4 heart rate valid, 5 heat strain valid."
+          - offset: 1
+            length: 2
+            name: "core_temperature"
+            type: "int16"
+            endianness: "little"
+            scale: 0.01
+            unit: "C"
+            no_reading:
+              values:
+                32767: "no reading"
+            notes: "°F if flag bit 3 is set."
+          - offset: 3
+            length: 2
+            name: "skin_temperature"
+            type: "int16"
+            endianness: "little"
+            scale: 0.01
+            unit: "C"
+            notes: "Valid if flag bit 0 is set."
+          - offset: 7
+            length: 1
+            name: "quality"
+            type: "uint8"
+            notes: "Bits 0-2: 0 invalid, 1 poor, 2 fair, 3 good, 4 excellent, 7 not given."
+          - offset: 8
+            length: 1
+            name: "heart_rate"
+            type: "uint8"
+            unit: "bpm"
+            notes: "0 is no signal."
+          - offset: 9
+            length: 1
+            name: "heat_strain_index"
+            type: "uint8"
+            scale: 0.1
+            notes: "Valid if flag bit 5 is set."
+      - uuid: "00002102-5b1e-4347-b07c-97b514dae121"
+        name: "Control point"
+        properties: ["write", "indicate"]
+        role: "command"
+        commands:
+          count_ble_straps:
+            description: "Number of paired Bluetooth heart rate straps."
+            value: [8]
+            encoding: "bytes"
+            verification: "reported"
+          count_ant_straps:
+            description: "Number of paired ANT+ straps."
+            value: [4]
+            encoding: "bytes"
+            verification: "reported"
+          scan_ble_straps:
+            description: "Look for Bluetooth straps."
+            value: [13, 255]
+            encoding: "bytes"
+            verification: "reported"
+          set_heart_rate:
+            description: "Give the sensor a heart rate from another source. Send it again at least every\
+              \ 15 seconds. The byte 13 (hex) alone turns this off."
+            template: [19, "{bpm}"]
+            parameters:
+              bpm:
+                type: "uint8"
+                unit: "bpm"
+            encoding: "bytes"
+            verification: "reported"
+          clear_ble_straps:
+            description: "Forget all Bluetooth straps."
+            value: [17]
+            encoding: "bytes"
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Removes the owner's paired heart rate straps."
+          clear_ant_straps:
+            description: "Forget all ANT+ straps."
+            value: [1]
+            encoding: "bytes"
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Removes the owner's paired heart rate straps."
+        notes: "Subscribe first. An answer is 80 (hex), the request, a result (1 is success) and the data."
+  - uuid: "00001809-0000-1000-8000-00805f9b34fb"
+    name: "Health thermometer"
+    characteristics:
+      - uuid: "00002a1d-0000-1000-8000-00805f9b34fb"
+        name: "Temperature measurement"
+        properties: ["indicate", "notify"]
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery level"
+        properties: ["read", "notify"]
+        format:
+          - offset: 0
+            length: 1
+            name: "battery_percent"
+            type: "uint8"
+            unit: "%"
+
+entities:
+  - platform: "sensor"
+    name: "Core temperature"
+    state_characteristic: "00002101-5b1e-4347-b07c-97b514dae121"
+    state_mapping:
+      value: "core_temperature"
+    device_class: "temperature"
+    unit: "C"
+  - platform: "sensor"
+    name: "Skin temperature"
+    state_characteristic: "00002101-5b1e-4347-b07c-97b514dae121"
+    state_mapping:
+      value: "skin_temperature"
+    device_class: "temperature"
+    unit: "C"
+  - platform: "sensor"
+    name: "Heat strain index"
+    state_characteristic: "00002101-5b1e-4347-b07c-97b514dae121"
+    state_mapping:
+      value: "heat_strain_index"
+  - platform: "sensor"
+    name: "Battery"
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "battery_percent"
+    device_class: "battery"
+    unit: "%"
+
+protocol_details:
+  example:
+    hex: "37 19 0f 5c 0d 2f 00 11 00 27"
+    core: 38.65
+    skin: 34.2
+    heat_strain: 3.9
+    note: "Taken from the maker's table. The maker prints 35.22 for the skin; 0d5c is 34.20."
+  ant_plus:
+    device_type: 127
+    page_0: "general"
+    page_1: "temperature, twice a second"
+
+remaining_unknowns: ["Whether Bluetooth company number 62987 is right. It is not greenTEG's own."]
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "CoreBodyTemp/CoreBodyTemp at 6e058de6"
+      url: "https://github.com/CoreBodyTemp/CoreBodyTemp"
+      description: "Service specification and implementation notes."

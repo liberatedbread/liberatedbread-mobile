@@ -1,0 +1,193 @@
+# Votol EM motor controllers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - bananu7/votol at 1d41c8f2.
+#   - Ming2k8-Coder/VotolAIO at b16ed1c2.
+#   - zexry619/votol-esp32-can-bus at 83fbbe0b.
+#   - Votol programming manual, 2022.
+
+device:
+  name: "Votol EM motor controllers"
+  manufacturer: "Votol (SiAECOSYS)"
+  manufacturer_status: "active"
+  aliases: ["Votol EM30S", "Votol EM50S", "Votol EM100", "Votol EM150", "Votol EM200", "Votol EM260"]
+  testing:
+    status: "untested"
+    notes: >-
+      Two open clients use the serial frames. The CAN part comes from projects that disagree about
+      the speed. Nothing was tried here.
+  protocol: "uart"
+  category: "motor"
+  type: "motor-controller"
+  companion_apps:
+    - {name: "Samudra EV Controller", package: "appinventor.ai_wsyuda.SAMUDRA_EV_CONTROLLER", role: "alternative",
+      platform: "android"}
+  notes: >-
+    Motor controllers for electric scooters and motorcycles. A serial port answers a fixed question
+    with voltage, current, speed, temperatures and faults. Some have CAN with the same data. This
+    spec only reads. The same port can also change the settings, which can damage the motor or make
+    the vehicle move, so that is not offered.
+  safety_advisory:
+    severity: "danger"
+    summary: >-
+      Put the vehicle on a stand before you connect anything. Wrong settings can start the wheel or
+      destroy the controller.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - {url: "https://github.com/bananu7/votol", title: "votol", covers: "Serial and CAN frames."}
+      - {url: "https://github.com/Ming2k8-Coder/VotolAIO", title: "VotolAIO", covers: "Serial frames\
+          \ and settings packets."}
+  identification: {notes: "The controller has no name of its own. Ask with the status question and\
+      \ check for an answer that starts with c0 14."}
+  setup:
+    confidence: "medium"
+    notes: "Use the vendor's USB cable or a serial adapter on the programming port."
+    methods:
+      - type: "wired"
+        description: "Ask the controller over its programming port."
+        verified: false
+        basis: "Votol programming manual and two open clients."
+        steps:
+          - {action: "Put the vehicle on a stand so the wheel turns freely.", actor: "user"}
+          - {action: "Connect the adapter to the programming port and switch the vehicle on.", actor: "user"}
+          - {action: "Send the status question. If nothing comes back at 115200 baud, try 9600.",
+            actor: "client"}
+    required: false
+    factory_reset: {applicable: "unknown", confidence: "low", effect: "Not recorded."}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Nothing to rejoin: there\
+        \ is no network setup."}
+    credentials: {wifi_passphrase_protection: "not_applicable", stored_on_device: [], issued_to_client: []}
+  pairing:
+    enter_pairing_mode: {required: false}
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    notes: "The serial port has no password. A Bluetooth adapter on it needs its own pairing."
+
+bus:
+  link: {type: "uart", baud: 115200, framing: "8N1"}
+  style: "request_response"
+  checksum: {algorithm: "other", notes: "XOR of the 22 bytes before it. An end byte 0d follows."}
+  messages:
+    - name: "status"
+      direction: "to_device"
+      request: "C9 14 02 53 48 4F 57 00 00 00 00 00 AA 00 00 00 18 AA 00 00 00 00 C4 0D"
+      verification: "reported"
+      notes: "The answer has 24 bytes. Fields are in protocol_details.status."
+
+local_access: {status: "native", internet_block_safe: true, summary: "A wired port on the controller.\
+    \ No account."}
+
+protocol_details:
+  baud: "Two rates are in use, 115200 and 9600. The maker's manual says to choose 115200 for CAN controllers, so 9600 is probably for the older serial ones."
+  status:
+    verification: "reported"
+    length: 24
+    byte_order: "high byte first"
+    fields:
+      - {offset: 0, length: 2, name: "start", value: "c0 14"}
+      - {offset: 5, length: 2, name: "battery_voltage", unit: "V", scale: 0.1}
+      - {offset: 7, length: 2, name: "battery_current", unit: "A", scale: 0.1,
+         notes: "Signed. Negative while the motor brakes."}
+      - {offset: 10, length: 4, name: "faults", notes: "Bits, see faults."}
+      - {offset: 14, length: 2, name: "speed", unit: "rpm", notes: "Signed."}
+      - {offset: 16, length: 1, name: "controller_temperature", unit: "C", value_offset: -50}
+      - {offset: 17, length: 1, name: "motor_temperature", unit: "C", value_offset: -50}
+      - offset: 20
+        length: 1
+        name: "switches"
+        notes: "Bits 0 and 1 gear L, M, H, S; 2 reverse, 3 park, 4 brake, 5 alarm, 6 side stand, 7\
+          \ regeneration."
+      - {offset: 21, length: 1, name: "state", notes: "0 idle, 1 init, 2 start, 3 run, 4 stop, 5 brake,\
+          \ 6 wait, 7 fault."}
+      - {offset: 22, length: 1, name: "checksum"}
+      - {offset: 23, length: 1, name: "end", value: "0d"}
+  faults:
+    "1": "brake"
+    "2": "overcurrent, hardware"
+    "4": "low voltage"
+    "8": "Hall sensor"
+    "10": "high voltage"
+    "20": "processor"
+    "40": "motor blocked"
+    "80": "throttle"
+    "100": "runaway"
+    "200": "writing settings"
+    "800": "start-up"
+    "1000": "overheated"
+    "2000": "overcurrent, software"
+    "4000": "throttle failed"
+    "8000": "current sensor"
+    "10000": "current sensor"
+    "20000": "brake failed"
+    "40000": "Hall sensor"
+    "80000": "driver"
+    "100000": "MOSFET short"
+    "200000": "phase open"
+    "400000": "phase short"
+    "800000": "chip"
+    "1000000": "precharge"
+    "8000000": "motor overheated"
+    "80000000": "battery empty"
+  faults_notes: "Hexadecimal bit values. Two bits are named Hall sensor in the sources."
+  can:
+    verification: "hypothesis"
+    speed: "Two sources disagree: a forum thread and one project use 250 kbit/s, others 500 kbit/s and\
+      \ 1 Mbit/s."
+    request: {id: "3ff", frames: ["0955aaaa00aa0000", "0018aa05d2002033"]}
+    answer: {id: "3fe", frames: 3, notes: "Join the three frames to 24 bytes, B0 to B23."}
+    fields:
+      "B7-B8": "voltage, 0.1 V"
+      "B9-B10": "current, 0.1 A, signed"
+      "B12-B15": "faults"
+      "B16-B17": "speed, rpm, signed"
+      "B18": "controller temperature, minus 50"
+      "B19": "motor temperature, minus 50"
+      "B22": "switches"
+      "B23": "state"
+  settings: >-
+    A second question with the letters LDGET returns seven packets of settings. Writing them back
+    is dangerous and not described here.
+  test_vectors:
+    notes: >-
+      The last byte but one is the XOR of the 22 bytes before it. The answer is from the open client's
+      notes.
+    frames: ["c9140253484f570000000000aa00000018aa00000000c40d", "c0140d594200000000000000008400004bf000000107fb0d"]
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "bananu7/votol at 1d41c8f2"
+      url: "https://github.com/bananu7/votol"
+      description: "Serial and CAN frames."
+    - type: "public_implementation"
+      artifact: "Ming2k8-Coder/VotolAIO at b16ed1c2"
+      url: "https://github.com/Ming2k8-Coder/VotolAIO"
+      description: "Serial frames, settings and the maker's fault table."
+    - type: "public_implementation"
+      artifact: "zexry619/votol-esp32-can-bus at 83fbbe0b"
+      url: "https://github.com/zexry619/votol-esp32-can-bus"
+      description: "CAN data."
+  open_questions: ["The baud rate and CAN speed of each model.", "Whether a Bluetooth adapter on the\
+      \ port uses the same frames."]
+
+helpful_urls:
+  - title: "Votol fault codes"
+    url: >-
+      https://github.com/Ming2k8-Coder/VotolAIO/blob/b16ed1c2de942d06f36375c6291982bc6a805ac2/Docs/Controller-Fault-code.pdf
+    kind: "manual"
+    description: "Fault table for the EM series, a copy in an open project."
+  - {title: "votol", url: "https://github.com/bananu7/votol", kind: "implementation", description: "Open\
+      \ client and protocol notes."}
+  - title: "VotolAIO"
+    url: "https://github.com/Ming2k8-Coder/VotolAIO"
+    kind: "implementation"
+    description: "Open client with maker documents."
+
+remaining_unknowns: ["The baud rate and CAN speed of each model.", "Whether a Bluetooth adapter on\
+    \ the port uses the same frames.", "Factory reset."]

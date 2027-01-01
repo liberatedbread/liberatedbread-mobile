@@ -1,0 +1,535 @@
+# Anycubic Kobra printers (LAN mode) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - chrisfore/anycubic_ha_local: login, topics, commands and protocol notes.
+#   - grunna/anycubic-kobra-x-lan: second implementation.
+
+device:
+  name: "Anycubic Kobra printers (LAN mode)"
+  manufacturer: "Anycubic"
+  manufacturer_status: "active"
+  aliases: ["Kobra S1", "Kobra S1 Max", "Kobra X", "Kobra 3", "Kobra 3 V2", "Kobra 3 Max", "Kobra 4"]
+  testing:
+    status: "untested"
+    notes: "Written from two open Home Assistant integrations. Their authors tried a Kobra X, a Kobra S1 and a\
+      \ Kobra S1 Max. This project has not tried a printer."
+  protocol: "wifi"
+  type: "3d-printer"
+  category: "printer"
+  notes: "Kobra 3D printers with Wi-Fi. When LAN mode is turned on in the printer menu, the printer runs its own\
+    \ message broker and can be watched and controlled on the home network with no account."
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: "A 3D printer gets hot and can start a fire."
+    detail: "Do not start a print or heat the printer from afar unless someone can see it. Losing the connection\
+      \ does not stop a print."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The maker publishes no protocol."
+  transport: "mqtt"
+  identification:
+    default_port: 9883
+    notes: "No announcement is known. GET /info on port 18910 tells what it is."
+  discovery:
+    none: "No announcement is recorded. Ask for the address, then GET http://192.168.1.50:18910/info and read\
+      \ the model and serial number."
+    static_ip_required: true
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "LAN mode cuts the printer off from the Anycubic cloud and app."
+    methods:
+      - type: "device_ui"
+        name: "Turn on LAN mode"
+        verified: false
+        basis: "Instructions of the open integrations."
+        description: "LAN mode cuts the printer off from the Anycubic cloud and app."
+        steps:
+          - action: "Put the printer on Wi-Fi from its screen."
+            actor: "user"
+          - action: "Turn on LAN mode in the network menu."
+            actor: "user"
+          - action: "GET /info on port 18910."
+            actor: "client"
+            expect: "A token, the serial number and the model."
+          - action: "Work out the signature and POST to the address in ctrlInfoUrl."
+            actor: "client"
+            expect: "A scrambled block with the broker login."
+          - action: "Unscramble it and connect to the broker on port 9883 with TLS."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Repeat the two requests. The token changes."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: ["Broker user name and password"]
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "The login is handed out to anyone on the network who can work out the signature. Keep the printer\
+        \ on a trusted network."
+
+mqtt:
+  transport_security: "tls"
+
+mqtt_topics:
+  - topic: "anycubic/anycubicCloud/v1/web/printer/{model_id}/{device_id}/{type}"
+    name: "Command topic"
+    direction: "publish"
+    description: "JSON with type, action, timestamp, msgid and data. The type is also the last part of the topic."
+    payload_format:
+      encoding: "json"
+  - topic: "anycubic/anycubicCloud/v1/printer/public/{model_id}/{device_id}/{type}/report"
+    name: "Report topic"
+    direction: "subscribe"
+    description: "The printer sends its state here, by type: info, tempature, fan, light, print, status, multiColorBox,\
+      \ file, peripherie and video. The spelling tempature is right."
+    payload_format:
+      encoding: "json"
+  - topic: "anycubic/anycubicCloud/v1/printer/public/{model_id}/{device_id}/response"
+    name: "Answer topic"
+    direction: "subscribe"
+    description: "Repeats the msgid of every message the printer got. It does not mean the command was understood. The real\
+      \ answer, with code 200, comes on the report topic."
+    payload_format:
+      encoding: "json"
+
+commands:
+  query_info:
+    description: "Ask for the full state. The answer comes on the info report."
+    transport: "mqtt"
+    path: "anycubic/anycubicCloud/v1/web/printer/{model_id}/{device_id}/info"
+    parameters:
+      model_id: {"type": "string", "source": "credential:model_id", "description": "modelId from /info."}
+      device_id: {"type": "string", "source": "credential:device_id", "description": "deviceId from the login\
+          \ reply."}
+      msgid: {"type": "string", "default": "00000000-0000-4000-8000-000000000001", "description": "A new random\
+          \ UUID for each message. The default is only a stand-in."}
+      time_ms: {"type": "integer", "default": 1700000000000, "description": "Unix time in milliseconds. The default\
+          \ is only a stand-in."}
+    body: "{\"type\":\"info\",\"action\":\"query\",\"timestamp\":{time_ms},\"msgid\":\"{msgid}\",\"data\":null}"
+    verification: "reported"
+  query_filament_box:
+    description: "Ask for the state of the filament box."
+    transport: "mqtt"
+    path: "anycubic/anycubicCloud/v1/web/printer/{model_id}/{device_id}/multiColorBox"
+    parameters:
+      model_id: {"type": "string", "source": "credential:model_id", "description": "modelId from /info."}
+      device_id: {"type": "string", "source": "credential:device_id", "description": "deviceId from the login\
+          \ reply."}
+      msgid: {"type": "string", "default": "00000000-0000-4000-8000-000000000001", "description": "A new random\
+          \ UUID for each message. The default is only a stand-in."}
+      time_ms: {"type": "integer", "default": 1700000000000, "description": "Unix time in milliseconds. The default\
+          \ is only a stand-in."}
+    body: "{\"type\":\"multiColorBox\",\"action\":\"getInfo\",\"timestamp\":{time_ms},\"msgid\":\"{msgid}\",\"\
+      data\":null}"
+    verification: "reported"
+  pause_print:
+    description: "Pause the print."
+    transport: "mqtt"
+    path: "anycubic/anycubicCloud/v1/web/printer/{model_id}/{device_id}/print"
+    parameters:
+      model_id: {"type": "string", "source": "credential:model_id", "description": "modelId from /info."}
+      device_id: {"type": "string", "source": "credential:device_id", "description": "deviceId from the login\
+          \ reply."}
+      msgid: {"type": "string", "default": "00000000-0000-4000-8000-000000000001", "description": "A new random\
+          \ UUID for each message. The default is only a stand-in."}
+      time_ms: {"type": "integer", "default": 1700000000000, "description": "Unix time in milliseconds. The default\
+          \ is only a stand-in."}
+    body: "{\"type\":\"print\",\"action\":\"pause\",\"timestamp\":{time_ms},\"msgid\":\"{msgid}\",\"data\":{\"\
+      taskid\":\"-1\"}}"
+    verification: "reported"
+  resume_print:
+    description: "Go on with a paused print."
+    advanced: true
+    advanced_reason: "Starts the motors and the heater again. Check that the bed is clear."
+    transport: "mqtt"
+    path: "anycubic/anycubicCloud/v1/web/printer/{model_id}/{device_id}/print"
+    parameters:
+      model_id: {"type": "string", "source": "credential:model_id", "description": "modelId from /info."}
+      device_id: {"type": "string", "source": "credential:device_id", "description": "deviceId from the login\
+          \ reply."}
+      msgid: {"type": "string", "default": "00000000-0000-4000-8000-000000000001", "description": "A new random\
+          \ UUID for each message. The default is only a stand-in."}
+      time_ms: {"type": "integer", "default": 1700000000000, "description": "Unix time in milliseconds. The default\
+          \ is only a stand-in."}
+    body: "{\"type\":\"print\",\"action\":\"resume\",\"timestamp\":{time_ms},\"msgid\":\"{msgid}\",\"data\":{\"\
+      taskid\":\"-1\"}}"
+    verification: "reported"
+  stop_print:
+    description: "Stop the print for good."
+    advanced: true
+    advanced_reason: "Ends the print. It cannot be continued."
+    transport: "mqtt"
+    path: "anycubic/anycubicCloud/v1/web/printer/{model_id}/{device_id}/print"
+    parameters:
+      model_id: {"type": "string", "source": "credential:model_id", "description": "modelId from /info."}
+      device_id: {"type": "string", "source": "credential:device_id", "description": "deviceId from the login\
+          \ reply."}
+      msgid: {"type": "string", "default": "00000000-0000-4000-8000-000000000001", "description": "A new random\
+          \ UUID for each message. The default is only a stand-in."}
+      time_ms: {"type": "integer", "default": 1700000000000, "description": "Unix time in milliseconds. The default\
+          \ is only a stand-in."}
+    body: "{\"type\":\"print\",\"action\":\"stop\",\"timestamp\":{time_ms},\"msgid\":\"{msgid}\",\"data\":{\"\
+      taskid\":\"-1\"}}"
+    verification: "reported"
+  set_nozzle_temperature:
+    description: "Set the nozzle temperature."
+    advanced: true
+    advanced_reason: "Heats the printer. Do not leave it alone while hot. Send 0 to cool it down."
+    transport: "mqtt"
+    path: "anycubic/anycubicCloud/v1/web/printer/{model_id}/{device_id}/print"
+    parameters:
+      model_id: {"type": "string", "source": "credential:model_id", "description": "modelId from /info."}
+      device_id: {"type": "string", "source": "credential:device_id", "description": "deviceId from the login\
+          \ reply."}
+      msgid: {"type": "string", "default": "00000000-0000-4000-8000-000000000001", "description": "A new random\
+          \ UUID for each message. The default is only a stand-in."}
+      time_ms: {"type": "integer", "default": 1700000000000, "description": "Unix time in milliseconds. The default\
+          \ is only a stand-in."}
+      celsius: {"type": "integer", "min": 0, "max": 300, "unit": "C", "description": "The top limit depends on\
+          \ the model."}
+    body: "{\"type\":\"print\",\"action\":\"update\",\"timestamp\":{time_ms},\"msgid\":\"{msgid}\",\"data\":{\"\
+      taskid\":\"-1\",\"settings\":{\"target_nozzle_temp\":{celsius}}}}"
+    verification: "reported"
+  set_bed_temperature:
+    description: "Set the bed temperature."
+    advanced: true
+    advanced_reason: "Heats the printer. Do not leave it alone while hot. Send 0 to cool it down."
+    transport: "mqtt"
+    path: "anycubic/anycubicCloud/v1/web/printer/{model_id}/{device_id}/print"
+    parameters:
+      model_id: {"type": "string", "source": "credential:model_id", "description": "modelId from /info."}
+      device_id: {"type": "string", "source": "credential:device_id", "description": "deviceId from the login\
+          \ reply."}
+      msgid: {"type": "string", "default": "00000000-0000-4000-8000-000000000001", "description": "A new random\
+          \ UUID for each message. The default is only a stand-in."}
+      time_ms: {"type": "integer", "default": 1700000000000, "description": "Unix time in milliseconds. The default\
+          \ is only a stand-in."}
+      celsius: {"type": "integer", "min": 0, "max": 120, "unit": "C", "description": "The top limit depends on\
+          \ the model."}
+    body: "{\"type\":\"print\",\"action\":\"update\",\"timestamp\":{time_ms},\"msgid\":\"{msgid}\",\"data\":{\"\
+      taskid\":\"-1\",\"settings\":{\"target_hotbed_temp\":{celsius}}}}"
+    verification: "reported"
+  set_fan_speed:
+    description: "Set the part cooling fan."
+    transport: "mqtt"
+    path: "anycubic/anycubicCloud/v1/web/printer/{model_id}/{device_id}/print"
+    parameters:
+      model_id: {"type": "string", "source": "credential:model_id", "description": "modelId from /info."}
+      device_id: {"type": "string", "source": "credential:device_id", "description": "deviceId from the login\
+          \ reply."}
+      msgid: {"type": "string", "default": "00000000-0000-4000-8000-000000000001", "description": "A new random\
+          \ UUID for each message. The default is only a stand-in."}
+      time_ms: {"type": "integer", "default": 1700000000000, "description": "Unix time in milliseconds. The default\
+          \ is only a stand-in."}
+      percent: {"type": "integer", "min": 0, "max": 100, "unit": "%", "description": "Fan speed."}
+    body: '{"type":"print","action":"update","timestamp":{time_ms},"msgid":"{msgid}","data":{"taskid":"-1","settings":{"fan_speed_pct":{percent}}}}'
+    verification: "reported"
+  set_aux_fan_speed:
+    description: "Set the auxiliary fan."
+    transport: "mqtt"
+    path: "anycubic/anycubicCloud/v1/web/printer/{model_id}/{device_id}/print"
+    parameters:
+      model_id: {"type": "string", "source": "credential:model_id", "description": "modelId from /info."}
+      device_id: {"type": "string", "source": "credential:device_id", "description": "deviceId from the login\
+          \ reply."}
+      msgid: {"type": "string", "default": "00000000-0000-4000-8000-000000000001", "description": "A new random\
+          \ UUID for each message. The default is only a stand-in."}
+      time_ms: {"type": "integer", "default": 1700000000000, "description": "Unix time in milliseconds. The default\
+          \ is only a stand-in."}
+      percent: {"type": "integer", "min": 0, "max": 100, "unit": "%", "description": "Fan speed."}
+    body: '{"type":"print","action":"update","timestamp":{time_ms},"msgid":"{msgid}","data":{"taskid":"-1","settings":{"aux_fan_speed_pct":{percent}}}}'
+    verification: "reported"
+  set_box_fan_level:
+    description: "Set the chamber fan. Only the enclosed models, Kobra S1 and S1 Max, have one."
+    transport: "mqtt"
+    path: "anycubic/anycubicCloud/v1/web/printer/{model_id}/{device_id}/print"
+    parameters:
+      model_id: {"type": "string", "source": "credential:model_id", "description": "modelId from /info."}
+      device_id: {"type": "string", "source": "credential:device_id", "description": "deviceId from the login\
+          \ reply."}
+      msgid: {"type": "string", "default": "00000000-0000-4000-8000-000000000001", "description": "A new random\
+          \ UUID for each message. The default is only a stand-in."}
+      time_ms: {"type": "integer", "default": 1700000000000, "description": "Unix time in milliseconds. The default\
+          \ is only a stand-in."}
+      percent: {"type": "integer", "min": 0, "max": 100, "unit": "%", "description": "Fan speed."}
+    body: '{"type":"print","action":"update","timestamp":{time_ms},"msgid":"{msgid}","data":{"taskid":"-1","settings":{"box_fan_level":{percent}}}}'
+    verification: "reported"
+  set_speed_mode:
+    description: "Set the print speed mode."
+    transport: "mqtt"
+    path: "anycubic/anycubicCloud/v1/web/printer/{model_id}/{device_id}/print"
+    parameters:
+      model_id: {"type": "string", "source": "credential:model_id", "description": "modelId from /info."}
+      device_id: {"type": "string", "source": "credential:device_id", "description": "deviceId from the login\
+          \ reply."}
+      msgid: {"type": "string", "default": "00000000-0000-4000-8000-000000000001", "description": "A new random\
+          \ UUID for each message. The default is only a stand-in."}
+      time_ms: {"type": "integer", "default": 1700000000000, "description": "Unix time in milliseconds. The default\
+          \ is only a stand-in."}
+      mode: {"type": "integer", "min": 1, "max": 3, "description": "1 silent, 2 standard, 3 sport."}
+    body: '{"type":"print","action":"update","timestamp":{time_ms},"msgid":"{msgid}","data":{"taskid":"-1","settings":{"print_speed_mode":{mode}}}}'
+    verification: "reported"
+  filament_box_auto_feed_on:
+    description: "Turn on automatic feeding on a filament box."
+    advanced: true
+    advanced_reason: "Lets the box move filament by itself."
+    transport: "mqtt"
+    path: "anycubic/anycubicCloud/v1/web/printer/{model_id}/{device_id}/multiColorBox"
+    parameters:
+      model_id: {"type": "string", "source": "credential:model_id", "description": "modelId from /info."}
+      device_id: {"type": "string", "source": "credential:device_id", "description": "deviceId from the login\
+          \ reply."}
+      msgid: {"type": "string", "default": "00000000-0000-4000-8000-000000000001", "description": "A new random\
+          \ UUID for each message. The default is only a stand-in."}
+      time_ms: {"type": "integer", "default": 1700000000000, "description": "Unix time in milliseconds. The default\
+          \ is only a stand-in."}
+      box_id: {"type": "integer", "min": 0, "max": 7, "description": "Filament box number. 0 is the first outside box. The top limit is not known."}
+    body: '{"type":"multiColorBox","action":"setAutoFeed","timestamp":{time_ms},"msgid":"{msgid}","data":{"multi_color_box":[{"id":{box_id},"auto_feed":1}]}}'
+    verification: "reported"
+  filament_box_auto_feed_off:
+    description: "Turn off automatic feeding on a filament box."
+    transport: "mqtt"
+    path: "anycubic/anycubicCloud/v1/web/printer/{model_id}/{device_id}/multiColorBox"
+    parameters:
+      model_id: {"type": "string", "source": "credential:model_id", "description": "modelId from /info."}
+      device_id: {"type": "string", "source": "credential:device_id", "description": "deviceId from the login\
+          \ reply."}
+      msgid: {"type": "string", "default": "00000000-0000-4000-8000-000000000001", "description": "A new random\
+          \ UUID for each message. The default is only a stand-in."}
+      time_ms: {"type": "integer", "default": 1700000000000, "description": "Unix time in milliseconds. The default\
+          \ is only a stand-in."}
+      box_id: {"type": "integer", "min": 0, "max": 7, "description": "Filament box number. 0 is the first outside box. The top limit is not known."}
+    body: '{"type":"multiColorBox","action":"setAutoFeed","timestamp":{time_ms},"msgid":"{msgid}","data":{"multi_color_box":[{"id":{box_id},"auto_feed":0}]}}'
+    verification: "reported"
+  start_drying:
+    description: "Start drying the filament in an outside filament box."
+    advanced: true
+    advanced_reason: "Heats the filament box. Check that it is loaded and clear first."
+    transport: "mqtt"
+    path: "anycubic/anycubicCloud/v1/web/printer/{model_id}/{device_id}/multiColorBox"
+    parameters:
+      model_id: {"type": "string", "source": "credential:model_id", "description": "modelId from /info."}
+      device_id: {"type": "string", "source": "credential:device_id", "description": "deviceId from the login\
+          \ reply."}
+      msgid: {"type": "string", "default": "00000000-0000-4000-8000-000000000001", "description": "A new random\
+          \ UUID for each message. The default is only a stand-in."}
+      time_ms: {"type": "integer", "default": 1700000000000, "description": "Unix time in milliseconds. The default\
+          \ is only a stand-in."}
+      box_id: {"type": "integer", "min": 0, "max": 7, "description": "Filament box number. 0 is the first outside box. The top limit is not known."}
+      celsius: {"type": "integer", "min": 35, "max": 55, "unit": "C", "description": "Box temperature. 45 is what the vendor app was seen to send. The limits are a cautious choice here; check what the filament can take."}
+      minutes: {"type": "integer", "min": 60, "max": 1440, "unit": "min", "description": "How long to dry. 240 is what the vendor app was seen to send."}
+    body: '{"type":"multiColorBox","action":"setDry","timestamp":{time_ms},"msgid":"{msgid}","data":{"multi_color_box":[{"id":{box_id},"drying_status":{"status":1,"target_temp":{celsius},"duration":{minutes}}}]}}'
+    verification: "reported"
+  stop_drying:
+    description: "Stop drying."
+    transport: "mqtt"
+    path: "anycubic/anycubicCloud/v1/web/printer/{model_id}/{device_id}/multiColorBox"
+    parameters:
+      model_id: {"type": "string", "source": "credential:model_id", "description": "modelId from /info."}
+      device_id: {"type": "string", "source": "credential:device_id", "description": "deviceId from the login\
+          \ reply."}
+      msgid: {"type": "string", "default": "00000000-0000-4000-8000-000000000001", "description": "A new random\
+          \ UUID for each message. The default is only a stand-in."}
+      time_ms: {"type": "integer", "default": 1700000000000, "description": "Unix time in milliseconds. The default\
+          \ is only a stand-in."}
+      box_id: {"type": "integer", "min": 0, "max": 7, "description": "Filament box number. 0 is the first outside box. The top limit is not known."}
+    body: '{"type":"multiColorBox","action":"setDry","timestamp":{time_ms},"msgid":"{msgid}","data":{"multi_color_box":[{"id":{box_id},"drying_status":{"status":0}}]}}'
+    verification: "reported"
+  light_on:
+    description: "Turn the light on."
+    transport: "mqtt"
+    path: "anycubic/anycubicCloud/v1/web/printer/{model_id}/{device_id}/light"
+    parameters:
+      model_id: {"type": "string", "source": "credential:model_id", "description": "modelId from /info."}
+      device_id: {"type": "string", "source": "credential:device_id", "description": "deviceId from the login\
+          \ reply."}
+      msgid: {"type": "string", "default": "00000000-0000-4000-8000-000000000001", "description": "A new random\
+          \ UUID for each message. The default is only a stand-in."}
+      time_ms: {"type": "integer", "default": 1700000000000, "description": "Unix time in milliseconds. The default\
+          \ is only a stand-in."}
+    body: "{\"type\":\"light\",\"action\":\"control\",\"timestamp\":{time_ms},\"msgid\":\"{msgid}\",\"data\":{\"\
+      type\":2,\"status\":1,\"brightness\":100}}"
+    verification: "reported"
+  light_off:
+    description: "Turn the light off."
+    transport: "mqtt"
+    path: "anycubic/anycubicCloud/v1/web/printer/{model_id}/{device_id}/light"
+    parameters:
+      model_id: {"type": "string", "source": "credential:model_id", "description": "modelId from /info."}
+      device_id: {"type": "string", "source": "credential:device_id", "description": "deviceId from the login\
+          \ reply."}
+      msgid: {"type": "string", "default": "00000000-0000-4000-8000-000000000001", "description": "A new random\
+          \ UUID for each message. The default is only a stand-in."}
+      time_ms: {"type": "integer", "default": 1700000000000, "description": "Unix time in milliseconds. The default\
+          \ is only a stand-in."}
+    body: "{\"type\":\"light\",\"action\":\"control\",\"timestamp\":{time_ms},\"msgid\":\"{msgid}\",\"data\":{\"\
+      type\":2,\"status\":0,\"brightness\":0}}"
+    verification: "reported"
+  start_camera:
+    description: "Start the camera stream."
+    transport: "mqtt"
+    path: "anycubic/anycubicCloud/v1/web/printer/{model_id}/{device_id}/video"
+    parameters:
+      model_id: {"type": "string", "source": "credential:model_id", "description": "modelId from /info."}
+      device_id: {"type": "string", "source": "credential:device_id", "description": "deviceId from the login\
+          \ reply."}
+      msgid: {"type": "string", "default": "00000000-0000-4000-8000-000000000001", "description": "A new random\
+          \ UUID for each message. The default is only a stand-in."}
+      time_ms: {"type": "integer", "default": 1700000000000, "description": "Unix time in milliseconds. The default\
+          \ is only a stand-in."}
+    body: "{\"type\":\"video\",\"action\":\"startCapture\",\"timestamp\":{time_ms},\"msgid\":\"{msgid}\",\"data\"\
+      :null}"
+    verification: "reported"
+  stop_camera:
+    description: "Stop the camera stream."
+    transport: "mqtt"
+    path: "anycubic/anycubicCloud/v1/web/printer/{model_id}/{device_id}/video"
+    parameters:
+      model_id: {"type": "string", "source": "credential:model_id", "description": "modelId from /info."}
+      device_id: {"type": "string", "source": "credential:device_id", "description": "deviceId from the login\
+          \ reply."}
+      msgid: {"type": "string", "default": "00000000-0000-4000-8000-000000000001", "description": "A new random\
+          \ UUID for each message. The default is only a stand-in."}
+      time_ms: {"type": "integer", "default": 1700000000000, "description": "Unix time in milliseconds. The default\
+          \ is only a stand-in."}
+    body: "{\"type\":\"video\",\"action\":\"stopCapture\",\"timestamp\":{time_ms},\"msgid\":\"{msgid}\",\"data\"\
+      :null}"
+    verification: "reported"
+
+entities:
+  - platform: "sensor"
+    name: "Printer State"
+    state_topic: "anycubic/anycubicCloud/v1/printer/public/{model_id}/{device_id}/info/report"
+    state_path: "data.state"
+  - platform: "sensor"
+    name: "Nozzle Temperature"
+    state_topic: "anycubic/anycubicCloud/v1/printer/public/{model_id}/{device_id}/info/report"
+    state_path: "data.temp.curr_nozzle_temp"
+    device_class: "temperature"
+    unit: "C"
+  - platform: "sensor"
+    name: "Bed Temperature"
+    state_topic: "anycubic/anycubicCloud/v1/printer/public/{model_id}/{device_id}/info/report"
+    state_path: "data.temp.curr_hotbed_temp"
+    device_class: "temperature"
+    unit: "C"
+  - platform: "sensor"
+    name: "Print Progress"
+    state_topic: "anycubic/anycubicCloud/v1/printer/public/{model_id}/{device_id}/info/report"
+    state_path: "data.project.progress"
+    unit: "%"
+  - platform: "sensor"
+    name: "Current Layer"
+    state_topic: "anycubic/anycubicCloud/v1/printer/public/{model_id}/{device_id}/info/report"
+    state_path: "data.project.curr_layer"
+  - platform: "sensor"
+    name: "Total Layers"
+    state_topic: "anycubic/anycubicCloud/v1/printer/public/{model_id}/{device_id}/info/report"
+    state_path: "data.project.total_layers"
+  - platform: "sensor"
+    name: "Time Left"
+    state_topic: "anycubic/anycubicCloud/v1/printer/public/{model_id}/{device_id}/info/report"
+    state_path: "data.project.remain_time"
+    device_class: "duration"
+    unit: "min"
+  - platform: "button"
+    name: "Pause Print"
+    commands:
+      press: "pause_print"
+  - platform: "button"
+    name: "Light On"
+    commands:
+      press: "light_on"
+  - platform: "button"
+    name: "Light Off"
+    commands:
+      press: "light_off"
+  - platform: "button"
+    name: "Refresh"
+    commands:
+      press: "query_info"
+
+protocol_details:
+  verification: "reported"
+  login:
+    step_1: "GET http://192.168.1.50:18910/info. The reply has token, cn (the serial number), modelId and ctrlInfoUrl.\
+      \ If ctrlType is cloud, LAN mode is off."
+    step_2: "ts = time in milliseconds. nonce = 6 random letters or digits. did = 32 random capital letters or\
+      \ digits."
+    step_3: "sign = md5(md5(first 16 characters of the token) + ts + nonce). Both md5 results are written as lower-case\
+      \ hex text."
+    step_4: "POST to ctrlInfoUrl with ts, nonce, sign and did in the address. The reply has data.token (a second\
+      \ token) and data.info (base64)."
+    step_5: "Unscramble data.info with AES-CBC and PKCS7. The key is the first token from character 17 to 32.\
+      \ The IV is the second token, cut or filled with zeros to 16 bytes."
+    result: "JSON with broker, username, password and deviceId."
+    example: "token 0123456789abcdef and 16 more characters, ts 1700000000000, nonce abc123: sign = eed6ab6d9a86778c5e657aadf4fdabdf"
+  broker: "Port 9883 with TLS and a certificate the printer made itself. No client certificate is needed."
+  info_report: "data.state is free or busy. data.print_speed_mode is 1 silent, 2 standard, 3 sport. data.fan_speed_pct,\
+    \ aux_fan_speed_pct and box_fan_level are fans. data.temp also has target and chamber values. data.project has\
+    \ filename, print_time in seconds, state and pause. data.urls.rtspUrl is the camera."
+  print_states: "Seen words include printing, paused, finished and stoped. The last is spelled that way. data.project.pause is\
+    \ 0 running, 1 paused, 2 pausing, 3 resuming, 4 stopping. When idle the last job is under data.last_project."
+  camera: "H.264 in FLV over HTTP on port 18088, after start_camera. Use the address the printer reports in\
+    \ data.urls.rtspUrl: the S1 family uses /flv, the Kobra 4 and X a new /live/ path each time."
+  filament_box: "multiColorBox answers only the action getInfo, never query, and the printer does not send it by itself.\
+    \ data.multi_color_box is a list of boxes with id, temp (C), humidity (%), auto_feed, loaded_slot (-1 is none),\
+    \ drying_status (status, target_temp, duration and remain_time in minutes) and slots. The changer built into\
+    \ the Kobra X has id -1 and cannot dry. Reports may hold only some boxes or slots, so merge them."
+  model_ids:
+    "20021": "Kobra 2 Pro"
+    "20022": "Kobra 2 Plus"
+    "20023": "Kobra 2 Max"
+    "20024": "Kobra 3"
+    "20025": "Kobra S1"
+    "20026": "Kobra 3 Max"
+    "20027": "Kobra 3 V2"
+    "20028": "Kobra 4"
+    "20029": "Kobra S1 Max"
+    "20030": "Kobra X"
+  update_speed: "tempature is sent within about a second of a change. info can be minutes apart when no vendor app is\
+    \ open, so read both. Progress is also sent on the print report, straight under data."
+  bluetooth: "The vendor app also sets up Wi-Fi over Bluetooth. Its messages are not mapped."
+
+remaining_unknowns:
+  - "Whether the printer accepts a message with an old time or a used msgid."
+  - "The login of the Kobra 2 family. It is older, has no signature and is not described here."
+  - "How to start a print that is already on the printer."
+  - "Bluetooth Wi-Fi setup."
+
+helpful_urls:
+  - title: "anycubic_ha_local"
+    url: "https://github.com/chrisfore/anycubic_ha_local"
+    kind: "implementation"
+    description: "Home Assistant integration with its own protocol notes."
+  - title: "anycubic-kobra-x-lan"
+    url: "https://gitlab.com/grunna/anycubic-kobra-x-lan"
+    kind: "implementation"
+    description: "A second Home Assistant integration, for the Kobra X."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "anycubic_ha_local, version 1.2.11"
+      url: "https://github.com/chrisfore/anycubic_ha_local"
+      description: "Login, topics, reports and commands, checked by its author on a Kobra S1 and others."
+    - type: "public_implementation"
+      artifact: "anycubic-kobra-x-lan, version 0.1.2"
+      url: "https://gitlab.com/grunna/anycubic-kobra-x-lan"
+      description: "The same login and topics on a Kobra X."

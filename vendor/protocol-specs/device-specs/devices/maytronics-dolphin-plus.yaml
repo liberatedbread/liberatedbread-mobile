@@ -1,0 +1,309 @@
+# Maytronics Dolphin Pool Robots (MyDolphin Plus) — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - randrcomputers/ha-maytronics-dolphin-plus, an open-source client
+#   - MyDolphin Plus app for Android (static analysis)
+
+device:
+  name: "Maytronics Dolphin Pool Robots (MyDolphin Plus)"
+  manufacturer: "Maytronics"
+  manufacturer_status: "active"
+  protocol: "ble"
+  type: "pool-robot"
+  category: "robot"
+  notes: >-
+    Pool cleaning robots whose power supply talks to the MyDolphin Plus app. Bluetooth starts and stops a clean
+    and sets the mode and length without the cloud. On most models the robot takes its requests from a service
+    that the phone hosts, so a client that can only connect and write is not enough.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "From an open client and the vendor app. Not tried by this project."
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: "These commands start a pool robot with brushes and a mains power supply at the poolside."
+    detail: >-
+      Keep people out of the water while it runs. Do not run it out of the water. Follow the maker's rules for the
+      power supply.
+  identification:
+    notes: >-
+      Older supplies advertise a service of their own; others only Nordic UART, which many devices share.
+    service_uuids: ["fd5abba0-3935-11e5-85a6-0002a5d5c51b", "fd5abca0-3935-11e5-85a6-0002a5d5c51b"]
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["fd5abba0-3935-11e5-85a6-0002a5d5c51b"]
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["fd5abca0-3935-11e5-85a6-0002a5d5c51b"]
+        verification: "reported"
+        notes: "The battery and buoy models."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: >-
+          randrcomputers/ha-maytronics-dolphin-plus, an open-source client; MyDolphin Plus app for Android (static
+          analysis)
+        description: "Host the service in client_hosted_services, connect, and turn on notifications."
+        ble:
+          pairing_required: false
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No key was found."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing button was found in the sources."
+
+services:
+  - uuid: "fd5abba0-3935-11e5-85a6-0002a5d5c51b"
+    name: "Robot link"
+    characteristics:
+      - uuid: "fd5abba1-3935-11e5-85a6-0002a5d5c51b"
+        name: "Replies"
+        properties: ["notify"]
+        notes: >-
+          The robot only sends here. Turn on notifications. Replies are text: some characters, a colon, and the frame
+          as hex digits, over several packets. A client cannot write here. Requests go through the client's own
+          service, see client_hosted_services.
+  - uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "Nordic UART"
+    characteristics:
+      - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Requests"
+        properties: ["write"]
+        notes: >-
+          From the open client: plain bytes, not text. The vendor app does it the other way round on this service:
+          it writes to 6e400003 and listens on 6e400002. So look at the properties after connecting and write to the
+          one that allows it. The frames also serve the robot link, see client_hosted_services.
+        commands:
+          start:
+            description: "Start cleaning."
+            value: [0xAB, 0x03, 0xFF, 0xF8, 0x06, 0x00, 0x00, 0x02, 0xAB]
+            advanced: true
+            advanced_reason: "It starts a machine that climbs walls and has brushes. Nobody should be in the pool."
+            verification: "hypothesis"
+          stop:
+            description: "Stop cleaning."
+            value: [0xAB, 0x03, 0xFF, 0xF8, 0x05, 0x00, 0x00, 0x02, 0xAA]
+            verification: "hypothesis"
+          get_status:
+            description: "Ask for the status."
+            value: [0xAB, 0x03, 0xFF, 0xF8, 0x07, 0x00, 0x00, 0x02, 0xAC]
+            verification: "hypothesis"
+          get_temperature:
+            description: "Ask for the water temperature."
+            value: [0xAB, 0x03, 0xFF, 0xF8, 0x09, 0x00, 0x00, 0x02, 0xAE]
+            verification: "hypothesis"
+          leave_manual_drive:
+            description: "Leave manual driving."
+            value: [0xAB, 0x03, 0xFF, 0xF7, 0x04, 0x00, 0x00, 0x02, 0xA8]
+            verification: "hypothesis"
+          reset_filter:
+            description: "Reset the filter reminder."
+            value: [0xAB, 0x03, 0xFF, 0xF7, 0x0A, 0x00, 0x00, 0x02, 0xAE]
+            advanced: true
+            advanced_reason: "It clears the filter reminder."
+            verification: "hypothesis"
+          mode_regular:
+            description: "Cleaning mode: regular."
+            value: [0xAB, 0x03, 0xFF, 0xE9, 0x03, 0x00, 0x01, 0x01, 0x02, 0x9B]
+            advanced: true
+            advanced_reason: "Choosing a mode starts that clean at once, in the vendor app and the open client."
+            verification: "hypothesis"
+          mode_fast:
+            description: "Cleaning mode: fast."
+            value: [0xAB, 0x03, 0xFF, 0xE9, 0x03, 0x00, 0x01, 0x02, 0x02, 0x9C]
+            advanced: true
+            advanced_reason: "Choosing a mode starts that clean at once, in the vendor app and the open client."
+            verification: "hypothesis"
+          mode_floor:
+            description: "Cleaning mode: floor."
+            value: [0xAB, 0x03, 0xFF, 0xE9, 0x03, 0x00, 0x01, 0x04, 0x02, 0x9E]
+            advanced: true
+            advanced_reason: "Choosing a mode starts that clean at once, in the vendor app and the open client."
+            verification: "hypothesis"
+          mode_waterline:
+            description: "Cleaning mode: waterline."
+            value: [0xAB, 0x03, 0xFF, 0xE9, 0x03, 0x00, 0x01, 0x05, 0x02, 0x9F]
+            advanced: true
+            advanced_reason: "Choosing a mode starts that clean at once, in the vendor app and the open client."
+            verification: "hypothesis"
+          mode_ultra:
+            description: "Cleaning mode: ultra."
+            value: [0xAB, 0x03, 0xFF, 0xE9, 0x03, 0x00, 0x01, 0x06, 0x02, 0xA0]
+            advanced: true
+            advanced_reason: "Choosing a mode starts that clean at once, in the vendor app and the open client."
+            verification: "hypothesis"
+          mode_wall:
+            description: "Cleaning mode: wall."
+            value: [0xAB, 0x03, 0xFF, 0xE9, 0x03, 0x00, 0x01, 0x08, 0x02, 0xA2]
+            advanced: true
+            advanced_reason: "Choosing a mode starts that clean at once, in the vendor app and the open client."
+            verification: "hypothesis"
+          mode_stairs:
+            description: "Cleaning mode: stairs."
+            value: [0xAB, 0x03, 0xFF, 0xE9, 0x03, 0x00, 0x01, 0x0F, 0x02, 0xA9]
+            advanced: true
+            advanced_reason: "Choosing a mode starts that clean at once, in the vendor app and the open client."
+            verification: "hypothesis"
+          cycle_60_minutes:
+            description: "Cycle length 60 minutes."
+            value: [0xAB, 0x03, 0xFF, 0xE9, 0x01, 0x00, 0x02, 0x00, 0x3C, 0x02, 0xD5]
+            verification: "hypothesis"
+          cycle_90_minutes:
+            description: "Cycle length 90 minutes."
+            value: [0xAB, 0x03, 0xFF, 0xE9, 0x01, 0x00, 0x02, 0x00, 0x5A, 0x02, 0xF3]
+            verification: "hypothesis"
+          cycle_120_minutes:
+            description: "Cycle length 120 minutes."
+            value: [0xAB, 0x03, 0xFF, 0xE9, 0x01, 0x00, 0x02, 0x00, 0x78, 0x03, 0x11]
+            verification: "hypothesis"
+          cycle_150_minutes:
+            description: "Cycle length 150 minutes."
+            value: [0xAB, 0x03, 0xFF, 0xE9, 0x01, 0x00, 0x02, 0x00, 0x96, 0x03, 0x2F]
+            verification: "hypothesis"
+          cycle_180_minutes:
+            description: "Cycle length 180 minutes."
+            value: [0xAB, 0x03, 0xFF, 0xE9, 0x01, 0x00, 0x02, 0x00, 0xB4, 0x03, 0x4D]
+            verification: "hypothesis"
+      - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "Replies"
+        properties: ["notify"]
+        notes: "Frames may come as the text 03: and hex digits."
+  - uuid: "fd5abca0-3935-11e5-85a6-0002a5d5c51b"
+    name: "Battery models"
+    characteristics:
+      - uuid: "fd5abca1-3935-11e5-85a6-0002a5d5c51b"
+        name: "Requests"
+        properties: ["write"]
+        notes: "The vendor app and the open client both write here. The frame is another one, see battery_models."
+      - uuid: "fd5abca2-3935-11e5-85a6-0002a5d5c51b"
+        name: "Replies"
+        properties: ["notify"]
+        notes: "The vendor app and the open client both listen here."
+
+client_hosted_services:
+  - uuid: "fd5abba0-3935-11e5-85a6-0002a5d5c51b"
+    name: "Robot link (on the phone)"
+    requirement: "required"
+    link: "client_connects"
+    advertised: false
+    characteristics:
+      - uuid: "fd5abba1-3935-11e5-85a6-0002a5d5c51b"
+        name: "Requests to the robot"
+        properties: ["notify"]
+        notes: >-
+          A request is text: 03, a colon, and the frame as lower-case hex digits. Start is 03:ab03fff806000002ab.
+    verification: "reported"
+    notes: >-
+      Robots with the fd5abba0 service get their requests this way. The client serves the same service and
+      characteristic, connects to the robot, and sends each request as a notification. The vendor app and the open
+      client both do this. A client that cannot host a service can only listen.
+
+payload_formats:
+  Status:
+    description: "Data of the status reply, after one leading byte that confirms the request. Numbers have the high byte first."
+    fields:
+      - index: 0
+        length: 1
+        name: "robot_state"
+        description: "0 starting, 1 mapping, 2 scanning, 3 recovery, 4 finished, 5 fault, 6 programming, 7 not connected."
+      - index: 1
+        length: 1
+        name: "supply_state"
+        description: "0 off, 1 on, 2 waiting for the weekly timer, 3 waiting for the delay, 4 programming, 5 cleaning, 6 sleep."
+      - index: 2
+        length: 1
+        name: "filter_state"
+        description: "0 empty to 100 full. 101 sensor fault, 102 not available."
+      - index: 3
+        length: 1
+        name: "cleaning_mode"
+        description: >-
+          1 regular, 2 fast, 3 cove, 4 floor, 5 waterline, 6 ultra, 7 spot, 8 wall, 9 tic-tac, 10 custom, 11 pickup,
+          15 stairs.
+      - index: 4
+        length: 2
+        name: "cycle_minutes"
+        description: "Length of the clean in minutes."
+      - index: 6
+        length: 4
+        name: "cycle_start_local"
+        description: "Start of the clean, seconds since 1970 in local time."
+      - index: 10
+        length: 4
+        name: "cycle_start_utc"
+        description: "Start of the clean, seconds since 1970."
+      - index: 18
+        length: 1
+        name: "fault"
+        description: "Fault code. 0 and 255 mean none. Details follow up to byte 29."
+  Temperature:
+    description: "After the confirming byte: byte 0 says in or out of the water, bytes 1-2 the temperature (signed, unit and scale not settled)."
+
+protocol_details:
+  test_vector:
+    start: "ab03fff806000002ab"
+  other_commands:
+    "FFF7 03": >-
+      Manual drive: direction (1 stop, 2 forward, 3 back, 4 right, 5 left), speed 0-100. Only with the robot in
+      the water and in sight.
+    "FFF7 10": "Lights, 3 bytes."
+    "FFF9 46": "Delayed start."
+    "FFF9 45": "Weekly timer."
+    "FFFE c4": "Nearby Wi-Fi networks."
+    "FFFE cd": "Join a Wi-Fi network."
+    "FFFE de": "Network state."
+    "FFFE df": "Cloud state."
+  battery_models: >-
+    Another frame: 4d 4c 4b 4a, destination (6c, or 66 for the buoy), 67, 0a 0a, command (2), length (2), data, CRC
+    (4), all low byte first. Commands: 0107 status, 0300 start, 000d battery. The kind of CRC was not read. Less sure.
+
+helpful_urls:
+  - title: "ha-maytronics-dolphin-plus"
+    url: "https://github.com/randrcomputers/ha-maytronics-dolphin-plus"
+    description: "Open client."
+
+evidence:
+  documentation_review: >-
+    randrcomputers/ha-maytronics-dolphin-plus, an open-source client; MyDolphin Plus app for Android (static analysis)
+  open_questions:
+    - "Which models use which of the three services."
+    - "Scale of the water temperature."
+    - "Which way round the Nordic characteristics are."
+
+remaining_unknowns:
+  - "Which models use which of the three services."
+  - "Scale of the water temperature."
+  - "Which way round the Nordic characteristics are."

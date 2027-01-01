@@ -1,0 +1,165 @@
+# JBL headphones and earbuds — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The maker's Android app JBL Headphones 5.37.10 (static analysis).
+#   - Quick start guides of the Live 770NC and Tour Pro 2 (reset).
+# Nothing here was run on a device by this project.
+
+device:
+  name: "JBL Headphones"
+  aliases: ["JBL Tune", "JBL Live", "JBL Tour", "JBL Reflect", "JBL Wave", "JBL Quantum TWS"]
+  manufacturer: "Harman (JBL)"
+  manufacturer_status: "active"
+  openness: {status: "undocumented", reverse_engineered: true}
+  testing: {status: untested, notes: "Read from the vendor app. Nothing was sent to a headset."}
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "earbuds"
+  type: "headphones"
+  companion_apps:
+    - {name: "JBL Headphones", package: "jbl.stc.com", role: "primary", platform: "android"}
+  notes: "Headphones and earbuds the JBL Headphones app supports. Audio is ordinary Bluetooth. This spec is the control channel, which is Bluetooth LE. Newer models have more commands than listed."
+  identification:
+    service_uuids: ["65786365-6c70-6f69-6e74-2e636f6d0000"]
+    manufacturer_data: {company_id: 3787, notes: "Harman, 0x0ecb. The first two bytes are the product number, low byte first. Some models put the same bytes in service data under 0000fddf instead."}
+    notes: "JBL speakers use the same company number and service. Only the product number tells them apart."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["65786365-6c70-6f69-6e74-2e636f6d0000"]}
+        verification: "hypothesis"
+        notes: "Probably not in the advertisement: the app finds devices by company 0x0ecb or service data fddf and then looks for this service after connecting."
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Taken from the sources named below. We have not done it."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "The vendor app."
+        description: "Switch the headset on, connect by Bluetooth LE and turn on notifications. The audio pairing is separate."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Probably clears the paired phones and the settings. The guides show only the buttons."
+      procedures:
+        - name: "Live 770NC"
+          verified: false
+          basis: "JBL Live 770NC quick start guide."
+          hold_seconds: 5
+          steps:
+            - {action: "Hold volume up and volume down together on the right ear cup for 5 seconds.", actor: "user"}
+        - name: "Tour Pro 2"
+          verified: false
+          basis: "JBL Tour Pro 2 quick start guide."
+          hold_seconds: 5
+          steps:
+            - {action: "With both earbuds out of the case, tap one twice, then hold it for 5 seconds.", actor: "user"}
+      notes: "Other models differ. The Tour One M2 guide also shows a 5-second hold on the right ear cup."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Bluetooth only, as far as this spec goes. No network to rejoin."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The app opens this service without asking for a bond. Not checked on a headset."
+services:
+  - uuid: "65786365-6c70-6f69-6e74-2e636f6d0000"
+    name: "Control"
+    initialization:
+      - {characteristic: "65786365-6c70-6f69-6e74-2e636f6d0001", subscribe: true}
+    characteristics:
+      - uuid: "65786365-6c70-6f69-6e74-2e636f6d0002"
+        name: "To the headset"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        framing: {description: "aa, command, length, data. No checksum."}
+        commands:
+          read_info: {description: "Ask for name, product number, battery and firmware. Answer aa 12.", value: [0xAA, 0x11, 0x00], verification: "reported"}
+          read_battery: {description: "Ask for the battery of each part. Answer aa 25.", value: [0xAA, 0x25, 0x01, 0x00], verification: "reported"}
+          read_status: {description: "Ask for noise cancelling, ambient mode, auto off and equalizer together. Answer aa 22.", value: [0xAA, 0x21, 0x01, 0x30], verification: "reported"}
+          set_anc:
+            description: "Noise cancelling off or on. Older models."
+            template: [0xAA, 0x31, 0x01, "{state}"]
+            parameters: {state: {type: "uint8", min: 0, max: 1, labels: ["Off", "On"]}}
+            verification: "reported"
+          set_ambient:
+            description: "Let outside sound in. Older models."
+            template: [0xAA, 0x32, 0x01, "{mode}"]
+            parameters: {mode: {type: "uint8", min: 0, max: 2, labels: ["Off", "TalkThru", "Ambient aware"]}}
+            verification: "reported"
+          set_eq_preset:
+            description: "Pick an equalizer preset. Models have different sets."
+            template: [0xAA, 0x40, 0x01, "{preset}"]
+            parameters: {preset: {type: "uint8", allowed: [0, 1, 2, 3, 17, 18, 19, 20], labels: ["Off", "Jazz", "Vocal", "Bass", "Rock", "Piano", "Club", "Studio"]}}
+            verification: "reported"
+            notes: "The status answer uses the same numbers, and 4 for the owner's own equalizer."
+          all_anc_modes_off: {description: "Newer models: turn all noise modes off.", value: [0xAA, 0x91, 0x01, 0x13], verification: "reported"}
+          anc_on: {description: "Newer models: noise cancelling on.", value: [0xAA, 0x91, 0x07, 0x10, 0x01, 0x01, 0x02, 0x00, 0x03, 0x00], verification: "reported"}
+          ambient_on: {description: "Newer models: ambient aware on.", value: [0xAA, 0x91, 0x07, 0x10, 0x01, 0x00, 0x02, 0x01, 0x03, 0x00], verification: "reported"}
+          talkthru_on: {description: "Newer models: TalkThru on.", value: [0xAA, 0x91, 0x07, 0x10, 0x01, 0x00, 0x02, 0x00, 0x03, 0x01], verification: "reported"}
+          set_auto_off:
+            description: "Switch off by itself after some minutes. Older models."
+            template: [0xAA, 0x33, 0x01, "{time}"]
+            parameters: {time: {type: "uint8", min: 0, max: 255, description: "Bits 0-6 are the minutes. Bit 7 turns it on, so 30 minutes is 158 and 30 is off."}}
+            verification: "reported"
+          set_auto_pause:
+            description: "Pause when an earbud is taken out."
+            template: [0xAA, 0x35, 0x01, "{state}"]
+            parameters: {state: {type: "uint8", min: 0, max: 1, labels: ["Off", "On"]}}
+            verification: "reported"
+          set_bud_beep:
+            description: "Make one earbud beep so that you can find it."
+            template: [0xAA, 0x36, 0x01, "{bud}"]
+            parameters: {bud: {type: "uint8", allowed: [0, 1, 16, 17], labels: ["Stop right", "Stop left", "Start right", "Start left"]}}
+            advanced: true
+            advanced_reason: "The beep is loud. Take the earbud out of your ear first."
+            verification: "reported"
+          read_anc_modes: {description: "Newer models: ask for the noise modes. Answer aa 91.", value: [0xAA, 0x91, 0x01, 0x11], verification: "reported"}
+          say_goodbye: {description: "Tell the headset the app is leaving.", value: [0xAA, 0x03, 0x00], verification: "reported"}
+      - uuid: "65786365-6c70-6f69-6e74-2e636f6d0001"
+        name: "From the headset"
+        properties: ["notify"]
+        role: "notify"
+        framing: {description: "aa, answer number, length, data."}
+        format_match: {offset: 1, value: 0x25, notes: "The battery answer. Other answers are in protocol_details."}
+        format:
+          - {offset: 0, length: 1, name: "start", type: "uint8", role: "framing"}
+          - {offset: 1, length: 1, name: "answer", type: "uint8", role: "framing"}
+          - {offset: 2, length: 1, name: "size", type: "uint8", role: "framing"}
+          - {offset: 4, length: 1, name: "left_charging", type: "bool", device_class: "battery_charging"}
+          - {offset: 5, length: 1, name: "right_charging", type: "bool", device_class: "battery_charging"}
+          - {offset: 6, length: 1, name: "left_battery", type: "uint8", unit: "%", device_class: "battery"}
+          - {offset: 7, length: 1, name: "right_battery", type: "uint8", unit: "%", device_class: "battery"}
+          - {offset: 8, length: 1, name: "case_charging", type: "bool", device_class: "battery_charging"}
+          - {offset: 9, length: 1, name: "case_battery", type: "uint8", unit: "%", device_class: "battery"}
+          - {offset: 10, length: 2, name: "left_voltage_raw", type: "uint16", endianness: "little", notes: "Probably mV."}
+          - {offset: 12, length: 2, name: "right_voltage_raw", type: "uint16", endianness: "little", notes: "Probably mV."}
+          - {offset: 14, length: 2, name: "case_voltage_raw", type: "uint16", endianness: "little", notes: "Probably mV."}
+      - {uuid: "65786365-6c70-6f69-6e74-2e636f6d0003", name: "Raw data", properties: [], notes: "Named in the app. Use not traced."}
+protocol_details:
+  answer_12_info: {verification: "reported", layout: "From byte 3: name (16), product number (2, low byte first), color number, battery (bit 7 charging, bits 0-6 percent, over 100 means unknown), Bluetooth address (6, reversed), firmware (3). Longer answers add voltages and earbud state."}
+  answer_22_status: {verification: "reported", layout: "Byte 3 says which value: 30 all, 31 noise cancelling, 32 ambient, 33 auto off, 34 equalizer, 38 pause when taken off, 39 earbuds linked, 41 in-ear state. For 30 the values follow: noise cancelling, ambient, auto off (bit 7 on, bits 0-6 minutes, ff unused), equalizer, voice assistant."}
+  answer_00_ack: {verification: "reported", layout: "The command number and a result, 0 for good."}
+  other_commands: {verification: "reported", notes: "23 asks which bud beeps, 41 to 43 own equalizer, 81 to 83 smart audio mode, 94 serial number, 96 standby, 98 voice level."}
+  not_to_send: {verification: "reported", notes: "95 resets the headset to factory settings. 97 turns it off. Firmware is on other services: 66666666-6666-6666-6666-666666666666 and 01000100-0000-1000-8000-009078563412."}
+entities:
+  - {platform: "sensor", name: "Left Battery", device_class: "battery", state_characteristic: "65786365-6c70-6f69-6e74-2e636f6d0001", state_mapping: {value: "left_battery"}, commands: {poll: "read_battery"}}
+  - {platform: "sensor", name: "Right Battery", device_class: "battery", state_characteristic: "65786365-6c70-6f69-6e74-2e636f6d0001", state_mapping: {value: "right_battery"}, commands: {poll: "read_battery"}}
+  - {platform: "sensor", name: "Case Battery", device_class: "battery", state_characteristic: "65786365-6c70-6f69-6e74-2e636f6d0001", state_mapping: {value: "case_battery"}, commands: {poll: "read_battery"}}
+local_access: {status: "native", internet_block_safe: true, summary: "Control is Bluetooth LE between phone and headset."}
+evidence:
+  app_static_analysis: "Service, frames, command numbers and answers from JBL Headphones 5.37.10."
+  open_questions: ["Which models answer aa 25? Earbuds should. Over-ear models may only report the battery in aa 12."]
+remaining_unknowns: ["Product number to model name."]

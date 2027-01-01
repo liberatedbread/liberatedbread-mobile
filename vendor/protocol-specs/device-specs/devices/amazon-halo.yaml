@@ -1,0 +1,157 @@
+# Amazon Halo bands — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static analysis of the last Android app.
+#   - Quick start guide filed with the FCC.
+
+device:
+  name: "Amazon Halo bands"
+  manufacturer: "Amazon"
+  manufacturer_status: "shutdown"
+  aliases: ["Halo Band", "Halo View"]
+  testing:
+    status: "untested"
+    notes: "Read in the last Android app. Nothing was tried on a band by this project."
+  protocol: "ble"
+  type: "fitness-band"
+  category: "fitness"
+  integration: "identify_only"
+  notes: "The Halo Band and Halo View. Amazon ended the service in 2023. The bands speak the link that Alexa accessories\
+    \ use, with their own characteristic numbers. After the first packet the data is encrypted with keys made during\
+    \ setup, so a client can find the band and read its link version, and no more."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The maker publishes no protocol."
+  identification:
+    service_uuids: ["0000fe03-0000-1000-8000-00805f9b34fb"]
+    require_name_and_service: true
+    notes: "Amazon uses this service number for all Alexa accessories. Look for the Halo characteristic 527ae09c-00d6-4584-8d10-2e7c5e0ba65b\
+      \ after connecting."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["0000fe03-0000-1000-8000-00805f9b34fb"]
+          local_name: {"match": "contains", "value": "Halo"}
+          require_name_and_service: true
+        notes: "The name is a guess. The service number alone is not enough."
+        verification: "hypothesis"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "The app needed an Amazon account and a service that is closed. Full use is probably no longer possible."
+    methods:
+      - type: "ble_direct"
+        name: "Connect and read the version packet"
+        verified: false
+        basis: "Static analysis of the last app."
+        description: "The app needed an Amazon account and a service that is closed. Full use is probably no longer\
+          \ possible."
+        steps:
+          - action: "Put the band in the charging clip with the button facing out. A white light means it is ready\
+              \ to pair."
+            actor: "user"
+          - action: "Connect, pair, and ask for an MTU of 104."
+            actor: "client"
+          - action: "Turn on notifications."
+            actor: "client"
+            expect: "A 20 byte packet that starts with fe 03."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "required"
+    enter_pairing_mode:
+      required: true
+      notes: "The band is ready when the white light shows in the charging clip."
+
+services:
+  - uuid: "0000fe03-0000-1000-8000-00805f9b34fb"
+    name: "Alexa accessory link"
+    characteristics:
+      - uuid: "6dbd9367-21b7-4f44-b329-642380789937"
+        name: "To the band"
+        properties: ["write"]
+      - uuid: "527ae09c-00d6-4584-8d10-2e7c5e0ba65b"
+        name: "From the band"
+        properties: ["read", "notify"]
+        format:
+          - {"offset": 0, "length": 2, "name": "magic", "type": "uint16", "endianness": "big", "role": "framing",
+            notes: "fe 03 in the version packet."}
+          - {"offset": 2, "length": 1, "name": "major_version", "type": "uint8"}
+          - {"offset": 3, "length": 1, "name": "minor_version", "type": "uint8"}
+          - {"offset": 4, "length": 2, "name": "packet_size", "type": "uint16", "endianness": "big"}
+          - {"offset": 6, "length": 2, "name": "transfer_size", "type": "uint16", "endianness": "big"}
+        notes: "This layout is only for the first packet."
+      - uuid: "6514eb07-d750-4e90-8d46-fe306ebb77d8"
+        name: "To the band, no pairing"
+        properties: ["write"]
+        notes: "The app has this pair for a link without Bluetooth encryption."
+      - uuid: "7bb6e082-d860-480f-b8b1-ebfe21dbd7b3"
+        name: "From the band, no pairing"
+        properties: ["notify"]
+
+bluetooth_classic:
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "The app also knows a serial service. Whether the bands use it is not clear."
+  profiles:
+    - profile: "vendor"
+      uuid: "2e6c2d0d-b9e4-4c1b-b665-f4c2f0dcc3c5"
+      role: "undocumented"
+      secure: "unknown"
+      notes: "Serial service number for Halo in the app."
+
+protocol_details:
+  verification: "reported"
+  version_packet: "20 bytes, high byte first: fe 03, major, minor, packet size, transfer size, then in version\
+    \ 3 the number of parallel transfers and a 32 bit feature mask. Bits: 1 authentication, 2 encryption, 4 answer\
+    \ needed, 16 key change. The client answers only if bit 4 is set,\
+    \ with the same shape and minor version 1. In the answer, bit 4 means the client already knows the band and bit 8 forces\
+    \ the connection. Seven zero bytes end the packet."
+  packet_header: "First byte: stream in the top 4 bits, transfer number in the low 4. Second byte: sequence in\
+    \ the top 4 bits, then 2 bits of kind (0 first, 1 middle, 2 last, 3 control), an answer bit and a long length\
+    \ bit. Version 3 adds a flags byte. The first packet of a transfer carries the total size. Then the length and\
+    \ the data."
+  content: "Protocol buffer messages of the Alexa accessory kit. In version 3 they are encrypted and signed with\
+    \ keys made during setup."
+  alexa_accessories: "Other Alexa accessories use write f04eb177-3005-43a7-ac61-a390ddf83076 and notify 2beea05b-1879-4bb4-8a2f-72641f82420b\
+    \ in the same service."
+
+remaining_unknowns:
+  - "The advertised name."
+  - "The key exchange during setup."
+  - "Whether a band that was never set up can still be used."
+  - "The health data messages."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Amazon Halo for Android, com.amazon.healthtech.malibu"
+      sha256: "961f242c33a3adc426a32de89e9ea2edeb748216269a03d8ce8691354b6abc6b"
+      description: "Characteristic numbers, version packet and packet header."
+  documentation_review: "The quick start guide filed with the FCC describes the charging clip and the white light."

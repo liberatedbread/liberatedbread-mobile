@@ -1,0 +1,279 @@
+# Atmotube PRO and PLUS — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only):
+#   - Atmotube "Bluetooth API" support article (vendor documentation)
+#   - atmotube/atmotube-android-ble (Apache-2.0), commit b01986d010a6771545e5f7ce183bece20426c493
+#   - natekspencer/ha-atmo (MIT), commit 567d44623e4d44cab0ea2fd3d215d518f5712cad
+#   - AtzeniMichele/atmotuber, commit 464a49c7dde37dd5bea0ec8ba9ff12fb2240ff6e
+#   - Static read of the vendor app com.atmotube.app for the PLUS, 1.0 and 2.0
+#     differences. No app code or names are reproduced.
+
+device:
+  name: "Atmotube PRO and PLUS Air Quality Monitors"
+  manufacturer: "ATMO (Atmotube)"
+  manufacturer_status: "active"
+  aliases: ["Atmotube PRO", "Atmotube PLUS"]
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "sensor"
+  category_hierarchy: ["measurement", "environmental"]
+  type: "air-quality-monitor"
+  testing:
+    status: untested
+    notes: "Not run on hardware by this project. The PRO layouts come from the vendor's own Bluetooth page and decode the vendor's published example. The PLUS, 1.0 and 2.0 facts come from reading the app only."
+  notes: >
+    Portable air quality monitors. The PRO measures VOC, particles,
+    temperature, humidity and pressure. The PLUS has no particle sensor.
+    Readings are in the advertisement, so a scanner gets most of them with no
+    connection. The same values can be read and notified over GATT.
+
+    Numbers in the advertisement are high byte first. Numbers in GATT are low
+    byte first.
+
+    The PRO 2 is a different protocol. See atmotube-pro-2.
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - {url: "https://support.atmotube.com/en/articles/10364981-bluetooth-api", title: "Bluetooth API", covers: "PRO advertisement, GATT and history"}
+    source_code: "https://github.com/atmotube/atmotube-android-ble"
+    license: "Apache-2.0"
+  companion_apps:
+    - {name: "Atmotube", package: "com.atmotube.app", platform: "android", role: "primary", url: "https://play.google.com/store/apps/details?id=com.atmotube.app"}
+  identification:
+    local_names: ["ATMOTUBE"]
+    service_uuids:
+      - "db450001-8e9a-4818-add7-6ed94a328ab4"
+      - "db450001-8e9a-4818-add7-6ed94a328ab3"
+      - "db450001-8e9a-4818-add7-6ed94a328ab2"
+    manufacturer_data:
+      company_id: 65535
+      company_id_hex: "0xFFFF"
+      description: "0xFFFF is the reserved test ID, which many products use. Check the service UUID or the name first. The layout is in payload_formats.Advertisement."
+    notes: "The last digit of the service UUID tells the models apart: 4 is the PRO, 3 the PLUS, 2 the 2.0."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "exact", value: "ATMOTUBE"}
+          service_uuids:
+            - "db450001-8e9a-4818-add7-6ed94a328ab4"
+            - "db450001-8e9a-4818-add7-6ed94a328ab3"
+            - "db450001-8e9a-4818-add7-6ed94a328ab2"
+        notes: "Scan actively. The PRO puts its particle readings in the scan response."
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No account or setup is needed to read it."
+    methods:
+      - type: "ble_direct"
+        description: "Scan for the advertisement, or connect and subscribe."
+        verified: false
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Wake the monitor if it is off.", actor: "user"}
+          - {action: "Scan actively and decode the manufacturer data.", actor: "client", expect: "A 12-byte advertisement payload, and 9 more bytes in the scan response."}
+          - {action: "For live values, connect and subscribe to the four measurement characteristics.", actor: "client"}
+    factory_reset:
+      effect: "Not known."
+      applicable: "unknown"
+      confidence: low
+      description: "No reset steps were found in the sources that were read."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Any client can connect again."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Measurement history"]
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "optional"
+    notes: "The status byte has a bonded bit, so bonding exists. The vendor's page does not ask for it before a read."
+    exclusivity: {single_connection: true, single_bond: false, recovery: "Close the Atmotube app."}
+    enter_pairing_mode: {required: false}
+  variants:
+    - {model: "Atmotube PRO", notes: "Service ends in 8ab4. Vendor documentation covers it."}
+    - {model: "Atmotube PLUS", notes: "Service ends in 8ab3. No particle values. From the app only."}
+    - {model: "Atmotube 2.0", notes: "Service ends in 8ab2, or the older service d8890001-bdaa-4211-bff6-eefeafa5b779. Different fields, see protocol_details.older_models. Hypothesis."}
+    - {model: "Atmotube 1.0", notes: "Advertises only the generic Nordic UART service, or the text ATMOTuUB or ATMOTEST. Hypothesis."}
+
+services:
+  - uuid: "db450001-8e9a-4818-add7-6ed94a328ab4"
+    name: "Atmotube PRO"
+    notes: "The PLUS has the same characteristics with UUIDs that end in 8ab3, without db450005."
+    characteristics:
+      - uuid: "db450002-8e9a-4818-add7-6ed94a328ab4"
+        name: "VOC"
+        properties: ["read", "notify"]
+        role: "notify"
+        format:
+          - {offset: 0, length: 2, name: "voc", type: "uint16", endianness: "little", unit: "ppb", device_class: "volatile_organic_compounds_parts"}
+          - {offset: 2, length: 2, name: "reserved", type: "uint16", endianness: "little", role: "framing"}
+      - uuid: "db450003-8e9a-4818-add7-6ed94a328ab4"
+        name: "Environment"
+        properties: ["read", "notify"]
+        role: "notify"
+        notes: "Older firmware sends six bytes, without the precise temperature."
+        format:
+          - {offset: 0, length: 1, name: "humidity", type: "uint8", unit: "%", device_class: "humidity"}
+          - {offset: 1, length: 1, name: "temperature_whole", type: "int8", unit: "C", device_class: "temperature"}
+          - {offset: 2, length: 4, name: "pressure", type: "uint32", endianness: "little", scale: 0.01, unit: "hPa", device_class: "pressure"}
+          - {offset: 6, length: 2, name: "temperature", type: "int16", endianness: "little", scale: 0.01, unit: "C", device_class: "temperature", notes: "Only when the value has eight bytes."}
+      - uuid: "db450004-8e9a-4818-add7-6ed94a328ab4"
+        name: "Status"
+        properties: ["read", "notify"]
+        role: "notify"
+        format:
+          - {offset: 0, length: 1, name: "particle_sensor_on", type: "uint8", mask: 1}
+          - {offset: 0, length: 1, name: "error", type: "uint8", mask: 2}
+          - {offset: 0, length: 1, name: "bonded", type: "uint8", mask: 4}
+          - {offset: 0, length: 1, name: "charging", type: "uint8", mask: 8}
+          - {offset: 0, length: 1, name: "recently_charged", type: "uint8", mask: 16}
+          - {offset: 0, length: 1, name: "voc_ready", type: "uint8", mask: 64, notes: "0 while the VOC sensor warms up."}
+          - {offset: 1, length: 1, name: "battery", type: "uint8", unit: "%", device_class: "battery"}
+      - uuid: "db450005-8e9a-4818-add7-6ed94a328ab4"
+        name: "Particles"
+        properties: ["read", "notify"]
+        role: "notify"
+        notes: "12 bytes: four 24-bit numbers, PM1, PM2.5, PM10 and one reserved. An older form has 8 bytes: three whole-number u16 values and two more bytes. Check the length."
+        format:
+          - {offset: 0, length: 3, name: "pm1", type: "uint24", endianness: "little", scale: 0.01, unit: "µg/m³", device_class: "pm1", no_reading: {values: {0xffffff: "sensor off"}}, notes: "ffffff is taken to mean no value, as ffff does in the advertisement."}
+          - {offset: 3, length: 3, name: "pm25", type: "uint24", endianness: "little", scale: 0.01, unit: "µg/m³", device_class: "pm25", no_reading: {values: {0xffffff: "sensor off"}}}
+          - {offset: 6, length: 3, name: "pm10", type: "uint24", endianness: "little", scale: 0.01, unit: "µg/m³", device_class: "pm10", no_reading: {values: {0xffffff: "sensor off"}}}
+          - {offset: 9, length: 3, name: "reserved", type: "uint24", endianness: "little", role: "framing"}
+  - uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "History (Nordic UART)"
+    notes: "A generic service. Do not identify the device by it. The exchange is in protocol_details.history."
+    characteristics:
+      - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "History requests"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        commands:
+          start_history:
+            description: "Start the history transfer: HST, then the current Unix time, high byte first. The answer is HOK."
+            encoding: "bytes"
+            template: [0x48, 0x53, 0x54, "{unix_time}"]
+            parameters:
+              unix_time: {type: "uint32", endianness: "big", min: 0, max: 4294967295}
+            verification: "reported"
+          finish_history:
+            description: "Confirm that the history arrived: HOK, then the current Unix time. The monitor may then free the records."
+            encoding: "bytes"
+            template: [0x48, 0x4f, 0x4b, "{unix_time}"]
+            parameters:
+              unix_time: {type: "uint32", endianness: "big", min: 0, max: 4294967295}
+            verification: "reported"
+            advanced: true
+            advanced_reason: "The monitor can drop the records after this. Store them first."
+      - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "History data"
+        properties: ["notify"]
+        role: "stream"
+
+entities:
+  - {platform: "sensor", name: "VOC", unit: "ppb", device_class: "volatile_organic_compounds_parts", state_characteristic: "db450002-8e9a-4818-add7-6ed94a328ab4", state_mapping: {value: "voc"}}
+  - {platform: "sensor", name: "Humidity", unit: "%", device_class: "humidity", state_characteristic: "db450003-8e9a-4818-add7-6ed94a328ab4", state_mapping: {value: "humidity"}}
+  - {platform: "sensor", name: "Temperature", unit: "C", device_class: "temperature", state_characteristic: "db450003-8e9a-4818-add7-6ed94a328ab4", state_mapping: {value: "temperature"}}
+  - {platform: "sensor", name: "Pressure", unit: "hPa", device_class: "pressure", state_characteristic: "db450003-8e9a-4818-add7-6ed94a328ab4", state_mapping: {value: "pressure"}}
+  - {platform: "sensor", name: "Battery", unit: "%", device_class: "battery", state_characteristic: "db450004-8e9a-4818-add7-6ed94a328ab4", state_mapping: {value: "battery"}}
+  - {platform: "sensor", name: "PM1", unit: "µg/m³", device_class: "pm1", state_characteristic: "db450005-8e9a-4818-add7-6ed94a328ab4", state_mapping: {value: "pm1"}}
+  - {platform: "sensor", name: "PM2.5", unit: "µg/m³", device_class: "pm25", state_characteristic: "db450005-8e9a-4818-add7-6ed94a328ab4", state_mapping: {value: "pm25"}}
+  - {platform: "sensor", name: "PM10", unit: "µg/m³", device_class: "pm10", state_characteristic: "db450005-8e9a-4818-add7-6ed94a328ab4", state_mapping: {value: "pm10"}}
+
+payload_formats:
+  Advertisement:
+    description: "Manufacturer data of the PRO and PLUS after the company ID. 12 bytes, high byte first."
+    fields:
+      - {name: "voc", index: 0, length: 2, type: "uint16_be", description: "VOC, ppb."}
+      - {name: "device_id", index: 2, length: 2, type: "bytes", description: "Identity. Do not show it as a reading."}
+      - {name: "humidity", index: 4, length: 1, type: "uint8", description: "Percent."}
+      - {name: "temperature", index: 5, length: 1, type: "int8", description: "Whole °C."}
+      - {name: "pressure", index: 6, length: 4, type: "uint32_be", description: "Divide by 100 for hPa."}
+      - {name: "status", index: 10, length: 1, type: "uint8", description: "Same bits as the Status characteristic."}
+      - {name: "battery", index: 11, length: 1, type: "uint8", description: "Percent."}
+    parse_rules: ["The example is the vendor's: 217 ppb, 43 %, 25 °C, 1013.19 hPa, status byte 0x41, battery 53 %."]
+    example: "00d9f4982b1900018bc74135"
+  ScanResponse:
+    description: "Manufacturer data in the PRO's scan response after the company ID. 9 bytes, high byte first."
+    fields:
+      - {name: "pm1", index: 0, length: 2, type: "uint16_be", description: "µg/m³. ffff means no value."}
+      - {name: "pm25", index: 2, length: 2, type: "uint16_be", description: "µg/m³. ffff means no value."}
+      - {name: "pm10", index: 4, length: 2, type: "uint16_be", description: "µg/m³. ffff means no value."}
+      - {name: "firmware", index: 6, length: 3, type: "bytes", description: "Three bytes, shown in hex."}
+    parse_rules: ["The example is the vendor's: PM 4, 5 and 6, firmware 74.05.1b."]
+    example: "00040005000674051b"
+  ScanResponsePlus:
+    description: "Probably the PLUS scan response. From one app, not seen on air. High byte first."
+    fields:
+      - {name: "voc_baseline", index: 0, length: 2, type: "uint16_be", description: "Raw sensor baseline."}
+      - {name: "battery_voltage", index: 2, length: 2, type: "uint16_be", description: "Probably mV. The unit is not stated."}
+      - {name: "reserved", index: 4, length: 2, type: "bytes", description: "Unknown."}
+      - {name: "firmware", index: 6, length: 3, type: "bytes", description: "Three bytes."}
+  HistoryRecord:
+    description: "One record of 14 bytes inside an HD packet. Low byte first."
+    fields:
+      - {name: "temperature", index: 0, length: 1, type: "int8", description: "°C."}
+      - {name: "humidity", index: 1, length: 1, type: "uint8", description: "Percent."}
+      - {name: "voc", index: 2, length: 2, type: "uint16_le", description: "ppb."}
+      - {name: "pressure", index: 4, length: 4, type: "uint32_le", description: "Divide by 100 for hPa."}
+      - {name: "pm1", index: 8, length: 2, type: "uint16_le", description: "µg/m³."}
+      - {name: "pm25", index: 10, length: 2, type: "uint16_le", description: "µg/m³."}
+      - {name: "pm10", index: 12, length: 2, type: "uint16_le", description: "µg/m³."}
+
+protocol_details:
+  history:
+    carrier: "Nordic UART. Packets start with two or three ASCII letters."
+    steps:
+      - "Write start_history. The monitor answers HOK."
+      - "HT opens a block: start time, packet count and record size."
+      - "HD packets carry the records. See payload_formats.HistoryRecord."
+      - "After every block is stored, write finish_history."
+  older_models:
+    verification: "hypothesis"
+    source: "The vendor's sample library and app."
+    atmotube_2_0:
+      service: "db450001-8e9a-4818-add7-6ed94a328ab2"
+      older_service: "d8890001-bdaa-4211-bff6-eefeafa5b779"
+      characteristics:
+        db450002: "Probably VOC, two bytes high byte first, divide by 100 for ppm."
+        db450003: "Probably humidity."
+        db450004: "Probably temperature."
+        db450005: "Probably status."
+    atmotube_1_0: {advertised_service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"}
+    status_bits: "Bits 0-2 battery level 0 to 4 (the app adds one and shows 1 to 5), bit 5 set means not activated yet, bit 6 set means the sensor is ready, bit 7 mode."
+  firmware:
+    version_prefixes: ["70", "72", "73", "74"]
+    notes: "The first byte appears to follow the model. The meaning of each value is not confirmed."
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["nordic_secure_dfu"]
+      transport: "ble"
+      notes: "In update mode the monitor is named DfuMode, DfuAtmo, DfuAtmoPlus or DfuAtmoPro. A scanner can see such a unit. How the app enters this mode was not read."
+
+evidence:
+  open_questions:
+    - "Does the PLUS send the same GATT layouts as the PRO?"
+    - "Which Atmotube 2.0 and 1.0 fields are right?"
+
+remaining_unknowns:
+  - "PLUS scan response units."
+  - "Atmotube 1.0 and 2.0 layouts."
+  - "Reset steps, and how update mode is entered."
+
+helpful_urls:
+  - {title: "Atmotube Bluetooth API", url: "https://support.atmotube.com/en/articles/10364981-bluetooth-api", kind: "vendor_support", description: "The vendor's own protocol page for the PRO."}
+  - {title: "atmotube-android-ble", url: "https://github.com/atmotube/atmotube-android-ble", kind: "implementation", description: "Vendor sample app (Apache-2.0)."}
+  - {title: "ha-atmo", url: "https://github.com/natekspencer/ha-atmo", kind: "implementation", description: "Home Assistant integration (MIT)."}
+  - {title: "atmotuber", url: "https://github.com/AtzeniMichele/atmotuber", kind: "implementation", description: "R package for Atmotube data."}
+  - {title: "Atmotube PRO user manual v7", url: "https://cdn.shopify.com/s/files/1/2156/7147/files/atmotube_pro_user_manual_v7_en.pdf?v=1668777246", kind: "manual", description: "User manual for the Atmotube PRO."}
+  - {title: "Atmotube PLUS user manual v6", url: "https://cdn.shopify.com/s/files/1/2156/7147/files/atmotube_plus_user_manual_v6_en.pdf?v=1655981233", kind: "manual", description: "User manual for the Atmotube PLUS."}

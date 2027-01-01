@@ -1,0 +1,192 @@
+# Lume Control lights (Bluetooth Mesh) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: a static reading of the Lume Control Android app 3.0.1 and 1.0.5.
+# Nobody is known to have driven these lights from an open client.
+
+device:
+  name: "Lume Cube lights for Lume Control (Tube Light, Cube XL, Panel Pro 2.0)"
+  manufacturer: "Lume Cube"
+  manufacturer_status: "active"
+  aliases: ["Lume Cube RGB Tube Light Mini", "Lume Cube RGB Tube Light L", "Lume Cube RGB Tube Light XL", "Lume Cube XL 60W", "Lume Cube Panel Pro 2.0 (Lume Control)"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The mesh is the Bluetooth standard. The light commands are the maker's own and were not published."
+  testing:
+    status: untested
+    notes: >
+      Every command here was read from the vendor app. None has been seen on
+      the air, and there is no second source. Our own research note gave 04 as
+      the white command. The app's code says 10 hex, and this spec uses that.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "light"
+  type: "photo-video-light"
+  integration: "identify_only"
+  companion_apps:
+    - {platform: "android", name: "Lume Control", package: "com.qunchen.mesh.ln", notes: "Versions 3.0.1 and 1.0.5 were read."}
+    - {platform: "ios", name: "Lume Control", url: "https://apps.apple.com/us/app/lume-control/id6447444635", notes: "Not read."}
+  safety_advisory:
+    severity: "warning"
+    summary: "Strobe and some effects flash fast."
+    detail: "They can set off seizures in people with photosensitive epilepsy."
+    acknowledge_required: false
+  notes: >
+    Video lights on standard Bluetooth Mesh. The app makes the mesh keys on
+    the phone, and no account is needed. Joining a light, the keys and the
+    encryption are described in bluetooth-mesh-light.
+
+    The app does not use the standard light messages. It sends its own, listed
+    in protocol_details.messages. They need a mesh stack, so they are not
+    commands here.
+  identification:
+    notes: "A light that is not set up sends service data for 1827. It starts with 17 09 65 18 and a two-byte product number, low byte first. 1827 alone is any Bluetooth Mesh device."
+    require_name_and_service: false
+    manufacturer_data:
+      description: "None is known. The maker number is in the service data instead."
+    service_data:
+      - uuid: "00001827-0000-1000-8000-00805f9b34fb"
+        pattern: "17096518"
+        offset: 0
+        notes: "Maker 0917, chip maker 1865, then the product number."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_data:
+            - uuid: "00001827-0000-1000-8000-00805f9b34fb"
+              pattern: "17096518"
+              offset: 0
+        verification: "reported"
+        notes: "Only before the light is set up. After that it sends 1828 and cannot be told from other mesh devices without the keys."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From the app. Not run here."
+    methods:
+      - type: "ble_provisioning"
+        verified: false
+        description: "Join the light to a mesh with no code (No OOB), then bind the app key. See bluetooth-mesh-light for the steps."
+        steps:
+          - action: "Turn the light on with its mesh setting reset."
+            actor: "user"
+          - action: "Join it, give it an address, add the app key and bind it to the maker's model."
+            actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "The light leaves its mesh and can be set up again."
+      description: "User reviews speak of a Bluetooth reset on the light. The menu steps for each model were not written down."
+      procedures:
+        - name: "Reset Bluetooth in the light's own menu"
+          verified: false
+          basis: "An App Store review of Lume Control from 2026-06-18. No steps are given there."
+          steps:
+            - action: "Look for a Bluetooth reset in the light's menu or manual and run it."
+              actor: "user"
+              expect: "The light can be found as a new light."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "A client with the mesh keys can connect again. A client without them must reset the light."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Network key, app key, device key and address"]
+      issued_to_client: ["network_key", "app_key", "device_key"]
+      notes: "The app makes them at random and keeps them on the phone. Reviews say the app sometimes loses them."
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: "unknown"
+      recovery: "Reset the light's Bluetooth."
+    enter_pairing_mode:
+      required: "unknown"
+      notes: "A light that is not set up can be joined."
+    notes: "Joining the mesh is the pairing."
+  variants:
+    - {model: "Tube Light Mini", notes: "Product number 1."}
+    - {model: "Tube Light XL", notes: "Product number 2."}
+    - {model: "Panel Pro 2.0", notes: "Product number 3, and 259 for another version. Some units use the older mesh in lume-cube-panel-pro."}
+    - {model: "Lume Cube XL", notes: "Product number 5."}
+    - {model: "Tube Light L", notes: "Product number 6. Needs Lume Control 3.0.1 or so."}
+
+services:
+  - uuid: "00001827-0000-1000-8000-00805f9b34fb"
+    name: "Mesh Provisioning"
+    characteristics:
+      - {uuid: "00002adb-0000-1000-8000-00805f9b34fb", name: "Provisioning in", properties: ["write_without_response"]}
+      - {uuid: "00002adc-0000-1000-8000-00805f9b34fb", name: "Provisioning out", properties: ["notify"]}
+  - uuid: "00001828-0000-1000-8000-00805f9b34fb"
+    name: "Mesh Proxy"
+    characteristics:
+      - {uuid: "00002add-0000-1000-8000-00805f9b34fb", name: "Proxy in", properties: ["write_without_response"]}
+      - {uuid: "00002ade-0000-1000-8000-00805f9b34fb", name: "Proxy out", properties: ["notify"]}
+  - uuid: "00010203-0405-0607-0809-0a0b0c0d1a10"
+    name: "Telink online status"
+    notes: "Named by the app. Its data was not worked out."
+    characteristics:
+      - {uuid: "00010203-0405-0607-0809-0a0b0c0d1a11", name: "Online status", properties: ["notify"]}
+  - uuid: "0000fe11-0000-1000-8000-00805f9b34fb"
+    name: "Firmware update"
+    notes: "The app uses it to update the Panel Pro 2.0. Do not write it from a control client."
+    characteristics:
+      - {uuid: "00002c00-0000-1000-8000-00805f9b34fb", name: "Update in", properties: ["write_without_response"], role: "bulk"}
+      - {uuid: "00002c01-0000-1000-8000-00805f9b34fb", name: "Update out", properties: ["notify"]}
+
+protocol_details:
+  base_protocol: "Bluetooth Mesh 1.0. See the bluetooth-mesh-light spec for joining, keys and encryption."
+  messages:
+    verification: "reported"
+    encryption: "With the app key."
+    opcodes:
+      one_light: {opcode_on_air_hex: "c11709", to: "the light's address"}
+      group: {opcode_on_air_hex: "c21709", to: "the group address"}
+      all: {opcode_on_air_hex: "c31709", to: "ffff"}
+      answer: {opcode_on_air_hex: "c41709", notes: "The layout of the answer was not worked out."}
+    payload: "7 bytes: a function number and 6 bytes of values, filled with 00."
+    payload_dispute:
+      verification: "hypothesis"
+      notes: "The app first builds 9 bytes: 00 00 and the 7 above. Its mesh code then drops the first two before sending. So 7 bytes is probably what goes out. If a light ignores them, try 9."
+    functions:
+      - {number_hex: "00", name: "ask for the state", values: "none"}
+      - {number_hex: "01", name: "power", values: "1 on, 0 off"}
+      - {number_hex: "02", name: "brightness", values: "level, probably 0 to 100"}
+      - {number_hex: "03", name: "strobe", values: "one byte, scale not known"}
+      - {number_hex: "10", name: "white", values: "kelvin (2 bytes, high byte first), brightness, green-magenta shift times 10"}
+      - {number_hex: "11", name: "hue", values: "hue (2 bytes, high byte first), saturation, brightness"}
+      - {number_hex: "12", name: "color channels", values: "red, green, blue, white, yellow, brightness"}
+      - {number_hex: "13", name: "effect", values: "effect number, brightness, strobe. Effect 8 is off."}
+    examples:
+      note: "Built from the rules above. Not captures. Opcode and payload, before encryption."
+      power_on_one_light_hex: "c1170901010000000000"
+      white_5600k_50_one_light_hex: "c117091015e032000000"
+  groups: "Group addresses are c000 and up. The app adds the group to the light's model first."
+  company_ids: {maker: "0x0917", chip_maker: "0x1865", notes: "These numbers sit in the service data. They are not checked against the Bluetooth company list."}
+  firmware:
+    notes: "The app carries one image for an ASR 560X chip and offers it for the Panel Pro 2.0. Which units it fits is not known."
+
+evidence:
+  app: "Lume Control 3.0.1 and 1.0.5 for Android, static reading."
+  open_questions: "What does the answer message hold, and are the two leading zero bytes sent?"
+  artifacts:
+    - {type: "android_app", artifact: "com.qunchen.mesh.ln 3.0.1", description: "Vendor app, build 27."}
+
+remaining_unknowns:
+  - "The layout of the answer message."
+  - "Whether the payload is 7 or 9 bytes."
+  - "The names of the effects."
+  - "The reset steps for each light."
+  - "Which Panel Pro 2.0 units use this mesh."
+
+helpful_urls:
+  - {title: "Lume Control app", url: "https://lumecube.com/pages/lume-control-app", kind: "vendor_support", description: "What the app does and which lights it is for."}
+  - {title: "Telink mesh handbook", url: "https://doc.telink-semi.cn/doc/en/software/res/sdk/ble_mesh/sig_mesh_en/sig_mesh_en/", kind: "standard", description: "The chip maker's guide to the mesh software."}

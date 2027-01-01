@@ -1,0 +1,156 @@
+# BR and KY Bluetooth tyre pressure sensors — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - VincentMasselis/TPMS-advanced and bkbilly/tpms_ble: layout of the broadcast.
+
+device:
+  name: "BR and KY Bluetooth tyre pressure sensors"
+  manufacturer: "Unknown (sold as Pecham, Bekubee and others)"
+  manufacturer_status: "active"
+  aliases: ["Pecham TPMS", "Bekubee TPMS", "SYTPMS", "HRTPMS"]
+  testing:
+    status: "untested"
+    notes: "Read from two open decoders. Not tried on a sensor by this project."
+  protocol: "ble"
+  type: "tire-pressure-sensor"
+  category: "sensor"
+  notes: "Cheap valve cap sensors that advertise the two-letter name BR or KY. Each broadcast holds voltage, temperature\
+    \ and pressure."
+  safety_advisory:
+    severity: "caution"
+    acknowledge_required: false
+    summary: "Tyre pressure readings help you notice a leak. They do not replace a gauge."
+    detail: "A sensor that goes silent looks the same as one out of range, so show how old each reading is. Check\
+      \ with a gauge before driving on a doubtful tyre."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The maker publishes no protocol."
+  identification:
+    local_names: ["BR", "KY"]
+    service_uuids: ["000027a5-0000-1000-8000-00805f9b34fb"]
+    require_name_and_service: true
+    notes: "Two letters are far too short to match alone. Require the service too."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            values: ["BR", "KY"]
+          service_uuids: ["000027a5-0000-1000-8000-00805f9b34fb"]
+          require_name_and_service: true
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to set up. Scan and decode the manufacturer data. No connection."
+    methods:
+      - type: "ble_direct"
+        name: "Listen for broadcasts"
+        verified: false
+        basis: "The open decoders."
+        description: "Nothing to set up. Scan and decode the manufacturer data. No connection."
+        steps:
+          - action: "Screw the sensor onto the valve, or move the wheel, so it wakes up."
+            actor: "user"
+          - action: "Scan and decode the manufacturer data."
+            actor: "client"
+            expect: "A frame that passes the checks."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Nothing is stored. Scan again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "The readings are broadcast."
+
+services:
+  - uuid: "00001800-0000-1000-8000-00805f9b34fb"
+    name: "Generic Access (standard)"
+    notes: "Broadcast only."
+    characteristics:
+      - uuid: "00002a00-0000-1000-8000-00805f9b34fb"
+        name: "Device name"
+        properties: ["read"]
+
+payload_formats:
+  Reading:
+    description: "Manufacturer data with the two company bytes in front, 7 bytes. The example is made up: 2.9\
+      \ V, 21 C, 32.0 psi, without its check bytes."
+    fields:
+      - {"index": 0, "length": 1, "name": "status", "type": "uint8", "description": "Meaning not known."}
+      - {"index": 1, "length": 1, "name": "battery_voltage", "type": "uint8", "scale": 0.1, "unit": "V", "device_class": "voltage"}
+      - {"index": 2, "length": 1, "name": "temperature", "type": "int8", "unit": "C", "device_class": "temperature"}
+      - {"index": 3, "length": 2, "name": "absolute_pressure", "type": "uint16", "endianness": "big", "scale": 0.1,
+        unit: "psi", "description": "Absolute. Take off the air pressure, about 14.5 psi, to get the tyre pressure."}
+      - {"index": 5, "length": 2, "name": "check", "type": "bytes", "role": "framing", "description": "CRC over\
+          \ the advertisement."}
+    parse_rules:
+      - "Tyre pressure in psi = (number - 145) / 10 for BR and (number - 146) / 10 for KY."
+      - "The open app treats a voltage below 2.6 V as a low battery."
+      - "The check uses different tables for BR and KY. They are in the open app and are not worked out here. Without\
+        \ the check, reject values that make no sense."
+    example: "00 1d 15 01 d1"
+
+entities:
+  - platform: "sensor"
+    name: "Tyre Pressure"
+    device_class: "pressure"
+    unit: "psi"
+    notes: "Reading absolute_pressure minus 14.5 or 14.6 psi."
+  - platform: "sensor"
+    name: "Tyre Temperature"
+    device_class: "temperature"
+    unit: "C"
+    notes: "Reading temperature."
+  - platform: "sensor"
+    name: "Battery Voltage"
+    device_class: "voltage"
+    unit: "V"
+    notes: "Reading battery_voltage."
+
+protocol_details:
+  verification: "reported"
+
+remaining_unknowns: ["What the first byte means.", "The exact CRC for each name.", "Who makes them."]
+
+helpful_urls:
+  - title: "TPMS Advanced, an open Android app"
+    url: "https://github.com/VincentMasselis/TPMS-advanced"
+    kind: "implementation"
+    description: "Decodes BR and KY sensors, with the check tables."
+  - title: "tpms_ble, a Home Assistant decoder"
+    url: "https://github.com/bkbilly/tpms_ble"
+    kind: "implementation"
+    description: "Calls these sensors type B."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "VincentMasselis/TPMS-advanced, commit 64e5ecf16a9c94b4c5765a90e02b7025ac2d9492"
+      url: "https://github.com/VincentMasselis/TPMS-advanced/tree/64e5ecf16a9c94b4c5765a90e02b7025ac2d9492"
+      description: "Names, service and layout."
+    - type: "public_implementation"
+      artifact: "bkbilly/tpms_ble, commit f83988057ed9b9234183cd063fd1f28c1198cf61"
+      url: "https://github.com/bkbilly/tpms_ble/tree/f83988057ed9b9234183cd063fd1f28c1198cf61"
+      description: "The same layout."

@@ -1,0 +1,383 @@
+# Sony SmartWatch 2 (SW2) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Our own static reading of Sony's Android host app, 1.6.31, and the small
+#     native library that packs its messages (see evidence).
+#   - Sony's user guide for the SW2.
+# No watch was contacted and there is no capture.
+
+device:
+  name: "Sony SmartWatch 2 (SW2)"
+  manufacturer: "Sony"
+  manufacturer_status: "unsupported"
+  model: "SW2"
+  type: "smartwatch"
+  category: "wearable"
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  integration: "identify_only"
+  aliases: ["Sony SmartWatch SW2"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "Evidence is static only. Message layouts come from the code that builds them, and no one has checked them on the air."
+  companion_apps:
+    - name: "SmartWatch 2 SW2"
+      package: "com.sonymobile.smartconnect.smartwatch2"
+      role: "primary"
+      platform: "android"
+      notes: "Version 1.6.31, from Sony's support site. This app talks to the watch."
+    - name: "Smart Connect"
+      package: "com.sonyericsson.extras.liveware"
+      role: "primary"
+      platform: "android"
+      notes: "Manages extensions and notifications on the phone. It does not talk to the watch."
+  notes: >
+    A square colour watch from 2013 that shows what the phone sends. A client can
+    probably set the time, make it vibrate and read its battery, keys and touches.
+    Showing text is not solved: text must first be turned into resources whose
+    format is only partly known.
+
+    This covers the SW2 only. The first SmartWatch (MN2) and SmartWatch 3 are
+    different.
+
+    Warning: Sony's own app can factory reset the watch by itself. See
+    protocol_details.factory_reset_warning.
+  safety_advisory:
+    severity: "warning"
+    summary: "Connecting a used SW2 to Sony's app can erase the watch without asking."
+    detail: "If the watch says it holds data from another phone, the app answers with a factory reset. A new client must never send message 20 with any byte other than zero."
+
+  identification:
+    local_names: ["SmartWatch 2"]
+    service_uuids: ["8e780523-3c51-11e1-8d8d-001cc4d601d8"]
+    notes: "The service number belongs to this family. The name alone is weak evidence."
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name:
+            match: "exact"
+            value: "SmartWatch 2"
+          requires_discoverable_mode: true
+        verification: "reported"
+        notes: "Confirm with the service record 8e780523-3c51-11e1-8d8d-001cc4d601d8."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From Sony's guide. The guide installs two apps; a new client would skip them."
+    methods:
+      - type: "bt_classic_pairing"
+        verified: false
+        basis: "Sony user guide for the SW2."
+        description: "Pair from the phone's Bluetooth settings."
+        steps:
+          - action: "Hold the power button to turn the watch on."
+            actor: "user"
+          - action: "Choose SmartWatch 2 in the phone's list of Bluetooth devices. Or touch the phone to the watch, if the phone has NFC."
+            actor: "user"
+          - action: "Connect to service 8e780523, or listen on 8e780522 for the watch to call."
+            actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Deletes all personal data on the watch."
+      description: "Done in the watch's settings. Sony's app can also do it over Bluetooth."
+      procedures:
+        - name: "Reset from the watch"
+          verified: false
+          basis: "Sony user guide for the SW2."
+          steps:
+            - action: "From the Home screen open Settings, choose Reset SmartWatch and confirm."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Assumed for a new client. Sony's app resets a watch that comes from another phone."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["The Bluetooth bond", "An optional four-digit screen code"]
+      issued_to_client: ["The Bluetooth bond"]
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+      notes: "The guide only says to turn the watch on."
+    unpair:
+      supported: "unknown"
+    notes: "The app opens sockets without asking for encryption. Whether the watch insists on a bond is not known."
+
+  host_compatibility:
+    - stack: "android"
+      link: "br_edr"
+      status: "compatible"
+      verification: "reported"
+      basis: "Sony's app."
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "none_known"
+      verification: "hypothesis"
+      basis: "CoreBluetooth has no RFCOMM."
+
+bluetooth_classic:
+  dual_mode: false
+  ble_role: "unknown"
+  profiles:
+    - profile: "vendor"
+      uuid: "8e780523-3c51-11e1-8d8d-001cc4d601d8"
+      role: "control"
+      secure: false
+      verification: "reported"
+      notes: "The watch offers this. The phone connects to it."
+    - profile: "vendor"
+      uuid: "8e780522-3c51-11e1-8d8d-001cc4d601d8"
+      role: "control"
+      secure: false
+      verification: "reported"
+      notes: "The phone offers this, with the service name 'Constanza'. The watch connects to it. Both carry the same messages."
+  serial:
+    profile_uuid: "8e780523-3c51-11e1-8d8d-001cc4d601d8"
+    encoding: "binary"
+    correlation: "prefix"
+    framing:
+      length_prefix: true
+      length_offset: 0
+      length_size: 4
+      length_endianness: "little"
+      length_adjust: 0
+      checksum: "none"
+      resync: "reconnect"
+      max_frame_bytes: 512
+      notes: >
+        Total length uint32, message number uint32, message id uint32, data. All
+        numbers are little-endian. The length counts itself. Longer messages are
+        cut up: see protocol_details.long_messages.
+    verification: "reported"
+  verification: "reported"
+
+commands:
+  ask_reset_state:
+    description: "The first message after connecting. It asks whether the watch holds another phone's data. It does not reset anything."
+    transport: "rfcomm"
+    template: [0x12, 0x00, 0x00, 0x00, 0x14, 0x00, 0x00, 0x00, "{message_id}", 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    parameters:
+      message_id: {type: "uint32", endianness: "little"}
+    response:
+      length: 14
+      format:
+        - {offset: 12, length: 2, name: "reset_state", type: "uint16", endianness: "little", values: {0: "clean", 1: "holds other data", 2: "failed"}}
+      verification: "reported"
+    advanced: true
+    advanced_reason: "The same message with a 1 in its data erases the watch. Never change the last six bytes."
+    verification: "reported"
+  get_version:
+    description: "Ask for the protocol number and firmware version."
+    transport: "rfcomm"
+    template: [0x0C, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, "{message_id}"]
+    parameters:
+      message_id: {type: "uint32", endianness: "little"}
+    response:
+      length: 40
+      format:
+        - {offset: 12, length: 4, name: "protocol_number", type: "uint32", endianness: "little", notes: "The app expects 1048679."}
+        - {offset: 16, length: 24, name: "firmware_version", type: "string", role: "identity"}
+      verification: "reported"
+    verification: "reported"
+  set_time:
+    description: "Set the clock."
+    transport: "rfcomm"
+    template: [0x14, 0x00, 0x00, 0x00, 0x16, 0x00, 0x00, 0x00, "{message_id}", "{local_time_ms}"]
+    parameters:
+      message_id: {type: "uint32", endianness: "little"}
+      local_time_ms: {type: "bytes", min_length: 8, max_length: 8, description: "Milliseconds since 1970 plus the time zone offset, as a 64-bit little-endian number."}
+    verification: "reported"
+  set_time_zone:
+    description: "Set the time zone."
+    transport: "rfcomm"
+    template: [0x10, 0x00, 0x00, 0x00, 0x85, 0x00, 0x00, 0x00, "{message_id}", "{offset}"]
+    parameters:
+      message_id: {type: "uint32", endianness: "little"}
+      offset: {type: "int32", endianness: "little", unit: "ms", description: "Time zone offset with daylight saving."}
+    verification: "reported"
+  acknowledge:
+    description: "Say a message arrived."
+    transport: "rfcomm"
+    template: [0x10, 0x00, 0x00, 0x00, 0x09, 0x00, 0x00, 0x00, "{message_id}", "{received_id}"]
+    parameters:
+      message_id: {type: "uint32", endianness: "little"}
+      received_id: {type: "uint32", endianness: "little", description: "The id of the message that arrived."}
+    response: {expected: false}
+    verification: "reported"
+  vibrate:
+    description: "Vibrate in a pattern."
+    transport: "rfcomm"
+    template: [0x18, 0x00, 0x00, 0x00, 0x81, 0x00, 0x00, 0x00, "{message_id}", "{on_time}", "{off_time}", "{repeats}"]
+    parameters:
+      message_id: {type: "uint32", endianness: "little"}
+      on_time: {type: "uint32", endianness: "little", description: "Probably milliseconds, as in Sony's extension interface."}
+      off_time: {type: "uint32", endianness: "little", description: "Probably milliseconds."}
+      repeats: {type: "uint32", endianness: "little"}
+    verification: "reported"
+  control_screen:
+    description: "Control an extension or the screen."
+    transport: "rfcomm"
+    template: [0x12, 0x00, 0x00, 0x00, 0x6A, 0x00, 0x00, 0x00, "{message_id}", "{action}", "{resource}"]
+    parameters:
+      message_id: {type: "uint32", endianness: "little"}
+      action:
+        type: "uint16"
+        endianness: "little"
+        allowed: [0, 1, 2, 3, 4, 5, 6, 7, 8]
+        labels: ["start", "stop", "screen off", "screen dim", "screen on", "screen automatic", "draw", "set status bar page", "confirm change"]
+      resource: {type: "uint32", endianness: "little", description: "Resource number the action is about."}
+    verification: "reported"
+  show_notification:
+    description: "Pop up a notification the watch already has."
+    transport: "rfcomm"
+    template: [0x12, 0x00, 0x00, 0x00, 0x6E, 0x00, 0x00, 0x00, "{message_id}", 0x00, 0x00, "{notification}"]
+    parameters:
+      message_id: {type: "uint32", endianness: "little"}
+      notification: {type: "uint32", endianness: "little", description: "Resource number of the notification."}
+    verification: "reported"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Bluetooth only. No account is needed for the link."
+  covers: ["time", "vibration", "version", "battery", "keys and touches"]
+  not_covered: ["showing text or pictures", "firmware update"]
+
+protocol_details:
+  factory_reset_warning: >
+    Message 20 has a 16-bit and a 32-bit field. Zero in both asks for the state. A 1
+    tells the watch to erase itself. Sony's app sends that by itself when the watch
+    reports other data and its address is new, and also when a saved flag is set.
+    The 1 goes in the 16-bit field, at offset 12. The 32-bit field at offset 14 is a
+    status and stays zero.
+  connection_order:
+    - "ask_reset_state (20), answer 21"
+    - "get_version (4), answer 5"
+    - "set_time (22), set_time_zone (133), language (16), notification list (135)"
+    - "then normal messages"
+  acknowledgements: "9 is yes and 10 is no; both carry the id of the message they answer. After a no, the app sends again, up to 20 times."
+  long_messages:
+    when: "A message is longer than 512 bytes."
+    piece: "length uint32, number 11, original message id uint32, piece index uint16 from 0, piece count uint16, data length uint32, data"
+    data: "Up to 492 bytes of the whole original message, including its own 12-byte header."
+  layouts:
+    notes: "Offsets count from the start of the message. Little-endian."
+    16: "language: 12 uint32. The app works it out from language and country letters, but its code loses the language part, so the meaning is unsure."
+    18: "battery: 12 percent uint16"
+    112: "notification action from the watch: 12 action uint16 (0 to 2), 14 notification uint32"
+    114: "key, 24 bytes: 12 action uint16 (0 press, 1 release, 2 repeat), 14 key uint16 (0 back, 1 menu), 16 time uint64"
+    115: "touch, 30 bytes: 12 action uint16 (0 press, 1 long press, 2 release, 3 align, 4 multiple, 5 menu), 14 x uint16, 16 y uint16, 18 key uint32, 22 time uint64"
+    116: "swipe, 22 bytes: 12 direction uint16 (0 up, 1 down, 2 left, 3 right), 14 x uint16, 16 y uint16, 18 key uint32"
+    134: "notification read: 12 notification uint32, 16 read uint8, 17 unused"
+    135: "ask for the notification list: 12 extension uint32"
+    136: "notification list: 12 extension uint32, 16 count uint32, then 6 bytes each: notification uint32, read uint8, unused"
+  messages:
+    1: "resource"
+    4: "version request"
+    5: "version"
+    6: "firmware request"
+    7: "firmware answer"
+    9: "yes"
+    10: "no"
+    11: "piece of a long message"
+    12: "back up settings"
+    14: "restore settings"
+    16: "set language"
+    18: "battery"
+    20: "reset state or factory reset"
+    21: "reset answer"
+    22: "set time"
+    102: "usage statistics"
+    104: "extension"
+    106: "control"
+    110: "notification"
+    112: "notification action"
+    114: "key"
+    115: "touch"
+    116: "swipe"
+    117: "delete a resource"
+    118: "watch asks for a resource"
+    120: "watch is shutting down"
+    124: "debug event"
+    125: "sensor settings"
+    127: "sensor data"
+    129: "vibrate"
+    130: "watch asks for the time"
+    131: "watch opened a resource"
+    133: "set time zone"
+    134: "notification read"
+    135: "ask for the notification list"
+    136: "notification list"
+    137: "error"
+    138: "flick"
+    139: "clock"
+    141: "all notifications read"
+    142: "draw"
+    143: "widget"
+    144: "widget touch"
+    145: "delete resources"
+    147: "last message id"
+    150: "wallpaper"
+    153: "app order"
+    666: "crashes the watch on purpose. Never send it."
+  notification_resource:
+    header: "12 resource number uint32, 16 unused, 20 draw once uint32, 24 size of what follows byte 32 uint32, 28 kind uint32 (2)"
+    fields: "32 language int32, 36 extension uint32, 40 time int64 in milliseconds since 1970, 48 read uint8, 49 personal uint8, 50 field count uint16, 52 menu when connected (54 bytes), 106 menu when not connected (54 bytes), 160 nine fields of 16 bytes, 304 subscreen count uint16, 306 subscreens of 16 bytes"
+    field: "8 unused bytes, key uint32, value uint32. The value is usually the number of a text or picture resource."
+    keys: {0: "title", 1: "name", 2: "message", 3: "status bar icon", 4: "large icon", 5: "contact icon", 6: "picture", 7: "colour widget icon", 8: "grey widget icon", 9: "title picture, white", 10: "title picture, bold", 11: "name picture, white", 12: "name picture, bold", 13: "name picture, drawer", 14: "message picture, white", 15: "message picture, drawer", 16: "message picture, bold", 17: "drawing options"}
+    subscreen: "left, top, right, bottom (each 16 bits), 2, 0, resource uint32"
+    warning: "The slots are fixed at nine fields and three menu entries. Do not send more."
+    verification: "hypothesis"
+  test_vectors:
+    vibrate: {frame: "1800000081000000010000002c010000c800000002000000", meaning: "id 1, on 300, off 200, twice"}
+    set_time_zone: {frame: "10000000850000000200000080ee3600", meaning: "id 2, one hour ahead"}
+
+evidence:
+  static_analysis: >
+    The 12-byte header, the long-message header and the fixed layouts were read from
+    the library that builds and reads them.
+  artifacts:
+    - type: "static_analysis"
+      artifact: "com.sonymobile.smartconnect.smartwatch2 1.6.31 (10631)"
+      sha256: "44e23010a6bc0cf1b7a6c41df3b86d1332e850289e900136c650a1ced1abb60f"
+      description: "Read for facts only. Not in this repository."
+    - type: "static_analysis"
+      artifact: "com.sonyericsson.extras.liveware 5.7.33.1051"
+      sha256: "bf02d144177f85008ad1c032cc2a78472ee48bea5e2341b4690338af582e4bdc"
+      description: "Read for facts only. Not in this repository."
+  open_questions:
+    - "Does the watch accept a client without a bond?"
+    - "Does it need the whole connection order before it will vibrate?"
+
+remaining_unknowns:
+  - "How text, picture and screen resources are packed. Without them a client cannot show a message."
+  - "The unit of the vibration times."
+  - "The firmware update messages."
+
+helpful_urls:
+  - title: "SmartWatch 2 user guide"
+    url: "https://www-support-downloads.sonymobile.com/sw2/userguide_EN_SW2_5.pdf"
+    kind: "manual"
+    description: "Setup, settings and reset."

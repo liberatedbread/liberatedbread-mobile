@@ -1,0 +1,215 @@
+# MicroBot Push — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - kahiroka/microbot, an open-source client
+#   - spycle/microbot_push and IljaOrlovs/PyPush
+
+device:
+  name: "MicroBot Push"
+  manufacturer: "Naran (Prota)"
+  manufacturer_status: "active"
+  protocol: "ble"
+  type: "button-pusher"
+  category: "motor"
+  notes: >-
+    A small finger robot that presses a button. The newer firmware and the older one use different messages, both
+    worked out by open projects.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "From open clients run on real robots. Not tried by this project."
+  identification:
+    local_name_prefixes: ["mibp"]
+    notes: "A robot that was paired with the vendor app can be called mibp(d206), with the start of its address. It
+      also advertises service 1831, but that number belongs to another Bluetooth profile, so go by the name."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "mibp"
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "kahiroka/microbot, an open-source client; spycle/microbot_push and IljaOrlovs/PyPush"
+        description: "Connect and turn on notifications."
+        ble:
+          pairing_required: true
+        steps:
+          - action: "Put the robot in pairing mode: see the reset steps."
+            actor: "user"
+            expect: "The light blinks blue."
+          - action: "Older firmware: turn on notifications on 2a98, send start_pairing and wait for the robot's address. Then
+              turn on notifications on 2a90 and write 40 bytes of text there in two writes."
+            actor: "client"
+          - action: "Newer firmware: turn on notifications on 2a89, send start_pairing from protocol_details, wait for the
+              answer, then send ask_for_token."
+            actor: "client"
+          - action: "Touch the top of the robot."
+            actor: "user"
+          - action: "Keep the 16-byte token it sends. Next time sign in with it first."
+            actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Puts the robot in pairing mode. Old tokens stop working."
+      procedures:
+        - name: "Hold the button after power-on"
+          verified: false
+          basis: "The notes of the spycle/microbot_push client."
+          hold_seconds: 5
+          indicator: "The light blinks blue."
+          steps:
+            - action: "Switch the robot off and on and wait until the light blinks red."
+              actor: "user"
+            - action: "At once hold the button for about 5 seconds, until the light blinks red fast. Let go."
+              actor: "user"
+              expect: "The light blinks blue."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Token"]
+      issued_to_client: ["16-byte token"]
+      notes: "The token is given after a touch on the robot."
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    notes: "No Bluetooth bond. The robot hands out a token."
+    enter_pairing_mode:
+      required: true
+      notes: "Touch the top of the robot when the client asks."
+
+services:
+  - uuid: "00001831-0000-1000-8000-00805f9b34fb"
+    name: "Sign-in"
+    characteristics:
+      - uuid: "00002a98-0000-1000-8000-00805f9b34fb"
+        name: "Token, older firmware"
+        properties: ["write", "notify"]
+        notes: "The answer to start_pairing is one byte and the robot's address, 6 bytes, last byte first."
+        commands:
+          start_pairing:
+            description: "First message when there is no token yet."
+            value: [0x00, 0x00, 0x01, 0x67, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+              0x00, 0x00]
+            verification: "reported"
+          send_token:
+            description: "Sign in."
+            template: [0x00, 0x00, 0x01, 0x67, "{token}"]
+            parameters:
+              token:
+                type: "bytes"
+                min_length: 16
+                max_length: 16
+                source: "credential:token"
+                description: "The token from pairing."
+            verification: "reported"
+            notes: "The client keeps the token from the touch step."
+      - uuid: "00002a90-0000-1000-8000-00805f9b34fb"
+        name: "Pairing, older firmware"
+        properties: ["write", "notify"]
+        notes: "The token is bytes 1 to 16 of the message that comes after the touch."
+      - uuid: "00002a14-0000-1000-8000-00805f9b34fb"
+        name: "Light"
+        properties: ["write"]
+        commands:
+          set_light:
+            description: "Show a colour for some time. The vendor app does this while it pairs."
+            template: [0x01, "{colour}", 0x00, 0x00, 0x00, "{duration}"]
+            parameters:
+              colour: {"type": "uint8", "min": 3, "max": 6, "description": "3 yellow, 5 magenta, 6 cyan. 4 was not seen."}
+              duration: {"type": "uint8", "min": 0, "max": 255, "description": "Probably seconds. The app sends 4 and repeats
+                  every 4 seconds."}
+            verification: "reported"
+      - uuid: "00002a89-0000-1000-8000-00805f9b34fb"
+        name: "Everything, newer firmware"
+        properties: ["write", "notify"]
+        notes: "Two 20-byte writes per message. See protocol_details."
+  - uuid: "00001821-0000-1000-8000-00805f9b34fb"
+    name: "Control, older firmware"
+    characteristics:
+      - uuid: "00002a11-0000-1000-8000-00805f9b34fb"
+        name: "Push"
+        properties: ["write"]
+        commands:
+          push:
+            description: "Push once."
+            value: [0x01]
+            advanced: true
+            advanced_reason: "It pushes whatever the robot is fixed to."
+            verification: "reported"
+      - uuid: "00002a35-0000-1000-8000-00805f9b34fb"
+        name: "Depth"
+        properties: ["write"]
+        commands:
+          set_depth:
+            description: "How far to push."
+            template: ["{depth}"]
+            parameters:
+              depth:
+                type: "uint8"
+                min: 0
+                max: 100
+                description: "Probably percent."
+            verification: "reported"
+      - uuid: "00002a12-0000-1000-8000-00805f9b34fb"
+        name: "Unknown"
+        properties: ["write"]
+
+entities:
+  - platform: "button"
+    name: "Push"
+    command_characteristic: "00002a11-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "push"
+    notes: "Older firmware, after signing in."
+
+protocol_details:
+  newer_firmware:
+    note: >-
+      For firmware 1.0.0.0 and later, says the open client. Each message is two 20-byte writes to 2a89. Both start with the same 2 random bytes, shown as <id>.
+    start_pairing: ["<id> 00010040e20100fa01000700000000000000", "<id> 0fffffffffffffffffffffffffff <4 random bytes>"]
+    answers:
+      - "Bytes 2 to 4 are 0f0101 or 0f0102: the robot is ready, and its address follows."
+      - "Bytes 2 and 3 are 1fff: after the touch, the next 16 bytes are the token."
+    ask_for_token: ["<id> 00010040e20101fa01000000000000000000", "<id> 0fffffffffffffffffff0000000000000000"]
+    sign_in: ["<id> 00010000000000fa0000070000000000decd", "<id> 0fff <token>"]
+    push: ["<id> 000100000008020000000a0000000000decd", "<id> 0fffffffffff000000000000000000000000"]
+    set_mode:
+      - "<id> 000100000008030001000a0000000000decd"
+      - "<id> 0fff <mode> and 15 zero bytes. 0 normal, 1 inverted, 2 toggle"
+    set_depth: ["<id> 000100000008040001000a0000000000decd", "<id> 0fff <depth> and 15 zero bytes"]
+    set_duration:
+      - "<id> 000100000008050001000a0000000000decd"
+      - "<id> 0fff <duration, 4 bytes, low byte first> and 12 zero bytes. The open client says seconds"
+
+helpful_urls:
+  - title: "kahiroka/microbot"
+    url: "https://github.com/kahiroka/microbot"
+    description: "Open client for both firmwares."
+
+evidence:
+  documentation_review: "kahiroka/microbot, an open-source client; spycle/microbot_push and IljaOrlovs/PyPush"
+  open_questions: ["Does the duration really count in seconds?"]
+
+remaining_unknowns: ["What 2a12 does.", "What the parts of a newer message mean.", "How to read the battery."]

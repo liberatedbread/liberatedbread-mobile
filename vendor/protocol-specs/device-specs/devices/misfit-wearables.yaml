@@ -1,0 +1,188 @@
+# Misfit Shine, Flash, Ray and Phase — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Misfit Android app (static analysis)
+
+device:
+  name: "Misfit Shine, Flash, Ray and Phase"
+  manufacturer: "Misfit (Fossil)"
+  manufacturer_status: "shutdown"
+  aliases: ["Shine", "Shine 2", "Speedo Shine", "Flash", "Ray", "Phase"]
+  protocol: "ble"
+  type: "activity-tracker"
+  category: "fitness"
+  notes: >-
+    Activity trackers whose cloud is gone. A client can set the clock and read battery and points straight from
+    the tracker.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on hardware by this project."
+  identification:
+    service_uuids: ["3dda0001-957f-7d4a-34a6-74696673696d"]
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["3dda0001-957f-7d4a-34a6-74696673696d"]
+        verification: "reported"
+        notes: "Fossil hybrid watches use the same family, so read the model from the device information."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Misfit Android app (static analysis)"
+        description: "Connect and turn on notifications."
+        ble:
+          pairing_required: false
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No key was found."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing button was found in the sources."
+
+services:
+  - uuid: "3dda0001-957f-7d4a-34a6-74696673696d"
+    name: "Tracker"
+    characteristics:
+      - uuid: "3dda0002-957f-7d4a-34a6-74696673696d"
+        name: "Commands and answers"
+        properties: ["write", "notify"]
+        notes: "Byte 0: 1 ask, 2 set. Byte 1: subject. An answer starts 03 and repeats the subject. Numbers are low byte first. See protocol_details.answers."
+        commands:
+          get_time:
+            description: "Ask for the clock."
+            value: [0x01, 0x04]
+            verification: "reported"
+          get_goal:
+            description: "Ask for the goal."
+            value: [0x01, 0x05]
+            verification: "reported"
+          get_points:
+            description: "Ask for the activity points."
+            value: [0x01, 0x06]
+            verification: "reported"
+          get_battery:
+            description: "Ask for the battery."
+            value: [0x01, 0x08]
+            verification: "reported"
+          set_time:
+            description: "Set the clock."
+            template: [0x02, 0x04, "{seconds}", "{part}", "{zone}"]
+            parameters:
+              seconds:
+                type: "uint32"
+                min: 0
+                max: 4294967295
+                endianness: "little"
+                description: "Unix seconds."
+              part:
+                type: "uint16"
+                min: 0
+                max: 999
+                endianness: "little"
+                description: "Milliseconds, probably."
+              zone:
+                type: "int16"
+                min: -720
+                max: 840
+                endianness: "little"
+                description: "Minutes from UTC."
+            verification: "reported"
+          set_goal:
+            description: "Set the daily goal."
+            template: [0x02, 0x05, 0x00, "{points}"]
+            parameters:
+              points: {type: "bytes", min_length: 3, max_length: 3, description: "Goal in points, 24 bits, low byte first."}
+            verification: "reported"
+          show_pair_animation:
+            description: "Play the pairing lights, to find the tracker."
+            value: [0x02, 0xF1, 0x05]
+            verification: "reported"
+          stop_pair_animation:
+            description: "Stop the pairing lights."
+            value: [0x02, 0xF1, 0x07]
+            verification: "reported"
+          enter_update_mode:
+            description: "Enter firmware update mode."
+            value: [0x02, 0xF1, 0x08]
+            advanced: true
+            advanced_reason: "The tracker then waits for firmware that nobody serves any more."
+            verification: "reported"
+      - uuid: "3dda0003-957f-7d4a-34a6-74696673696d"
+        name: "File control"
+        properties: ["write", "notify"]
+        notes: "Commands and their answers. See protocol_details.files. Codes 11, 13, 16, 18 and 20 belong to firmware updates: do not send them."
+      - uuid: "3dda0004-957f-7d4a-34a6-74696673696d"
+        name: "File data"
+        properties: ["write", "write_without_response", "notify"]
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device information"
+    notes: "Standard service."
+
+entities:
+  - platform: "button"
+    name: "Read battery"
+    command_characteristic: "3dda0002-957f-7d4a-34a6-74696673696d"
+    commands:
+      press: "get_battery"
+
+protocol_details:
+  settings: "Subject 7 with a second byte: 2 clock display, 3 triple tap, 9 and 10 button use on Flash."
+  activation: "02 f1 0b activates a new tracker. 02 f1 0a restarts it after an update. Erasing effects are unknown."
+  answers:
+    time: "03 04, seconds (4 bytes), milliseconds (2), minutes from UTC (2, signed)."
+    goal: "03 05, then 4 bytes. Divide the number by 256 to get points."
+    points: "03 06, then 4 bytes. Divide the number by 256 to get points."
+    battery: "03 08, then one byte. Probably percent."
+  alarms_and_alerts:
+    verification: "reported"
+    clear_alarms: "02 07 0e 01"
+    set_alarm: "02 07 0e 02, day, operation, type, hour, minute"
+    call_alert: "02 07 0f 04"
+    text_alert: "02 07 0f 05"
+    alert_hours: "02 07 0f 03, start hour, start minute, end hour, end minute"
+    move_reminder: "02 03 03 01, on, light, vibration, sound, start hour, start minute, end hour, end minute, minutes between"
+    note: "Not every model has lights, sound or vibration."
+  files:
+    verification: "reported"
+    list: "05 on 3dda0003. The answer on 3dda0004 holds the number of files (1 byte) and the total size (4 bytes)."
+    read: "01, handle (2), offset (4), length (4). Activity files have handles 257, 258 and so on. The app asks for 65535 bytes."
+    erase: "03, handle (2). The app uses 256, for all activity files. It removes the activity records from the tracker. Read them first."
+    stop: "07, handle (2)"
+    data_packets: "Byte 0 holds a counter in the low 6 bits. Its top bit marks the last packet. The rest is data."
+    activity_header: "Handle (2), format (2), length (4), Unix seconds (4), milliseconds (2), minutes from UTC (2), data, CRC (4)."
+
+evidence:
+  documentation_review: "Misfit Android app (static analysis)"
+  open_questions: ["The records inside an activity file.", "Scale of the battery answer."]
+
+remaining_unknowns: ["The records inside an activity file.", "Scale of the battery answer."]

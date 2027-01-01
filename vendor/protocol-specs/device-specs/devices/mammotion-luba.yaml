@@ -1,0 +1,165 @@
+# Mammotion Luba and Yuka Robot Mowers — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - mikey0000/PyMammotion, an open-source client
+
+device:
+  name: "Mammotion Luba and Yuka Robot Mowers"
+  manufacturer: "Mammotion"
+  manufacturer_status: "active"
+  aliases: ["Luba", "Luba 2", "Yuka"]
+  protocol: "ble"
+  type: "robot-mower"
+  category: "robot"
+  notes: >-
+    Robot lawn mowers. Over Bluetooth they take the Espressif setup frames carrying JSON or protobuf messages, and
+    an open client controls them that way.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "From an open client used on real mowers. Not tried by this project."
+  safety_advisory:
+    severity: "danger"
+    acknowledge_required: true
+    summary: "These machines drive by themselves with spinning blades."
+    detail: >-
+      Never send a movement or blade command unless you can see the mower and nobody, no child and no animal is
+      on the grass. Use the red stop button before touching it. Movement and blade commands are advanced and
+      are not bound to an entity (see protocol_details.movement).
+  identification:
+    local_name_prefixes: ["Luba-", "Yuka-"]
+    notes: >-
+      The client looks for these anywhere in the name. Two letters after the dash give the model, such as
+      Luba-VS for the Luba 2. It also knows mowers named Ezy-, Taru-, Kumar- and Maston-. Service ffff is the
+      generic Espressif one.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            values: ["Luba-", "Yuka-"]
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "mikey0000/PyMammotion, an open-source client"
+        description: "Connect and turn on notifications."
+        ble:
+          pairing_required: false
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "The Wi-Fi network can be changed over Bluetooth at any time."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Wi-Fi name and password"]
+      issued_to_client: []
+      notes: "See protocol_details.wifi_setup."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing button was found in the sources."
+
+services:
+  - uuid: "0000ffff-0000-1000-8000-00805f9b34fb"
+    name: "Espressif setup service"
+    characteristics:
+      - uuid: "0000ff01-0000-1000-8000-00805f9b34fb"
+        name: "To the mower"
+        properties: ["write"]
+        notes: "Frames as in protocol_details."
+      - uuid: "0000ff02-0000-1000-8000-00805f9b34fb"
+        name: "From the mower"
+        properties: ["notify"]
+        notes: "Same frames."
+
+protocol_details:
+  frame:
+    layout: "Kind, flags, number, length, data. One byte each but the data."
+    kind: "Low 2 bits: group. High 6 bits: kind in the group. Application data is group 1, kind 19, so 4d."
+    flags: >-
+      Bit 0 encrypted, 1 checksum, 2 direction, 3 wants an answer, 4 more parts follow. The client uses neither
+      encryption nor checksum.
+    number: "Counts up by one per frame."
+    parts: "When bit 4 is set the data starts with the length still to come (2, low byte first)."
+  wifi_setup:
+    verification: "reported"
+    notes: >-
+      Standard Espressif (BluFi) messages in the same frame, at most 20 bytes each, without encryption.
+    steps:
+      - "08 with data 01: act as a Wi-Fi client."
+      - "09 with the network name."
+      - "0d with the password, as plain text."
+      - "0c without data: connect. The state comes back as kind 3d. Some firmware does not answer."
+    scan: "24 without data. The list comes back as kind 45."
+  keep_alive:
+    json:
+      cmd: 59
+      params:
+        ctrl: 1
+    note: "The client adds a request number field taken from the clock."
+  get_info_command: 63
+  protobuf:
+    envelope: >-
+      Field 1 message type (240 and up), 2 sender (7, phone app), 3 receiver, 4 kind, 5 counter, 6 version,
+      7 subtype, then a numbered part for the subject. Receiver is 1 (main board). For navigation messages it
+      is 17 on mowers newer than the first Luba.
+    subjects:
+      "8": "network"
+      "10": "system"
+      "11": "navigation"
+      "12": "driving"
+      "13": "update"
+      "14": "media"
+      "18": "base station"
+    definitions: "In the open client."
+  movement:
+    verification: "reported"
+    advanced: true
+    advanced_reason: >-
+      Drives the mower or turns its blades. These machines move on their own with spinning blades and can
+      cut a person or an animal. Send only with the mower in sight and the grass clear, and keep the red
+      stop button in reach. There is no software undo; the stop button is the recovery.
+    entity_bound: false
+    description: >-
+      Manual driving and blade control are protobuf messages under the driving subject (12); path and
+      task control are under the navigation subject (11). The message is wrapped in the envelope above
+      inside a group 1 kind 19 frame. The exact protobuf field layout is defined
+      in the cited open client and is not transcribed here.
+
+helpful_urls:
+  - title: "mikey0000/PyMammotion"
+    url: "https://github.com/mikey0000/PyMammotion"
+    description: "Open client and message definitions."
+
+evidence:
+  documentation_review: "mikey0000/PyMammotion, an open-source client"
+  open_questions:
+    - "Which functions work without the maker's account."
+    - "Message differences between models."
+
+remaining_unknowns:
+  - "Which functions work without the maker's account."
+  - "Message differences between models."

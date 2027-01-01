@@ -1,0 +1,395 @@
+# Tuiss SmartView and Bliss motorised blinds — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - Bliss Android app 3.2.2, static reading
+
+device:
+  name: "Tuiss SmartView and Bliss motorised blinds"
+  manufacturer: "Hunter Douglas Europe"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: >-
+      Read in the Bliss app. An open Home Assistant integration drives Tuiss blinds with the same link.
+      We have not moved a blind.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "motor"
+  type: "roller-blind"
+  notes: >-
+    Battery blinds sold as Tuiss SmartView (Blinds2go, UK) and Bliss (Hunter Douglas Europe). The phone
+    talks to the motor over Bluetooth, with no hub. Both brands use the same commands. The US PowerView
+    line is a different system.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/pink88/Tuiss2HA"
+  identification:
+    local_names: ["HD0100", "HD0101", "HD0200", "HD0300", "HD0400", "HD0401", "HD0500", "HD0501", "HD0700",
+      "HD0800", "HD1000", "HD1001", "HD1200", "HD1300", "HD3600", "HD3700", "HD3800", "HD3900", "TS2600",
+      "TS2900", "TS3000", "TS5000", "TS5001", "TS5100", "TS5101", "TS5200", "TS5300", "TS5500"]
+    notes: >-
+      The name is the motor type, such as HD1000 or TS5200. The service comes from a chip maker example
+      and other products use it too, so check the name as well.
+  companion_apps:
+    - {name: "Bliss", package: "nl.hunterdouglas.bliss", platform: "android"}
+    - {name: "Tuiss SmartView", package: "nl.hunterdouglas.tuiss", platform: "android"}
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "regex", value: "^(HD|TS)[0-9]{4}$"}
+        notes: "We do not know if the service is in the advertisement."
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        description: "Connect, subscribe and log in."
+        ble: {pairing_required: false}
+        steps:
+          - action: "Connect and subscribe to 00010304-0405-0607-0809-0a0b0c0d1910."
+            actor: "client"
+          - action: "Write login to 00010405-0405-0607-0809-0a0b0c0d1910, then get_status."
+            actor: "client"
+          - action: "If login fails on a new blind, write create_password and log in again."
+            actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "Erases end stops, password, timers and remotes."
+      procedures:
+        - name: "Over Bluetooth"
+          verified: false
+          basis: "The vendor app."
+          steps:
+            - {action: "Log in and write factory_reset.", actor: "client"}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Password", "End stops", "Timers", "Favourite position"]
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    notes: >-
+      Every blind set up by the app has the same password, so anyone in range can move it.
+
+services:
+  - uuid: "00010203-0405-0607-0809-0a0b0c0d1910"
+    name: "Blind"
+    characteristics:
+      - uuid: "00010405-0405-0607-0809-0a0b0c0d1910"
+        name: "Command"
+        properties: ["write"]
+        role: "command"
+        commands:
+          login:
+            description: >-
+              Log in. Send this first after connecting. The app always uses the same password, xxxxxx.
+            encoding: "bytes"
+            value: [0xff, 0x03, 0x03, 0x03, 0x03, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78]
+            verification: "reported"
+          heartbeat:
+            description: "Keep the link open."
+            encoding: "bytes"
+            value: [0xff, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01]
+            verification: "reported"
+          create_password:
+            description: >-
+              Set the password to the one the app uses. The app does this when login fails on a new blind.
+            encoding: "bytes"
+            value: [0xff, 0x02, 0x02, 0x02, 0x02, 0x78, 0x78, 0x78, 0x78, 0x78, 0x78]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Sets the password on the blind."
+          up:
+            description: "Move up."
+            encoding: "bytes"
+            value: [0xff, 0x78, 0xea, 0x41, 0xcf, 0x03, 0x01]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves the blind. Check that nothing is in the way."
+          down:
+            description: "Move down."
+            encoding: "bytes"
+            value: [0xff, 0x78, 0xea, 0x41, 0x1f, 0x03, 0x01]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves the blind. Check that nothing is in the way."
+          stop:
+            description: "Stop."
+            encoding: "bytes"
+            value: [0xff, 0x78, 0xea, 0x41, 0x5f, 0x03, 0x01]
+            verification: "reported"
+          go_to:
+            description: "Move to a position."
+            encoding: "bytes"
+            template: [0xff, 0x78, 0xea, 0x41, 0xbf, 0x03, "{position}"]
+            parameters:
+              position:
+                type: "uint16"
+                min: 0
+                max: 1000
+                notes: >-
+                  0 is up and 1000 is down. Little-endian. One old motor, HD0100, takes one byte from
+                  0 to 100.
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves the blind. Check that nothing is in the way."
+          top_bar_to:
+            description: "Move the top bar of a blind with two bars."
+            encoding: "bytes"
+            template: [0xff, 0x78, 0xea, 0x41, 0xb1, 0x03, "{position}"]
+            parameters:
+              position:
+                type: "uint16"
+                min: 0
+                max: 1000
+                notes: >-
+                  0 is up and 1000 is down. Little-endian. One old motor, HD0100, takes one byte from
+                  0 to 100.
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves the blind. Check that nothing is in the way."
+          bottom_bar_to:
+            description: "Move the bottom bar of a blind with two bars."
+            encoding: "bytes"
+            template: [0xff, 0x78, 0xea, 0x41, 0xf4, 0x03, "{position}"]
+            parameters:
+              position:
+                type: "uint16"
+                min: 0
+                max: 1000
+                notes: >-
+                  0 is up and 1000 is down. Little-endian. One old motor, HD0100, takes one byte from
+                  0 to 100.
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves the blind. Check that nothing is in the way."
+          both_up:
+            description: "Move both bars up."
+            encoding: "bytes"
+            value: [0xff, 0x78, 0xea, 0x41, 0xfa, 0x03, 0x01]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves the blind. Check that nothing is in the way."
+          both_down:
+            description: "Move both bars down."
+            encoding: "bytes"
+            value: [0xff, 0x78, 0xea, 0x41, 0xfc, 0x03, 0x01]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves the blind. Check that nothing is in the way."
+          both_stop:
+            description: "Stop both bars."
+            encoding: "bytes"
+            value: [0xff, 0x78, 0xea, 0x41, 0xfb, 0x03, 0x01]
+            verification: "reported"
+          get_status:
+            description: "Read position, battery and limits."
+            encoding: "bytes"
+            value: [0xff, 0x78, 0xea, 0x41, 0xd1, 0x03, 0x01]
+            verification: "reported"
+          get_favourite:
+            description: "Read whether a favourite position is stored."
+            encoding: "bytes"
+            value: [0xff, 0x78, 0xea, 0x41, 0xdb]
+            verification: "reported"
+          get_ids:
+            description: "Read product and model numbers."
+            encoding: "bytes"
+            value: [0xff, 0x78, 0xea, 0x41, 0xdc]
+            verification: "reported"
+          get_speed:
+            description: "Read the speed setting."
+            encoding: "bytes"
+            value: [0xff, 0x78, 0xea, 0x41, 0xda]
+            verification: "reported"
+          go_to_favourite:
+            description: "Move to the stored favourite position."
+            encoding: "bytes"
+            value: [0xff, 0x78, 0xea, 0x41, 0x93]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves the blind. Check that nothing is in the way."
+          speed_slow:
+            description: "Set slow speed."
+            encoding: "bytes"
+            value: [0xff, 0x78, 0xea, 0x41, 0xf2, 0x00]
+            verification: "reported"
+            notes: "For newer motors. Older ones take f0, f1, f2 or f3 with 03 01 after it, for 100, 75, 50 or 25 percent."
+          speed_comfort:
+            description: "Set comfort speed."
+            encoding: "bytes"
+            value: [0xff, 0x78, 0xea, 0x41, 0xf2, 0x01]
+            verification: "reported"
+          speed_normal:
+            description: "Set normal speed."
+            encoding: "bytes"
+            value: [0xff, 0x78, 0xea, 0x41, 0xf2, 0x02]
+            verification: "reported"
+          set_clock:
+            description: "Set the clock for the timers."
+            encoding: "bytes"
+            template: [0xff, 0x78, 0xea, 0x41, 0x02, 0x00, "{clock}"]
+            parameters:
+              clock:
+                type: "bytes"
+                min_length: 6
+                max_length: 6
+                notes: "Year minus 2000, month, day, hour, minute, second. One byte each, local time."
+            verification: "reported"
+          reverse:
+            description: "Swap the motor direction."
+            encoding: "bytes"
+            value: [0xff, 0x78, 0xea, 0x41, 0x81, 0x03, 0x01]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Changes the end stops. A wrong setting can damage the blind."
+          start_limits:
+            description: "Start setting the end stops."
+            encoding: "bytes"
+            value: [0xff, 0x78, 0xea, 0x41, 0x21, 0x03, 0x01]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Changes the end stops. A wrong setting can damage the blind."
+          exit_limits:
+            description: "Leave end-stop setting."
+            encoding: "bytes"
+            value: [0xff, 0x05, 0x05, 0x05, 0x05]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Changes the end stops. A wrong setting can damage the blind."
+          pair_remote:
+            description: "Pair a remote."
+            encoding: "bytes"
+            value: [0xff, 0x78, 0xea, 0x41, 0x61, 0x03, 0x01]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Lets another remote move the blind."
+          delete_remotes:
+            description: "Remove paired remotes."
+            encoding: "bytes"
+            value: [0xff, 0x78, 0xea, 0x41, 0xa1, 0x03, 0x01]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Removes all remotes."
+          factory_reset:
+            description: "Reset the motor."
+            encoding: "bytes"
+            value: [0xff, 0x04, 0x04, 0x04, 0x04]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Erases end stops, password, timers and remotes."
+      - uuid: "00010304-0405-0607-0809-0a0b0c0d1910"
+        name: "Reply"
+        properties: ["notify"]
+        role: "notify"
+        notes: >-
+          Replies start with ff 01 02 03 and the code of the answer. The layout is for a status reply,
+          d1.
+        format:
+          - offset: 5
+            length: 1
+            name: "battery"
+            type: "uint8"
+            mask: 0x18
+            values: {0: "normal", 1: "low", 2: "none"}
+            notes: "Two bits, 3 and 4."
+          - {offset: 5, length: 1, name: "limits_set", type: "uint8", mask: 0x02}
+          - offset: 7
+            length: 2
+            name: "position"
+            type: "uint16"
+            endianness: "little"
+            unit: "%"
+            scale: 0.1
+            notes: "0 is up, 100 % is down. Swapped when the motor direction is reversed."
+        format_match: {offset: 4, value: 0xd1}
+
+entities:
+  - platform: "cover"
+    name: "Blind"
+    command_characteristic: "00010405-0405-0607-0809-0a0b0c0d1910"
+    commands: {open_cover: "up", close_cover: "down", stop_cover: "stop"}
+    notes: "Log in first."
+  - platform: "sensor"
+    name: "Position"
+    unit: "%"
+    state_characteristic: "00010304-0405-0607-0809-0a0b0c0d1910"
+    state_mapping: {value: "position"}
+    notes: "100 % is down."
+
+protocol_details:
+  replies:
+    d0: "end-stop mode entered"
+    d1: "status"
+    d2: "status during and after a move. Position is probably at the same place"
+    d3: "password set; byte 6 above 0 means done"
+    d4: "login; byte 6 above 0 means accepted"
+    d5: "reset done"
+    d6: "timer number"
+    d7: "timer set"
+    d8: "timer deleted"
+    d9: "timer edited"
+    da: "speed"
+    db: "favourite"
+    dc: "product, model, limit, customer and app numbers"
+  status_flags: >-
+    Byte 5: bit 0 direction reversed, bit 1 end stops set, bit 2 remote paired, bits 3 and 4 battery,
+    bits 5 and up motion (0 idle, 1 down, 2 up, 3 stalled).
+  tilt: >-
+    go_to for the vanes is ff 78 ea 41 f9 06, position u16, angle u16. On blinds with tilt the status
+    reply has the angle in byte 11, or byte 9 on an HD3600 or HD3900.
+  advertisement: >-
+    The manufacturer data holds the firmware version in byte 9. In byte 10, bit 6 says the end stops are
+    set and bit 7 says the clock is set.
+  update_names: >-
+    A motor in update mode is called DfuTarg or starts with DFU-. Newer motors use the MCUmgr service
+    8d53dc1d-1db7-4cd3-868b-8a527460aa84.
+
+evidence:
+  artifacts:
+    - type: "apk"
+      artifact: "nl.hunterdouglas.bliss 3.2.2"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. Not redistributed."
+  open_questions: ["Is the service UUID in the advertisement?"]
+
+remaining_unknowns: ["Timer record."]
+
+helpful_urls:
+  - title: "pink88/Tuiss2HA"
+    url: "https://github.com/pink88/Tuiss2HA"
+    kind: "implementation"
+    description: "Home Assistant integration for Tuiss SmartView blinds."
+  - title: "Bliss smart blinds"
+    url: "https://www.bliss-smartblinds.com/home_en"
+    kind: "vendor_support"
+    description: "Hunter Douglas Europe site for Bliss."
+  - title: "Tuiss SmartView quick-start guide"
+    url: >-
+      https://www.blinds-2go.co.uk/content/instructions/smartview-quick-start-guide.pdf
+    kind: "manual"
+    description: "Quick start for Tuiss SmartView blinds: app, QR label and charging."
+  - title: "Bliss RW5 remote manual"
+    url: >-
+      https://motorisation.hde.nl/hd/bliss/imgs/Bliss%C2%AE%20remote%20control%20model%20RW5%201.2%20English%20US.pdf
+    kind: "manual"
+    description: "Manual for the Bliss RW5 remote."
+  - title: "Bliss M25T EOS Xcel motor sheet"
+    url: >-
+      https://motorisation.hde.nl/hd/bliss/imgs/Bliss%C2%AE%20M25T%20EOS%C2%AE%20Xcel%20motor%20specification%202.0%20English%20-%20US.pdf
+    kind: "manual"
+    description: "Instruction sheet for the Bliss M25T EOS Xcel motor."

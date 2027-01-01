@@ -1,0 +1,315 @@
+# Dometic CFX3 coolers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - keshavdv/dometic-cfx3 at 30860836
+#   - andrewbackway/esphome-dometic_cfx_wifi at ebedc516
+#   - JS-DE-Tech/hacs-dometic-cfx3 at ba4c3a65
+#   - Dometic Mobile Cooling Android app 2.0.32
+
+device:
+  name: Dometic CFX3 powered cooler
+  manufacturer: Dometic
+  manufacturer_status: active
+  protocol: wifi
+  transport: tcp
+  category: appliance
+  testing:
+    status: untested
+    notes: From three open clients that their authors use with real CFX3 coolers over Wi-Fi. The Bluetooth
+      numbers come from the vendor app only. This project used no cooler.
+  notes: |
+    A portable compressor cooler for cars and campers. It makes its own Wi-Fi network or joins yours, and it also has Bluetooth. Control over Wi-Fi needs no account and has no login, so keep it on a network you trust.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: portable-fridge
+  variants:
+    - model: CFX3 25, 35, 45, 55
+    - model: CFX3 55IM
+      notes: With an ice maker.
+    - model: CFX3 75DZ, 95DZ
+      notes: Two compartments.
+    - model: CFX5
+      notes: The same app controls it, but its numbers differ. Not covered here.
+  companion_apps:
+    - {name: Dometic Mobile Cooling, platform: android, role: primary, package: com.dometic.cfx3, notes: Version
+        2.0.32 was read.}
+  identification:
+    default_port: 13142
+    lan_protocols: [dometic-ddmp-udp]
+    notes: The vendor app finds coolers with a UDP broadcast. The open Home Assistant client tries TCP port
+      13142 on each address and sends a ping.
+  discovery:
+    methods:
+      - type: udp_broadcast
+        udp_broadcast:
+          port: 13142
+          probe_hex: "44444d44"
+          passive_ok: false
+          response_format: json
+          identity_mapping:
+            stable_keys:
+              - {source: payload, key: id}
+            display: {source: payload, key: name}
+        notes: 'The vendor app sends the text DDMD every 5 seconds. The cooler answers in JSON with id, name
+          (encoded) and pid, the product type: 1 is one compartment, 3 is two. Take the address from the
+          sender. For newer products the app sends the same text to port 13143. The open clients try TCP
+          port 13142 on each address instead.'
+        verification: reported
+    identity:
+      stable_keys: [payload]
+      display: payload
+    static_ip_required: true
+  setup:
+    required: true
+    confidence: medium
+    notes: Local control does not need the app after the cooler is on a network.
+    methods:
+      - type: softap_http
+        name: Direct to the cooler
+        role: primary
+        description: Join the Wi-Fi network that the cooler makes.
+        verified: false
+        steps:
+          - {action: Turn on Wi-Fi in the cooler menu., actor: user}
+          - {action: 'Join the Wi-Fi network of the cooler, with the password from its menu or manual.',
+            actor: user}
+          - {action: Connect to TCP port 13142 and send the ping., actor: client, expect: 'The answer
+              {"ddmp":[4]}.'}
+      - type: ble_provisioning
+        name: Home network through the app
+        role: alternative
+        description: The vendor app sends the home Wi-Fi details to the cooler.
+        verified: false
+        steps:
+          - {action: 'Add the cooler in the Dometic app, and enter the home Wi-Fi details.', actor: user}
+          - {action: Find the address of the cooler in the router., actor: user}
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: Not known.
+      description: No reset steps were found.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Change the network in the app.
+    credentials:
+      wifi_passphrase_protection: unknown
+      stored_on_device: [Name and password of the home network]
+  pairing:
+    required: false
+    confidence: medium
+    security_mode: "none"
+    bonding: "none"
+    notes: Wi-Fi control has no login. Bluetooth pairing is not known.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: unknown
+services:
+  - uuid: "537a0300-0995-481f-926c-1604e23fd515"
+    name: Cooler control (Bluetooth)
+    characteristics:
+      - uuid: "537a0301-0995-481f-926c-1604e23fd515"
+        name: Write
+        properties: [write]
+        notes: Takes the same number lists as Wi-Fi, as plain bytes without the JSON text. The vendor app uses
+          one message code for both.
+        verification: reported
+      - uuid: "537a0302-0995-481f-926c-1604e23fd515"
+        name: Notify
+        properties: [notify]
+        notes: The answers, in the same form.
+        verification: reported
+  - uuid: "537a0400-0995-481f-926c-1604e23fd515"
+    name: Second service
+    characteristics:
+      - uuid: "537a0401-0995-481f-926c-1604e23fd515"
+        name: Unknown 1
+        properties: [write]
+        notes: Used for the newer products of the same app. The message form was not read.
+        verification: reported
+      - uuid: "537a0402-0995-481f-926c-1604e23fd515"
+        name: Unknown 2
+        properties: [notify]
+        notes: Answers for the newer products.
+        verification: reported
+commands:
+  ping:
+    description: Say hello. The cooler answers [4].
+    transport: tcp-json
+    body: '{"ddmp":[2]}'
+    body_encoding: json
+    verification: reported
+  acknowledge:
+    description: Confirm a message from the cooler.
+    transport: tcp-json
+    body: '{"ddmp":[4]}'
+    body_encoding: json
+    verification: reported
+  subscribe_single_zone:
+    description: Ask for all values of a one-compartment cooler.
+    transport: tcp-json
+    body: '{"ddmp":[1,1,0,0,129]}'
+    body_encoding: json
+    verification: reported
+  subscribe_single_zone_ice:
+    description: Ask for all values of a cooler with an ice maker.
+    transport: tcp-json
+    body: '{"ddmp":[1,2,0,0,129]}'
+    body_encoding: json
+    verification: reported
+  subscribe_dual_zone:
+    description: Ask for all values of a two-compartment cooler.
+    transport: tcp-json
+    body: '{"ddmp":[1,3,0,0,129]}'
+    body_encoding: json
+    verification: reported
+  read_temperature:
+    description: Ask for the temperature of compartment 1.
+    transport: tcp-json
+    body: '{"ddmp":[1,0,1,1,1]}'
+    body_encoding: json
+    verification: reported
+  read_temperature_2:
+    description: Ask for the temperature of compartment 2.
+    transport: tcp-json
+    body: '{"ddmp":[1,16,1,1,1]}'
+    body_encoding: json
+    verification: reported
+  read_set_temperature:
+    description: Ask for the set temperature of compartment 1.
+    transport: tcp-json
+    body: '{"ddmp":[1,0,2,1,1]}'
+    body_encoding: json
+    verification: reported
+  read_voltage:
+    description: Ask for the supply voltage.
+    transport: tcp-json
+    body: '{"ddmp":[1,0,1,3,1]}'
+    body_encoding: json
+    verification: reported
+  turn_on:
+    description: Turn the cooler on.
+    transport: tcp-json
+    body: '{"ddmp":[0,0,0,3,1,1]}'
+    body_encoding: json
+    verification: reported
+  turn_off:
+    description: Turn the cooler off.
+    transport: tcp-json
+    body: '{"ddmp":[0,0,0,3,1,0]}'
+    body_encoding: json
+    advanced: true
+    advanced_reason: Food can spoil when cooling stops.
+    verification: reported
+  set_temperature:
+    description: Set the temperature of compartment 1 or 2.
+    transport: tcp-json
+    body: '{"ddmp":[0,{compartment},2,1,1,{low},{high}]}'
+    body_encoding: json
+    parameters:
+      compartment: {type: uint8, allowed: [0, 16], labels: [Compartment 1, Compartment 2]}
+      low: {type: uint8, min: 0, max: 255, description: 'Low byte of the temperature in tenths of a degree
+          Celsius, as a signed 16-bit number.'}
+      high: {type: uint8, min: 0, max: 255, description: High byte of the same number. ff for values below
+          zero.}
+    advanced: true
+    advanced_reason: A wrong number can freeze or spoil the contents. Read the allowed range first.
+    verification: reported
+    notes: -15.0 degrees is -150, so low 106 and high 255.
+  set_battery_protection:
+    description: Choose how early the cooler stops to save the car battery.
+    transport: tcp-json
+    body: '{"ddmp":[0,0,2,3,1,{level}]}'
+    body_encoding: json
+    parameters:
+      level: {type: uint8, min: 0, max: 2, description: 'Probably 0 low, 1 medium, 2 high.'}
+    advanced: true
+    advanced_reason: A low level can drain the car battery.
+    verification: reported
+protocol_details:
+  message: One JSON object in each message, {"ddmp":[numbers]}, and a carriage return (0d) at the end.
+    Every number is one byte.
+  first_number:
+    "0": 'Publish: 4 topic numbers, then the value bytes'
+    "1": 'Subscribe or read: 4 topic numbers'
+    "2": Ping
+    "3": Hello
+    "4": Acknowledge
+    "5": Refused
+    "6": Nothing
+  rules:
+    - Answer every publish, subscribe and ping from the cooler with {"ddmp":[4]}.
+    - Send a ping now and then to keep the connection.
+    - Add 16 to the first topic number for the second compartment.
+  value_types:
+    temp: Signed 16-bit, low byte first, tenths of a degree Celsius
+    tenths of a volt: Unsigned 16-bit, low byte first
+    history: Seven 16-bit values of the same kind, then one time byte. 0x8000 means no value
+    text: Plain characters, one number each
+    bool: 0 or 1
+    u8: One number
+  topics:
+    - {what: serial number, topic: '0, 193, 0, 0', type: text}
+    - {what: number of compartments, topic: '0, 128, 0, 1', type: u8}
+    - {what: number of ice makers, topic: '0, 129, 0, 1', type: u8}
+    - {what: compartment power, topic: '0, 0, 1, 1', type: bool}
+    - {what: measured temperature, topic: '0, 1, 1, 1', type: temp}
+    - {what: set temperature, topic: '0, 2, 1, 1', type: temp}
+    - {what: lid open, topic: '0, 8, 1, 1', type: bool}
+    - {what: allowed temperature range, topic: '0, 128, 1, 1', type: two temps}
+    - {what: recommended temperature range, topic: '0, 129, 1, 1', type: two temps}
+    - {what: 'temperature history, hour / day / week', topic: '0, 64, 65, 66, 1, 1', type: history}
+    - {what: 'shown unit, 0 Celsius, 1 Fahrenheit', topic: '0, 0, 2, 1', type: u8}
+    - {what: cooler power, topic: '0, 0, 3, 1', type: bool}
+    - {what: supply voltage, topic: '0, 1, 3, 1', type: tenths of a volt}
+    - {what: battery protection level, topic: '0, 2, 3, 1', type: u8}
+    - {what: 'power source, 0 AC, 1 DC, 2 solar', topic: '0, 5, 3, 1', type: u8}
+    - {what: ice maker power, topic: '0, 6, 3, 1', type: bool}
+    - {what: 'DC current history, hour / day / week', topic: '0, 64, 65, 66, 3, 1', type: history}
+    - {what: 'probe errors, large compartment: open, short', topic: '0, 1, 2, 4, 1', type: bool}
+    - {what: communication alarm, topic: '0, 3, 4, 1', type: bool}
+    - {what: valve error, topic: '0, 9, 4, 1', type: bool}
+    - {what: 'probe errors, small compartment: open, short', topic: '0, 17, 18, 4, 1', type: bool}
+    - {what: 'fan voltage, compressor start, compressor speed, controller heat errors', topic: '0, 50,
+        51, 52, 53, 4, 1', type: bool}
+    - {what: temperature alert, topic: '0, 0, 5, 1', type: bool}
+    - {what: lid alert, topic: '0, 1, 5, 1', type: bool}
+    - {what: voltage alert, topic: '0, 2, 5, 1', type: bool}
+    - {what: name, topic: '0, 0, 6, 1', type: text}
+    - {what: Wi-Fi on, topic: '0, 1, 6, 1', type: bool}
+    - {what: Bluetooth on, topic: '0, 3, 6, 1', type: bool}
+    - {what: joined a home network, topic: '0, 8, 6, 1', type: bool}
+  wifi_topics: Topics 0 to 4, 0 to 2, 7, 1 hold the Wi-Fi name and passwords, in pieces. Do not log them.
+  test_vectors:
+    - {numbers: '[0,0,1,1,1,106,255]', meaning: compartment 1 is at -15.0 C}
+    - {numbers: '[0,0,1,3,1,131,0]', meaning: supply voltage 13.1 V}
+helpful_urls:
+  - title: keshavdv/dometic-cfx3
+    url: https://github.com/keshavdv/dometic-cfx3
+    kind: implementation
+    description: Python client with the full topic list.
+  - title: andrewbackway/esphome-dometic_cfx_wifi
+    url: https://github.com/andrewbackway/esphome-dometic_cfx_wifi
+    kind: implementation
+    description: ESPHome component for the Wi-Fi side.
+  - title: JS-DE-Tech/hacs-dometic-cfx3
+    url: https://github.com/JS-DE-Tech/hacs-dometic-cfx3
+    kind: implementation
+    description: Home Assistant integration with control.
+evidence:
+  artifacts:
+    - {type: reference_implementation, artifact: keshavdv/dometic-cfx3, revision: "308608368b9ba42c8e0cbe69b9474d1805793d92",
+      files: [dometic_cfx3/topics.py, dometic_cfx3/client.py]}
+    - {type: reference_implementation, artifact: JS-DE-Tech/hacs-dometic-cfx3, revision: "ba4c3a659e09cd6b593cd5f515c7e21d81620cff"}
+    - {type: app_static_analysis, artifact: Dometic Mobile Cooling 2.0.32, description: 'The vendor''s
+        Android app, read for interoperability.'}
+  open_questions: ['Does Bluetooth carry the same messages?']
+remaining_unknowns:
+  - The message form of the second Bluetooth service.
+  - The CFX5 and CFX2 topics.
+  - Dometic air conditioners and batteries. Their apps use ffe0 and other numbers that we could not explain.

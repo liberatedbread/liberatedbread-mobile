@@ -1,0 +1,161 @@
+# Lattis Ellipse bike lock — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The maker's Ellipse Android app 2.1.15 and the lock library in it (static analysis).
+# Nothing here was run on a device by this project.
+
+device:
+  name: "Lattis Ellipse Smart Bike Lock"
+  aliases: ["Ellipse", "Skylock", "Skylock Ellipse"]
+  manufacturer: "Lattis (formerly Velo Labs)"
+  manufacturer_status: "unsupported"
+  openness: {status: "undocumented", reverse_engineered: true}
+  testing: {status: untested, notes: "Read from the vendor app. No lock was used."}
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "lock"
+  type: "bike-lock"
+  companion_apps:
+    - {name: "Ellipse", package: "io.lattis.ellipse", role: "primary", platform: "android"}
+  notes: "A U-shaped bike lock with a touchpad, motion sensors and a solar cell. The app opens it over Bluetooth, but a message signed by the maker's server must be stored in the phone first."
+  safety_advisory:
+    severity: "warning"
+    summary: "This is a bike lock. Keep the touchpad code, which opens it without a phone."
+    detail: "Only test a lock you own, with the bike standing still, and keep another way to open it. A lock left open lets the bike be stolen."
+  identification:
+    service_uuids: ["d3995e00-fa57-11e4-ae59-0002a5d5c51b"]
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["d3995e00-fa57-11e4-ae59-0002a5d5c51b"]}
+        verification: "reported"
+        notes: "The app scans for this service. A name that starts with Ellboot is a lock waiting for firmware. Touch the pad to wake the lock."
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "The maker's server signs the message that ties an account to a lock."
+    methods:
+      - type: "cloud_account"
+        role: "primary"
+        name: "Register with the maker"
+        verified: false
+        basis: "The vendor app."
+        description: "The server gives a public key and a signed message, and the app keeps both. Someone who still has the app's data can go on without the server."
+        account: {vendor: "Lattis", required: true, purpose: "Signs the message for a new owner."}
+        cloud: {local_alternative: "None known for a new owner."}
+        steps: [{action: "Add the lock in the maker's app.", actor: "user"}, {action: "Keep the public key and the signed message.", actor: "client"}]
+    factory_reset: {applicable: "unknown", confidence: "low", effect: "Only a Bluetooth reset command is known. A reset lock would need the maker's server again, so do not send it."}
+    rejoin: {requires_factory_reset: false, notes: "Use the stored key and message again."}
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Owner key", "Touchpad code"]
+      issued_to_client: ["Public key", "Signed message"]
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: false
+    notes: "The login below. No Bluetooth bond was seen in the app."
+services:
+  - uuid: "d3995e00-fa57-11e4-ae59-0002a5d5c51b"
+    name: "Login"
+    characteristics:
+      - {uuid: "d3995e01-fa57-11e4-ae59-0002a5d5c51b", name: "Signed message", properties: ["write"]}
+      - {uuid: "d3995e02-fa57-11e4-ae59-0002a5d5c51b", name: "Public key", properties: ["write"]}
+      - {uuid: "d3995e03-fa57-11e4-ae59-0002a5d5c51b", name: "Challenge key", properties: ["write"]}
+      - {uuid: "d3995e04-fa57-11e4-ae59-0002a5d5c51b", name: "Challenge", properties: ["read", "write"]}
+      - {uuid: "d3995e05-fa57-11e4-ae59-0002a5d5c51b", name: "Login state", properties: ["read", "notify"]}
+  - uuid: "d3995e40-fa57-11e4-ae59-0002a5d5c51b"
+    name: "Hardware"
+    characteristics:
+      - {uuid: "d3995e41-fa57-11e4-ae59-0002a5d5c51b", name: "LED", properties: ["write"]}
+      - uuid: "d3995e42-fa57-11e4-ae59-0002a5d5c51b"
+        name: "Lock"
+        properties: ["write"]
+        role: "command"
+        commands:
+          unlock: {description: "Open the lock. Works only after the login.", value: [0x00], advanced: true, advanced_reason: "Opens a bike lock.", verification: "reported"}
+          lock: {description: "Close the lock. Works only after the login.", value: [0x01], advanced: true, advanced_reason: "Runs the bolt. Check that the shackle is in place.", verification: "reported"}
+          lock_later: {description: "Close after a delay.", value: [0xFF], notes: "The app uses it to lock by itself when you walk away. ff 00 cancels. The delay is not recorded.", advanced: true, advanced_reason: "Runs the bolt later, when nobody may be looking.", verification: "reported"}
+      - uuid: "d3995e43-fa57-11e4-ae59-0002a5d5c51b"
+        name: "State"
+        properties: ["read", "notify"]
+        role: "notify"
+        format:
+          - {offset: 0, length: 2, name: "battery_voltage", type: "uint16", endianness: "little", unit: "mV", notes: "The app warns of a low battery from 3000 to 3100."}
+          - {offset: 2, length: 1, name: "temperature_raw", type: "int8", notes: "Probably °C."}
+          - {offset: 3, length: 1, name: "signal", type: "int8", unit: "dBm", notes: "How well the lock hears the phone."}
+          - {offset: 4, length: 1, name: "bolt", type: "uint8", values: {0: "unlocked", 1: "locked", 2: "between", 3: "invalid"}}
+      - uuid: "d3995e44-fa57-11e4-ae59-0002a5d5c51b"
+        name: "Magnetometer"
+        properties: ["read", "notify"]
+        role: "notify"
+        format:
+          - {offset: 0, length: 2, name: "x", type: "uint16", notes: "Raw."}
+          - {offset: 2, length: 2, name: "y", type: "uint16"}
+          - {offset: 4, length: 2, name: "z", type: "uint16"}
+      - {uuid: "d3995e45-fa57-11e4-ae59-0002a5d5c51b", name: "Radio power", properties: ["write"], notes: "US: 04, or 04 08 for more range. Elsewhere: 00, or 00 08."}
+      - uuid: "d3995e46-fa57-11e4-ae59-0002a5d5c51b"
+        name: "Motion"
+        properties: ["read", "notify"]
+        role: "notify"
+        format:
+          - {offset: 0, length: 2, name: "average_x", type: "uint16", notes: "Raw."}
+          - {offset: 2, length: 2, name: "average_y", type: "uint16"}
+          - {offset: 4, length: 2, name: "average_z", type: "uint16"}
+          - {offset: 6, length: 2, name: "deviation_x", type: "uint16"}
+          - {offset: 8, length: 2, name: "deviation_y", type: "uint16"}
+          - {offset: 10, length: 2, name: "deviation_z", type: "uint16"}
+          - {offset: 12, length: 1, name: "sensitivity", type: "uint8"}
+  - uuid: "d3995e80-fa57-11e4-ae59-0002a5d5c51b"
+    name: "Settings"
+    characteristics:
+      - {uuid: "d3995e81-fa57-11e4-ae59-0002a5d5c51b", name: "Reset", properties: ["write"]}
+      - {uuid: "d3995e82-fa57-11e4-ae59-0002a5d5c51b", name: "Bolt adjustment", properties: ["write"]}
+      - {uuid: "d3995e83-fa57-11e4-ae59-0002a5d5c51b", name: "Serial number", properties: ["read"]}
+      - {uuid: "d3995e84-fa57-11e4-ae59-0002a5d5c51b", name: "Touchpad code", properties: ["write"]}
+      - {uuid: "d3995d01-fa57-11e4-ae59-0002a5d5c51b", name: "Firmware version", properties: ["read"]}
+      - {uuid: "d3995d02-fa57-11e4-ae59-0002a5d5c51b", name: "Firmware data", properties: ["write"]}
+      - {uuid: "d3995d03-fa57-11e4-ae59-0002a5d5c51b", name: "Firmware status", properties: ["read", "notify"]}
+      - {uuid: "d3995d04-fa57-11e4-ae59-0002a5d5c51b", name: "Firmware finished", properties: ["write"]}
+protocol_details:
+  property_note: "Which characteristics read, write or notify follows from how the app uses them. No lock was asked."
+  login:
+    verification: "reported"
+    steps:
+      - "Turn on notifications for e05 and read it. Three bytes 05 00 00 (factory) or 06 00 00 (shipping) mean that the lock has no owner: do every step. Any other value: skip to the signed message."
+      - "No owner only: write the public key to e02. Both it and the signed message come from the app's stored data."
+      - "No owner only: write the challenge key to e03: the MD5 of the user ID as 32 hex letters, filled with the letter f to 64, sent as 32 bytes."
+      - "Write the signed message to e01."
+      - "Read the challenge from e04."
+      - "Answer: SHA-256 over the 32 challenge key bytes followed by the challenge bytes. Write the 32 bytes to e04."
+      - "Wait for the answer on e05 after every step. See login_state."
+    login_state: {layout: "Byte 0 is the result. Bytes 1-2, low byte first, name the characteristic it is about, such as 01 5e for e01.", results: {"00": "written", "01": "guest, send the answer", "02": "owner, send the answer", "03": "guest accepted", "04": "owner accepted", "80": "ignored, wrong length", "81": "refused. The app disconnects", "82": "the bolt did not move", "83": "wrong offset", "84": "wrong write length", "85": "wrong value", "ff": "working"}}
+    example: {challenge_key: "5f4dcc3b5aa765d61d8327deb882cf99ffffffffffffffffffffffffffffffff", challenge: "00112233445566778899aabbccddeeff", answer: "3c424e93e09d9724121084df5ee3d9637343e415296a24bb98ee0f5f1832a888", notes: "Made up for testing: the user ID is the word password."}
+    older_locks: "An older login exists. Their e05 value is one byte, the result only. After a written result the app sends the challenge key, then the signed message. The challenge itself is the same."
+  touchpad_code: "4 to 8 presses, one byte each: 01 up, 02 right, 04 down, 08 left. Fill with 00 to 8 bytes. Up is the button away from the shackle."
+  led: {"on": "ff", "off": "00", blink: "cf cf 00 01 00"}
+  firmware_version: "Numbers of 2 bytes, low byte first: bootloader at 5 and 7, application at 9 and 11, image at 14 and 16. Byte 13 is the image type: 1 bootloader, 2 application."
+  reset: {warning: "Do not send. It wipes the owner and only the maker's server could add one again.", values: {"bc": "shipping", "bd": "factory", "be": "development"}}
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["vendor_ble"]
+      transport: "ble"
+      image: {signing: "unknown", source: "unknown"}
+      enter: {how: "unknown"}
+      recovery: {interrupted: "unknown"}
+      verification: "reported"
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Bluetooth, for someone who still has the key and signed message from the app. The maker's server made them once."
+evidence:
+  app_static_analysis: "UUIDs, login, lock bytes and layouts from Ellipse 2.1.15."
+  open_questions: ["Does the lock take a new touchpad code before the login?"]
+remaining_unknowns: ["What starts the login of older locks.", "Whether a signed message expires."]

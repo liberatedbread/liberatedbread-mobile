@@ -1,0 +1,150 @@
+# Nanit Baby Cameras — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - wealthystudent/ha-nanit and gregory-m/nanit, open-source clients
+#   - Nanit app for Android (static analysis)
+
+device:
+  name: "Nanit Baby Cameras"
+  manufacturer: "Nanit"
+  manufacturer_status: "active"
+  protocol: "wifi"
+  type: "baby-monitor"
+  category: "camera"
+  integration: "identify_only"
+  notes: >-
+    Baby monitors that stream through the Nanit cloud. The camera also listens on the home network, but it wants
+    a token that only the cloud gives out.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "From open clients. Not tried by this project."
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: "This is not a safety monitor."
+    detail: >-
+      Do not rely on it to notice that a baby is in trouble. A lost connection can look like a quiet room.
+  identification:
+    default_port: 442
+    mdns_service_type: "_http._tcp.local."
+    notes: >-
+      Only the Sound and Light machine is known to announce itself, as Nanit Light and Sound with its id. Plain
+      _http._tcp proves nothing without that name.
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_http._tcp.local."
+          port: 442
+          txt_record_keys: ["UID"]
+          identity_mapping:
+            stable_keys:
+              - source: "txt:UID"
+                key: "id"
+        verification: "reported"
+        notes: "Sound and Light machine only. Keep answers whose name starts with Nanit."
+    identity:
+      stable_keys: ["ip"]
+      display: "ip"
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "cloud_account"
+        name: "the Nanit app"
+        verified: false
+        basis: "The sources listed at the top of this file."
+        cloud:
+          provider: "the Nanit app"
+          local_alternative: "None known."
+        description: "the Nanit app puts the device on the network."
+        steps:
+          - action: "Add the device in the Nanit app."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably by running setup again. Not confirmed."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi details"]
+      issued_to_client: ["Local token"]
+      notes: "The cloud gives the local token to a signed-in account."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing button was found in the sources."
+cloud:
+  required: true
+  vendor_service: "Nanit cloud"
+  notes: "Needed for the account and the local token."
+
+protocol_details:
+  local_socket:
+    address: "wss://<camera>:442"
+    header: "Authorization: token <local token>"
+    certificate: "Self-signed"
+    data: "The same binary protobuf messages as the cloud socket."
+  message:
+    "1": "kind: 0 keep alive, 1 request, 2 answer"
+    "2": "request: 1 number, 2 kind, 4 streaming, 5 settings, 12 sensors wanted, 15 control"
+    "3": "answer: 1 number, 2 kind, 3 status code, 4 text, 5 status, 6 settings, 9 sensors"
+  request_kinds:
+    "2": "start or stop streaming"
+    "4": "read settings"
+    "5": "write settings"
+    "6": "read control"
+    "7": "write control"
+    "8": "read status"
+    "12": "read sensors"
+  sensors:
+    "0": "sound"
+    "1": "motion"
+    "2": "temperature"
+    "3": "humidity"
+    "4": "light"
+    "5": "night"
+  sensor_value: "Field 6 is the value times 1000."
+  night_light: "Control field 3: 0 off, 1 on."
+  stream_to_you: >-
+    The streaming request takes an RTMP address. The camera then sends its video there, which can be a server at
+    home.
+  bluetooth:
+    uuids: ["0ba7111c-edb2-2d88-3849-49ea31c71972", "7219c731-ea49-4938-882d-b2ed1c11a70b"]
+    meaning: "GATT services for setup. The app connects and uses whichever of the two it finds. The characteristics and messages were not worked out."
+
+helpful_urls:
+  - title: "wealthystudent/ha-nanit"
+    url: "https://github.com/wealthystudent/ha-nanit"
+    description: "Open client with the local socket."
+  - title: "gregory-m/nanit"
+    url: "https://github.com/gregory-m/nanit"
+    description: "Open client and message definitions."
+
+evidence:
+  documentation_review: >-
+    wealthystudent/ha-nanit and gregory-m/nanit, open-source clients; Nanit app for Android (static analysis)
+  open_questions:
+    - "How long a local token lasts."
+    - "Whether the camera answers locally when its cloud is gone."
+    - "What the Bluetooth setup service carries."
+
+remaining_unknowns:
+  - "How long a local token lasts."
+  - "Whether the camera answers locally when its cloud is gone."
+  - "What the Bluetooth setup service carries."

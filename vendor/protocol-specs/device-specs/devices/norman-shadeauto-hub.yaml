@@ -1,0 +1,319 @@
+# Norman ShadeAuto hub — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - kevinlester/ShadeAuto-HomeAssistant (MIT), commit e5a018f, docs/HUB_PROTOCOL.md
+#   - Norman Android app, read statically (Bluetooth setup)
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "Norman ShadeAuto hub"
+  aliases: ["NienMadeHub", "ShadeAuto Hub Gen 2", "HUB02", "Norman Smart Motorization"]
+  manufacturer: "Norman (Nien Made)"
+  manufacturer_status: "active"
+  companion_apps:
+  - {name: "Norman Smart Motorization", package: "com.norman.SmartShutter", platform: "android", role: "primary"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: >-
+      The author of the cited client recorded every call on one hub with firmware 6.1.25 and five PerfectSheer
+      shades. We have not run it.
+  protocol: "wifi"
+  transport: "http"
+  category: "hub"
+  type: "blind-bridge"
+  notes: >-
+    A Wi-Fi hub for Norman motor shades. It answers plain JSON over HTTP on port 10123 of the home network,
+    with no login. Anyone on the network can move the shades. The middle rail field means different things
+    on different shades.
+  safety_advisory:
+    severity: "caution"
+    summary: "These commands move shades."
+    detail: "A command without a shade number reaches every shade on the hub. Always send the number."
+    acknowledge_required: false
+  identification:
+    default_port: 10123
+    default_scheme: "http"
+    mdns_service_type: "_nien_made._tcp.local."
+    notes: "A POST to /NM/v1/registration that answers with Model NienMadeHub confirms it."
+  discovery:
+    methods:
+    - type: "mdns"
+      mdns:
+        service_type: "_nien_made._tcp.local."
+        port: 10123
+        identity_mapping:
+          stable_keys:
+          - source: "instance_name"
+            key: "name"
+      verification: "reported"
+      notes: >-
+        The vendor app looks for this service and takes the address and the port from the answer. If nothing
+        answers, look up the address in the router and try port 10123.
+    identity:
+      stable_keys: ["host"]
+      display: "host"
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "ble_provisioning"
+      name: "Norman app"
+      verified: false
+      description: >-
+        The app finds a new hub over Bluetooth and sends it the Wi-Fi settings. After that the local calls
+        need no account.
+      ble:
+        service_uuid: "0d27fa90-f0d4-469d-afd3-605a6ebbdb13"
+        protocol: "JSON or binary, not decoded. See services."
+      steps:
+      - action: "Add the hub and the shades in the Norman app."
+        actor: "user"
+      - action: "Give the hub a fixed address in the router."
+        actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not found in our sources."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Not recorded."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+      - "Name and password of the home network"
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "The local calls have no login."
+
+services:
+- uuid: "0d27fa90-f0d4-469d-afd3-605a6ebbdb13"
+  name: "Hub setup"
+  notes: "Used only during setup. The property lists are inferred from the role names."
+  characteristics:
+  - uuid: "0d27fb92-f0d4-469d-afd3-605a6ebbdb13"
+    name: "Hub address"
+    properties: ["read"]
+  - uuid: "0d27fb93-f0d4-469d-afd3-605a6ebbdb13"
+    name: "Setup state"
+    properties: ["read", "write"]
+  - uuid: "0d27fb94-f0d4-469d-afd3-605a6ebbdb13"
+    name: "Wi-Fi scan result"
+    properties: ["read"]
+  - uuid: "0d27fb95-f0d4-469d-afd3-605a6ebbdb13"
+    name: "Wi-Fi choice"
+    properties: ["write"]
+  - uuid: "0d27fb96-f0d4-469d-afd3-605a6ebbdb13"
+    name: "One-time code"
+    properties: ["read", "write"]
+  - uuid: "0d27fb97-f0d4-469d-afd3-605a6ebbdb13"
+    name: "Ethernet settings"
+    properties: ["write"]
+  - uuid: "0d27fb98-f0d4-469d-afd3-605a6ebbdb13"
+    name: "Key seed"
+    properties: ["read", "write"]
+  - uuid: "0d27fb99-f0d4-469d-afd3-605a6ebbdb13"
+    name: "Thread network values"
+    properties: ["read", "write"]
+- uuid: "12340000-1234-5678-1234-56789abcdef0"
+  name: "Shade setup"
+  notes: "Used by newer shades that join over Thread. These numbers look like a placeholder, so do not\
+    \ match on them."
+  characteristics:
+  - uuid: "12340001-1234-5678-1234-56789abcdef0"
+    name: "Key seed"
+    properties: ["read", "write"]
+  - uuid: "12340002-1234-5678-1234-56789abcdef0"
+    name: "Thread network values"
+    properties: ["read", "write"]
+  - uuid: "1234000a-1234-5678-1234-56789abcdef0"
+    name: "Thread address"
+    properties: ["read"]
+
+http_endpoints:
+- method: "POST"
+  path: "/NM/v1/registration"
+  name: "Identify the hub"
+  description: >-
+    Body: {"Timestamp": seconds}. The answer has Model, ThingName and FirmwareVersion. Do not use its
+    shade list for state.
+- method: "POST"
+  path: "/NM/v1/GetAllPeripheral"
+  name: "List rooms and shades"
+  description: >-
+    Body: {"ThingName": from registration, "TaskID": 1, "Timestamp": seconds}. The only call with shade
+    names. Numbers come back as text.
+- method: "POST"
+  path: "/NM/v1/status"
+  name: "Read all shades"
+  description: >-
+    Body: {"Timestamp": seconds}. One record for each shade, with BottomRailPosition, MiddleRailPosition,
+    both targets and BatteryVoltage.
+- method: "POST"
+  path: "/NM/v1/notification"
+  name: "Wait for changes"
+  description: >-
+    The answer never ends. The hub writes {"Status": ms, "PeripheralList": [shade numbers]} each time
+    a shade changes. Read the status after each one.
+- method: "POST"
+  path: "/NM/v1/control"
+  name: "Move one shade"
+  description: "See commands. Error 0 means accepted, 2 means a rail was missing."
+  advanced: true
+  advanced_reason: "Moves shades. Without a shade number it can move all of them."
+
+commands:
+  open:
+    description: "Raise a shade fully. Both rails go up, which is right for one-rail and two-rail shades."
+    transport: "http"
+    method: "POST"
+    path: "/NM/v1/control"
+    body: >-
+      {"PeripheralUID": {uid}, "TaskID": {task}, "Timestamp": {now}, "BottomRailPosition": 100, "MiddleRailPosition":
+      100}
+    body_encoding: "json"
+    parameters:
+      uid: {type: "uint16", min: 1, max: 65535, description: "PeripheralUID of one shade, from the shade\
+          \ list. Never leave it out."}
+      now: {type: "uint32", description: "Unix time in seconds."}
+      task: {type: "uint32", description: "Any number that grows. The hub sends it back."}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Moves the shade."
+  close:
+    description: "Lower a shade fully."
+    transport: "http"
+    method: "POST"
+    path: "/NM/v1/control"
+    body: >-
+      {"PeripheralUID": {uid}, "TaskID": {task}, "Timestamp": {now}, "BottomRailPosition": 0, "MiddleRailPosition":
+      {middle}}
+    body_encoding: "json"
+    parameters:
+      uid: {type: "uint16", min: 1, max: 65535, description: "PeripheralUID of one shade, from the shade\
+          \ list. Never leave it out."}
+      now: {type: "uint32", description: "Unix time in seconds."}
+      task: {type: "uint32", description: "Any number that grows. The hub sends it back."}
+      middle: {type: "uint8", min: 0, max: 100, unit: "%", description: "0 closes the vanes of a PerfectSheer.\
+          \ On a two-rail shade use 100 to cover the window."}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Moves the shade."
+  set_position:
+    description: "Move a shade to a height."
+    transport: "http"
+    method: "POST"
+    path: "/NM/v1/control"
+    body: >-
+      {"PeripheralUID": {uid}, "TaskID": {task}, "Timestamp": {now}, "BottomRailPosition": {bottom}, "MiddleRailPosition":
+      {middle}}
+    body_encoding: "json"
+    parameters:
+      uid: {type: "uint16", min: 1, max: 65535, description: "PeripheralUID of one shade, from the shade\
+          \ list. Never leave it out."}
+      now: {type: "uint32", description: "Unix time in seconds."}
+      task: {type: "uint32", description: "Any number that grows. The hub sends it back."}
+      bottom: {type: "uint8", min: 0, max: 100, unit: "%", description: "0 is lowered, 100 is raised."}
+      middle: {type: "uint8", min: 0, max: 100, unit: "%", description: "Vane tilt or upper rail. Send\
+          \ the present value to keep it."}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Moves the shade."
+  stop:
+    description: "Stop a shade."
+    transport: "http"
+    method: "POST"
+    path: "/NM/v1/control"
+    body: "{\"PeripheralUID\": {uid}, \"TaskID\": {task}, \"Timestamp\": {now}, \"MotorStop\": 170}"
+    body_encoding: "json"
+    parameters:
+      uid: {type: "uint16", min: 1, max: 65535, description: "PeripheralUID of one shade, from the shade\
+          \ list. Never leave it out."}
+      now: {type: "uint32", description: "Unix time in seconds."}
+      task: {type: "uint32", description: "Any number that grows. The hub sends it back."}
+    verification: "reported"
+  request_report:
+    description: "Ask one shade to report its position."
+    transport: "http"
+    method: "POST"
+    path: "/NM/v1/control"
+    body: "{\"PeripheralUID\": {uid}, \"TaskID\": {task}, \"Timestamp\": {now}, \"StatusRequest\": 0}"
+    body_encoding: "json"
+    parameters:
+      uid: {type: "uint16", min: 1, max: 65535, description: "PeripheralUID of one shade, from the shade\
+          \ list. Never leave it out."}
+      now: {type: "uint32", description: "Unix time in seconds."}
+      task: {type: "uint32", description: "Any number that grows. The hub sends it back."}
+    verification: "reported"
+    notes: "Never send this without a shade number. It closed all the roller shades of one user."
+
+payload_formats:
+  ShadeTypes:
+    description: "ModuleType and ModuleDetail tell what the middle rail is."
+    parse_rules:
+    - "48/3 and 49/3: PerfectSheer. The middle rail is the vane tilt and works only when the bottom rail\
+      \ is at 0."
+    - "32/0, 32/2, 48/1, 48/2: cellular, roller and Roman shades. No middle rail. Ignore its target."
+    - "33/any: two rails. The middle rail is the height of the upper rail. Keep it at or above the bottom\
+      \ rail."
+    - "80/any: SmartDrape. The middle rail is the vane turn, open at 50, closed at 0 and 100."
+    - "1/any: shutter. It uses a field called Position from 0 to 7."
+    - "Only 48/3 was checked by the cited author. The others come from other users or from the app."
+
+entities:
+- platform: "cover"
+  name: "Shade"
+  device_class: "shade"
+  commands: {open_cover: "open", close_cover: "close", stop_cover: "stop", set_cover_position: "set_position"}
+  notes: "One for each shade number. State comes from the status call."
+
+protocol_details:
+  rules:
+  - "Always send BottomRailPosition. A middle rail alone is refused with Error 2."
+  - "If MiddleRailPosition is left out the hub uses 0."
+  - "The hub does not check the range. Keep values from 0 to 100."
+  - "After a stop the hub may take about 35 seconds to report the new position."
+  - "Positions only change in the status when a move has ended."
+  - "Never send ReportBatteryLevel, or any field about limits, calibration or pairing."
+
+evidence:
+  artifacts:
+  - type: "public_repository"
+    artifact: "kevinlester/ShadeAuto-HomeAssistant"
+    url: "https://github.com/kevinlester/ShadeAuto-HomeAssistant"
+    description: "Recorded calls and answers from one hub."
+  - type: "android_app"
+    artifact: "com.norman.SmartShutter"
+    description: "Bluetooth setup UUIDs, and the mDNS service."
+  open_questions:
+  - "Does the older Gen 1 hub use the same port and calls?"
+
+remaining_unknowns:
+- "The unit of BatteryVoltage. It reads 100 on full shades, so it is probably percent."
+- "The Bluetooth setup messages."
+- "What the mDNS name and its text record hold."
+
+helpful_urls:
+- title: "ShadeAuto-HomeAssistant"
+  url: "https://github.com/kevinlester/ShadeAuto-HomeAssistant"
+  kind: "implementation"
+  description: "Home Assistant client with a long protocol document."
+- title: "home-assistant-norman"
+  url: "https://github.com/keito/home-assistant-norman"
+  kind: "implementation"
+  description: "Second Home Assistant client, tested with SmartDrape."
+- title: "Home Assistant forum thread"
+  url: "https://community.home-assistant.io/t/integration-with-shadeauto/810134"
+  kind: "forum"
+  description: "How the local calls were found."

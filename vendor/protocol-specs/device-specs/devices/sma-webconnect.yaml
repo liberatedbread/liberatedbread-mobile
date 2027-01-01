@@ -1,0 +1,565 @@
+# SMA inverters with the WebConnect page — local JSON API, plus Modbus basics
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: kellerza/pysma (MIT) at 029e5748, v1.1.10, which Home Assistant uses; SMA's
+# operating manual SBxx-1AV-41-BE-en-10; Home Assistant's SMA page. SMA does not
+# document the JSON API. Nothing here was run by this project.
+
+device:
+  name: "SMA Inverter (WebConnect)"
+  manufacturer: "SMA Solar Technology"
+  manufacturer_status: "active"
+  aliases: ["Sunny Boy 3.0", "Sunny Boy 3.6", "Sunny Boy 4.0", "Sunny Boy 5.0", "Sunny Boy 6.0", "SB3.0-1AV-41", "SB5.0-1AV-41", "WebConnect"]
+  type: "solar-inverter"
+  category: "energy"
+  pictogram: "power-station"
+  protocol: "wifi"
+  transport: "http"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/kellerza/pysma"
+    license: "MIT"
+  testing:
+    status: untested
+    notes: >
+      Read from an open-source client that many owners use through Home
+      Assistant. The research ran it against a local test server only. No
+      inverter was contacted.
+  notes: >
+    Solar and battery inverters whose own web page opens in a browser on the home
+    network. That page gets its numbers from JSON requests under /dyn/, and a
+    client can send the same ones.
+
+    To know whether an inverter fits, open its address in a browser. If the
+    WebConnect login page appears, this should work.
+
+    It does not fit ennexOS products such as the Sunny Tripower X, the Sunny Home
+    Manager or a separate SMA Energy Meter. A meter that is connected to a fitting
+    inverter is readable through it.
+
+    SMA's other local protocols, Speedwire and Bluetooth, were not studied.
+    Modbus is off when the inverter ships; what is known is in
+    protocol_details.modbus.
+  companion_apps:
+    - name: "SMA Energy"
+      package: "de.sma.energy"
+      platform: "android"
+      role: "primary"
+      notes: "For owners, through SMA's cloud."
+    - name: "SMA 360°"
+      package: "de.sma.installer"
+      platform: "android"
+      role: "alternative"
+      notes: "For installers, to set up the Sunny Boy Smart Energy. Whether that model answers this API is not known."
+  safety_advisory:
+    severity: "caution"
+    summary: "Some settings stop solar production or change how the inverter feeds the grid."
+    detail: "Grid settings are fixed by the installer and the grid operator. Reading is harmless."
+  security_advisory:
+    severity: "reported"
+    summary: "The setup Wi-Fi uses a well-known default password until setup is finished or ten hours of feeding in have passed."
+    detail: "The default is SMA12345. Finish the setup, and the inverter changes to the password on its label."
+
+  identification:
+    default_port: 443
+    default_scheme: "https"
+    tls:
+      self_signed: true
+      verification: "trust_on_first_use"
+      notes: "SMA's manual says the browser will warn about the connection, so the certificate is probably self-signed. Pin it at first use. Whether plain HTTP also works depends on the firmware and is not known."
+    notes: >
+      The manual gives the host name SMA<serial>.local, with a serial number of ten
+      digits in its example, and the same name for the setup Wi-Fi. SMA alone is
+      too short to search for.
+  discovery:
+    none: >
+      No search is known. Ask for the address, or for the serial number on the
+      label and resolve SMA<serial>.local.
+    identity:
+      stable_keys: ["serial_number"]
+      display: "device_type"
+      notes: "Key 6800_00A21E00. The outer key of every reply also names the device."
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From SMA's manual for the Sunny Boy 3.0 to 6.0 (1AV-41), 2018. Other models differ."
+    methods:
+      - type: "softap_http"
+        name: "The inverter's own Wi-Fi"
+        role: "primary"
+        verified: false
+        description: "An installer normally does this once. It is also the way in when the home network has changed."
+        softap:
+          ssid_examples: ["SMA0123456789"]
+          open_network: false
+          passphrase_source: "SMA12345 until setup is finished or after ten hours of feeding in. After that, WPA2-PSK on the label."
+          gateway_ip: "192.168.12.3"
+          port: 443
+        steps:
+          - action: "Join the Wi-Fi network SMA and the serial number. Or tap the lid of the inverter twice and use WPS within two minutes."
+            actor: "user"
+            expect: "With WPS, the blue light flashes quickly."
+          - action: "Open https://192.168.12.3, accept the warning, and sign in as User or Installer."
+            actor: "user"
+          - action: "In the installation assistant, join the home network."
+            actor: "user"
+          - action: "POST /dyn/login.json at the new address."
+            actor: "client"
+            expect: "result.sid."
+        issues_credentials:
+          password:
+            user_entered: true
+            notes: "Password of the User or Installer group, chosen at setup."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "The manual mentions resetting to the default settings but the steps were not recorded here."
+      description: "A forgotten password does not need a reset. SMA gives out a PUK for the serial number, which is typed in place of the password."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Use the inverter's own Wi-Fi again and choose the new network."
+    credentials:
+      wifi_passphrase_protection: "tls"
+      stored_on_device:
+        - "Home Wi-Fi name and passphrase"
+        - "Passwords of the User and Installer groups"
+      issued_to_client: ["A session id, until logout"]
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    pin:
+      source: "user_chosen"
+      notes: "Password of the User or Installer group. The open client warns above 12 characters."
+    notes: "Log in, keep the session id, and log out when done. The inverter allows few sessions at once."
+
+http_endpoints:
+  - method: "POST"
+    path: "/dyn/login.json"
+    name: "Log in"
+    description: "Opens a session. Error 503 means too many sessions are open; 404 often means that HTTPS is needed."
+    request_body:
+      content_type: "application/json"
+      fields:
+        - {name: "right", type: "string", required: true, enum: ["usr", "istl"], description: "usr for User, istl for Installer."}
+        - {name: "pass", type: "string", required: true}
+      example: '{"right":"usr","pass":"<password>"}'
+    response_body:
+      content_type: "application/json"
+      example: '{"result":{"sid":"<session-id>"}}'
+  - method: "POST"
+    path: "/dyn/getValues.json"
+    name: "Read chosen values"
+    description: "Keys are in protocol_details.sensors."
+    request_body:
+      content_type: "application/json"
+      example: '{"destDev":[],"keys":["6100_40263F00","6400_00260100"]}'
+    response_body:
+      content_type: "application/json"
+      example: '{"result":{"<device-id>":{"6100_40263F00":{"1":[{"val":4321}]},"6400_00260100":{"1":[{"val":12345678}]}}}}'
+
+commands:
+  login:
+    description: "Open a session. Keep result.sid for the other commands."
+    transport: "http"
+    method: "POST"
+    path: "/dyn/login.json"
+    headers: {Content-Type: "application/json"}
+    arguments: {right: "{right}", pass: "{password}"}
+    parameters:
+      right: {type: "string", default: "usr", allowed: ["usr", "istl"], labels: ["User", "Installer"]}
+      password: {type: "string", source: "credential:password", description: "Password of the User or Installer group, chosen by the owner at setup."}
+    returns:
+      - {name: "result.sid", type: "string", description: "Session id."}
+    verification: "reported"
+  logout:
+    description: "Close the session. Do this every time, or the inverter runs out of sessions."
+    transport: "http"
+    method: "POST"
+    path: "/dyn/logout.json?sid={sid}"
+    headers: {Content-Type: "application/json"}
+    body: "{}"
+    parameters:
+      sid: {type: "string", required: true, description: "result.sid from login."}
+    verification: "reported"
+  read_values:
+    description: "Read chosen keys. This request asks for a useful set; put any keys from protocol_details.sensors in its place."
+    transport: "http"
+    method: "POST"
+    path: "/dyn/getValues.json?sid={sid}"
+    headers: {Content-Type: "application/json"}
+    body: '{"destDev":[],"keys":["6100_40263F00","6400_00262200","6400_00260100","6180_08214800","6102_40633E00","6100_00295A00"]}'
+    parameters:
+      sid: {type: "string", required: true, description: "result.sid from login."}
+    notes: "See payload_formats.Values."
+    verification: "reported"
+  read_all_values:
+    description: "Read every live value the inverter has. Use it once to learn which keys exist."
+    transport: "http"
+    method: "POST"
+    path: "/dyn/getAllOnlValues.json?sid={sid}"
+    headers: {Content-Type: "application/json"}
+    body: '{"destDev":[]}'
+    parameters:
+      sid: {type: "string", required: true, description: "result.sid from login."}
+    verification: "reported"
+  read_all_parameters:
+    description: "Read every setting. Entries with low and high, or validVals, show what a setting accepts."
+    transport: "http"
+    method: "POST"
+    path: "/dyn/getAllParamValues.json?sid={sid}"
+    headers: {Content-Type: "application/json"}
+    body: '{"destDev":[]}'
+    parameters:
+      sid: {type: "string", required: true, description: "result.sid from login."}
+    verification: "reported"
+  read_dashboard:
+    description: "Read the few values on the login page. Needs no password."
+    transport: "http"
+    method: "POST"
+    path: "/dyn/getDashValues.json"
+    headers: {Content-Type: "application/json"}
+    body: '{"destDev":[],"keys":[]}'
+    verification: "reported"
+  read_dashboard_logs:
+    description: "List the logs shown on the login page. Needs no password, as far as the client shows."
+    transport: "http"
+    method: "POST"
+    path: "/dyn/getDashLogger.json"
+    headers: {Content-Type: "application/json"}
+    body: '{"destDev":[],"key":[]}'
+    verification: "reported"
+  read_log:
+    description: "Read a log between two times."
+    transport: "http"
+    method: "POST"
+    path: "/dyn/getLogger.json?sid={sid}"
+    headers: {Content-Type: "application/json"}
+    body: '{"destDev":[],"key":{log_id},"tStart":{start},"tEnd":{end}}'
+    parameters:
+      sid: {type: "string", required: true, description: "result.sid from login."}
+      log_id:
+        type: "integer"
+        required: true
+        description: "See protocol_details.logs."
+      start: {type: "integer", required: true, unit: "s", description: "Unix time."}
+      end: {type: "integer", required: true, unit: "s", description: "Unix time."}
+    notes: "The result is a list of {t, v}. t is Unix time in seconds; whether it is UTC or local was not checked. The unit of v is not stated, probably Wh for the energy logs."
+    example_body: '{"destDev":[],"key":28704,"tStart":1767225600,"tEnd":1767312000}'
+    verification: "reported"
+  set_operating_mode:
+    description: "Start or stop the inverter."
+    advanced: true
+    advanced_reason: "Stop ends solar production, and it stays stopped until Start is sent."
+    transport: "http"
+    method: "POST"
+    path: "/dyn/setParamValues.json?sid={sid}"
+    headers: {Content-Type: "application/json"}
+    body: '{"destDev":[],"values":[{"6800_08831E00":{"{slot}":[{mode}]}}]}'
+    parameters:
+      sid: {type: "string", required: true, description: "result.sid from login."}
+      slot: {type: "string", required: true, description: "The inner key that read_all_parameters shows under 6800_08831E00, usually 1."}
+      mode: {type: "integer", required: true, allowed: [1467, 381], labels: ["Start", "Stop"]}
+    example_body: '{"destDev":[],"values":[{"6800_08831E00":{"1":[1467]}}]}'
+    notes: "Maybe only for the Installer group. An err in the reply means it was refused."
+    verification: "reported"
+  set_power_limit:
+    description: "Set one of the three power limits."
+    advanced: true
+    advanced_reason: "Cuts solar production, and a grid limit may be required by the grid operator. Read the old value first and write it back to undo. Such settings are kept in flash memory, so do not write them often."
+    transport: "http"
+    method: "POST"
+    path: "/dyn/setParamValues.json?sid={sid}"
+    headers: {Content-Type: "application/json"}
+    body: '{"destDev":[],"values":[{"{key}":{"{slot}":[{watts}]}}]}'
+    parameters:
+      sid: {type: "string", required: true, description: "result.sid from login."}
+      key:
+        type: "string"
+        required: true
+        allowed: ["6800_00832A00", "6802_00832B00", "6800_0092D700"]
+        labels: ["Maximum power of the inverter", "Active power limit", "Active power limit at the grid connection"]
+      slot: {type: "string", required: true, description: "The inner key that read_all_parameters shows under the same key, usually 1."}
+      watts: {type: "integer", required: true, unit: "W", description: "Between low and high of that setting."}
+    example_body: '{"destDev":[],"values":[{"6802_00832B00":{"1":[3000]}}]}'
+    notes: "Which of the three an inverter has, and which group may write it, differs. SMA's manual says grid settings need an extra SMA Grid Guard code after the first ten hours of feeding in."
+    verification: "reported"
+
+payload_formats:
+  Values:
+    description: "Reply to the read commands: result, then a device id, then a key, then a short inner key such as 1, 7 or 9, then a list."
+    fields:
+      - {name: "val", description: "The number or text. For a state it is a list holding one {tag}."}
+      - {name: "low", description: "Lowest accepted value, on a setting."}
+      - {name: "high", description: "Highest accepted value, on a setting."}
+      - {name: "validVals", description: "Accepted tags, on a setting."}
+    parse_rules:
+      - "An err in place of result means the session ended or the request failed. Log in again."
+      - "Read entry index of the list for sensors with an index, otherwise entry 0."
+      - "Divide by divide_by where the sensor has it."
+      - "val null for a value in W means 0: the sun is down. For anything else it means no reading."
+      - "A key that is missing is not supported by this inverter."
+      - "With more than one device id in result, match the id to the inverter. The open client only takes the first."
+      - "Some older firmware uses a list of {str, val} in place of the inner key, with str counted from 1."
+    example: '{"result":{"<device-id>":{"6380_40251E00":{"1":[{"val":1200},{"val":800}]},"6180_08214800":{"1":[{"val":[{"tag":307}]}]},"6800_00832A00":{"1":[{"low":0,"high":5000,"val":5000}]}}}}'
+
+entities:
+  - platform: "sensor"
+    name: "Solar Power"
+    device_class: "power"
+    unit: "W"
+    state_command: "read_values"
+    notes: "Key 6100_40263F00, grid_power."
+  - platform: "sensor"
+    name: "Energy Today"
+    device_class: "energy"
+    unit: "Wh"
+    state_command: "read_values"
+    notes: "Key 6400_00262200."
+  - platform: "sensor"
+    name: "Total Energy"
+    device_class: "energy"
+    unit: "kWh"
+    state_command: "read_values"
+    notes: "Key 6400_00260100, divided by 1000."
+  - platform: "sensor"
+    name: "Inverter Status"
+    state_command: "read_values"
+    notes: "Key 6180_08214800, a tag. See protocol_details.tags."
+  - platform: "sensor"
+    name: "Inverter Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_command: "read_values"
+    notes: "Key 6102_40633E00, divided by 10."
+  - platform: "sensor"
+    name: "Battery Charge"
+    device_class: "battery"
+    unit: "%"
+    state_command: "read_values"
+    notes: "Key 6100_00295A00. Only with a battery."
+
+local_access:
+  status: "native"
+  summary: "The inverter's own web page and its JSON requests work on the home network with the owner's password."
+  covers: ["live values", "settings", "logs", "start and stop", "power limits"]
+  not_covered: ["Speedwire", "Bluetooth", "ennexOS products"]
+
+cloud:
+  required: false
+  vendor_service: "Sunny Portal"
+  notes: "The Installer password is also the system password in Sunny Portal. Changing it on the inverter can cut the link to the portal until it is changed there too."
+
+protocol_details:
+  client_behaviour:
+    attempts: 3
+    timeout_s: 5
+    note: "What the open client does. No limit of the inverter is known."
+  logs:
+    source: "Names as in the open client. 28768 appears there under two names."
+    ids:
+      - {id: 28672, name: "Total yield, 5 minutes"}
+      - {id: 28704, name: "Total yield, daily"}
+      - {id: 28736, name: "Total consumption, 5 minutes"}
+      - {id: 28752, name: "Fed into the grid, daily"}
+      - {id: 28768, name: "Drawn from the grid, daily"}
+      - {id: 28816, name: "Battery charge state"}
+      - {id: 29344, name: "Battery charged"}
+      - {id: 29360, name: "Battery discharged"}
+    verification: "hypothesis"
+  tags:
+    note: "States are numbers from one large list shared by all SMA products. These are common. Show others as numbers."
+    values: {35: "Fault", 51: "Closed", 303: "Off", 307: "OK", 311: "Open", 381: "Stop", 455: "Warning", 295: "MPP", 1295: "Standby", 1393: "Waiting for sun", 1467: "Start", 1469: "Shut down", 1480: "Waiting for the grid", 2119: "Derating", 2291: "Battery standby", 2292: "Charging battery", 2293: "Discharging battery", 9401: "Sunny Boy 3.0", 9402: "Sunny Boy 3.6", 9403: "Sunny Boy 4.0", 9404: "Sunny Boy 5.0", 9405: "Sunny Boy 6.0", 16777213: "No information"}
+  modbus:
+    verification: "reported"
+    note: >
+      Off by default. The Installer turns it on in the inverter's page. TCP port
+      502, big-endian. These facts are from the same open client, whose author
+      read SMA's Modbus documents and tried it on a Sunny Tripower 5.0 SE.
+    sma_profile:
+      unit_id: 3
+      function: "04, input registers"
+      registers:
+        - {address: 30053, type: "uint32", name: "model", value: "tag, lower 24 bits; 0xFFFFFD is none"}
+        - {address: 30055, type: "uint32", name: "vendor", value: "tag"}
+        - {address: 30057, type: "uint32", name: "serial", value: "0xFFFFFFFF is none"}
+        - {address: 30059, type: "uint32", name: "firmware", value: "bytes: major and minor as hex digits, build, and a letter from N E A B R S"}
+    sunspec_profile:
+      unit_id: 126
+      unit_id_rule: "Unit id of the SMA profile plus 123. A wrong one gives exception 2, as if SunSpec were missing."
+      base: 40000
+      model_123: "Immediate controls. Offsets from the model's id register: 4 Conn, 5 WMaxLimPct, 9 WMaxLim_Ena, 10 OutPFSet, 14 OutPFSet_Ena, 15 VArWMaxPct, 22 VArPct_Ena, scale factors at 23, 24 and 25."
+      model_124: "Storage. Dropped in SunSpec profile 2.0, so probably missing on inverters with a country setting from 2018 or later."
+      warning: "These registers limit or disconnect the inverter and wear its flash memory. Read before writing, and write only when a value must change."
+  sensors:
+    note: >
+      118 keys that the open client knows. No inverter has all of them. index is
+      the place in the list, for values that come once per string or battery.
+      value: tag marks states. The energy_meter group exists only when a meter is
+      connected to the inverter. Keys in optimizers return one entry per module
+      optimiser, in the order of the serial numbers under 6800_10852600.
+    groups:
+      generic:
+        - {name: "active_power_limitation", key: "6802_00832B00", unit: "W"}
+        - {name: "active_power_limitation_gcp", key: "6800_0092D700", unit: "W"}
+        - {name: "battery_capacity_a", key: "6100_00499100", index: 0, unit: "%"}
+        - {name: "battery_capacity_b", key: "6100_00499100", index: 1, unit: "%"}
+        - {name: "battery_capacity_c", key: "6100_00499100", index: 2, unit: "%"}
+        - {name: "battery_capacity_total", key: "6100_00696E00", unit: "%"}
+        - {name: "battery_charge_a", key: "6400_00499500", index: 0, unit: "kWh", divide_by: 1000}
+        - {name: "battery_charge_b", key: "6400_00499500", index: 1, unit: "kWh", divide_by: 1000}
+        - {name: "battery_charge_c", key: "6400_00499500", index: 2, unit: "kWh", divide_by: 1000}
+        - {name: "battery_charge_total", key: "6400_00496700", unit: "kWh", divide_by: 1000}
+        - {name: "battery_charging_voltage_a", key: "6102_00493500", index: 0, unit: "V", divide_by: 100}
+        - {name: "battery_charging_voltage_b", key: "6102_00493500", index: 1, unit: "V", divide_by: 100}
+        - {name: "battery_charging_voltage_c", key: "6102_00493500", index: 2, unit: "V", divide_by: 100}
+        - {name: "battery_current_a", key: "6100_40495D00", index: 0, unit: "A", divide_by: 1000}
+        - {name: "battery_current_b", key: "6100_40495D00", index: 1, unit: "A", divide_by: 1000}
+        - {name: "battery_current_c", key: "6100_40495D00", index: 2, unit: "A", divide_by: 1000}
+        - {name: "battery_discharge_a", key: "6400_00499600", index: 0, unit: "kWh", divide_by: 1000}
+        - {name: "battery_discharge_b", key: "6400_00499600", index: 1, unit: "kWh", divide_by: 1000}
+        - {name: "battery_discharge_c", key: "6400_00499600", index: 2, unit: "kWh", divide_by: 1000}
+        - {name: "battery_discharge_total", key: "6400_00496800", unit: "kWh", divide_by: 1000}
+        - {name: "battery_power_charge_a", key: "6100_00499300", index: 0, unit: "W"}
+        - {name: "battery_power_charge_b", key: "6100_00499300", index: 1, unit: "W"}
+        - {name: "battery_power_charge_c", key: "6100_00499300", index: 2, unit: "W"}
+        - {name: "battery_power_charge_total", key: "6100_00496900", unit: "W"}
+        - {name: "battery_power_discharge_a", key: "6100_00499400", index: 0, unit: "W"}
+        - {name: "battery_power_discharge_b", key: "6100_00499400", index: 1, unit: "W"}
+        - {name: "battery_power_discharge_c", key: "6100_00499400", index: 2, unit: "W"}
+        - {name: "battery_power_discharge_total", key: "6100_00496A00", unit: "W"}
+        - {name: "battery_soc_a", key: "6100_00498F00", index: 0, unit: "%"}
+        - {name: "battery_soc_b", key: "6100_00498F00", index: 1, unit: "%"}
+        - {name: "battery_soc_c", key: "6100_00498F00", index: 2, unit: "%"}
+        - {name: "battery_soc_total", key: "6100_00295A00", unit: "%"}
+        - {name: "battery_status_operating_mode", key: "6180_08495E00", value: "tag"}
+        - {name: "battery_temp_a", key: "6100_40495B00", index: 0, unit: "C", divide_by: 10}
+        - {name: "battery_temp_b", key: "6100_40495B00", index: 1, unit: "C", divide_by: 10}
+        - {name: "battery_temp_c", key: "6100_40495B00", index: 2, unit: "C", divide_by: 10}
+        - {name: "battery_voltage_a", key: "6100_00495C00", index: 0, unit: "V", divide_by: 100}
+        - {name: "battery_voltage_b", key: "6100_00495C00", index: 1, unit: "V", divide_by: 100}
+        - {name: "battery_voltage_c", key: "6100_00495C00", index: 2, unit: "V", divide_by: 100}
+        - {name: "current_l1", key: "6100_40465300", unit: "A", divide_by: 1000}
+        - {name: "current_l2", key: "6100_40465400", unit: "A", divide_by: 1000}
+        - {name: "current_l3", key: "6100_40465500", unit: "A", divide_by: 1000}
+        - {name: "current_total", key: "6100_00664F00", unit: "A", divide_by: 1000}
+        - {name: "daily_yield", key: "6400_00262200", unit: "Wh"}
+        - {name: "frequency", key: "6100_00465700", unit: "Hz", divide_by: 100}
+        - {name: "grid_apparent_power", key: "6100_40666700", unit: "VA"}
+        - {name: "grid_apparent_power_l1", key: "6100_40666800", unit: "VA"}
+        - {name: "grid_apparent_power_l2", key: "6100_40666900", unit: "VA"}
+        - {name: "grid_apparent_power_l3", key: "6100_40666A00", unit: "VA"}
+        - {name: "grid_connection_status", key: "6180_0846A700", value: "tag"}
+        - {name: "grid_power", key: "6100_40263F00", unit: "W"}
+        - {name: "grid_power_factor", key: "6100_00665900", divide_by: 1000}
+        - {name: "grid_power_factor_excitation", key: "6180_08465A00", value: "tag"}
+        - {name: "grid_reactive_power", key: "6100_40265F00", unit: "var"}
+        - {name: "grid_reactive_power_l1", key: "6100_40666000", unit: "var"}
+        - {name: "grid_reactive_power_l2", key: "6100_40666100", unit: "var"}
+        - {name: "grid_reactive_power_l3", key: "6100_40666200", unit: "var"}
+        - {name: "grid_relay_status", key: "6180_08416400", value: "tag"}
+        - {name: "insulation_residual_current", key: "6102_40254E00", unit: "mA"}
+        - {name: "inverter_condition", key: "6180_08414C00", value: "tag"}
+        - {name: "inverter_power_limit", key: "6800_00832A00", unit: "W"}
+        - {name: "inverter_system_init", key: "6800_08811F00", value: "tag"}
+        - {name: "inverter_temp", key: "6102_40633E00", unit: "C", divide_by: 10}
+        - {name: "operating_mode", key: "6800_08831E00", value: "tag"}
+        - {name: "operating_status_general", key: "6180_08412800", value: "tag"}
+        - {name: "operating_status", key: "6180_08412B00", value: "tag"}
+        - {name: "power_l1", key: "6100_40464000", unit: "W"}
+        - {name: "power_l2", key: "6100_40464100", unit: "W"}
+        - {name: "power_l3", key: "6100_40464200", unit: "W"}
+        - {name: "pv_current_a", key: "6380_40452100", index: 0, unit: "A", divide_by: 1000}
+        - {name: "pv_current_b", key: "6380_40452100", index: 1, unit: "A", divide_by: 1000}
+        - {name: "pv_current_c", key: "6380_40452100", index: 2, unit: "A", divide_by: 1000}
+        - {name: "pv_gen_meter", key: "6400_0046C300", unit: "kWh", divide_by: 1000}
+        - {name: "pv_isolation_resistance", key: "6102_00254F00", index: 0, unit: "kOhm", divide_by: 1000}
+        - {name: "pv_power", key: "6100_0046C200", unit: "W"}
+        - {name: "pv_power_a", key: "6380_40251E00", index: 0, unit: "W"}
+        - {name: "pv_power_b", key: "6380_40251E00", index: 1, unit: "W"}
+        - {name: "pv_power_c", key: "6380_40251E00", index: 2, unit: "W"}
+        - {name: "pv_voltage_a", key: "6380_40451F00", index: 0, unit: "V", divide_by: 100}
+        - {name: "pv_voltage_b", key: "6380_40451F00", index: 1, unit: "V", divide_by: 100}
+        - {name: "pv_voltage_c", key: "6380_40451F00", index: 2, unit: "V", divide_by: 100}
+        - {name: "sps_current", key: "6100_0046C700", unit: "A", divide_by: 1000}
+        - {name: "sps_power", key: "6100_0046C800", unit: "W"}
+        - {name: "sps_voltage", key: "6100_0046C600", unit: "V", divide_by: 100}
+        - {name: "status", key: "6180_08214800", value: "tag"}
+        - {name: "total_yield", key: "6400_00260100", unit: "kWh", divide_by: 1000}
+        - {name: "transformer_temp", key: "6102_40633400", unit: "C", divide_by: 10}
+        - {name: "voltage_l1", key: "6100_00464800", unit: "V", divide_by: 100}
+        - {name: "voltage_l2", key: "6100_00464900", unit: "V", divide_by: 100}
+        - {name: "voltage_l3", key: "6100_00464A00", unit: "V", divide_by: 100}
+      optimizers:
+        - {name: "optimizer_power", key: "6100_40652A00", unit: "W"}
+        - {name: "optimizer_current", key: "6100_40652900", unit: "A", divide_by: 1000}
+        - {name: "optimizer_voltage", key: "6100_40652800", unit: "V", divide_by: 100}
+        - {name: "optimizer_temp", key: "6100_40652B00", unit: "C", divide_by: 10}
+      energy_meter:
+        - {name: "metering_power_supplied", key: "6100_40463600", unit: "W"}
+        - {name: "metering_power_absorbed", key: "6100_40463700", unit: "W"}
+        - {name: "metering_frequency", key: "6100_00468100", unit: "Hz", divide_by: 100}
+        - {name: "metering_total_yield", key: "6400_00462400", unit: "kWh", divide_by: 1000}
+        - {name: "metering_total_absorbed", key: "6400_00462500", unit: "kWh", divide_by: 1000}
+        - {name: "metering_current_l1", key: "6100_40466500", unit: "A", divide_by: 1000}
+        - {name: "metering_current_l2", key: "6100_40466600", unit: "A", divide_by: 1000}
+        - {name: "metering_current_l3", key: "6100_40466B00", unit: "A", divide_by: 1000}
+        - {name: "metering_voltage_l1", key: "6100_0046E500", unit: "V", divide_by: 100}
+        - {name: "metering_voltage_l2", key: "6100_0046E600", unit: "V", divide_by: 100}
+        - {name: "metering_voltage_l3", key: "6100_0046E700", unit: "V", divide_by: 100}
+        - {name: "metering_active_power_feed_l1", key: "6100_0046E800", unit: "W"}
+        - {name: "metering_active_power_feed_l2", key: "6100_0046E900", unit: "W"}
+        - {name: "metering_active_power_feed_l3", key: "6100_0046EA00", unit: "W"}
+        - {name: "metering_active_power_draw_l1", key: "6100_0046EB00", unit: "W"}
+        - {name: "metering_active_power_draw_l2", key: "6100_0046EC00", unit: "W"}
+        - {name: "metering_active_power_draw_l3", key: "6100_0046ED00", unit: "W"}
+        - {name: "metering_current_consumption", key: "6100_00543100", unit: "W"}
+        - {name: "metering_total_consumption", key: "6400_00543A00", unit: "kWh", divide_by: 1000}
+      device_info:
+        - {name: "serial_number", key: "6800_00A21E00"}
+        - {name: "device_name", key: "6800_10821E00"}
+        - {name: "device_type", key: "6800_08822000", value: "tag"}
+        - {name: "device_manufacturer", key: "6800_08822B00", value: "tag"}
+        - {name: "device_sw_version", key: "6800_00823400"}
+
+evidence:
+  public_client_review: >
+    kellerza/pysma v1.1.10 gives every path, body, key, factor and log number
+    here. Home Assistant's SMA integration is built on it.
+  documentation_review: "SMA's operating manual for the Sunny Boy 3.0 to 6.0 gives the setup Wi-Fi, host name, default password and PUK. It does not describe the JSON API."
+  open_questions: "See remaining_unknowns."
+
+remaining_unknowns:
+  - "Which models and firmware versions have this page."
+  - "How many sessions are allowed and how long an idle one lasts."
+  - "Whether the inverter still answers on plain HTTP."
+  - "Error numbers other than 503 and 404."
+  - "Units in the logs, and whether their times are UTC."
+  - "Which settings the User group may write."
+  - "Whether the Sunny Boy Smart Energy answers this API."
+
+helpful_urls:
+  - title: "Sunny Boy 3.0 to 6.0 operating manual (PDF, mirror)"
+    url: "https://www.solarrun.com.au/wp-content/uploads/2022/09/SMA-5kw-1P-SB5.0-1AV-41-Manual.pdf"
+    kind: "manual"
+    description: "SMA's manual for the SB3.0-1AV-41 to SB6.0-1AV-41, on a dealer's site."
+  - title: "Sunny Boy 3.0 to 6.0 data sheet (PDF)"
+    url: "https://files.sma.de/assets/278585.pdf"
+    kind: "other"
+    description: "Ratings and interfaces of the same models."
+  - title: "kellerza/pysma"
+    url: "https://github.com/kellerza/pysma"
+    kind: "implementation"
+    description: "Python client for the JSON API and for SunSpec Modbus."
+  - title: "Home Assistant: SMA Solar"
+    url: "https://www.home-assistant.io/integrations/sma/"
+    kind: "implementation"
+    description: "Which products fit and which readings exist."

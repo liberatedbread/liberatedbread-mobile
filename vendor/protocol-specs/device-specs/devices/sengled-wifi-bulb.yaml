@@ -516,6 +516,17 @@ protocol_details:
     quirks:
       - "Some firmware mangles the request line; the HA add-on matches 'bimqtt' and 'accessCloud' as substrings of the path rather than exact paths, and answers bimqtt before accessCloud when both appear."
       - "SengledTools counts provisioning as complete only once both endpoints have been hit from the bulb's address within 180 s."
+  ble_setup:
+    verification: "reported"
+    basis: "Read from the vendor app. Not run. Not in any open client."
+    description: "Some bulbs get their Wi-Fi over Bluetooth in place of the setup access point. The messages are known. In the app the only product that uses this Bluetooth link is the string light W1H-N84F."
+    frame: "78 78 | encrypted:u8 (0 or 1) | payload length:u16 big-endian | 0d 0a | JSON. Split it to fit the MTU."
+    json: '{"type":1,"func":"<name>","data":{...},"time":<number>}. type is 1 request, 2 answer, 3 notice.'
+    set_params: "func setConfigParams. data has userID, appServerDomain, jbalancerDomain, timeZone and routerInfo {ssid, bssid, password}. The server addresses are the ones in cloud_bootstrap, so a local server should work here too. Timeout 15 seconds."
+    progress: "func configState. data.netState: 0 start, 1 joining the router, 2 joined, 3 could not join, 4 no MQTT, 5 MQTT connected. Timeout 30 seconds."
+    uuids: "For W1H-N84F: service 0000fff6-0000-1000-8000-00805f9b34fb, and characteristic 0000ff01-0000-1000-8000-00805f9b34fb for both writing and notifications. Not seen for any bulb."
+    encryption: "When the byte is 1 the JSON is RC4 encrypted with the same fixed key as the setup access point (see credential_encryption) and sent as base64 text. The app sends setConfigParams unencrypted, with the byte 0."
+    server_address: "appServerDomain here ends in device/accessCloud.json. jbalancerDomain is sent as it is."
   mqtt_broker_requirements:
     tls: "Mandatory. TLS 1.2 only (the bulbs' mbedTLS build from the AWS IoT C SDK negotiates nothing newer); RSA 2048 server certificate; ECDHE-RSA/RSA AES-GCM and AES-CBC suites at a lowered OpenSSL security level; prime256v1; ALPN must offer x-amzn-mqtt-ca (what the bulb sends) -- a broker that ignores ALPN fails the handshake. Both reference brokers run a private CA (CN 'Local-CA' / 'Sengled Local CA') signing a server cert (CN 'broker.local' / 'sengled.local'); whether the bulb checks the chain is not established, but keeping the CA stable across re-issued server certs is reported to keep paired bulbs connecting."
     authentication: "None from stock firmware: no client certificate, no password; allow anonymous. Client id is <MAC>@wifielement. Some firmware presents a username of the form ?SDK=C&Version=3.0.1, which breaks per-user ACL rules -- use topic-pattern ACLs."
@@ -1097,8 +1108,8 @@ remaining_unknowns:
   - "Whether the bulb verifies the broker certificate at all (both reference brokers are self-signed and the bulbs connect); whether the CA must persist across re-provisioning."
   - "The body the bulb POSTs to accessCloud.json, and whether any field in either reply besides host/port is read."
   - "Whether the 'Os$' prefix is ever needed on a direct MQTT connection. The app uses it for commands it sends through Sengled's cloud, and SengledTools publishes a plain array to the bulb."
-  - "The app has an encrypted form of the setup messages too. Which bulbs need it, and how it is encrypted, is not established."
-  - "Which bulbs can be given Wi-Fi over Bluetooth. The app has that path (setConfigParams, then configState for progress), but its services are not recorded."
+  - "Which devices need the encrypted form of the Bluetooth messages."
+  - "Which bulbs can be given Wi-Fi over Bluetooth. The messages are in protocol_details.ble_setup. The only UUIDs found are those of the string light W1H-N84F."
   - "Whether the Matter bulb the app knows (W41-N13) answers UDP 9080 as well."
   - "The energy units of consumption and consumptionTime."
   - "Factory-reset count: five cycles (support.com, SengledTools) versus ten (a retailer guide); the blink confirmation is from support.com only."

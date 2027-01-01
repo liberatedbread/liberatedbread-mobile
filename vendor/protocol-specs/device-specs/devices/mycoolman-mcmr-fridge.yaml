@@ -1,0 +1,546 @@
+# myCOOLMAN MCMR portable fridge (BLE) device spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - HeapsGoodTom/mycoolman-ha, a Home Assistant integration
+#   - Static reading of the vendor Android app 1.5.3, and the owner manual
+#   - Nothing was run on a fridge.
+
+device:
+  name: "myCOOLMAN MCMR Portable Fridge"
+  manufacturer: "myCOOLMAN"
+  manufacturer_status: "active"
+  aliases: ["MCMR38", "MCMR43", "MCMR60", "MCMR38DZ", "MCMR55DZ", "MCMR78DZ", "CCP15R", "CCP20R"]
+  companion_apps:
+    - name: "myCOOLMAN Recreational"
+      package: "cn.edu.mycoolman.recreational"
+      role: "primary"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=cn.edu.mycoolman.recreational&hl=en_US&gl=US"
+      notes: "Version 1.5.3 was read."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "appliance"
+  type: "portable-fridge"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/HeapsGoodTom/mycoolman-ha"
+  testing:
+    status: "untested"
+    notes: >-
+      From a Home Assistant integration that its author runs on an MCMR43, and from reading the vendor app. The checksum sample was recomputed.
+      Nothing was run on a fridge by this project.
+  safety_advisory:
+    severity: "caution"
+    summary: "A wrong target, or switching it off, can spoil the food inside."
+    detail: >-
+      The three-character code is weak and travels in clear. Anyone in range who has seen it can change the fridge.
+    acknowledge_required: false
+  notes: >-
+    A 12/24 V fridge or freezer with one or two zones. Every command carries a three-character code that the fridge shows on its display.
+    Tried on the single-zone MCMR43 only. Two-zone facts come from the app.
+  variants:
+    - {model: "MCMR43 (single zone)", notes: "The one model that the integration’s author runs."}
+    - {model: "MCMR38DZ / MCMR55DZ / MCMR78DZ (two zones)", notes: "From the app only."}
+  identification:
+    local_name_prefixes: ["MCMR", "CCP15R", "CCP20R", "myCOOLMAN"]
+    notes: >-
+      The app lists scan results whose name starts with MCMR, CCP15R or CCP20R. The integration takes any name that holds coolman. Service
+      fee0 is shared by many unrelated products, so it is a check after connecting and not a matcher.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {local_name: {match: "regex", value: "(?i)^(MCMR|CCP15R|CCP20R)|coolman"}}
+        verification: "reported"
+        notes: "Then require service 0000fee0 with characteristic 0000fee1."
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No account."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect without pairing."
+        ble: {pairing_required: false}
+        steps:
+          - action: "Turn on Bluetooth in the fridge’s own settings. The setting locks after eight flashes."
+            actor: "user"
+          - {action: "Connect and subscribe to 0000fee1.", actor: "client"}
+          - {action: "Write show_pin.", actor: "client", expect: "The display shows three characters."}
+          - {action: "Type the code into the client.", actor: "user"}
+          - {action: "Write read_status with the code.", actor: "client", expect: "22 bytes, with byte 14 not 0."}
+          - {action: "Ask for the status every 30 seconds.", actor: "client"}
+        troubleshooting:
+          - symptom: "The display no longer shows the code."
+            causes:
+              - >-
+                It may still be paired with the vendor app. A community tip is to remove the fridge there, or clear the app’s storage.
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not established."
+      description: "No reset procedure is known."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership. A new client just connects."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["The code and all settings"]
+      issued_to_client: ["A three-character code, typed in by the owner"]
+      notes: "The code is part of every command, unencrypted."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    notes: "No Bluetooth bond. The code is checked inside the protocol."
+    enter_pairing_mode: {required: false}
+
+initialization:
+  - {characteristic: "0000fee1-0000-1000-8000-00805f9b34fb", subscribe: true}
+
+services:
+  - uuid: "0000fee0-0000-1000-8000-00805f9b34fb"
+    name: "Fridge service"
+    characteristics:
+      - uuid: "0000fee1-0000-1000-8000-00805f9b34fb"
+        name: "Commands and status"
+        properties: ["write_without_response", "notify"]
+        role: "command"
+        notes: >-
+          Commands are 8 bytes: aa, command, value, code (2 bytes), CRC-16/MODBUS over the four bytes before it, high byte first, 55. Status
+          is 22 bytes.
+        format:
+          - offset: 0
+            length: 1
+            name: "start_byte"
+            type: "uint8"
+            role: "framing"
+            notes: "55 in every public capture."
+          - {offset: 1, length: 1, name: "power", type: "uint8", values: {0: "off", 1: "on"}}
+          - offset: 2
+            length: 1
+            name: "target_temperature"
+            type: "int8"
+            unit: "C"
+            device_class: "temperature"
+          - offset: 3
+            length: 1
+            name: "current_temperature"
+            type: "int8"
+            unit: "C"
+            device_class: "temperature"
+          - offset: 4
+            length: 1
+            name: "second_zone_target"
+            type: "int8"
+            unit: "C"
+            device_class: "temperature"
+            notes: "Two-zone models, from the app only."
+          - offset: 5
+            length: 1
+            name: "second_zone_temperature"
+            type: "int8"
+            unit: "C"
+            device_class: "temperature"
+            notes: "Two-zone models, from the app only."
+          - {offset: 6, length: 1, name: "turbo", type: "uint8", values: {0: "off", 1: "on"}}
+          - {offset: 7, length: 1, name: "heat_raw", type: "uint8", notes: "Raw. Meaning not known."}
+          - offset: 8
+            length: 1
+            name: "battery_protection"
+            type: "uint8"
+            values: {0: "low", 1: "medium", 2: "high"}
+          - offset: 9
+            length: 1
+            name: "display_unit"
+            type: "uint8"
+            values: {0: "F", 1: "C"}
+            notes: "The opposite way round from the command that sets it."
+          - {offset: 10, length: 1, name: "status_raw", type: "uint8", notes: "Raw. Meaning not known."}
+          - offset: 11
+            length: 1
+            name: "error_raw"
+            type: "uint8"
+            notes: "Raw. Not matched to the manual’s E codes."
+          - offset: 12
+            length: 2
+            name: "input_voltage"
+            type: "uint16"
+            endianness: "big"
+            scale: 0.1
+            unit: "V"
+            device_class: "voltage"
+            notes: "Probably tenths of a volt. Nobody has checked it with a meter."
+          - offset: 14
+            length: 1
+            name: "code_result"
+            type: "uint8"
+            notes: "0 is a wrong code. 3 is a single-zone fridge. Other values are two-zone in the app."
+          - {offset: 15, length: 1, name: "tempheat_raw", type: "uint8", notes: "Raw. Meaning not known."}
+          - {offset: 16, length: 1, name: "timer_raw", type: "uint8", notes: "Raw. Meaning not known."}
+          - offset: 17
+            length: 1
+            name: "light_mode"
+            type: "uint8"
+            mask: 3
+            values: {0: "bright white", 1: "dim white", 2: "orange"}
+            notes: "Bit 2 set: beeper off. Bit 3 set: auto dim off."
+          - {offset: 18, length: 1, name: "code2_raw", type: "uint8", notes: "Raw. Meaning not known."}
+          - {offset: 19, length: 2, name: "crc", type: "uint16", endianness: "big", role: "framing", notes: "The same CRC as in commands, over bytes 1 to 18."}
+          - {offset: 21, length: 1, name: "end_byte", type: "uint8", role: "framing", notes: "aa."}
+        commands:
+          show_pin:
+            description: "Show the three-character code on the fridge’s display."
+            verification: "reported"
+            template: [170, 9, 1, 0, 0, "{crc}", 85]
+            parameters: {crc: {type: "uint16", endianness: "big", auto: "crc16_modbus", checksum_start: 1}}
+            notes: "The vendor app sends argument 1. The open integration sends 0. The app is followed here."
+          read_status:
+            description: "Ask for the status. This also tests the code: byte 14 of the answer is 0 when it is wrong."
+            verification: "reported"
+            template: [170, 1, 0, "{pin}", "{crc}", 85]
+            parameters:
+              pin:
+                type: "uint16"
+                endianness: "big"
+                min: 0
+                max: 4095
+                description: >-
+                  The three characters on the fridge’s display, read as a hexadecimal number. 123 is 0x123, which is 291.
+              crc: {type: "uint16", endianness: "big", auto: "crc16_modbus", checksum_start: 1}
+          power_on:
+            description: "Turn the fridge on."
+            verification: "reported"
+            template: [170, 2, 1, "{pin}", "{crc}", 85]
+            parameters:
+              pin:
+                type: "uint16"
+                endianness: "big"
+                min: 0
+                max: 4095
+                description: >-
+                  The three characters on the fridge’s display, read as a hexadecimal number. 123 is 0x123, which is 291.
+              crc: {type: "uint16", endianness: "big", auto: "crc16_modbus", checksum_start: 1}
+          power_off:
+            description: "Turn the fridge off."
+            verification: "reported"
+            template: [170, 2, 0, "{pin}", "{crc}", 85]
+            parameters:
+              pin:
+                type: "uint16"
+                endianness: "big"
+                min: 0
+                max: 4095
+                description: >-
+                  The three characters on the fridge’s display, read as a hexadecimal number. 123 is 0x123, which is 291.
+              crc: {type: "uint16", endianness: "big", auto: "crc16_modbus", checksum_start: 1}
+            advanced: true
+            advanced_reason: >-
+              Food inside will warm up and may spoil. After a quick off and on, the compressor waits about a minute.
+          set_temperature:
+            description: "Set the target of the main zone."
+            verification: "reported"
+            template: [170, 3, "{temperature}", "{pin}", "{crc}", 85]
+            parameters:
+              temperature: {type: "int8", min: -20, max: 20, unit: "C", description: "Main zone target in whole °C."}
+              pin:
+                type: "uint16"
+                endianness: "big"
+                min: 0
+                max: 4095
+                description: >-
+                  The three characters on the fridge’s display, read as a hexadecimal number. 123 is 0x123, which is 291.
+              crc: {type: "uint16", endianness: "big", auto: "crc16_modbus", checksum_start: 1}
+            notes: "A wrong target can spoil food."
+          set_second_zone_temperature:
+            description: "Probably sets the target of the second zone on two-zone models."
+            verification: "hypothesis"
+            template: [170, 4, "{temperature}", "{pin}", "{crc}", 85]
+            parameters:
+              temperature: {type: "int8", min: -20, max: 20, unit: "C", description: "Second zone target in whole °C."}
+              pin:
+                type: "uint16"
+                endianness: "big"
+                min: 0
+                max: 4095
+                description: >-
+                  The three characters on the fridge’s display, read as a hexadecimal number. 123 is 0x123, which is 291.
+              crc: {type: "uint16", endianness: "big", auto: "crc16_modbus", checksum_start: 1}
+            notes: "From the vendor app only. Nobody has tried it."
+          turbo_on:
+            description: "Cool faster."
+            verification: "reported"
+            template: [170, 5, 1, "{pin}", "{crc}", 85]
+            parameters:
+              pin:
+                type: "uint16"
+                endianness: "big"
+                min: 0
+                max: 4095
+                description: >-
+                  The three characters on the fridge’s display, read as a hexadecimal number. 123 is 0x123, which is 291.
+              crc: {type: "uint16", endianness: "big", auto: "crc16_modbus", checksum_start: 1}
+          turbo_off:
+            description: "Normal cooling."
+            verification: "reported"
+            template: [170, 5, 0, "{pin}", "{crc}", 85]
+            parameters:
+              pin:
+                type: "uint16"
+                endianness: "big"
+                min: 0
+                max: 4095
+                description: >-
+                  The three characters on the fridge’s display, read as a hexadecimal number. 123 is 0x123, which is 291.
+              crc: {type: "uint16", endianness: "big", auto: "crc16_modbus", checksum_start: 1}
+          battery_protection_low:
+            description: "Run a battery down the furthest before stopping."
+            verification: "reported"
+            template: [170, 7, 0, "{pin}", "{crc}", 85]
+            parameters:
+              pin:
+                type: "uint16"
+                endianness: "big"
+                min: 0
+                max: 4095
+                description: >-
+                  The three characters on the fridge’s display, read as a hexadecimal number. 123 is 0x123, which is 291.
+              crc: {type: "uint16", endianness: "big", auto: "crc16_modbus", checksum_start: 1}
+          battery_protection_medium:
+            description: "Stop at a medium battery voltage."
+            verification: "reported"
+            template: [170, 7, 1, "{pin}", "{crc}", 85]
+            parameters:
+              pin:
+                type: "uint16"
+                endianness: "big"
+                min: 0
+                max: 4095
+                description: >-
+                  The three characters on the fridge’s display, read as a hexadecimal number. 123 is 0x123, which is 291.
+              crc: {type: "uint16", endianness: "big", auto: "crc16_modbus", checksum_start: 1}
+          battery_protection_high:
+            description: "Stop early, to protect a starter battery."
+            verification: "reported"
+            template: [170, 7, 2, "{pin}", "{crc}", 85]
+            parameters:
+              pin:
+                type: "uint16"
+                endianness: "big"
+                min: 0
+                max: 4095
+                description: >-
+                  The three characters on the fridge’s display, read as a hexadecimal number. 123 is 0x123, which is 291.
+              crc: {type: "uint16", endianness: "big", auto: "crc16_modbus", checksum_start: 1}
+          show_celsius:
+            description: "Show °C."
+            verification: "reported"
+            template: [170, 8, 0, "{pin}", "{crc}", 85]
+            parameters:
+              pin:
+                type: "uint16"
+                endianness: "big"
+                min: 0
+                max: 4095
+                description: >-
+                  The three characters on the fridge’s display, read as a hexadecimal number. 123 is 0x123, which is 291.
+              crc: {type: "uint16", endianness: "big", auto: "crc16_modbus", checksum_start: 1}
+          show_fahrenheit:
+            description: "Show °F."
+            verification: "reported"
+            template: [170, 8, 1, "{pin}", "{crc}", 85]
+            parameters:
+              pin:
+                type: "uint16"
+                endianness: "big"
+                min: 0
+                max: 4095
+                description: >-
+                  The three characters on the fridge’s display, read as a hexadecimal number. 123 is 0x123, which is 291.
+              crc: {type: "uint16", endianness: "big", auto: "crc16_modbus", checksum_start: 1}
+            notes: "Targets over Bluetooth stay in °C."
+          light_bright_white:
+            description: "Light: bright white."
+            verification: "reported"
+            template: [170, 12, 0, "{pin}", "{crc}", 85]
+            parameters:
+              pin:
+                type: "uint16"
+                endianness: "big"
+                min: 0
+                max: 4095
+                description: >-
+                  The three characters on the fridge’s display, read as a hexadecimal number. 123 is 0x123, which is 291.
+              crc: {type: "uint16", endianness: "big", auto: "crc16_modbus", checksum_start: 1}
+          light_dim_white:
+            description: "Light: dim white."
+            verification: "reported"
+            template: [170, 12, 1, "{pin}", "{crc}", 85]
+            parameters:
+              pin:
+                type: "uint16"
+                endianness: "big"
+                min: 0
+                max: 4095
+                description: >-
+                  The three characters on the fridge’s display, read as a hexadecimal number. 123 is 0x123, which is 291.
+              crc: {type: "uint16", endianness: "big", auto: "crc16_modbus", checksum_start: 1}
+          light_orange:
+            description: "Light: orange."
+            verification: "reported"
+            template: [170, 12, 2, "{pin}", "{crc}", 85]
+            parameters:
+              pin:
+                type: "uint16"
+                endianness: "big"
+                min: 0
+                max: 4095
+                description: >-
+                  The three characters on the fridge’s display, read as a hexadecimal number. 123 is 0x123, which is 291.
+              crc: {type: "uint16", endianness: "big", auto: "crc16_modbus", checksum_start: 1}
+          beeper_on:
+            description: "Beeper on."
+            verification: "reported"
+            template: [170, 13, 0, "{pin}", "{crc}", 85]
+            parameters:
+              pin:
+                type: "uint16"
+                endianness: "big"
+                min: 0
+                max: 4095
+                description: >-
+                  The three characters on the fridge’s display, read as a hexadecimal number. 123 is 0x123, which is 291.
+              crc: {type: "uint16", endianness: "big", auto: "crc16_modbus", checksum_start: 1}
+          beeper_off:
+            description: "Beeper off."
+            verification: "reported"
+            template: [170, 13, 1, "{pin}", "{crc}", 85]
+            parameters:
+              pin:
+                type: "uint16"
+                endianness: "big"
+                min: 0
+                max: 4095
+                description: >-
+                  The three characters on the fridge’s display, read as a hexadecimal number. 123 is 0x123, which is 291.
+              crc: {type: "uint16", endianness: "big", auto: "crc16_modbus", checksum_start: 1}
+          auto_dim_on:
+            description: "Dim the display after two minutes."
+            verification: "reported"
+            template: [170, 14, 0, "{pin}", "{crc}", 85]
+            parameters:
+              pin:
+                type: "uint16"
+                endianness: "big"
+                min: 0
+                max: 4095
+                description: >-
+                  The three characters on the fridge’s display, read as a hexadecimal number. 123 is 0x123, which is 291.
+              crc: {type: "uint16", endianness: "big", auto: "crc16_modbus", checksum_start: 1}
+            notes: "The app and the integration use 0 for on. The manual’s labels say A0 is off."
+          auto_dim_off:
+            description: "Keep the display bright."
+            verification: "reported"
+            template: [170, 14, 1, "{pin}", "{crc}", 85]
+            parameters:
+              pin:
+                type: "uint16"
+                endianness: "big"
+                min: 0
+                max: 4095
+                description: >-
+                  The three characters on the fridge’s display, read as a hexadecimal number. 123 is 0x123, which is 291.
+              crc: {type: "uint16", endianness: "big", auto: "crc16_modbus", checksum_start: 1}
+            notes: "See auto_dim_on."
+
+entities:
+  - platform: "sensor"
+    name: "Temperature"
+    state_characteristic: "0000fee1-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "current_temperature"}
+    unit: "C"
+    device_class: "temperature"
+  - platform: "sensor"
+    name: "Target temperature"
+    state_characteristic: "0000fee1-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "target_temperature"}
+    unit: "C"
+    device_class: "temperature"
+  - platform: "sensor"
+    name: "Input voltage"
+    state_characteristic: "0000fee1-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "input_voltage"}
+    unit: "V"
+    device_class: "voltage"
+  - platform: "sensor"
+    name: "Battery protection"
+    state_characteristic: "0000fee1-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "battery_protection"}
+  - platform: "number"
+    name: "Set target temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_characteristic: "0000fee1-0000-1000-8000-00805f9b34fb"
+    command_characteristic: "0000fee1-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "target_temperature"}
+    commands: {set_value: "set_temperature"}
+  - platform: "switch"
+    name: "Turbo"
+    state_characteristic: "0000fee1-0000-1000-8000-00805f9b34fb"
+    command_characteristic: "0000fee1-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "turbo"}
+    commands: {turn_on: "turbo_on", turn_off: "turbo_off"}
+  - platform: "button"
+    name: "Show code on display"
+    command_characteristic: "0000fee1-0000-1000-8000-00805f9b34fb"
+    commands: {press: "show_pin"}
+
+helpful_urls:
+  - url: "https://github.com/HeapsGoodTom/mycoolman-ha"
+    title: "Home Assistant integration"
+    kind: "implementation"
+  - url: >-
+      https://community.home-assistant.io/t/custom-integration-mycoolman-mcmr-fridge-freezer-local-ble-control/1016431
+    title: "Discussion of the integration"
+    kind: "forum"
+  - url: "https://github.com/luoxs/Mycoolman"
+    title: "Older source of the vendor app"
+    kind: "implementation"
+  - url: "https://cdn.shopify.com/s/files/1/0263/7270/2256/files/UserManual-MCMR38-78_AU.pdf?v=1791941217"
+    title: "MCMR38-78 user manual"
+    kind: "manual"
+    description: "Owner manual for the whole MCMR range, with the panel settings and battery levels."
+
+protocol_details:
+  sample:
+    code: "123"
+    action: "read_status"
+    hex: "aa01000123914155"
+    note: >-
+      The CRC is 0x9141, sent high byte first. This project’s research text called it 0x4191, which is the same bytes read backwards.
+  status_sample:
+    hex: "55010407ff00000001010100009a0300000000f89eaa"
+    note: "From a public capture: on, target 4 C, now 7 C, medium battery protection, 15.4 V."
+  battery_levels:
+    low: "12 V: off at 9.6 V, on at 11.1 V. 24 V: 21.1 and 23.0 V."
+    medium: "12 V: 10.8 and 12.2 V. 24 V: 22.1 and 24.0 V."
+    high: "12 V: 11.4 and 12.6 V. 24 V: 22.6 and 24.5 V."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "HeapsGoodTom/mycoolman-ha"
+      url: "https://github.com/HeapsGoodTom/mycoolman-ha"
+      description: "Commands and status, run on an MCMR43 by its author."
+    - type: "static_analysis"
+      artifact: "cn.edu.mycoolman.recreational 1.5.3"
+      description: "Name rules, second zone and the show-code argument."
+  open_questions: ["The voltage scale.", "The auto dim direction."]
+
+remaining_unknowns: ["Bytes 7, 10, 11, 15, 16 and 18 of the status.", "Anything about two-zone models on real hardware."]

@@ -1,0 +1,241 @@
+# Apple AirPlay and RAOP receivers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: three open-source projects (the openairplay protocol notes, pyatv
+# and shairport-sync), an older unofficial protocol write-up, and Apple's setup
+# guides. No receiver was used. This spec is for finding and naming receivers
+# only. It leaves out the locked parts of audio streaming.
+
+device:
+  name: "AirPlay receiver"
+  manufacturer: "Apple and others"
+  manufacturer_status: "active"
+  aliases:
+    - "Apple AirPort Express (AirPort4,107 and AirPort10,115)"
+    - "Apple TV"
+    - "Apple HomePod and HomePod mini"
+    - "AirPlay speaker"
+    - "AirTunes speaker"
+    - "RAOP receiver"
+    - "shairport-sync"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Apple gives its AirPlay documents to licensed makers only. All facts here come from community work."
+  testing:
+    status: untested
+    notes: >
+      Three community sources agree on the record names and the codes. They hold
+      samples from real receivers. This project has no capture of its own.
+  protocol: "wifi"
+  transport: "rtsp"
+  category: "speaker"
+  integration: "identify_only"
+  notes: >
+    Any speaker, TV box or receiver that plays sound or pictures from an Apple
+    device. It announces itself with mDNS. This spec reads the announcement and
+    says what the thing is, which AirPlay version it has, and if it asks for a
+    password. It does not stream.
+
+    AirPlay is a shared platform. A Denon receiver, a Roku or a Sonos speaker
+    announces it too. So this spec is the last choice, for a receiver that no
+    other spec names.
+
+    The announcement is a claim, not a proof. Software such as shairport-sync
+    can use any model name.
+  identification:
+    mdns_service_type: "_raop._tcp.local."
+    notes: "Do not use a fixed port. Take it from the SRV record. 7000, 5000 and 49152 have all been seen. _raop means sound. _airplay is there on Apple TV, HomePod and AirPlay 2 speakers. An AirPort Express also announces _airport._tcp, see the apple-airport-acp spec."
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_airplay._tcp.local."
+          platform_fallback: true
+          txt_record_keys: ["deviceid", "features", "fex", "flags", "model", "manufacturer", "srcvers", "osvers", "protovers", "pk", "pi", "psi", "gid", "pw", "acl", "act", "rsf"]
+          identity_mapping:
+            stable_keys:
+              - {source: "txt:deviceid", key: "deviceid"}
+              - {source: "txt:pk", key: "pk"}
+            display: {source: "name"}
+      - type: "mdns"
+        mdns:
+          service_type: "_raop._tcp.local."
+          platform_fallback: true
+          txt_record_keys: ["am", "ft", "sf", "vs", "vn", "ov", "fv", "pk", "cn", "et", "md", "ch", "sr", "ss", "tp", "pw"]
+          identity_mapping:
+            stable_keys:
+              - {source: "name", key: "instance"}
+              - {source: "txt:pk", key: "pk"}
+            display: {source: "name"}
+        notes: "The instance name is 12 hex digits, an @ sign and the speaker's name. Show only the part after the @."
+    identity:
+      stable_keys: ["deviceid", "pk", "instance"]
+      display: "name"
+      notes: "deviceid looks like a MAC address, but it need not be the address of the interface you reach. Old shairport-sync makes the 12 digits from the name, so they change when the speaker is renamed."
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to set up for finding it. Each receiver joins the network in its own way."
+    methods:
+      - type: "none"
+        verified: false
+        description: "A receiver on the network announces itself. Put it on the network with its maker's steps."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Depends on the receiver. An AirPort Express loses all its settings, its network name and its passwords."
+      procedures:
+        - name: "AirPort Express"
+          verified: false
+          applies_to: ["AirPort Express, all versions"]
+          basis: "Apple's setup guides for the 2004, 2008 and 2012 versions."
+          steps:
+            - {action: "Hold the reset button with the end of a paper clip for ten seconds.", actor: "user", notes: "A press of one second resets only the passwords."}
+        - name: "Apple TV, 1st and 2nd generation"
+          verified: false
+          applies_to: ["Apple TV 1st generation", "Apple TV 2nd generation"]
+          basis: "Apple's setup guides."
+          steps:
+            - {action: "Hold Menu and Down on the remote for about six seconds, until the light blinks fast.", actor: "user", notes: "This restarts the unit. Use Settings, General, Reset Settings on the 2nd generation to erase the settings."}
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Depends on the receiver. It announces itself again on the new network."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "Finding a receiver needs no secret."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    notes: "Not for finding. To stream, a receiver may ask for a password or a PIN, or use a pairing like HomeKit. The flags tell which."
+
+protocol_details:
+  airplay_txt:
+    deviceid: "Identity, in the form of a MAC address"
+    features: "What it can do. 64 bits, see features"
+    fex: "The same bits in base64"
+    flags: "State bits in hex, see flags"
+    model: "Model id"
+    manufacturer: "Maker, on other makers' products"
+    serialNumber: "Serial number, on some products. Do not log it."
+    srcvers: "AirPlay software version"
+    osvers: "Version of the Apple system"
+    pk: "Public key, 64 hex digits. Not a secret."
+    pi: "Pairing id"
+    psi: "System pairing id"
+    "gid, igl, gcgl, pgid, pgcgl": "Group details. They change while it plays."
+    acl: "1 means that pairing is limited"
+    act: "2 means only the current user"
+    pw: "true if it has a password"
+    btaddr: "Bluetooth address"
+  raop_txt:
+    am: "Model id"
+    ft: "The same as features"
+    sf: "The same as flags"
+    vs: "The same as srcvers"
+    cn: "Sound formats: 0 PCM, 1 ALAC, 2 AAC, 3 AAC-ELD. pyatv adds 4 for Opus."
+    et: "Lock types: 0 none, 1 RSA, 3 FairPlay, 4 MFi, 5 FairPlay 2.5"
+    md: "Track details: 0 text, 1 picture, 2 progress"
+    ch: "Channels"
+    sr: "Sample rate"
+    ss: "Bits for each sample"
+    tp: "UDP or TCP"
+    pw: "true if it has a password"
+  features:
+    format: "0xLOW or 0xLOW,0xHIGH. The first word is bits 0 to 31. The second is bits 32 to 63."
+    fex_format: "The 8 bytes of the number, lowest byte first, in base64 with no = at the end."
+    info_format: "In the /info answer it is one whole number. It can appear as a signed number."
+    example: {features: "0x4A7FDFD5,0x3C155FDE", fex: "1d9/St5fFTw"}
+    example_number: {features: "0x445F8A00,0x1C340", number: 496155769145856}
+    airplay_2: "AirPlay 2 if bit 38 or bit 48 is set. This is pyatv's rule."
+    multi_room: "Bits 40 and 41"
+    audio: "Bit 9"
+    video_photo_screen: "Bits 0, 1 and 7"
+    old_pairing: "Bit 27"
+    system_pairing: "Bits 43 and 46"
+    disputed_names:
+      note: "The openairplay notes and pyatv give different names to these bits. Use the numbers."
+      26: "openairplay: one shared announcement. pyatv: MFi login. Receivers that have it also announce et 4, so pyatv is probably right."
+      30: "openairplay: RAOP on this port. pyatv: one shared announcement."
+      38: "openairplay: CoreUtils pairing. pyatv: unified media control."
+      48: "openairplay: transient pairing. pyatv: CoreUtils pairing."
+      50: "Track details in a binary list. Called metadata 4 by one and 3 by the other."
+    samples:
+      "Apple TV 2": "0x39f7"
+      "AirPort Express 2012, firmware 7.8": "0x445D0A00,0x1C340"
+      "Denon AVR-X3500H, Sonos One and Beam": "0x445F8A00,0x1C340"
+      "HomePod": "0x4A7FCA00,0x4156BD0"
+      "Apple TV 4K": "0x4A7FFFF7,0x4155FDE"
+      "AirServer": "0x4A7FFFF7,0xE"
+      "shairport-sync in AirPlay 2 mode": "0x405C4A00,0x18340"
+  flags:
+    2: "Sound cable plugged in. Nearly always set."
+    3: "Asks for a PIN"
+    6: "Can play from the cloud"
+    7: "Asks for a password"
+    9: "Needs a one-time pairing"
+    10: "Was set up for HomeKit access"
+    11: "Can relay. Also changes while a Denon plays."
+    17: "Busy: it is playing for someone now"
+  models:
+    "AirPort4,107": "AirPort Express, first 802.11n version (2008)"
+    "AirPort10,115": "AirPort Express, second 802.11n version (2012)"
+    "AppleTV1,1": "Apple TV, 1st generation"
+    "AppleTV2,1": "Apple TV, 2nd generation"
+    "AppleTV3,1 and AppleTV3,2": "Apple TV, 3rd generation"
+    "AppleTV5,3": "Apple TV HD"
+    "AppleTV6,2": "Apple TV 4K"
+    "AppleTV11,1": "Apple TV 4K, 2nd generation"
+    "AppleTV14,1": "Apple TV 4K, 3rd generation"
+    "AudioAccessory1,1 and AudioAccessory1,2": "HomePod"
+    "AudioAccessory5,1 and AudioAccessorySingle5,1": "HomePod mini"
+    "AudioAccessory6,1": "HomePod, 2nd generation"
+    "Mac, MacBook, iMac": "A Mac that receives AirPlay"
+    "ShairportSync": "shairport-sync with its default settings"
+  info_request:
+    for: "AirPlay 2 receivers"
+    how: "Send GET /info RTSP/1.0 to the _airplay port, with the headers X-Apple-ProtocolVersion: 1 and CSeq. It is RTSP, not HTTP."
+    answer: "Code 200 with a binary property list: deviceID, macAddress, model, name, manufacturer, features, statusFlags, sourceVersion and more."
+    login: "None needed"
+    verification: "reported"
+  server_info_request:
+    for: "Older video receivers, such as Apple TV 2 and 3"
+    how: "GET /server-info over HTTP to the _airplay port"
+    answer: "An XML property list with deviceid, features, model, protovers and srcvers"
+    verification: "reported"
+  no_answer: "Sound-only AirPlay 1 receivers answer neither request. Use only the announcement."
+  sleeping: "A record with port 0 comes from a sleep proxy. The device is asleep. pyatv wakes it by asking that host directly on UDP 5353."
+  airport_record:
+    service: "_airport._tcp"
+    note: "The TXT key wama starts with the Ethernet MAC address. After it come pairs such as syVs, the firmware version. Only Apple base stations have it."
+  quirks:
+    - "TXT values can hold a non-breaking space. Change it to a normal space."
+    - "A device with cable and Wi-Fi answers from two addresses. Group by deviceid."
+  streaming:
+    note: "Not covered. Sound goes by RTSP and RTP. Several lock types need keys from Apple hardware, and we leave those out."
+
+evidence:
+  confirmed: []
+  reported:
+    - "Service types, keys, number formats and the two information requests: openairplay notes, pyatv and shairport-sync agree."
+    - "The fex example and the Denon number were worked out again by this project."
+  hypotheses:
+    - "The 2008 AirPort Express probably announces only _raop. No source has a sample of it."
+  open_questions:
+    - "Does the 2012 AirPort Express answer /info?"
+    - "What are bits 26, 30, 38, 48 and 50 really called?"
+
+helpful_urls:
+  - {title: "pyatv", url: "https://github.com/postlund/pyatv", kind: "implementation", description: "A scanner and player for Apple TV and AirPlay, with protocol notes."}
+  - {title: "AirPlay protocol notes", url: "https://github.com/openairplay/airplay-spec", kind: "protocol_writeup", description: "Tables of keys, bits and requests."}
+  - {title: "shairport-sync", url: "https://github.com/mikebrady/shairport-sync", kind: "implementation", description: "An open-source receiver. Shows what a receiver sends."}
+  - {title: "AirPort Express setup guide (2008)", url: "https://cdsassets.apple.com/live/6GJYWVAV/user/ma431_airport_express_setup_guide.pdf", kind: "manual", description: "AirPort Express A1264. Has the reset steps."}
+  - {title: "Apple TV setup guide (2nd generation)", url: "https://cdsassets.apple.com/live/6GJYWVAV/user/ma1555_apple_tv_2nd_gen_setup_guide.pdf", kind: "manual", description: "Apple TV 2nd generation only. Has the reset steps."}

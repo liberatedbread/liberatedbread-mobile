@@ -1,0 +1,122 @@
+# SimpliSafe base station / onboarding BLE — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static analysis of the vendor SimpliSafe app's BLE constant table (onboarding and base
+#     station service/characteristic UUIDs, and the Nordic DFU service).
+# Nothing here was run on a SimpliSafe device by this project.
+
+device:
+  name: "SimpliSafe outdoor camera and base station"
+  manufacturer: "SimpliSafe"
+  manufacturer_status: "active"
+  aliases: ["SimpliSafe"]
+  protocol: "ble"
+  integration: "identify_only"
+  category: "warning"
+  type: "home-security-base-station"
+  companion_apps:
+    - name: "SimpliSafe"
+      package: "com.simplisafe.mobile"
+      role: "primary"
+      platform: "android"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: >
+      SimpliSafe's protocol is undocumented. The app uses BLE for onboarding (handing the base
+      station Wi-Fi credentials) and firmware update; alarm control runs through SimpliSafe's
+      cloud, not locally.
+  testing:
+    status: untested
+    notes: "Service/characteristic UUIDs read from the app's constant table. No device used."
+  notes: >
+    Recognises a camera that is being set up, and records what the app says about the base
+    station. Arming goes through the maker's cloud. No open way to arm it was found.
+  identification:
+    service_uuids:
+      - "222ebca8-3bbe-49b7-a583-2ba22342d100"
+      - "222ebca8-3bbe-49b7-a583-2ba22342d200"
+      - "222ebca8-3bbe-49b7-a583-2ba22342d300"
+      - "222ebca8-3bbe-49b7-a583-2ba22342d400"
+    notes: >
+      These are the setup service of a battery camera, in protocol versions 2 to 5. The app scans
+      for all four. Probably it is the outdoor camera: the app uses only an internal name for the
+      model. The base station uses short service numbers that are not safe to match on alone, plus
+      manufacturer data; see protocol_details.
+  discovery:
+    none: "Standard Bluetooth scan for the camera setup services above, while the camera is being added."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Added with the vendor app; this spec recognises the device and does not reimplement setup."
+    methods:
+      - type: "cloud_account"
+        name: "Vendor app"
+        role: "primary"
+        verified: false
+        basis: "Gen 3 setup guide. Its camera section is for SimpliCam; the outdoor camera was not checked."
+        description: "The device is added in the vendor app, which uses the vendor's cloud; the onboarding messages were not decoded."
+        cloud:
+          provider: "SimpliSafe"
+          local_alternative: "none known"
+        steps:
+          - action: "Place the base station in a central spot and plug it in."
+            actor: "user"
+          - action: "Open the SimpliSafe app and follow it to add the base station or camera."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded; see the product's own instructions."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Not recorded; reconnect or re-add with the app."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    notes: "This spec only recognises the device; the pairing/handshake details were not decoded."
+    enter_pairing_mode:
+      required: false
+
+cloud:
+  required: true
+  vendor_service: "SimpliSafe cloud"
+  failure_mode: "Alarm monitoring and arming run through SimpliSafe's cloud; no local control surface was found."
+
+protocol_details:
+  camera_setup:
+    verification: "reported"
+    version_services: {"2": "222ebca8-3bbe-49b7-a583-2ba22342d100", "3": "222ebca8-3bbe-49b7-a583-2ba22342d200", "4": "222ebca8-3bbe-49b7-a583-2ba22342d300", "5": "222ebca8-3bbe-49b7-a583-2ba22342d400"}
+    characteristics: {"222ebca8-3bbe-49b7-a583-2ba22342d001": "command", "222ebca8-3bbe-49b7-a583-2ba22342d002": "status", "222ebca8-3bbe-49b7-a583-2ba22342d003": "log transfer, versions 4 and 5", "222ebca8-3bbe-49b7-a583-2ba22342d004": "key exchange, version 5 only"}
+    messages: "JSON text, written with response to the command characteristic. The answers are notified on the status characteristic."
+    wifi_fields: ["ssid", "password", "countryCode"]
+    command_names: ["wifiCredentials", "setup", "changeWifiCredentials", "deviceData", "getVoltageStatus", "sendLogs"]
+    status_names: ["WifiConnected", "InternetConnected", "BackendConnected", "HardwareVoltageLevelOk", "ErrorNetworkInvalidPassword", "ErrorNetworkInvalidSsid", "ErrorNetworkWifiTimeout"]
+    notes: "The setup command carries a token from the maker's cloud, so a camera cannot be added without an account. Version 5 exchanges keys first; that was not decoded."
+  base_station:
+    verification: "reported"
+    services: ["00000d18-0000-1000-8000-00805f9b34fb", "000000cc-0000-1000-8000-00805f9b34fb"]
+    characteristic: "0000cc01-0000-1000-8000-00805f9b34fb"
+    manufacturer_data: "Company number 1713 (0x06b1), at least 8 bytes. Bytes 0 to 3 are the last 4 bytes of a SHA-256 of the last byte of the serial number (its last two characters read as hex). The app compares them to find the right station."
+    notes: "The app scans for either service. Messages are split into fragments, and the app has a handshake and a TLS layer. None of it was decoded."
+  firmware_update: ["0000fe59-0000-1000-8000-00805f9b34fb", "38221967-7fff-46e2-add6-a791894f3878"]
+
+helpful_urls:
+  - title: "SimpliSafe support"
+    url: "https://support.simplisafe.com/"
+    kind: "vendor_support"
+    description: "SimpliSafe support — vendor page for this product."

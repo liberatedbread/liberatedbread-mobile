@@ -17,6 +17,16 @@ The Mi Band 7 does not have that characteristic. A public HCI capture of a Band 
 
 See `device-specs/devices/xiaomi-huami-miband.yaml` for the full machine-readable spec.
 
+### Amazfit Helio Strap and Stratos 3
+
+Public captures show how two more models fit in. The Helio Strap uses the same chunked channels as
+the Band 7, `00000016-0000-3512-2118-0009af100700` and `00000017-0000-3512-2118-0009af100700`. The
+Stratos 3 uses the older layout and logs in on `00000009-0000-3512-2118-0009af100700`. To reset a
+Stratos 3, go to Settings, Device, Factory Reset on the watch.
+
+How sure are we? The channels are plain in the captures. This project has not worked out the login
+on either model or tried one.
+
 ## References
 
 - <https://codeberg.org/Freeyourgadget/Gadgetbridge>

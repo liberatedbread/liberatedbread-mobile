@@ -1,0 +1,111 @@
+# dormakaba Bluetooth lock — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - dormakaba Android app 3.7.5
+
+device:
+  name: dormakaba Bluetooth lock
+  manufacturer: dormakaba
+  manufacturer_status: active
+  protocol: ble
+  transport: ble-gatt
+  category: lock
+  testing:
+    status: untested
+    notes: From the dormakaba app 3.7.5. This project used no device.
+  notes: |
+    A Bluetooth lock that works with keys from a server. We can identify it. We cannot open it, and this spec does not try to.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: smart-lock
+  integration: identify_only
+  companion_apps:
+    - {name: dormakaba, platform: android, role: primary, package: com.dormakaba.kps, notes: Version 3.7.5
+        was read.}
+  safety_advisory:
+    severity: "warning"
+    summary: "This opens a real door, often in a building that someone else manages."
+    detail: "Only work on a lock you own or are allowed to test. With the door open, and keep the key or code that opens it by hand. a lock left open gives no protection, and a lock that stops answering can shut you out."
+  identification:
+    local_name_prefixes: [Doka, dormakaba]
+    service_uuids: ["6e400001-b5a3-f393-e0a9-e50e24dcca99"]
+    manufacturer_data:
+      company_id: 29816
+      notes: Sent with the name dormakaba. At least 6 bytes follow. Counted from 0, bytes 1 to 5 are the
+        lock id. If there is a byte 6 and it is 12, the lock can be updated over the air.
+    notes: The UUID looks like the Nordic serial service, but its last two digits are 99, not 9e.
+  discovery:
+    methods:
+      - type: ble_scan
+        ble:
+          local_name: {match: regex, value: "^Doka[0-9A-Fa-f]+$"}
+        notes: Older form. The hex number after Doka is the lock number, which the app shows in decimal. The
+          app skips the placeholder name Doka7fffffff.
+      - type: ble_scan
+        ble:
+          local_name: {match: exact, value: "dormakaba"}
+          manufacturer_data: {company_id: 29816}
+        notes: Newer form. The app scans without a filter and matches on names, so the UUID may not be in
+          the scan data.
+    identity:
+      stable_keys: [ble_address]
+      display: local_name
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: low
+    notes: Keys come from a server.
+    methods:
+      - type: ble_direct
+        name: Connect over Bluetooth
+        role: primary
+        description: Connect directly over Bluetooth.
+        verified: false
+        steps:
+          - {action: Use the vendor app and its account., actor: user}
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: Not known.
+      description: No reset steps were found.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Nothing ties the device to one phone as far as we know.
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+  pairing:
+    required: true
+    confidence: low
+    security_mode: unknown
+    bonding: unknown
+    notes: The app uses encryption with keys from the server.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: unknown
+services:
+  - uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca99"
+    name: Lock
+    characteristics:
+      - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca99"
+        name: To the lock
+        properties: [write]
+        notes: Encrypted. Do not write to it. The app writes here.
+        verification: reported
+      - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca99"
+        name: From the lock
+        properties: [notify]
+        notes: Encrypted. The app turns on notifications here.
+        verification: reported
+evidence:
+  artifacts:
+    - {type: app_static_analysis, artifact: dormakaba 3.7.5, description: 'The vendor''s Android app,
+        read for interoperability.'}
+  open_questions: ['Which lock models use this app?']
+remaining_unknowns: [The message format and the keys., The model names.]

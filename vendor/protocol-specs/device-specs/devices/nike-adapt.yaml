@@ -1,0 +1,375 @@
+# Nike Adapt self-lacing shoes — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - Nike Adapt Android app 1.29.3, read statically
+#   - Nike help pages
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "Nike Adapt self-lacing shoes"
+  aliases: ["Adapt BB", "Adapt BB 2.0", "Adapt Huarache", "Adapt Auto Max"]
+  manufacturer: "Nike"
+  manufacturer_status: "unsupported"
+  companion_apps:
+  - {name: "Nike Adapt", package: "com.nike.adapt", platform: "android", role: "primary"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "Packets, message numbers and the login were read from the vendor app. No shoe was used."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "wearable"
+  type: "self-lacing-shoe"
+  notes: >-
+    Each shoe is its own Bluetooth device. Nike took the app out of the stores on 6 August 2024. The shoes
+    still work with their buttons, and this protocol can bring back remote lacing, light colours and battery
+    level. Every command needs a login first. A shoe that was reset makes a new key with any client.
+  safety_advisory:
+    severity: "caution"
+    summary: "The motor can tighten hard."
+    detail: "Only move the laces while the wearer is sitting and knows about it."
+    acknowledge_required: false
+  identification:
+    manufacturer_data:
+      company_id: 120
+      description: "Nike company number 0x0078. The data starts with af 28."
+    notes: >-
+      Nike company number 0x0078, then the bytes af 28. Five device bytes follow. The low bit of the next
+      byte is 1 for the right shoe.
+  discovery:
+    methods:
+    - type: "ble_scan"
+      ble:
+        manufacturer_data:
+          company_id: 0x78
+          match: "prefix"
+          pattern: "af28"
+      verification: "reported"
+      notes: "This is the only filter the app uses. Each shoe shows up on its own."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "ble_direct"
+      name: "Reset the shoe and make a new key"
+      verified: false
+      description: "A shoe that is still linked to the old app keeps its key. Reset it, then exchange\
+        \ a new one."
+      ble:
+        pairing_required: true
+      steps:
+      - action: "Do a system reset on both shoes. See factory_reset."
+        actor: "user"
+      - action: "Connect, turn on notifications and do the key exchange in protocol_details.login."
+        actor: "client"
+      - action: "Save the 16-byte key. Each shoe has its own."
+        actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "high"
+      effect: "Clears the settings and the link to the app."
+      procedures:
+      - name: "System reset"
+        source: "vendor_support"
+        steps:
+        - action: "Hold both buttons for five seconds. Let go when the lights turn red."
+          actor: "user"
+        - action: >-
+            Press and hold either button. When the lights come on, press the other button three times
+            until they turn green.
+          actor: "user"
+        - action: "Do the same on the other shoe."
+          actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client:
+      - "authentication_key"
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: true
+      procedures:
+      - name: "System reset"
+        verified: false
+        basis: "The vendor help page on resetting the shoes."
+        steps:
+        - action: "Do the system reset in setup.factory_reset."
+          actor: "user"
+    notes: >-
+      The login is part of the messages. Client and shoe make a shared key with Diffie-Hellman, then prove
+      they have it with AES. Nike also tells phone users to forget the shoes in the Bluetooth settings
+      after a reset, so the phone may bond as well.
+
+services:
+- uuid: "1a2328af-3d0b-4b04-a2aa-973c239d3904"
+  name: "Shoe control"
+  characteristics:
+  - uuid: "226baea6-1543-40c2-8eae-a69b02171b08"
+    name: "Requests"
+    properties: ["write"]
+    role: "command"
+    commands:
+      tighten_step:
+        description: "Tighten by a short step."
+        encoding: "bytes"
+        template: ["{sequence}", 0x00, 0x02, 0x00, 0x08, 0x01]
+        parameters:
+          sequence: {type: "uint8", min: 128, max: 191, description: "128 plus a packet counter that goes\
+              \ from 0 to 63 and then starts again."}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Runs the lace motor. Never do this to someone else, and not while they are running."
+      loosen_step:
+        description: "Loosen by a short step."
+        encoding: "bytes"
+        template: ["{sequence}", 0x00, 0x02, 0x00, 0x08, 0x03]
+        parameters:
+          sequence: {type: "uint8", min: 128, max: 191, description: "128 plus a packet counter that goes\
+              \ from 0 to 63 and then starts again."}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Runs the lace motor. Never do this to someone else, and not while they are running."
+      loosen_fully:
+        description: "Loosen all the way."
+        encoding: "bytes"
+        template: ["{sequence}", 0x00, 0x02, 0x00, 0x08, 0x06]
+        parameters:
+          sequence: {type: "uint8", min: 128, max: 191, description: "128 plus a packet counter that goes\
+              \ from 0 to 63 and then starts again."}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Runs the lace motor. Never do this to someone else, and not while they are running."
+      auto_lace:
+        description: "Close to the saved fit."
+        encoding: "bytes"
+        template: ["{sequence}", 0x00, 0x02, 0x00, 0x08, 0x07]
+        parameters:
+          sequence: {type: "uint8", min: 128, max: 191, description: "128 plus a packet counter that goes\
+              \ from 0 to 63 and then starts again."}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Runs the lace motor. Never do this to someone else, and not while they are running."
+      stop:
+        description: "Stop the motor."
+        encoding: "bytes"
+        template: ["{sequence}", 0x00, 0x02, 0x00, 0x08, 0x08]
+        parameters:
+          sequence: {type: "uint8", min: 128, max: 191, description: "128 plus a packet counter that goes\
+              \ from 0 to 63 and then starts again."}
+        verification: "reported"
+      set_position:
+        description: "Go to a lace position in percent."
+        encoding: "bytes"
+        template: ["{sequence}", 0x03, 0x02, 0x00, 0x08, "{position}"]
+        parameters:
+          sequence: {type: "uint8", min: 128, max: 191, description: "128 plus a packet counter that goes\
+              \ from 0 to 63 and then starts again."}
+          position: {type: "uint8", min: 0, max: 100, unit: "%"}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Runs the lace motor. Never do this to someone else, and not while they are running."
+      get_position:
+        description: "Ask for the lace position."
+        encoding: "bytes"
+        template: ["{sequence}", 0x04, 0x00, 0x00]
+        parameters:
+          sequence: {type: "uint8", min: 128, max: 191, description: "128 plus a packet counter that goes\
+              \ from 0 to 63 and then starts again."}
+        verification: "reported"
+      get_preset:
+        description: "Ask for the saved fit."
+        encoding: "bytes"
+        template: ["{sequence}", 0x02, 0x00, 0x00]
+        parameters:
+          sequence: {type: "uint8", min: 128, max: 191, description: "128 plus a packet counter that goes\
+              \ from 0 to 63 and then starts again."}
+        verification: "reported"
+      set_preset:
+        description: "Save a fit in percent."
+        encoding: "bytes"
+        template: ["{sequence}", 0x01, 0x02, 0x00, 0x08, "{position}"]
+        parameters:
+          sequence: {type: "uint8", min: 128, max: 191, description: "128 plus a packet counter that goes\
+              \ from 0 to 63 and then starts again."}
+          position: {type: "uint8", min: 0, max: 100, unit: "%"}
+        verification: "reported"
+        advanced: true
+        advanced_reason: "Replaces the saved fit."
+      get_battery:
+        description: "Ask for the battery level."
+        encoding: "bytes"
+        template: ["{sequence}", 0x51, 0x00, 0x00]
+        parameters:
+          sequence: {type: "uint8", min: 128, max: 191, description: "128 plus a packet counter that goes\
+              \ from 0 to 63 and then starts again."}
+        verification: "reported"
+      identify:
+        description: "Make the shoe show itself."
+        encoding: "bytes"
+        template: ["{sequence}", 0x14, 0x00, 0x00]
+        parameters:
+          sequence: {type: "uint8", min: 128, max: 191, description: "128 plus a packet counter that goes\
+              \ from 0 to 63 and then starts again."}
+        verification: "reported"
+      get_firmware_version:
+        description: "Ask for the running firmware version."
+        encoding: "bytes"
+        template: ["{sequence}", 0xd6, 0x00, 0x00]
+        parameters:
+          sequence: {type: "uint8", min: 128, max: 191, description: "128 plus a packet counter that goes\
+              \ from 0 to 63 and then starts again."}
+        verification: "reported"
+      get_light_color:
+        description: "Ask for the light colour. For shoe firmware before 2.1.7."
+        encoding: "bytes"
+        template: ["{sequence}", 0x83, 0x00, 0x00]
+        parameters:
+          sequence: {type: "uint8", min: 128, max: 191, description: "128 plus a packet counter that goes\
+              \ from 0 to 63 and then starts again."}
+        verification: "reported"
+      set_light_color:
+        description: "Set the light colour and brightness. For shoe firmware before 2.1.7. Each colour must be\
+          \ below 128."
+        encoding: "bytes"
+        template: ["{sequence}", 0x82, 0x08, 0x00, 0x08, "{red}", 0x10, "{green}", 0x18, "{blue}", 0x20,
+          "{brightness}"]
+        parameters:
+          sequence: {type: "uint8", min: 128, max: 191, description: "128 plus a packet counter that goes\
+              \ from 0 to 63 and then starts again."}
+          red: {type: "uint8", min: 0, max: 127}
+          green: {type: "uint8", min: 0, max: 127}
+          blue: {type: "uint8", min: 0, max: 127}
+          brightness: {type: "uint8", min: 0, max: 4, description: "0 off, 1 low, 2 medium, 3 high, 4\
+              \ highest."}
+        verification: "reported"
+    notes: "20 bytes at most in each packet. See payload_formats."
+  - uuid: "30c4142f-b083-42cf-865a-d5b91801bcd7"
+    name: "Answers and events"
+    properties: ["notify"]
+    role: "notify"
+    notes: "Same packet and message layout."
+- uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+  name: "Battery"
+  characteristics:
+  - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+    name: "Battery level"
+    properties: ["read", "notify"]
+    notes: "Named in the app. We do not know if it works before the login."
+
+payload_formats:
+  Packet:
+    description: "One Bluetooth write or notification, up to 20 bytes."
+    fields:
+    - {index: 0, length: 1, name: "header", type: "uint8", description: "Low six bits count packets, 0\
+        \ to 63. Bit 7 is set on the last packet of a message. Bit 6 marks a confirmation, which is not\
+        \ part of a message."}
+    - {index: 1, name: "part", type: "bytes", description: "Up to 19 bytes of the message."}
+    parse_rules:
+    - "Join the parts until the high bit is set."
+    - "A confirmation is two bytes, c0 plus the packet counter and then 00. Both sides send them: the client writes them to the request characteristic. Leave them out when you join parts."
+    - "The app stops and waits when four packets are not yet confirmed. When the app itself confirms was not found."
+  Message:
+    description: "A whole message after joining."
+    fields:
+    - {index: 0, length: 1, name: "number", type: "uint8", description: "Which request this is."}
+    - {index: 1, length: 2, name: "length_and_kind", type: "uint16", description: "Little-endian. Low\
+        \ 14 bits are the body length. High two bits: 0 request, 1 yes, 2 no, 3 event."}
+    - {index: 3, name: "body", type: "bytes", description: "A protobuf message. May be empty."}
+  Battery:
+    description: "Body of the answer to request 81."
+    parse_rules:
+    - "Protobuf field 2 is the voltage, 3 the temperature, 4 the level in percent and 5 the charging state."
+    - "Charging state: 0 on the charger, 1 off the charger, 2 charging, 3 error."
+    - "The units of voltage and temperature are not known."
+    - "The shoe also sends message 81 by itself as an event. Event 5 means that the laces stopped moving."
+  Move:
+    description: "Body of request 0. Protobuf field 1 is the movement."
+    parse_rules:
+    - "0: home"
+    - "1: short tighten"
+    - "2: long tighten"
+    - "3: short loosen"
+    - "4: long loosen"
+    - "5: tighten fully"
+    - "6: loosen fully"
+    - "7: auto-lace"
+    - "8: stop"
+    - "9: hug"
+  Position:
+    description: "Body of requests 1 and 3 and of the answers to 2 and 4. Protobuf field 1 is percent."
+
+protocol_details:
+  login:
+    key_exchange:
+    - >-
+      Send request 110. The answer says which Diffie-Hellman group to use: 0 for 768 bits, 1 for 1024,
+      2 for 1536, 3 for 2048. They are the standard groups 1, 2, 5 and 14 with generator 2.
+    - "Make a key pair. Send request 111 with your public key in protobuf field 1, high byte first, with no extra zero in front. Allow up to 33 seconds."
+    - "The answer holds the public key of the shoe. The login key is the MD5 of the shared secret, 16\
+      \ bytes."
+    challenge:
+    - "Send request 112 with 16 random bytes in protobuf field 1."
+    - "The answer has your bytes encrypted in field 1 and the random bytes of the shoe in field 2."
+    - "Encrypt the bytes of the shoe with AES-128 in ECB mode and the login key. Send them as field 1\
+      \ of request 113."
+    notes: "The app uses a placeholder key of sixteen 01 bytes to mean that there is no key yet."
+  newer_shoes:
+    applies_to: "Shoe firmware 2.1.7 and later."
+    set_color: "Request 222. Fields 2, 3 and 4 are red, green and blue times 256. Field 1 is a colour\
+      \ slot, and the app uses 4."
+    get_color: "Request 221."
+  other_requests:
+    "42": "set the clock"
+    "50": "serial number"
+    "82": "turn the foot sensor on or off"
+    "121": "usage counters"
+    "153": "list of activity sessions"
+    "178": "gesture settings"
+    "234": "light animation"
+    "236": "start the animation"
+    "237": "stop the animation"
+  blocked_requests: "Requests 10, 11, 14, 15, 17 and 19 belong to the firmware update. They are not offered\
+    \ as commands."
+
+evidence:
+  artifacts:
+  - type: "android_app"
+    artifact: "com.nike.adapt 1.29.3"
+    description: "Packet layout, message numbers, body fields and login."
+  open_questions:
+  - "Which requests work before the login?"
+  - "Does the shoe need a Bluetooth bond?"
+
+remaining_unknowns:
+- "The body of the answer to request 110 in detail."
+- >-
+  What 4d287912-0ada-45fe-bafd-010eaf817cd3 and 2e0e6143-bcad-4db4-a4f0-7c8224ab5ab7 are for. The app
+  names them and does not use them.
+- "How fast a client may send."
+
+helpful_urls:
+- title: "Adapt troubleshooting"
+  url: "https://www.nike.com/help/a/adapt-troubleshooting"
+  kind: "vendor_support"
+  description: "Power off, hardware reset and system reset."
+- title: "Adapt help"
+  url: "https://www.nike.com/help/a/adapt"
+  kind: "vendor_support"
+  description: "Nike help pages for all Adapt shoes."

@@ -1,0 +1,1054 @@
+# Mill Gen 3 Wi-Fi heaters and socket - the official local REST API
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: Mill's own API document (Generation_3_REST_API, commit dd96b57d,
+# API version 0x220727) and its example scripts, and static reading of the
+# Android app for the older generations. No heater was used.
+
+device:
+  name: "Mill Gen 3 Wi-Fi Heaters and Socket"
+  manufacturer: "Mill International"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not run against a heater by this project. Mill publishes this API. The
+      document contradicts itself in a few places, and each one is marked.
+  protocol: "wifi"
+  transport: "http"
+  category: "climate"
+  type: "electric-heater"
+  aliases: ["Mill WiFi panel heater", "Mill WiFi convection heater", "Mill WiFi oil filled radiator", "Mill WiFi socket"]
+  notes: >
+    Third-generation Mill panel, convection and oil heaters, and the Gen 3
+    Wi-Fi socket. They answer plain JSON over HTTP on the home network, if the
+    heater was set up with its local API on. Temperatures are always Celsius.
+
+    Gen 3 products also support Matter. First and second generation heaters
+    do not have this API. See protocol_details.older_generations.
+  safety_advisory:
+    severity: "warning"
+    summary: "These commands turn on an electric heater."
+    detail: >
+      Keep the heater uncovered and clear of fabric. Without an API key,
+      anyone on the network can control it.
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    source_code: "https://github.com/Mill-International-AS/Generation_3_REST_API"
+    notes: "Published by the vendor, with examples."
+  variants:
+    - model: "Panel heater Gen 3"
+      notes: "Also has the PID and power limit settings."
+    - model: "Convection heater Gen 3"
+    - model: "Oil heater Gen 3"
+      notes: "Also has power levels: 0, 40, 60 and 100 %."
+    - model: "Wi-Fi socket Gen 3"
+      notes: "Has an extra mode number. Its meaning is not documented."
+  identification:
+    default_port: 80
+    default_scheme: "http"
+    notes: "GET /status returns status ok with name, version, operation_key and mac_address. No broadcast or mDNS name is documented."
+  discovery:
+    none: "The document gives no way to find a heater. Read its address from the router or the app."
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "The local API must be allowed in the connectivity option. The vendor app can set up the heater, or a client can do it in access-point mode."
+    methods:
+      - type: "softap_http"
+        name: "Access-point mode"
+        role: "primary"
+        verified: false
+        description: "From the vendor document."
+        issues_credentials:
+          api_key:
+            user_entered: true
+            notes: "Only if somebody set one with set_api_key. It is off by default, and the client chooses it."
+        softap:
+          gateway_ip: "192.168.4.1"
+          port: 80
+        steps:
+          - action: "Put the heater in access-point mode and join its network."
+            actor: "user"
+          - action: "GET /scan-wifi. It lists up to 20 networks and works only in this mode."
+            actor: "client"
+          - action: "POST /device-config with the network, its password and sta_cloud_and_local_api or sta_local_api_without_cloud."
+            actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Clears the API key too."
+      description: "The document says a factory reset is the way to remove the API key. POST /hard-reset is probably the same reset."
+      procedures:
+        - name: "Panel heater, generation 3"
+          verified: false
+          basis: "Mill help centre."
+          steps:
+            - {action: "Switch the heater off and on with the switch on the side.", actor: "user"}
+            - {action: "Press and hold the gear button at the bottom right. Keep holding while the display shows CH and CO, until it shows FR.", actor: "user", expect: "The heater restarts at 22 degrees."}
+        - name: "Panel heater, generation 3 M"
+          verified: false
+          basis: "Mill help centre."
+          steps:
+            - {action: "Open the menu with the gear button and go to Hr with plus or minus.", actor: "user"}
+            - {action: "Press the gear button, choose YES, and press the gear button again.", actor: "user"}
+        - name: "Socket, generation 3"
+          verified: false
+          basis: "Mill help centre."
+          hold_seconds: 7
+          steps:
+            - {action: "Unplug the socket for 30 seconds and plug it in again.", actor: "user"}
+            - {action: "Hold the button for 7 seconds, until it flashes and goes dark.", actor: "user"}
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Send /device-config again in access-point mode."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Wi-Fi name and password", "API key, if set"]
+      issued_to_client: []
+      notes: "The client chooses the API key."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "Open by default. After set_api_key the heater restarts, serves only HTTPS with a self-signed certificate, and wants the key in an Authentication header."
+
+auth_schemes:
+  api_key:
+    type: "header"
+    credential: "api_key"
+    headers:
+      Authentication: "{api_key}"
+    description: "Only after an API key was set. The header is Authentication, not Authorization. Use HTTPS then."
+
+local_access:
+  status: "native"
+  notes: "sta_local_api_without_cloud turns the cloud off. Setup in access-point mode needs no account."
+
+cloud:
+  required: false
+  vendor_service: "Mill cloud"
+  failure_mode: "The vendor app loses remote control. The local API keeps working."
+
+http_endpoints:
+  - method: "GET"
+    path: "/status"
+    name: "get_status"
+    description: "Name, API version, MAC address and any fault."
+  - method: "GET"
+    path: "/control-status"
+    name: "get_control_status"
+    description: "The main reading. Poll this."
+  - method: "GET"
+    path: "/operation-mode"
+    name: "get_operation_mode"
+    description: "Operation mode."
+  - method: "GET"
+    path: "/temperature-calibration-offset"
+    name: "get_temperature_calibration"
+    description: "Sensor offset."
+  - method: "GET"
+    path: "/commercial-lock"
+    name: "get_commercial_lock"
+    description: "Commercial lock."
+  - method: "GET"
+    path: "/child-lock"
+    name: "get_child_lock"
+    description: "Child lock."
+  - method: "GET"
+    path: "/open-window"
+    name: "get_open_window"
+    description: "Open-window settings."
+  - method: "GET"
+    path: "/weekly-program"
+    name: "get_weekly_program"
+    description: "Weekly program."
+  - method: "GET"
+    path: "/non-repeatable-timers"
+    name: "get_timers"
+    description: "One-time timers."
+  - method: "GET"
+    path: "/display-unit"
+    name: "get_display_unit"
+    description: "Unit on the display."
+  - method: "GET"
+    path: "/oil-heater-power"
+    name: "get_oil_heater_power"
+    description: "Oil heater power level."
+  - method: "GET"
+    path: "/predictive-heating-type"
+    name: "get_predictive_heating"
+    description: "Early start before a program step."
+  - method: "GET"
+    path: "/vacation-mode"
+    name: "get_vacation_mode"
+    description: "Vacation times."
+  - method: "GET"
+    path: "/timezone-offset"
+    name: "get_timezone_offset"
+    description: "Time zone offset."
+  - method: "GET"
+    path: "/additional-socket-mode"
+    name: "get_additional_socket_mode"
+    description: "Extra mode of the Wi-Fi socket."
+  - method: "GET"
+    path: "/pid-parameters"
+    name: "get_pid_parameters"
+    description: "Regulator gains, panel heaters."
+  - method: "GET"
+    path: "/hysteresis-parameters"
+    name: "get_hysteresis_parameters"
+    description: "On and off offsets."
+  - method: "GET"
+    path: "/limited-heating-power"
+    name: "get_limited_heating_power"
+    description: "Power limit, panel heaters."
+  - method: "GET"
+    path: "/controller-type"
+    name: "get_controller_type"
+    description: "Regulator type."
+  - method: "GET"
+    path: "/cloud-communication"
+    name: "get_cloud_communication"
+    description: "Whether the heater may use the cloud."
+  - method: "GET"
+    path: "/commercial-lock-customization"
+    name: "get_commercial_lock_limits"
+    description: "Limits while the commercial lock is on."
+  - method: "GET"
+    path: "/scan-wifi"
+    name: "scan_wifi"
+    description: "Networks in range. Access-point mode only."
+  - method: "POST"
+    path: "/set-temperature"
+    name: "set_temperature"
+    description: "Set the temperature for one type. Normal is the one used in modes Independent device and Control individually."
+  - method: "POST"
+    path: "/operation-mode"
+    name: "set_operation_mode"
+    description: "Set the operation mode. In Off the document says other commands are refused, so leave Off first."
+  - method: "POST"
+    path: "/set-temperature-in-independent-mode-now"
+    name: "set_temperature_now"
+    description: "Switch to Independent device mode and set the temperature in one step."
+  - method: "POST"
+    path: "/increase-set-temperature"
+    name: "increase_temperature"
+    description: "Raise the set temperature by 0.5 C."
+  - method: "POST"
+    path: "/decrease-set-temperature"
+    name: "decrease_temperature"
+    description: "Lower the set temperature by 0.5 C."
+  - method: "POST"
+    path: "/temperature-calibration-offset"
+    name: "set_temperature_calibration"
+    description: "Set the sensor offset."
+  - method: "POST"
+    path: "/child-lock"
+    name: "set_child_lock"
+    description: "Lock or unlock the buttons."
+  - method: "POST"
+    path: "/commercial-lock"
+    name: "set_commercial_lock"
+    description: "Lock or unlock the buttons for public places."
+  - method: "POST"
+    path: "/commercial-lock-customization"
+    name: "set_commercial_lock_limits"
+    description: "Set the limits for the commercial lock."
+  - method: "POST"
+    path: "/open-window"
+    name: "set_open_window"
+    description: "Turn the open-window function on or off and set its limits. Read the values first and send them back with your change."
+  - method: "POST"
+    path: "/weekly-program"
+    name: "set_weekly_program"
+    description: "Replace the weekly program."
+  - method: "POST"
+    path: "/non-repeatable-timers"
+    name: "set_timers"
+    description: "Replace the one-time timers."
+  - method: "POST"
+    path: "/overwrite-weekly-program"
+    name: "overwrite_weekly_program"
+    description: "Use another temperature type for a while."
+  - method: "POST"
+    path: "/vacation-mode"
+    name: "set_vacation_mode"
+    description: "Set vacation start and end. Send 0 and 0 to turn it off."
+  - method: "POST"
+    path: "/display-unit"
+    name: "set_display_unit"
+    description: "Unit on the display. The API stays in Celsius."
+  - method: "POST"
+    path: "/timezone-offset"
+    name: "set_timezone_offset"
+    description: "Set the time zone offset."
+  - method: "POST"
+    path: "/oil-heater-power"
+    name: "set_oil_heater_power"
+    description: "Oil heaters: set the power level."
+  - method: "POST"
+    path: "/predictive-heating-type"
+    name: "set_predictive_heating"
+    description: "Start heating early to reach the next step in time."
+  - method: "POST"
+    path: "/set-custom-name"
+    name: "set_custom_name"
+    description: "Rename the heater."
+  - method: "POST"
+    path: "/limited-heating-power"
+    name: "set_limited_heating_power"
+    description: "Panel heaters: limit the power."
+  - method: "POST"
+    path: "/additional-socket-mode"
+    name: "set_additional_socket_mode"
+    description: "Set the extra mode of the Wi-Fi socket."
+  - method: "POST"
+    path: "/hysteresis-parameters"
+    name: "set_hysteresis_parameters"
+    description: "Set the on and off offsets. Takes effect after a restart."
+  - method: "POST"
+    path: "/pid-parameters"
+    name: "set_pid_parameters"
+    description: "Panel heaters: set the regulator gains."
+  - method: "POST"
+    path: "/controller-type"
+    name: "set_controller_type"
+    description: "Choose the regulator."
+  - method: "POST"
+    path: "/cloud-communication"
+    name: "set_cloud_communication"
+    description: "Allow or stop cloud use. Reboot afterwards."
+  - method: "POST"
+    path: "/device-config"
+    name: "set_device_config"
+    description: "Give the heater Wi-Fi details and choose the connectivity option. The password goes over plain HTTP."
+  - method: "POST"
+    path: "/set-api-key"
+    name: "set_api_key"
+    description: "Set an API key. The heater restarts and then serves only HTTPS with a self-signed certificate."
+  - method: "POST"
+    path: "/max-heater-power"
+    name: "set_max_heater_power"
+    description: "Tell the heater its rated power."
+  - method: "POST"
+    path: "/reboot"
+    name: "reboot"
+    description: "Restart."
+  - method: "POST"
+    path: "/soft-reset"
+    name: "soft_reset"
+    description: "Reset the configuration."
+  - method: "POST"
+    path: "/hard-reset"
+    name: "hard_reset"
+    description: "Reset the device."
+  - method: "GET"
+    path: "/set-temperature"
+    name: "get_set_temperature"
+    description: "Read the temperature for one type. The request is a GET with a JSON body such as {\"type\":\"Comfort\"}. Some HTTP clients cannot send that."
+  - method: "GET"
+    path: "/config-parameter"
+    name: "get_config_parameter"
+    description: "Read a named internal value. GET with a body holding name. The names are not listed."
+  - method: "POST"
+    path: "/config-parameter"
+    name: "set_config_parameter"
+    description: "Write a named internal value: name and value. The names are not listed, so there is no command for it here."
+  - method: "POST"
+    path: "/ota-update"
+    name: "ota_update"
+    description: "Takes address, a URL of a firmware file, http allowed. A wrong file can leave the heater dead, so there is no command for it here."
+  - method: "POST"
+    path: "/ablecloud-message"
+    name: "ablecloud_message"
+    description: "Passes a raw message to the heater: message_code and data in hex. The codes are not listed, so there is no command for it here."
+
+commands:
+  get_status:
+    description: "Name, API version, MAC address and any fault."
+    transport: "http"
+    method: "GET"
+    path: "/status"
+    auth: ["api_key"]
+    returns:
+      - {name: "name", type: "string"}
+      - {name: "custom_name", type: "string"}
+      - {name: "version", type: "string", description: "API version."}
+      - {name: "operation_key", type: "string", description: "A fault, such as a broken temperature sensor."}
+      - {name: "mac_address", type: "string"}
+    verification: "reported"
+  get_control_status:
+    description: "The main reading. Poll this."
+    transport: "http"
+    method: "GET"
+    path: "/control-status"
+    auth: ["api_key"]
+    returns:
+      - {name: "ambient_temperature", type: "float", unit: "C", description: "Room temperature with the calibration offset."}
+      - {name: "raw_ambient_temperature", type: "float", unit: "C", description: "Without the offset."}
+      - {name: "current_power", type: "float", unit: "W", description: "Heating power now."}
+      - {name: "control_signal", type: "float", unit: "%", description: "Regulator output, 0 to 100."}
+      - {name: "set_temperature", type: "float", unit: "C"}
+      - {name: "switched_on", type: "bool", description: "The table says float. The meaning is true or false."}
+      - {name: "lock_active", type: "string", description: "No lock, Child lock or Commercial lock."}
+      - {name: "open_window_active_now", type: "string", description: "See protocol_details.open_window_text."}
+      - {name: "connected_to_cloud", type: "bool"}
+      - {name: "operation_mode", type: "string", description: "See set_operation_mode."}
+    verification: "reported"
+  get_operation_mode:
+    description: "Operation mode."
+    transport: "http"
+    method: "GET"
+    path: "/operation-mode"
+    auth: ["api_key"]
+    returns:
+      - {name: "mode", type: "string"}
+    verification: "reported"
+  get_temperature_calibration:
+    description: "Sensor offset."
+    transport: "http"
+    method: "GET"
+    path: "/temperature-calibration-offset"
+    auth: ["api_key"]
+    returns:
+      - {name: "value", type: "float", unit: "C"}
+    verification: "reported"
+  get_commercial_lock:
+    description: "Commercial lock."
+    transport: "http"
+    method: "GET"
+    path: "/commercial-lock"
+    auth: ["api_key"]
+    returns:
+      - {name: "value", type: "bool"}
+    verification: "reported"
+  get_child_lock:
+    description: "Child lock."
+    transport: "http"
+    method: "GET"
+    path: "/child-lock"
+    auth: ["api_key"]
+    returns:
+      - {name: "value", type: "bool"}
+    verification: "reported"
+  get_open_window:
+    description: "Open-window settings."
+    transport: "http"
+    method: "GET"
+    path: "/open-window"
+    auth: ["api_key"]
+    returns:
+      - {name: "enabled", type: "bool"}
+      - {name: "active_now", type: "bool"}
+      - {name: "drop_temperature_threshold", type: "float", unit: "C", description: "Drop that triggers it."}
+      - {name: "drop_time_range", type: "int", unit: "s"}
+      - {name: "increase_temperature_threshold", type: "float", unit: "C", description: "The table calls this a time in seconds. The name and the example value 3 say degrees."}
+      - {name: "increase_time_range", type: "int", description: "Probably seconds."}
+      - {name: "max_time", type: "int", description: "Longest pause. Probably seconds."}
+    verification: "reported"
+  get_weekly_program:
+    description: "Weekly program."
+    transport: "http"
+    method: "GET"
+    path: "/weekly-program"
+    auth: ["api_key"]
+    returns:
+      - {name: "active", type: "bool"}
+      - {name: "timers", type: "array", description: "Each has name (Comfort, Sleep, Away ...) and timestamp, minutes since Monday 00:00."}
+    verification: "reported"
+  get_timers:
+    description: "One-time timers."
+    transport: "http"
+    method: "GET"
+    path: "/non-repeatable-timers"
+    auth: ["api_key"]
+    returns:
+      - {name: "active", type: "bool", description: "True in mode Independent device."}
+      - {name: "timers", type: "array", description: "Each has name and timestamp, local time as Unix minutes."}
+    verification: "reported"
+  get_display_unit:
+    description: "Unit on the display."
+    transport: "http"
+    method: "GET"
+    path: "/display-unit"
+    auth: ["api_key"]
+    returns:
+      - {name: "value", type: "string", description: "Celsius or Fahrenheit. An example in the document spells it Farenheit."}
+    verification: "reported"
+  get_oil_heater_power:
+    description: "Oil heater power level."
+    transport: "http"
+    method: "GET"
+    path: "/oil-heater-power"
+    auth: ["api_key"]
+    returns:
+      - {name: "heating_level_percentage", type: "int", unit: "%", description: "The example answer calls this field value."}
+    verification: "reported"
+  get_predictive_heating:
+    description: "Early start before a program step."
+    transport: "http"
+    method: "GET"
+    path: "/predictive-heating-type"
+    auth: ["api_key"]
+    returns:
+      - {name: "predictive_heating_type", type: "string", description: "Off, Simple or Advanced."}
+    verification: "reported"
+  get_vacation_mode:
+    description: "Vacation times."
+    transport: "http"
+    method: "GET"
+    path: "/vacation-mode"
+    auth: ["api_key"]
+    returns:
+      - {name: "start_timestamp", type: "int", unit: "min", description: "Unix minutes. 0 is off."}
+      - {name: "end_timestamp", type: "int", unit: "min", description: "Unix minutes. 0 is off."}
+    verification: "reported"
+  get_timezone_offset:
+    description: "Time zone offset."
+    transport: "http"
+    method: "GET"
+    path: "/timezone-offset"
+    auth: ["api_key"]
+    returns:
+      - {name: "timezone_offset", type: "int", unit: "min", description: "Table range -840 to +720, but an example uses 1440."}
+    verification: "reported"
+  get_additional_socket_mode:
+    description: "Extra mode of the Wi-Fi socket."
+    transport: "http"
+    method: "GET"
+    path: "/additional-socket-mode"
+    auth: ["api_key"]
+    returns:
+      - {name: "additional_mode", type: "int", description: "0 to 4. Meaning not documented."}
+    verification: "reported"
+  get_pid_parameters:
+    description: "Regulator gains, panel heaters."
+    transport: "http"
+    method: "GET"
+    path: "/pid-parameters"
+    auth: ["api_key"]
+    returns:
+      - {name: "kp", type: "float"}
+      - {name: "ki", type: "float"}
+      - {name: "kd", type: "float"}
+      - {name: "kd_filter_N", type: "float"}
+      - {name: "windup_limit_percentage", type: "float", unit: "%"}
+    verification: "reported"
+  get_hysteresis_parameters:
+    description: "On and off offsets."
+    transport: "http"
+    method: "GET"
+    path: "/hysteresis-parameters"
+    auth: ["api_key"]
+    returns:
+      - {name: "temp_hysteresis_upper", type: "float", unit: "C", description: "Heat stops this far above the set value."}
+      - {name: "temp_hysteresis_lower", type: "float", unit: "C", description: "Heat starts this far below it."}
+    verification: "reported"
+  get_limited_heating_power:
+    description: "Power limit, panel heaters."
+    transport: "http"
+    method: "GET"
+    path: "/limited-heating-power"
+    auth: ["api_key"]
+    returns:
+      - {name: "limited_heating_power", type: "int", unit: "%", description: "10 to 100."}
+    verification: "reported"
+  get_controller_type:
+    description: "Regulator type."
+    transport: "http"
+    method: "GET"
+    path: "/controller-type"
+    auth: ["api_key"]
+    returns:
+      - {name: "regulator_type", type: "string", description: "pid or hysteresis_or_slow_pid."}
+    verification: "reported"
+  get_cloud_communication:
+    description: "Whether the heater may use the cloud."
+    transport: "http"
+    method: "GET"
+    path: "/cloud-communication"
+    auth: ["api_key"]
+    returns:
+      - {name: "value", type: "bool"}
+    verification: "reported"
+  get_commercial_lock_limits:
+    description: "Limits while the commercial lock is on."
+    transport: "http"
+    method: "GET"
+    path: "/commercial-lock-customization"
+    auth: ["api_key"]
+    returns:
+      - {name: "enabled", type: "bool", description: "The table calls it enable."}
+      - {name: "min_allowed_temp_in_commercial_lock", type: "float", unit: "C"}
+      - {name: "max_allowed_temp_in_commercial_lock", type: "float", unit: "C"}
+    verification: "reported"
+  scan_wifi:
+    description: "Networks in range. Access-point mode only."
+    transport: "http"
+    method: "GET"
+    path: "/scan-wifi"
+    auth: ["api_key"]
+    returns:
+      - {name: "wifi", type: "array", description: "Up to 20."}
+    verification: "reported"
+  set_temperature:
+    description: "Set the temperature for one type. Normal is the one used in modes Independent device and Control individually."
+    transport: "http"
+    method: "POST"
+    path: "/set-temperature"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    body: '{"type":"{type}","value":{temperature}}'
+    parameters:
+      type: {type: "string", enum: ["Normal", "Comfort", "Sleep", "Away"], default: "Normal", description: "Which set value."}
+      temperature: {type: "number", min: 5, max: 35, unit: "C", description: "Wanted temperature. The document gives no range; 5 to 35 is our choice."}
+    example_body: '{"type":"Normal","value":21.5}'
+    verification: "reported"
+  set_operation_mode:
+    description: "Set the operation mode. In Off the document says other commands are refused, so leave Off first."
+    transport: "http"
+    method: "POST"
+    path: "/operation-mode"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    body: '{"mode":"{mode}"}'
+    parameters:
+      mode: {type: "string", enum: ["Off", "Weekly program", "Independent device", "Control individually"], description: "Operation mode."}
+    advanced: true
+    advanced_reason: "This can start the heater with nobody in the room. Check that nothing covers it. Set the mode back to Off to stop it."
+    verification: "reported"
+  set_temperature_now:
+    description: "Switch to Independent device mode and set the temperature in one step."
+    transport: "http"
+    method: "POST"
+    path: "/set-temperature-in-independent-mode-now"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    body: '{"temperature":{temperature}}'
+    parameters:
+      temperature: {type: "number", min: 5, max: 35, unit: "C", description: "Wanted temperature. 0.0 and 99.0 are special: always off and always on, but the document lists them in an order that says the opposite. Do not send them."}
+    advanced: true
+    advanced_reason: "This can start the heater with nobody in the room. Check that nothing covers it. Set the mode back to Off to stop it."
+    verification: "reported"
+  increase_temperature:
+    description: "Raise the set temperature by 0.5 C."
+    transport: "http"
+    method: "POST"
+    path: "/increase-set-temperature"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    verification: "reported"
+  decrease_temperature:
+    description: "Lower the set temperature by 0.5 C."
+    transport: "http"
+    method: "POST"
+    path: "/decrease-set-temperature"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    verification: "reported"
+  set_temperature_calibration:
+    description: "Set the sensor offset."
+    transport: "http"
+    method: "POST"
+    path: "/temperature-calibration-offset"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    body: '{"value":{offset}}'
+    parameters:
+      offset: {type: "number", unit: "C", description: "Offset."}
+    example_body: '{"value":2}'
+    advanced: true
+    advanced_reason: "A wrong offset makes the room hotter or colder than the display says. Write down the old value first."
+    verification: "reported"
+  set_child_lock:
+    description: "Lock or unlock the buttons."
+    transport: "http"
+    method: "POST"
+    path: "/child-lock"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    body: '{"value":{enabled}}'
+    parameters:
+      enabled: {type: "boolean", description: "true locks."}
+    verification: "reported"
+  set_commercial_lock:
+    description: "Lock or unlock the buttons for public places."
+    transport: "http"
+    method: "POST"
+    path: "/commercial-lock"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    body: '{"value":{enabled}}'
+    parameters:
+      enabled: {type: "boolean", description: "true locks."}
+    verification: "reported"
+  set_commercial_lock_limits:
+    description: "Set the limits for the commercial lock."
+    transport: "http"
+    method: "POST"
+    path: "/commercial-lock-customization"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    body: '{"enabled":{enabled},"min_allowed_temp_in_commercial_lock":{low},"max_allowed_temp_in_commercial_lock":{high}}'
+    parameters:
+      enabled: {type: "boolean", description: "The table spells the field enable, the example enabled."}
+      low: {type: "number", unit: "C", description: "Lowest."}
+      high: {type: "number", unit: "C", description: "Highest."}
+    verification: "reported"
+  set_open_window:
+    description: "Turn the open-window function on or off and set its limits. Read the values first and send them back with your change."
+    transport: "http"
+    method: "POST"
+    path: "/open-window"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    body: '{"enabled":{enabled},"drop_temperature_threshold":{drop},"drop_time_range":{drop_time},"increase_temperature_threshold":{rise},"increase_time_range":{rise_time},"max_time":{max_time}}'
+    parameters:
+      enabled: {type: "boolean", description: "true turns it on."}
+      drop: {type: "number", unit: "C", description: "Drop that triggers it."}
+      drop_time: {type: "integer", unit: "s", description: "Time for the drop."}
+      rise: {type: "number", description: "Rise that ends it. Unit probably degrees."}
+      rise_time: {type: "integer", description: "Time for the rise. Probably seconds."}
+      max_time: {type: "integer", description: "Longest pause. Probably seconds."}
+    verification: "reported"
+  set_weekly_program:
+    description: "Replace the weekly program."
+    transport: "http"
+    method: "POST"
+    path: "/weekly-program"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    body: '{"timers":{timers}}'
+    parameters:
+      timers: {type: "string", description: "JSON array of {\"name\",\"timestamp\"}. timestamp is minutes since Monday 00:00."}
+    verification: "reported"
+  set_timers:
+    description: "Replace the one-time timers."
+    transport: "http"
+    method: "POST"
+    path: "/non-repeatable-timers"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    body: '{"timers":{timers}}'
+    parameters:
+      timers: {type: "string", description: "JSON array of {\"name\",\"timestamp\"}. timestamp is local time as Unix minutes."}
+    verification: "reported"
+  overwrite_weekly_program:
+    description: "Use another temperature type for a while."
+    transport: "http"
+    method: "POST"
+    path: "/overwrite-weekly-program"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    body: '{"duration":{minutes},"type":"{type}"}'
+    parameters:
+      minutes: {type: "integer", unit: "min", description: "How long."}
+      type: {type: "string", enum: ["Normal", "Comfort", "Sleep", "Away", "Off", "AlwaysHeating"], description: "Temperature type."}
+    advanced: true
+    advanced_reason: "AlwaysHeating heats without a temperature limit for the whole time you give. Use Comfort instead where you can."
+    verification: "reported"
+  set_vacation_mode:
+    description: "Set vacation start and end. Send 0 and 0 to turn it off."
+    transport: "http"
+    method: "POST"
+    path: "/vacation-mode"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    body: '{"start_timestamp":{start},"end_timestamp":{end}}'
+    parameters:
+      start: {type: "integer", unit: "min", description: "Unix minutes."}
+      end: {type: "integer", unit: "min", description: "Unix minutes."}
+    verification: "reported"
+  set_display_unit:
+    description: "Unit on the display. The API stays in Celsius."
+    transport: "http"
+    method: "POST"
+    path: "/display-unit"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    body: '{"value":"{unit}"}'
+    parameters:
+      unit: {type: "string", enum: ["Celsius", "Fahrenheit"], description: "Unit."}
+    verification: "reported"
+  set_timezone_offset:
+    description: "Set the time zone offset."
+    transport: "http"
+    method: "POST"
+    path: "/timezone-offset"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    body: '{"timezone_offset":{minutes}}'
+    parameters:
+      minutes: {type: "integer", unit: "min", description: "Offset."}
+    verification: "reported"
+  set_oil_heater_power:
+    description: "Oil heaters: set the power level."
+    transport: "http"
+    method: "POST"
+    path: "/oil-heater-power"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    body: '{"heating_level_percentage":{level}}'
+    parameters:
+      level: {type: "integer", min: 0, max: 100, unit: "%", description: "0, 40, 60 or 100."}
+    advanced: true
+    advanced_reason: "This can start the heater with nobody in the room. Check that nothing covers it. Set the mode back to Off to stop it."
+    verification: "reported"
+  set_predictive_heating:
+    description: "Start heating early to reach the next step in time."
+    transport: "http"
+    method: "POST"
+    path: "/predictive-heating-type"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    body: '{"predictive_heating_type":"{type}"}'
+    parameters:
+      type: {type: "string", enum: ["Off", "Simple", "Advanced"], description: "Type."}
+    verification: "reported"
+  set_custom_name:
+    description: "Rename the heater."
+    transport: "http"
+    method: "POST"
+    path: "/set-custom-name"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    body: '{"device_name":"{name}"}'
+    parameters:
+      name: {type: "string", max_length: 32, description: "Up to 32 characters."}
+    verification: "reported"
+  set_limited_heating_power:
+    description: "Panel heaters: limit the power."
+    transport: "http"
+    method: "POST"
+    path: "/limited-heating-power"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    body: '{"limited_heating_power":{percent}}'
+    parameters:
+      percent: {type: "integer", min: 10, max: 100, unit: "%", description: "Share of full power."}
+    verification: "reported"
+  set_additional_socket_mode:
+    description: "Set the extra mode of the Wi-Fi socket."
+    transport: "http"
+    method: "POST"
+    path: "/additional-socket-mode"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    body: '{"additional_mode":{mode}}'
+    parameters:
+      mode: {type: "integer", min: 0, max: 4, description: "0 to 4. Meaning not documented."}
+    advanced: true
+    advanced_reason: "Nobody has written down what the five modes do. Read the old value first so that you can put it back."
+    verification: "reported"
+  set_hysteresis_parameters:
+    description: "Set the on and off offsets. Takes effect after a restart."
+    transport: "http"
+    method: "POST"
+    path: "/hysteresis-parameters"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    body: '{"temp_hysteresis_upper":{upper},"temp_hysteresis_lower":{lower}}'
+    parameters:
+      upper: {type: "number", unit: "C", description: "Stop heating this far above."}
+      lower: {type: "number", unit: "C", description: "Start heating this far below."}
+    advanced: true
+    advanced_reason: "Changes how the heater regulates. A large upper value overheats the room. Write down the old values first."
+    verification: "reported"
+  set_pid_parameters:
+    description: "Panel heaters: set the regulator gains."
+    transport: "http"
+    method: "POST"
+    path: "/pid-parameters"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    body: '{"kp":{kp},"ki":{ki},"kd":{kd},"kd_filter_N":{n},"windup_limit_percentage":{windup}}'
+    parameters:
+      kp: {type: "number", description: "Gain."}
+      ki: {type: "number", description: "Gain."}
+      kd: {type: "number", description: "Gain."}
+      n: {type: "number", description: "Filter coefficient."}
+      windup: {type: "number", unit: "%", description: "0 to 100."}
+    advanced: true
+    advanced_reason: "Wrong gains make the heater swing or overheat the room. Write down the old values first."
+    verification: "reported"
+  set_controller_type:
+    description: "Choose the regulator."
+    transport: "http"
+    method: "POST"
+    path: "/controller-type"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    body: '{"regulator_type":"{type}"}'
+    parameters:
+      type: {type: "string", enum: ["pid", "hysteresis_or_slow_pid"], description: "Regulator."}
+    advanced: true
+    advanced_reason: "Changes how the heater regulates. Write down the old value first."
+    verification: "reported"
+  set_cloud_communication:
+    description: "Allow or stop cloud use. Reboot afterwards."
+    transport: "http"
+    method: "POST"
+    path: "/cloud-communication"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    body: '{"value":{enabled}}'
+    parameters:
+      enabled: {type: "boolean", description: "false stops the cloud."}
+    advanced: true
+    advanced_reason: "With the cloud off the vendor app cannot reach the heater. Send true and reboot to undo."
+    verification: "reported"
+  set_device_config:
+    description: "Give the heater Wi-Fi details and choose the connectivity option. The password goes over plain HTTP."
+    transport: "http"
+    method: "POST"
+    path: "/device-config"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    body: '{"ssid":"{ssid}","password":"{password}","connectivity_option":"{option}"}'
+    parameters:
+      ssid: {type: "string", description: "Network name."}
+      password: {type: "string", description: "Network password."}
+      option: {type: "string", enum: ["sta_cloud_without_local_api", "sta_cloud_and_local_api", "sta_local_api_without_cloud", "ap_local_api_without_cloud"], description: "Connectivity option."}
+    advanced: true
+    advanced_reason: "A wrong network, or sta_cloud_without_local_api, cuts off this API. Get back through access-point mode."
+    verification: "reported"
+  set_api_key:
+    description: "Set an API key. The heater restarts and then serves only HTTPS with a self-signed certificate."
+    transport: "http"
+    method: "POST"
+    path: "/set-api-key"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    body: '{"api_key":"{new_api_key}"}'
+    parameters:
+      new_api_key: {type: "string", max_length: 63, description: "Up to 63 characters."}
+    advanced: true
+    advanced_reason: "There is no way back except a factory reset. Store the key first: every later request needs it."
+    verification: "reported"
+  set_max_heater_power:
+    description: "Tell the heater its rated power."
+    transport: "http"
+    method: "POST"
+    path: "/max-heater-power"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    body: '{"power":{watts},"calibrate":{calibrate}}'
+    parameters:
+      watts: {type: "integer", unit: "W", description: "Rated power."}
+      calibrate: {type: "boolean", description: "Measure real use with the power chip."}
+    advanced: true
+    advanced_reason: "A wrong rating gives wrong power readings and may affect heat control. Use only the value on the rating plate."
+    verification: "reported"
+  reboot:
+    description: "Restart."
+    transport: "http"
+    method: "POST"
+    path: "/reboot"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    advanced: true
+    advanced_reason: "The heater stops answering while it restarts. Settings stay."
+    verification: "reported"
+  soft_reset:
+    description: "Reset the configuration."
+    transport: "http"
+    method: "POST"
+    path: "/soft-reset"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    advanced: true
+    advanced_reason: "Erases settings. What exactly is kept is not documented."
+    verification: "reported"
+  hard_reset:
+    description: "Reset the device."
+    transport: "http"
+    method: "POST"
+    path: "/hard-reset"
+    auth: ["api_key"]
+    headers: {Content-Type: "application/json"}
+    advanced: true
+    advanced_reason: "Erases settings and probably Wi-Fi and the API key. The heater must be set up again."
+    verification: "reported"
+
+entities:
+  - platform: "climate"
+    name: "Heater"
+    unit: "C"
+    min_temp: 5
+    max_temp: 35
+    temp_step: 0.5
+    features: ["target_temperature"]
+    state_command: "get_control_status"
+    state_mapping:
+      current_temperature: "ambient_temperature"
+      target_temperature: "set_temperature"
+    commands:
+      set_temperature: {command: "set_temperature", values: {type: "Normal"}}
+      turn_on: {command: "set_operation_mode", values: {mode: "Control individually"}}
+      turn_off: {command: "set_operation_mode", values: {mode: "Off"}}
+    notes: "turn_on here means hold one temperature with no program. Use Weekly program to go back to the schedule."
+  - platform: "sensor"
+    name: "Heating power"
+    device_class: "power"
+    unit: "W"
+    state_command: "get_control_status"
+    state_mapping: {value: "current_power"}
+  - platform: "sensor"
+    name: "Room temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_command: "get_control_status"
+    state_mapping: {value: "ambient_temperature"}
+
+protocol_details:
+  replies:
+    success: "A JSON object with status ok and the fields at the top level in the examples."
+    failure: "status holds an error text. HTTP status codes follow the usual meaning."
+  open_window_text:
+    verification: "hypothesis"
+    notes: >
+      get_control_status returns Disabled not active now, Enabled active now or
+      Enabled not active now. The document's table says Enabled active now
+      means no open window and Enabled not active now means an open window.
+      The words say the opposite, so the two lines are probably swapped.
+      get_open_window has a plain active_now flag. Use that.
+  older_generations:
+    verification: "hypothesis"
+    gl_series: >
+      First and second generation heaters (module names starting GL-) use the
+      AbleCloud system. Two readings of the app disagree on discovery: one
+      says UDP broadcast on port 60001, the other says UDP 7689 with answers
+      on 8689. Control is TCP 9689 on older firmware. Messages are AES-128-CBC
+      with the key also used as the IV, and a CRC16. The cloud issues the
+      16-byte key. The message contents are not known.
+    gl_series_setup: "A JSON scan request goes from UDP 8012 to UDP 8011 on the heater's own network. TCP 8111 is also used."
+    gree_module: "Some Mill units use a Gree Wi-Fi module. They probably follow the gree-ac-lan spec: UDP 7000 and the usual Gree key exchange."
+
+evidence:
+  documentation_review: "Paths, fields and limits are from the vendor's README at commit dd96b57d. Its Python examples agree on the restart and the Authentication header."
+  app_static_analysis: "Used only for the older generations."
+  open_questions: "The order of always on and always off. The open-window text. The socket modes."
+
+remaining_unknowns:
+  - "How to find a heater on the network."
+  - "What additional-socket-mode 0 to 4 do."
+  - "Whether 0.0 or 99.0 means always on."
+  - "How to enter access-point mode by button."
+  - "The message contents of first and second generation heaters."
+
+helpful_urls:
+  - title: "Mill Generation 3 REST API"
+    url: "https://github.com/Mill-International-AS/Generation_3_REST_API"
+    kind: "protocol_writeup"
+    description: "The vendor's document and examples."
+  - title: "The commit this spec was read from"
+    url: "https://github.com/Mill-International-AS/Generation_3_REST_API/commit/dd96b57dc3448e4891a35531ef6562a04062940c"
+    kind: "protocol_writeup"
+    description: "API version 0x220727."

@@ -1,0 +1,248 @@
+# tedee PRO / GO smart lock — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: tedee's published lock BLE API document. Nothing here was run by
+# this project.
+
+device:
+  name: "tedee PRO / GO smart lock"
+  manufacturer: "tedee"
+  manufacturer_status: "active"
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+  testing:
+    status: "untested"
+    notes: "The maker's BLE document (version of 2021-11-09). Newer firmware may add commands."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "lock"
+  notes: >-
+    Motor lock fitted over an existing cylinder. tedee publishes its Bluetooth protocol.
+    Every command runs inside an encrypted session that needs a certificate from the owner's
+    tedee account, so a client cannot start without the cloud once. After that it works
+    locally until the certificate runs out. For a simpler local way, use the tedee Bridge:
+    see the tedee-bridge spec.
+  safety_advisory:
+    severity: "warning"
+    summary: "These commands unlock and open a door."
+    detail: "Only test a lock you own, with the door open, and keep the key or code that opens it by hand. A lock left open gives no protection, and a lock that stops answering can shut you out."
+  identification:
+    service_uuids: ["00000002-4899-489f-a301-fbee544b1db0"]
+    local_name_prefixes: ["Lock-"]
+    local_name_advisory: true
+    notes: >-
+      The advertisement also carries a second service UUID that spells the serial number:
+      serial 12345678-901234 gives 12340000-5678-9012-3400-000000000000. The name is Lock-
+      and four characters. Match on the service, not on the name.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["00000002-4899-489f-a301-fbee544b1db0"]
+        verification: "reported"
+        notes: "The service is in the scan response, so an active scan is needed."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >-
+      The lock is added to an account in the tedee app first. A client then registers
+      its own key with the account.
+    methods:
+      - type: "cloud_account"
+        verified: false
+        description: "Get a certificate from the account, then open an encrypted session\
+          \ over Bluetooth."
+        cloud:
+          provider: "tedee"
+          local_alternative: "The tedee Bridge has a local HTTP API with its own token."
+        steps:
+          - action: "Add the lock in the tedee app."
+            actor: "user"
+          - action: "Make a P-256 key pair and register the public key with the tedee\
+              \ API."
+            actor: "client"
+          - action: "Download the certificate for this lock."
+            actor: "client"
+            notes: "It is valid for a limited time and has to be renewed."
+          - action: "Connect, subscribe to 00000301 and 00000501, and send the hello to 00000401\
+              \ within ten seconds."
+            actor: "client"
+            expect: "The lock's own hello."
+          - action: "Finish the handshake described in protocol_details."
+            actor: "client"
+            expect: "Message type 8, session ready."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Restores the factory settings. The lock then has no keys, so nobody can open a session until it is added to an account again."
+      procedures:
+        - name: "Button on the lock"
+          verified: false
+          basis: "The maker's user manuals for the PRO and the GO."
+          indicator: "Three quick red flashes."
+          steps:
+            - action: "Take the lock off the cylinder and hold it upright, button up."
+              actor: "user"
+            - action: "Hold the button until the LED turns red, then let go at once."
+              actor: "user"
+              expect: "Three quick red flashes. The lock restarts within about a minute."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect and open a new session. A session can be reused for 24 hours."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: ["Certificate for one lock, from the tedee API"]
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "No Bluetooth pairing is described. Access is controlled by the certificate\
+      \ inside the session."
+  variants:
+    - model: "tedee PRO"
+    - model: "tedee GO"
+
+services:
+  - uuid: "00000002-4899-489f-a301-fbee544b1db0"
+    name: "tedee lock"
+    verification: "reported"
+    characteristics:
+      - uuid: "00000101-4899-489f-a301-fbee544b1db0"
+        name: "Notifications"
+        properties: ["notify"]
+        verification: "reported"
+        notes: "Encrypted notifications. The first byte after decryption is the type."
+      - uuid: "00000301-4899-489f-a301-fbee544b1db0"
+        name: "Session, from the lock"
+        properties: ["notify"]
+        verification: "reported"
+        notes: "Handshake messages from the lock."
+      - uuid: "00000401-4899-489f-a301-fbee544b1db0"
+        name: "Session, to the lock"
+        properties: ["write"]
+        verification: "reported"
+        notes: "Handshake messages from the client. The maker names both from the lock's side. The app agrees."
+      - uuid: "00000501-4899-489f-a301-fbee544b1db0"
+        name: "Commands"
+        properties: ["write", "indicate"]
+        verification: "reported"
+        notes: >-
+          Encrypted commands and their answers. The bytes are listed in protocol_details,
+          because they cannot be sent outside a session.
+      - uuid: "00000601-4899-489f-a301-fbee544b1db0"
+        name: "Device logs"
+        properties: ["notify"]
+        verification: "reported"
+        notes: "For the maker. The format is not described."
+
+local_access:
+  status: "native"
+  summary: "Control is over Bluetooth, but the certificate comes from the tedee cloud."
+
+cloud:
+  required: true
+  vendor_service: "tedee"
+  hosts: ["api.tedee.com"]
+  failure_mode: "A client whose certificate has run out can no longer open a session."
+
+protocol_details:
+  byte_order: "big-endian"
+  header:
+    low_nibble:
+      0: "plain data"
+      1: "encrypted data"
+      3: "hello"
+      4: "alert"
+      5: "lock's proof"
+      6: "client certificate"
+      7: "client's proof"
+      8: "session ready"
+  handshake:
+    curve: "P-256"
+    hash: "SHA-256"
+    cipher: "AES-128-GCM"
+    client_hello: >-
+      02, MTU, 00, 32 random bytes, 65-byte public key, 52 bytes of session cache (zero
+      for a new session)
+    key_labels: ["ptlss hs traffic", "ptlsc hs traffic", "ptlss ap traffic", "ptlsc ap\
+        \ traffic"]
+    key_and_iv: "HMAC-SHA256 output: the first 16 bytes are the key, the next 12 the nonce."
+    nonce_counter: "XOR the high byte of the message counter into nonce byte 10 and the\
+      \ low byte into byte 11."
+    lock_proof: >-
+      Send 05 and the time in milliseconds (8 bytes). The lock answers with header 05 and encrypted data: its
+      signature and the hash of the hello messages.
+    client_proof: >-
+      Certificate length (2 bytes), certificate, signature length (2 bytes), signature and the 32-byte hash from the
+      step before, encrypted. Sent in parts: header 06, and 07 for the last one.
+    ready: "08, then a 4-byte session number."
+    alerts: {0: "no error", 1: "error", 2: "no trusted time: send 0x71", 3: "session too old", 4: "disconnected", 5: "bad certificate", 6: "the lock was reset and has no keys"}
+    hello_deadline_seconds: 10
+    session_lifetime_hours: 24
+    max_connections: 3
+  commands:
+    '0x50': "Lock. Parameter 0 normal, 2 force."
+    '0x51': "Unlock. Parameter 0 normal, 1 automatic, 2 force. Opens the door."
+    '0x52': "Pull the spring. Opens the door."
+    '0x0c': "Read the battery: level in percent, then charging flag."
+    '0x71': "Set the signed date and time: 8 bytes and the signature, both from the tedee API. The lock then sends notification 0x7b."
+  results:
+    0: "done"
+    1: "invalid parameter"
+    2: "error"
+    3: "busy"
+    5: "not calibrated"
+    6: "the last unlock was automatic, under 3 minutes ago. Seconds since then follow, 4 bytes"
+    8: "not configured"
+    9: "taken off the door"
+    10: "the last unlock was not automatic, under 3 minutes ago. Seconds since then follow, 4 bytes"
+  notifications:
+    '0xba': "Lock state, then status"
+    '0xa0': "Battery"
+    '0xbc': "Charging started"
+    '0xbd': "Charging stopped"
+    '0xbe': "Fully charged"
+    '0x7b': "Result of setting the date and time: 0 good, 1 failed. Sent without encryption."
+  lock_states:
+    0: "not calibrated"
+    1: "calibrating"
+    2: "unlocked"
+    3: "partly unlocked"
+    4: "unlocking"
+    5: "locking"
+    6: "locked"
+    7: "spring pulled"
+    8: "pulling the spring"
+    9: "unknown"
+  state_status:
+    0: "fine"
+    1: "jammed"
+    2: "timed out"
+
+remaining_unknowns:
+  - "How long a certificate lasts."
+  - "What newer firmware adds to the 2021 document."
+
+helpful_urls:
+  - title: "tedee lock BLE API"
+    url: "https://github.com/tedee-com/tedee-lock-ble-api-doc"
+    description: "The maker's protocol document."
+  - title: "tedee_ble"
+    url: "https://github.com/meltingice1337/tedee_ble"
+    kind: "implementation"
+    description: "Open client for the BLE protocol."
+  - title: "tedee mobile SDK"
+    url: "https://github.com/tedee-com/tedee-mobile-sdk-android"
+    kind: "implementation"
+    description: "The maker's Android library."

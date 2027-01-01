@@ -1,0 +1,120 @@
+# Sense home energy monitor (BLE setup) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static analysis of the vendor Sense app's BLE layer (the vendor GATT service and
+#     characteristics).
+# Nothing here was run on a Sense monitor by this project.
+
+device:
+  name: "Sense home energy monitor"
+  manufacturer: "Sense Labs"
+  manufacturer_status: "active"
+  aliases: ["Sense", "Sense energy monitor"]
+  protocol: "ble"
+  integration: "identify_only"
+  category: "energy"
+  type: "whole-home-energy-monitor"
+  companion_apps:
+    - name: "Sense"
+      package: "com.sense.androidclient"
+      role: "primary"
+      platform: "android"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: >
+      Sense's protocol is undocumented. BLE is used during setup to hand the monitor Wi-Fi
+      credentials; ongoing data goes to Sense's cloud. The app also has an address for a Revelo smart meter that runs Sense.
+  testing:
+    status: untested
+    notes: "Vendor service/characteristic UUIDs read from the app. No device used."
+  notes: >
+    Identifies a Sense monitor during setup. Energy data and device detection are cloud-side; no
+    local telemetry surface was recovered, so this spec is identify/setup recognition only.
+  identification:
+    service_uuids: ["1eeb698c-d313-40f5-bb29-51c656299c5d"]
+    notes: "The app scans for this service. It is seen while the monitor is being set up; whether it stays visible later is not known."
+  discovery:
+    none: >
+      Standard BLE scanning during setup; match on the vendor service.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Added with the vendor app; this spec recognises the device and does not reimplement setup."
+    methods:
+      - type: "cloud_account"
+        name: "Vendor app"
+        role: "primary"
+        verified: false
+        basis: "Sense Home Energy Monitor install guide."
+        description: "The device is added in the vendor app, which uses the vendor's cloud; the onboarding messages were not decoded."
+        cloud:
+          provider: "Sense"
+          local_alternative: "none known"
+        steps:
+          - action: "Have the monitor installed in the electrical panel. Mains voltage: this is a job for an electrician."
+            actor: "user"
+          - action: "Install the Sense app and tap Get Started."
+            actor: "user"
+          - action: "Follow the app through Wi-Fi setup and making an account."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded; see the product's own instructions."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Not recorded; reconnect or re-add with the app."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    notes: "This spec only recognises the device; the pairing/handshake details were not decoded."
+    enter_pairing_mode:
+      required: false
+
+cloud:
+  required: true
+  vendor_service: "Sense cloud"
+  failure_mode: "Energy readings and device detection are cloud-side; no local data surface was found."
+
+protocol_details:
+  setup_link:
+    verification: "reported"
+    characteristics:
+      "05fcccbe-6572-4cb7-acc0-a1ee39b8caf3": "Read: data from the monitor"
+      "77de9cb4-806a-49fe-8afe-cc6c2ea0cef6": "Notify and read: how many bytes wait to be read, as text"
+      "8cdb6921-9242-4641-8b56-56f352c46ece": "Write: how many bytes the client has received, as text"
+      "ae3f1a51-fbf3-49a7-be0f-08c965d61b22": "Write: data to the monitor, in pieces of the MTU minus 3"
+    serial_number: "Standard characteristic 2a25"
+    frame: "ff 00, length (2 bytes, low byte first), data"
+    data: >
+      A MessagePack map, encrypted with AES-256 in CBC mode and checked with HMAC-SHA256. The keys come from
+      a password. The app has a built-in one that it uses until another is set. It is not given
+      here.
+    first_message: "A map with cmd set to auth"
+    notes: "The list of commands and answers was not decoded."
+  smart_meter_setup:
+    verification: "reported"
+    setup_endpoint: "192.168.100.100"
+    base_url: "http://192.168.100.100:8080"
+    note: "The app calls this the default address of a Revelo Meter access point. That is a utility smart meter with Sense inside, not the Sense monitor in this spec."
+
+helpful_urls:
+  - title: "Sense support"
+    url: "https://help.sense.com/"
+    kind: "vendor_support"
+    description: "Sense support — vendor page for this product."

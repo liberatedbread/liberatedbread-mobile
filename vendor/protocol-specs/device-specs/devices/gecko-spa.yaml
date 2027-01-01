@@ -1,0 +1,565 @@
+# Gecko in.touch 2 hot tub controller LAN device spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Scope: Gecko in.touch 2 on the local network. The first in.touch and in.touch 3
+# are not covered. Sources: gazoodle/geckolib, Gecko's in.touch 2 TechBook, and
+# static analysis of the vendor app.
+
+device:
+  name: "Gecko in.touch 2 Spa Controller"
+  manufacturer: "Gecko Alliance"
+  manufacturer_status: "active"
+  aliases: ["Gecko in.touch 2", "in.touch2", "Gecko spa pack", "inXM", "inYE", "inYT", "inClear"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/gazoodle/geckolib"
+  testing:
+    status: untested
+    notes: >
+      Not run on our hardware, and no capture was available. geckolib is used
+      with real spas by its Home Assistant add-on, and its own tests pass.
+      The maker's TechBook confirms UDP port 10022.
+  protocol: "lan"
+  transport: "udp"
+  category: "climate"
+  type: "hot-tub-controller"
+  safety_advisory:
+    severity: "warning"
+    summary: "Anyone on the same network can start pumps and heat the water. There is no password."
+    detail: "Never open UDP 10022 to the internet. Do not start pumps when you cannot see the tub."
+    acknowledge_required: false
+  notes: >
+    Everything is UDP on port 10022. Messages are text tags around binary data:
+    the sender in SRCCN, the receiver in DESCN and the message in DATAS. Bytes
+    are sent as they are, so read them as Latin-1, never as UTF-8. Each message
+    starts with a five-letter word.
+
+
+    Session: discover, send say_hello, then ping every 2 seconds. Read the
+    versions, the configuration files and the whole status block. After that the
+    module pushes changes; acknowledge each one. geckolib also rereads the block
+    every 5 minutes.
+
+
+    The meaning of status bytes is not fixed. read_config_files names a platform
+    and two revisions, and each combination has its own table. geckolib ships
+    these tables. This spec describes the messages, not the tables.
+
+
+    RFERR in DATAS means the home module cannot reach the module at the spa.
+  identification:
+    lan_protocols: ["gecko-udp"]
+    default_port: 10022
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 10022
+          broadcast_address: "255.255.255.255"
+          # ASCII "<HELLO>1</HELLO>"
+          probe_hex: "3c48454c4c4f3e313c2f48454c4c4f3e"
+          passive_ok: false
+          response_format: "delimited"
+          delimiter: "|"
+          response_match:
+            - source: "field:0"
+              match: "prefix"
+              value: "<HELLO>"
+            - source: "field:1"
+              match: "contains"
+              value: "</HELLO>"
+          identity_mapping:
+            stable_keys:
+              - source: "field:0"
+                key: "tagged_spa_id"
+            display:
+              source: "field:1"
+        verification: "reported"
+        confidence: "high"
+        notes: "The reply holds the spa identifier, a bar, and the spa name in Latin-1. Your own probe can come back to you, and other clients send IOS or AND and an ID; ignore those, as they have no bar. The mapped fields still carry the tags: take <HELLO> off the front of the first and </HELLO> off the end of the second to get spa_id and the name. Sending the probe to a known address also works."
+    identity:
+      stable_keys: ["tagged_spa_id"]
+      display: "name"
+      notes: "Keep spa_id private. The vendor's remote service uses it too."
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "high"
+    notes: "The home module plugs into the router with a cable and gets its address by itself. The two modules are paired at the factory."
+    methods:
+      - type: "wired"
+        verified: false
+        description: "Plug the home module into the router, then run discovery."
+        steps:
+          - {action: "Connect the home module to the router with a network cable, and power it.", actor: "user"}
+          - {action: "Run discovery.", actor: "client"}
+    factory_reset:
+      applicable: "unknown"
+      confidence: low
+      effect: "No reset is described. Pairing the two modules again replaces the old pairing."
+      description: "Press the pairing button on the home module with a paper clip. The light flashes yellow fast. Switch the spa's breaker off, wait a few seconds, and switch it on. The yellow light stops when done. Power cycling the home module cancels."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Move the cable to the new router."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No login on the local network. The client makes up its own ID."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: >
+      No login. Any client ID is accepted.
+
+protocol_details:
+  pack_types:
+    verification: "reported"
+    notes: "The platform is the part of the file name before _C. Other numbers exist in geckolib."
+    values: {"1": "inXE, inXE-2", "2": "MAS-IBC", "5": "inClear", "6": "inXM", "10": "inYT, inYE V3", "12": "inYJ", "13": "MrSteam", "14": "inMix"}
+  temperatures:
+    verification: "reported"
+    notes: "Target and water temperatures are 16-bit words, high byte first, in tenths of a degree F above freezing. C = raw / 18. F = (raw + 320) / 10. This does not depend on the unit the panel shows."
+    example: {raw: 702, fahrenheit: 102.2, celsius: 39.0}
+  table_example:
+    verification: "hypothesis"
+    notes: "For inXM settings revision 9 only, from the vendor's table: the target temperature word is at position 15, allowed 270 to 750. Bit 2 of byte 13 is the display unit. Other platforms and revisions differ. Use geckolib's tables."
+  water_care_modes: {"0": "Away", "1": "Standard", "2": "Energy saving", "3": "Super energy saving", "4": "Weekender"}
+  reminder_types: {"1": "rinse filter", "2": "clean filter", "3": "change water", "4": "check spa", "5": "change ozonator", "6": "change vision cartridge"}
+  water_care_schedule:
+    verification: "hypothesis"
+    advanced: true
+    advanced_reason: "Changes when the spa heats and filters."
+    notes: "From the vendor app only. ADDWC adds and MDFWC changes a schedule: sequence, then mode, schedule type, schedule number, first day, last day, start hour, start minute, stop hour, stop minute. DELWC deletes: sequence, then the first three. Replies are WCADD, WCMDF and WCDEL. WCERR means refused. Day 0 is probably Sunday."
+  set_reminders:
+    verification: "reported"
+    notes: "SETRM, sequence, then all the 4-byte entries as read_reminders gives them. The reply is RMSET. Send every entry, not only the changed one."
+  firmware_update:
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Flashes the spa pack. A wrong or interrupted image can leave the spa unable to run its pumps and heater; there is no documented recovery here."
+    notes: >
+      From the vendor app only; no command is built and no entity is bound. The
+      request opcodes are FIRMS (start download; reply SFIRM, whose first data
+      byte is 0, 1 or 2 for the availability state), FARMS (start download with
+      auto-install; reply SFARM), UPDTS (request or start the download-and-
+      update: one data byte 0x01 starts, 0x02 flushes; reply SUPDT carries the
+      status) and SPROG (ask for progress; reply PROGS carries a 0-100 value).
+      The image bytes and their framing were not recovered.
+  remote_access: "The app reaches the spa from outside through the vendor's relay, also over UDP. Not needed at home and not covered."
+  test_vectors:
+    - {name: "pump 1 key, platform 6", hex: "3c 50 41 43 4b 54 3e 3c 53 52 43 43 4e 3e 44 45 53 54 49 44 3c 2f 53 52 43 43 4e 3e 3c 44 45 53 43 4e 3e 53 52 43 49 44 3c 2f 44 45 53 43 4e 3e 3c 44 41 54 41 53 3e 53 50 41 43 4b 01 06 02 39 01 3c 2f 44 41 54 41 53 3e 3c 2f 50 41 43 4b 54 3e", command: "press_pump_1", values: {client_id: "DESTID", spa_id: "SRCID", seq: 1, pack_type: 6}}
+    - {name: "write 702 at position 15", hex: "3c 50 41 43 4b 54 3e 3c 53 52 43 43 4e 3e 44 45 53 54 49 44 3c 2f 53 52 43 43 4e 3e 3c 44 45 53 43 4e 3e 53 52 43 49 44 3c 2f 44 45 53 43 4e 3e 3c 44 41 54 41 53 3e 53 50 41 43 4b 01 06 07 46 09 09 00 0f 02 be 3c 2f 44 41 54 41 53 3e 3c 2f 50 41 43 4b 54 3e", command: "set_status_word", values: {client_id: "DESTID", spa_id: "SRCID", seq: 1, pack_type: 6, config_revision: 9, log_revision: 9, position: 15, value: 702}}
+
+http_endpoints:
+  - method: "GET"
+    path: "/"
+    status: "placeholder"
+    name: "Local API Placeholder"
+    description: "Placeholder only. Control is UDP on port 10022. No HTTP interface is documented."
+
+commands:
+  say_hello:
+    description: "Tell the module who you are. Send it once after discovery, before anything else."
+    transport: "udp"
+    body: "3c 48 45 4c 4c 4f 3e {client_id} 3c 2f 48 45 4c 4c 4f 3e"
+    body_encoding: "hex"
+    parameters:
+      client_id: {type: "string", required: true, description: "This client's name: IOS and a UUID the client made up. Keep it the same all session."}
+    verification: "reported"
+  ping:
+    description: "Keep the session open. Send every 2 seconds."
+    transport: "udp"
+    body: "3c 50 41 43 4b 54 3e 3c 53 52 43 43 4e 3e {client_id} 3c 2f 53 52 43 43 4e 3e 3c 44 45 53 43 4e 3e {spa_id} 3c 2f 44 45 53 43 4e 3e 3c 44 41 54 41 53 3e 41 50 49 4e 47 3c 2f 44 41 54 41 53 3e 3c 2f 50 41 43 4b 54 3e"
+    body_encoding: "hex"
+    parameters:
+      client_id: {type: "string", required: true, description: "This client's name: IOS and a UUID the client made up. Keep it the same all session."}
+      spa_id: {type: "string", required: true, description: "The spa identifier, from the discovery reply."}
+    verification: "reported"
+    response:
+      verification: "reported"
+      notes: "DATAS starts with APING 00. If it stops, the session is lost."
+  read_versions:
+    description: "Firmware versions."
+    transport: "udp"
+    body: "3c 50 41 43 4b 54 3e 3c 53 52 43 43 4e 3e {client_id} 3c 2f 53 52 43 43 4e 3e 3c 44 45 53 43 4e 3e {spa_id} 3c 2f 44 45 53 43 4e 3e 3c 44 41 54 41 53 3e 41 56 45 52 53 {seq} 3c 2f 44 41 54 41 53 3e 3c 2f 50 41 43 4b 54 3e"
+    body_encoding: "hex"
+    parameters:
+      client_id: {type: "string", required: true, description: "This client's name: IOS and a UUID the client made up. Keep it the same all session."}
+      spa_id: {type: "string", required: true, description: "The spa identifier, from the discovery reply."}
+      seq: {type: "uint8", min: 1, max: 191, default: 1, description: "Goes up by one each request, 1 to 191."}
+    verification: "reported"
+    response:
+      verification: "reported"
+      notes: "DATAS holds SVERS, then the home transmitter build (16 bits), major, minor, then the same for the spa transmitter."
+  read_radio_channel:
+    description: "Radio channel between the two modules."
+    transport: "udp"
+    body: "3c 50 41 43 4b 54 3e 3c 53 52 43 43 4e 3e {client_id} 3c 2f 53 52 43 43 4e 3e 3c 44 45 53 43 4e 3e {spa_id} 3c 2f 44 45 53 43 4e 3e 3c 44 41 54 41 53 3e 43 55 52 43 48 {seq} 3c 2f 44 41 54 41 53 3e 3c 2f 50 41 43 4b 54 3e"
+    body_encoding: "hex"
+    parameters:
+      client_id: {type: "string", required: true, description: "This client's name: IOS and a UUID the client made up. Keep it the same all session."}
+      spa_id: {type: "string", required: true, description: "The spa identifier, from the discovery reply."}
+      seq: {type: "uint8", min: 1, max: 191, default: 1, description: "Goes up by one each request, 1 to 191."}
+    verification: "reported"
+    response:
+      verification: "reported"
+      notes: "DATAS holds CHCUR, then channel and signal strength, one byte each. The signal unit is not known."
+  read_config_files:
+    description: "Which controller platform and table revisions this spa uses. Needed before any status byte can be read."
+    transport: "udp"
+    body: "3c 50 41 43 4b 54 3e 3c 53 52 43 43 4e 3e {client_id} 3c 2f 53 52 43 43 4e 3e 3c 44 45 53 43 4e 3e {spa_id} 3c 2f 44 45 53 43 4e 3e 3c 44 41 54 41 53 3e 53 46 49 4c 45 {seq} 3c 2f 44 41 54 41 53 3e 3c 2f 50 41 43 4b 54 3e"
+    body_encoding: "hex"
+    parameters:
+      client_id: {type: "string", required: true, description: "This client's name: IOS and a UUID the client made up. Keep it the same all session."}
+      spa_id: {type: "string", required: true, description: "The spa identifier, from the discovery reply."}
+      seq: {type: "uint8", min: 1, max: 191, default: 1, description: "Goes up by one each request, 1 to 191."}
+    verification: "reported"
+    response:
+      verification: "reported"
+      notes: "DATAS holds FILES, then two file names such as inXM_C07.xml (settings table, revision 7) and inXM_S08.xml (live table, revision 8)."
+  read_water_care_mode:
+    description: "Water care mode."
+    transport: "udp"
+    body: "3c 50 41 43 4b 54 3e 3c 53 52 43 43 4e 3e {client_id} 3c 2f 53 52 43 43 4e 3e 3c 44 45 53 43 4e 3e {spa_id} 3c 2f 44 45 53 43 4e 3e 3c 44 41 54 41 53 3e 47 45 54 57 43 {seq} 3c 2f 44 41 54 41 53 3e 3c 2f 50 41 43 4b 54 3e"
+    body_encoding: "hex"
+    parameters:
+      client_id: {type: "string", required: true, description: "This client's name: IOS and a UUID the client made up. Keep it the same all session."}
+      spa_id: {type: "string", required: true, description: "The spa identifier, from the discovery reply."}
+      seq: {type: "uint8", min: 1, max: 191, default: 1, description: "Goes up by one each request, 1 to 191."}
+    verification: "reported"
+    response:
+      verification: "reported"
+      notes: "DATAS holds WCGET, then one byte: see protocol_details.water_care_modes."
+  read_water_care_schedules:
+    description: "Water care schedules."
+    transport: "udp"
+    body: "3c 50 41 43 4b 54 3e 3c 53 52 43 43 4e 3e {client_id} 3c 2f 53 52 43 43 4e 3e 3c 44 45 53 43 4e 3e {spa_id} 3c 2f 44 45 53 43 4e 3e 3c 44 41 54 41 53 3e 52 45 51 57 43 {seq} 3c 2f 44 41 54 41 53 3e 3c 2f 50 41 43 4b 54 3e"
+    body_encoding: "hex"
+    parameters:
+      client_id: {type: "string", required: true, description: "This client's name: IOS and a UUID the client made up. Keep it the same all session."}
+      spa_id: {type: "string", required: true, description: "The spa identifier, from the discovery reply."}
+      seq: {type: "uint8", min: 1, max: 191, default: 1, description: "Goes up by one each request, 1 to 191."}
+    verification: "reported"
+    response:
+      verification: "reported"
+      notes: "DATAS holds WCREQ. Entries look like the 9 bytes in protocol_details.water_care_schedule. The start of the reply is not settled."
+  read_reminders:
+    description: "Maintenance reminders."
+    transport: "udp"
+    body: "3c 50 41 43 4b 54 3e 3c 53 52 43 43 4e 3e {client_id} 3c 2f 53 52 43 43 4e 3e 3c 44 45 53 43 4e 3e {spa_id} 3c 2f 44 45 53 43 4e 3e 3c 44 41 54 41 53 3e 52 45 51 52 4d {seq} 3c 2f 44 41 54 41 53 3e 3c 2f 50 41 43 4b 54 3e"
+    body_encoding: "hex"
+    parameters:
+      client_id: {type: "string", required: true, description: "This client's name: IOS and a UUID the client made up. Keep it the same all session."}
+      spa_id: {type: "string", required: true, description: "The spa identifier, from the discovery reply."}
+      seq: {type: "uint8", min: 1, max: 191, default: 1, description: "Goes up by one each request, 1 to 191."}
+    verification: "reported"
+    response:
+      verification: "reported"
+      notes: "DATAS holds RMREQ, then 4 bytes each: type, days left (signed 16 bits, LOW byte first), 1."
+  read_status_block:
+    description: "Read the status block, 1024 bytes in all."
+    transport: "udp"
+    body: "3c 50 41 43 4b 54 3e 3c 53 52 43 43 4e 3e {client_id} 3c 2f 53 52 43 43 4e 3e 3c 44 45 53 43 4e 3e {spa_id} 3c 2f 44 45 53 43 4e 3e 3c 44 41 54 41 53 3e 53 54 41 54 55 {seq} {start} {size} 3c 2f 44 41 54 41 53 3e 3c 2f 50 41 43 4b 54 3e"
+    body_encoding: "hex"
+    parameters:
+      client_id: {type: "string", required: true, description: "This client's name: IOS and a UUID the client made up. Keep it the same all session."}
+      spa_id: {type: "string", required: true, description: "The spa identifier, from the discovery reply."}
+      seq: {type: "uint8", min: 1, max: 191, default: 1, description: "Goes up by one each request, 1 to 191."}
+      start: {type: "uint16", endianness: "big", default: 0, description: "First byte."}
+      size: {type: "uint16", endianness: "big", default: 1024, description: "How many bytes. The vendor app also asks for 0/256 settings, 256/256 live state and 512/512 accessories."}
+    verification: "reported"
+    response:
+      verification: "reported"
+      notes: "Several messages: STATV, piece number, next piece number (0 = last), length, data. Join them in order. What each byte means depends on the platform and revision."
+  acknowledge_status_push:
+    description: "Answer every STATP message with this, or the module sends it again."
+    transport: "udp"
+    body: "3c 50 41 43 4b 54 3e 3c 53 52 43 43 4e 3e {client_id} 3c 2f 53 52 43 43 4e 3e 3c 44 45 53 43 4e 3e {spa_id} 3c 2f 44 45 53 43 4e 3e 3c 44 41 54 41 53 3e 53 54 41 54 51 {seq} 3c 2f 44 41 54 41 53 3e 3c 2f 50 41 43 4b 54 3e"
+    body_encoding: "hex"
+    parameters:
+      client_id: {type: "string", required: true, description: "This client's name: IOS and a UUID the client made up. Keep it the same all session."}
+      spa_id: {type: "string", required: true, description: "The spa identifier, from the discovery reply."}
+      seq: {type: "uint8", min: 192, max: 255, default: 192, description: "Goes up by one each control command, 192 to 255."}
+    verification: "reported"
+    notes: "STATP: a count, then for each change a position (16 bits, high byte first) and 2 new bytes."
+  press_pump_1:
+    description: "Press the panel key for pump 1 (key 1)."
+    transport: "udp"
+    body: "3c 50 41 43 4b 54 3e 3c 53 52 43 43 4e 3e {client_id} 3c 2f 53 52 43 43 4e 3e 3c 44 45 53 43 4e 3e {spa_id} 3c 2f 44 45 53 43 4e 3e 3c 44 41 54 41 53 3e 53 50 41 43 4b {seq} {pack_type} 02 39 01 3c 2f 44 41 54 41 53 3e 3c 2f 50 41 43 4b 54 3e"
+    body_encoding: "hex"
+    parameters:
+      client_id: {type: "string", required: true, description: "This client's name: IOS and a UUID the client made up. Keep it the same all session."}
+      spa_id: {type: "string", required: true, description: "The spa identifier, from the discovery reply."}
+      seq: {type: "uint8", min: 192, max: 255, default: 192, description: "Goes up by one each control command, 192 to 255."}
+      pack_type: {type: "uint8", required: true, min: 1, max: 255, description: "Controller platform number. See protocol_details.pack_types."}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Starts or stops a motor. Nobody should be near the suction fittings or under the cover unaware. Each press steps to the next speed."
+    response:
+      verification: "reported"
+      notes: "DATAS holds PACKS. That means received, not done. Read the status."
+  press_pump_2:
+    description: "Press the panel key for pump 2 (key 2)."
+    transport: "udp"
+    body: "3c 50 41 43 4b 54 3e 3c 53 52 43 43 4e 3e {client_id} 3c 2f 53 52 43 43 4e 3e 3c 44 45 53 43 4e 3e {spa_id} 3c 2f 44 45 53 43 4e 3e 3c 44 41 54 41 53 3e 53 50 41 43 4b {seq} {pack_type} 02 39 02 3c 2f 44 41 54 41 53 3e 3c 2f 50 41 43 4b 54 3e"
+    body_encoding: "hex"
+    parameters:
+      client_id: {type: "string", required: true, description: "This client's name: IOS and a UUID the client made up. Keep it the same all session."}
+      spa_id: {type: "string", required: true, description: "The spa identifier, from the discovery reply."}
+      seq: {type: "uint8", min: 192, max: 255, default: 192, description: "Goes up by one each control command, 192 to 255."}
+      pack_type: {type: "uint8", required: true, min: 1, max: 255, description: "Controller platform number. See protocol_details.pack_types."}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Starts or stops a motor. Nobody should be near the suction fittings or under the cover unaware. Each press steps to the next speed."
+    response:
+      verification: "reported"
+      notes: "DATAS holds PACKS. That means received, not done. Read the status."
+  press_pump_3:
+    description: "Press the panel key for pump 3 (key 3)."
+    transport: "udp"
+    body: "3c 50 41 43 4b 54 3e 3c 53 52 43 43 4e 3e {client_id} 3c 2f 53 52 43 43 4e 3e 3c 44 45 53 43 4e 3e {spa_id} 3c 2f 44 45 53 43 4e 3e 3c 44 41 54 41 53 3e 53 50 41 43 4b {seq} {pack_type} 02 39 03 3c 2f 44 41 54 41 53 3e 3c 2f 50 41 43 4b 54 3e"
+    body_encoding: "hex"
+    parameters:
+      client_id: {type: "string", required: true, description: "This client's name: IOS and a UUID the client made up. Keep it the same all session."}
+      spa_id: {type: "string", required: true, description: "The spa identifier, from the discovery reply."}
+      seq: {type: "uint8", min: 192, max: 255, default: 192, description: "Goes up by one each control command, 192 to 255."}
+      pack_type: {type: "uint8", required: true, min: 1, max: 255, description: "Controller platform number. See protocol_details.pack_types."}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Starts or stops a motor. Nobody should be near the suction fittings or under the cover unaware. Each press steps to the next speed."
+    response:
+      verification: "reported"
+      notes: "DATAS holds PACKS. That means received, not done. Read the status."
+  press_pump_4:
+    description: "Press the panel key for pump 4 (key 4)."
+    transport: "udp"
+    body: "3c 50 41 43 4b 54 3e 3c 53 52 43 43 4e 3e {client_id} 3c 2f 53 52 43 43 4e 3e 3c 44 45 53 43 4e 3e {spa_id} 3c 2f 44 45 53 43 4e 3e 3c 44 41 54 41 53 3e 53 50 41 43 4b {seq} {pack_type} 02 39 04 3c 2f 44 41 54 41 53 3e 3c 2f 50 41 43 4b 54 3e"
+    body_encoding: "hex"
+    parameters:
+      client_id: {type: "string", required: true, description: "This client's name: IOS and a UUID the client made up. Keep it the same all session."}
+      spa_id: {type: "string", required: true, description: "The spa identifier, from the discovery reply."}
+      seq: {type: "uint8", min: 192, max: 255, default: 192, description: "Goes up by one each control command, 192 to 255."}
+      pack_type: {type: "uint8", required: true, min: 1, max: 255, description: "Controller platform number. See protocol_details.pack_types."}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Starts or stops a motor. Nobody should be near the suction fittings or under the cover unaware. Each press steps to the next speed."
+    response:
+      verification: "reported"
+      notes: "DATAS holds PACKS. That means received, not done. Read the status."
+  press_pump_5:
+    description: "Press the panel key for pump 5 (key 5)."
+    transport: "udp"
+    body: "3c 50 41 43 4b 54 3e 3c 53 52 43 43 4e 3e {client_id} 3c 2f 53 52 43 43 4e 3e 3c 44 45 53 43 4e 3e {spa_id} 3c 2f 44 45 53 43 4e 3e 3c 44 41 54 41 53 3e 53 50 41 43 4b {seq} {pack_type} 02 39 05 3c 2f 44 41 54 41 53 3e 3c 2f 50 41 43 4b 54 3e"
+    body_encoding: "hex"
+    parameters:
+      client_id: {type: "string", required: true, description: "This client's name: IOS and a UUID the client made up. Keep it the same all session."}
+      spa_id: {type: "string", required: true, description: "The spa identifier, from the discovery reply."}
+      seq: {type: "uint8", min: 192, max: 255, default: 192, description: "Goes up by one each control command, 192 to 255."}
+      pack_type: {type: "uint8", required: true, min: 1, max: 255, description: "Controller platform number. See protocol_details.pack_types."}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Starts or stops a motor. Nobody should be near the suction fittings or under the cover unaware. Each press steps to the next speed."
+    response:
+      verification: "reported"
+      notes: "DATAS holds PACKS. That means received, not done. Read the status."
+  press_blower:
+    description: "Press the panel key for blower (key 6)."
+    transport: "udp"
+    body: "3c 50 41 43 4b 54 3e 3c 53 52 43 43 4e 3e {client_id} 3c 2f 53 52 43 43 4e 3e 3c 44 45 53 43 4e 3e {spa_id} 3c 2f 44 45 53 43 4e 3e 3c 44 41 54 41 53 3e 53 50 41 43 4b {seq} {pack_type} 02 39 06 3c 2f 44 41 54 41 53 3e 3c 2f 50 41 43 4b 54 3e"
+    body_encoding: "hex"
+    parameters:
+      client_id: {type: "string", required: true, description: "This client's name: IOS and a UUID the client made up. Keep it the same all session."}
+      spa_id: {type: "string", required: true, description: "The spa identifier, from the discovery reply."}
+      seq: {type: "uint8", min: 192, max: 255, default: 192, description: "Goes up by one each control command, 192 to 255."}
+      pack_type: {type: "uint8", required: true, min: 1, max: 255, description: "Controller platform number. See protocol_details.pack_types."}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Starts or stops a motor. Nobody should be near the suction fittings or under the cover unaware. Each press steps to the next speed."
+    response:
+      verification: "reported"
+      notes: "DATAS holds PACKS. That means received, not done. Read the status."
+  press_light:
+    description: "Press the panel key for light (key 16)."
+    transport: "udp"
+    body: "3c 50 41 43 4b 54 3e 3c 53 52 43 43 4e 3e {client_id} 3c 2f 53 52 43 43 4e 3e 3c 44 45 53 43 4e 3e {spa_id} 3c 2f 44 45 53 43 4e 3e 3c 44 41 54 41 53 3e 53 50 41 43 4b {seq} {pack_type} 02 39 10 3c 2f 44 41 54 41 53 3e 3c 2f 50 41 43 4b 54 3e"
+    body_encoding: "hex"
+    parameters:
+      client_id: {type: "string", required: true, description: "This client's name: IOS and a UUID the client made up. Keep it the same all session."}
+      spa_id: {type: "string", required: true, description: "The spa identifier, from the discovery reply."}
+      seq: {type: "uint8", min: 192, max: 255, default: 192, description: "Goes up by one each control command, 192 to 255."}
+      pack_type: {type: "uint8", required: true, min: 1, max: 255, description: "Controller platform number. See protocol_details.pack_types."}
+    verification: "reported"
+    response:
+      verification: "reported"
+      notes: "DATAS holds PACKS. That means received, not done. Read the status."
+  press_light_120v:
+    description: "Press the panel key for light 120v (key 17)."
+    transport: "udp"
+    body: "3c 50 41 43 4b 54 3e 3c 53 52 43 43 4e 3e {client_id} 3c 2f 53 52 43 43 4e 3e 3c 44 45 53 43 4e 3e {spa_id} 3c 2f 44 45 53 43 4e 3e 3c 44 41 54 41 53 3e 53 50 41 43 4b {seq} {pack_type} 02 39 11 3c 2f 44 41 54 41 53 3e 3c 2f 50 41 43 4b 54 3e"
+    body_encoding: "hex"
+    parameters:
+      client_id: {type: "string", required: true, description: "This client's name: IOS and a UUID the client made up. Keep it the same all session."}
+      spa_id: {type: "string", required: true, description: "The spa identifier, from the discovery reply."}
+      seq: {type: "uint8", min: 192, max: 255, default: 192, description: "Goes up by one each control command, 192 to 255."}
+      pack_type: {type: "uint8", required: true, min: 1, max: 255, description: "Controller platform number. See protocol_details.pack_types."}
+    verification: "reported"
+    response:
+      verification: "reported"
+      notes: "DATAS holds PACKS. That means received, not done. Read the status."
+  press_temperature_up:
+    description: "Press the panel key for temperature up (key 21)."
+    transport: "udp"
+    body: "3c 50 41 43 4b 54 3e 3c 53 52 43 43 4e 3e {client_id} 3c 2f 53 52 43 43 4e 3e 3c 44 45 53 43 4e 3e {spa_id} 3c 2f 44 45 53 43 4e 3e 3c 44 41 54 41 53 3e 53 50 41 43 4b {seq} {pack_type} 02 39 15 3c 2f 44 41 54 41 53 3e 3c 2f 50 41 43 4b 54 3e"
+    body_encoding: "hex"
+    parameters:
+      client_id: {type: "string", required: true, description: "This client's name: IOS and a UUID the client made up. Keep it the same all session."}
+      spa_id: {type: "string", required: true, description: "The spa identifier, from the discovery reply."}
+      seq: {type: "uint8", min: 192, max: 255, default: 192, description: "Goes up by one each control command, 192 to 255."}
+      pack_type: {type: "uint8", required: true, min: 1, max: 255, description: "Controller platform number. See protocol_details.pack_types."}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Raises the target temperature. Never above 40 C (104 F)."
+    response:
+      verification: "reported"
+      notes: "DATAS holds PACKS. That means received, not done. Read the status."
+  press_temperature_down:
+    description: "Press the panel key for temperature down (key 22)."
+    transport: "udp"
+    body: "3c 50 41 43 4b 54 3e 3c 53 52 43 43 4e 3e {client_id} 3c 2f 53 52 43 43 4e 3e 3c 44 45 53 43 4e 3e {spa_id} 3c 2f 44 45 53 43 4e 3e 3c 44 41 54 41 53 3e 53 50 41 43 4b {seq} {pack_type} 02 39 16 3c 2f 44 41 54 41 53 3e 3c 2f 50 41 43 4b 54 3e"
+    body_encoding: "hex"
+    parameters:
+      client_id: {type: "string", required: true, description: "This client's name: IOS and a UUID the client made up. Keep it the same all session."}
+      spa_id: {type: "string", required: true, description: "The spa identifier, from the discovery reply."}
+      seq: {type: "uint8", min: 192, max: 255, default: 192, description: "Goes up by one each control command, 192 to 255."}
+      pack_type: {type: "uint8", required: true, min: 1, max: 255, description: "Controller platform number. See protocol_details.pack_types."}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Lowers the target temperature."
+    response:
+      verification: "reported"
+      notes: "DATAS holds PACKS. That means received, not done. Read the status."
+  press_waterfall:
+    description: "Press the panel key for waterfall (key 23)."
+    transport: "udp"
+    body: "3c 50 41 43 4b 54 3e 3c 53 52 43 43 4e 3e {client_id} 3c 2f 53 52 43 43 4e 3e 3c 44 45 53 43 4e 3e {spa_id} 3c 2f 44 45 53 43 4e 3e 3c 44 41 54 41 53 3e 53 50 41 43 4b {seq} {pack_type} 02 39 17 3c 2f 44 41 54 41 53 3e 3c 2f 50 41 43 4b 54 3e"
+    body_encoding: "hex"
+    parameters:
+      client_id: {type: "string", required: true, description: "This client's name: IOS and a UUID the client made up. Keep it the same all session."}
+      spa_id: {type: "string", required: true, description: "The spa identifier, from the discovery reply."}
+      seq: {type: "uint8", min: 192, max: 255, default: 192, description: "Goes up by one each control command, 192 to 255."}
+      pack_type: {type: "uint8", required: true, min: 1, max: 255, description: "Controller platform number. See protocol_details.pack_types."}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Starts or stops a motor. Nobody should be near the suction fittings or under the cover unaware. Each press steps to the next speed."
+    response:
+      verification: "reported"
+      notes: "DATAS holds PACKS. That means received, not done. Read the status."
+  press_aux:
+    description: "Press the panel key for aux (key 24)."
+    transport: "udp"
+    body: "3c 50 41 43 4b 54 3e 3c 53 52 43 43 4e 3e {client_id} 3c 2f 53 52 43 43 4e 3e 3c 44 45 53 43 4e 3e {spa_id} 3c 2f 44 45 53 43 4e 3e 3c 44 41 54 41 53 3e 53 50 41 43 4b {seq} {pack_type} 02 39 18 3c 2f 44 41 54 41 53 3e 3c 2f 50 41 43 4b 54 3e"
+    body_encoding: "hex"
+    parameters:
+      client_id: {type: "string", required: true, description: "This client's name: IOS and a UUID the client made up. Keep it the same all session."}
+      spa_id: {type: "string", required: true, description: "The spa identifier, from the discovery reply."}
+      seq: {type: "uint8", min: 192, max: 255, default: 192, description: "Goes up by one each control command, 192 to 255."}
+      pack_type: {type: "uint8", required: true, min: 1, max: 255, description: "Controller platform number. See protocol_details.pack_types."}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "What is wired here differs by tub."
+    response:
+      verification: "reported"
+      notes: "DATAS holds PACKS. That means received, not done. Read the status."
+  set_water_care_mode:
+    description: "Set the water care mode."
+    transport: "udp"
+    body: "3c 50 41 43 4b 54 3e 3c 53 52 43 43 4e 3e {client_id} 3c 2f 53 52 43 43 4e 3e 3c 44 45 53 43 4e 3e {spa_id} 3c 2f 44 45 53 43 4e 3e 3c 44 41 54 41 53 3e 53 45 54 57 43 {seq} {mode} 3c 2f 44 41 54 41 53 3e 3c 2f 50 41 43 4b 54 3e"
+    body_encoding: "hex"
+    parameters:
+      client_id: {type: "string", required: true, description: "This client's name: IOS and a UUID the client made up. Keep it the same all session."}
+      spa_id: {type: "string", required: true, description: "The spa identifier, from the discovery reply."}
+      seq: {type: "uint8", min: 1, max: 191, default: 1, description: "Goes up by one each request, 1 to 191."}
+      mode: {type: "uint8", required: true, min: 0, max: 4, description: "See protocol_details.water_care_modes."}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Changes when the spa heats and filters. Away lets the water cool."
+    response:
+      verification: "reported"
+      notes: "DATAS holds WCSET and the mode."
+  set_status_word:
+    description: "Write a 16-bit value into the status block, such as the target temperature."
+    transport: "udp"
+    body: "3c 50 41 43 4b 54 3e 3c 53 52 43 43 4e 3e {client_id} 3c 2f 53 52 43 43 4e 3e 3c 44 45 53 43 4e 3e {spa_id} 3c 2f 44 45 53 43 4e 3e 3c 44 41 54 41 53 3e 53 50 41 43 4b {seq} {pack_type} 07 46 {config_revision} {log_revision} {position} {value} 3c 2f 44 41 54 41 53 3e 3c 2f 50 41 43 4b 54 3e"
+    body_encoding: "hex"
+    parameters:
+      client_id: {type: "string", required: true, description: "This client's name: IOS and a UUID the client made up. Keep it the same all session."}
+      spa_id: {type: "string", required: true, description: "The spa identifier, from the discovery reply."}
+      seq: {type: "uint8", min: 192, max: 255, default: 192, description: "Goes up by one each control command, 192 to 255."}
+      pack_type: {type: "uint8", required: true, min: 1, max: 255, description: "Controller platform number. See protocol_details.pack_types."}
+      config_revision: {type: "uint8", required: true, description: "From read_config_files."}
+      log_revision: {type: "uint8", required: true, description: "From read_config_files."}
+      position: {type: "uint16", endianness: "big", required: true, description: "From the table for this platform and revision."}
+      value: {type: "uint16", endianness: "big", required: true, description: "The raw value."}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "A wrong position changes some other setting of the heater or pumps. Use only with the table that matches both revisions."
+    notes: "For one byte use 06 in place of 07 and send one byte."
+    response:
+      verification: "reported"
+      notes: "DATAS holds PACKS."
+
+entities:
+  - platform: "button"
+    name: "Pump 1 Key"
+    commands:
+      press: "press_pump_1"
+    notes: "Steps to the next state, like the panel key. Advanced."
+  - platform: "button"
+    name: "Pump 2 Key"
+    commands:
+      press: "press_pump_2"
+    notes: "Steps to the next state, like the panel key. Advanced."
+  - platform: "button"
+    name: "Blower Key"
+    commands:
+      press: "press_blower"
+    notes: "Steps to the next state, like the panel key. Advanced."
+  - platform: "button"
+    name: "Light Key"
+    commands:
+      press: "press_light"
+    notes: "Steps to the next state, like the panel key."
+
+evidence:
+  open_questions:
+    - "What is the exact layout of the schedule reply?"
+    - "Do the schedule add, change and delete messages work from another client?"
+    - "Does the module refuse a second client?"
+remaining_unknowns:
+  - "Unit of the radio signal strength."
+  - "Status tables for revisions newer than geckolib's."
+
+helpful_urls:
+  - title: "gazoodle/geckolib"
+    url: "https://github.com/gazoodle/geckolib"
+    description: "Python client with the status tables and a simulator."
+  - title: "gazoodle/gecko-home-assistant"
+    url: "https://github.com/gazoodle/gecko-home-assistant"
+    description: "Home Assistant add-on built on geckolib."
+  - title: "Gecko in.touch 2 product support"
+    url: "https://geckoalliance.com/product_support/in-touch-2/"
+    description: "The maker's support page."
+  - title: "in.touch 2 TechBook (PDF)"
+    url: "https://geckoalliance.com/wp-content/uploads/2023/01/touch2_techbook_en.pdf"
+    kind: "manual"
+    description: "Installation, pairing, lights and the UDP port."

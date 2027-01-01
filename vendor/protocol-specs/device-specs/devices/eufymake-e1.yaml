@@ -1320,6 +1320,90 @@ protocol_details:
       unsupported: ["roll media in the Android app", "rotary attachment", "soft white ink", "unsupported beds, modes or firmware"]
       evidence: "Vendor UI claims and gating, not measured speed or output-quality results."
 
+  # What the public AnkerMake M5 client has that the E1 does not share.
+  ankermake_m5:
+    verification: "reported"
+    applies_to: "AnkerMake M5 (V8111). The M5C (V8110) is newer, and nobody has shown that it takes the same messages. The E1 is another machine: do not send these numbers to it."
+    source: "Ankermgmt/ankermake-m5-protocol at commit 0007f4a, from 2024. The app is newer, so numbers may have changed."
+    mqtt_frame:
+      header_bytes: "4d 41, total length (uint16, low byte first), 05 01 02 05 46, packet type, packet number (uint16), Unix time (uint32), printer id as text (37 bytes), 11 bytes of unknown use. 64 bytes in all."
+      packet_types: {0xc0: "whole message", 0xc1: "first part", 0xc2: "next part", 0xc3: "last part"}
+      after_header: "The encrypted JSON, then one byte that makes the XOR of the whole frame 0."
+      broker: "make-mqtt.ankermake.com or make-mqtt-eu.ankermake.com, port 8789 with TLS."
+      topics:
+        send: ["/device/maker/<serial>/command", "/device/maker/<serial>/query"]
+        receive: ["/phone/maker/<serial>/notice", "/phone/maker/<serial>/command/reply", "/phone/maker/<serial>/query/reply"]
+    command_numbers:
+      notes: "commandType in the JSON. Most have no written description of their other fields. The ones marked probably were guessed from the name."
+      read:
+        1000: "Event notice"
+        1001: "Print progress"
+        1002: "Firmware version"
+        1009: "File list. value 1 is the printer, any other value the USB stick"
+        1027: "Ask for the status"
+        1028: "Online notice"
+        1044: "Address of the preview picture"
+      moves_heats_or_changes:
+        notes: "Listed for completeness, not offered as commands. They heat, move, delete or reset."
+        1003: "Nozzle temperature, in 0.01 °C"
+        1004: "Bed temperature, in 0.01 °C"
+        1005: "Fan speed"
+        1006: "Print speed, probably"
+        1007: "Level the bed, probably"
+        1008: "Print control"
+        1010: "Print a file, probably"
+        1011: "Allow a firmware update"
+        1021: "Z offset, probably"
+        1022: "Run the extruder, probably"
+        1023: "Load or unload filament, probably"
+        1024: "Move by a step"
+        1025: "Direction of a move"
+        1026: "Move to the home position, probably"
+        1029: "Factory reset"
+        1031: "Bluetooth on or off, probably"
+        1032: "Delete a file, probably"
+        1034: "Rename the printer"
+        1037: "Motor lock, probably"
+        1038: "Preheat settings, probably"
+        1043: "Run a G-code line"
+    lan_session:
+      port: 32108
+      summary: >
+        The client opens the session with only the printer's id and address. It uses
+        neither the MQTT key nor the DSK. The printer gives its id in the answer to the
+        search. We know of no test that says which firmware still accepts this.
+      steps:
+        - "Send the search f1 30 00 00. The answer f1 41 holds the id."
+        - "Answer 41 with close (f0) and then ready (42) with the id. When the printer sends 42, answer 43 with the id and your address. The session is open."
+        - "Answer a login request (12) with 13, a hello (00) with 01 and a keep-alive (e0) with e1."
+        - "Acknowledge each data packet (d0) with d1. Send data in pieces of 1024 bytes and repeat a piece after 0.5 s without an acknowledgement."
+      json_command: "XZYH command 0x06a4 with the JSON {commandType, data}."
+      json_commands:
+        1000: 'Start the camera stream: data {"encryptkey":"x","accountId":"y"}. The client sends these two letters as they are.'
+        1001: "Stop the camera stream"
+        1003: 'Light: data {"open": true or false}'
+        1004: "Ask for the light"
+        1005: 'Camera quality: data {"mode": number}'
+        1006: "Ask for the camera quality"
+      number_clash: "These numbers are not the MQTT ones. Over the LAN 1003 is the light. Over MQTT it is the nozzle temperature."
+    file_upload:
+      start: "XZYH command 0x3a98 with 16 characters of a random id."
+      frames: "AA BB frames on channel 1: aa bb, kind, session number, position (uint32), length (uint32), data, CRC. Low byte first."
+      kinds: {0: "begin, with the details", 1: "data, 32 KiB at a time", 2: "end, which starts the print", 3: "cancel and delete", 0x80: "answer from the printer"}
+      details_text: "0,<file name>,<size>,<MD5 in hex>,<user name>,<user id>,<machine id>, ended by a zero byte."
+      answers: {0: "OK", 0xfc: "timeout", 0xfd: "wrong kind", 0xfe: "MD5 does not match", 0xff: "printer is busy"}
+      crc: "CRC-16 with polynomial 0x1021, start 0, over everything after aa bb. Low byte first."
+      caution: "Kind 2 starts the print at once. Leave it out to store a file only."
+    m5c:
+      verification: "hypothesis"
+      bluetooth_setup: >
+        Set up over Bluetooth with the app, which also falls back to Bluetooth when the
+        network link fails. The app has three unusual numbers, a124a853-632a-42e8-8e7d-ec9d27845c8c,
+        d258d706-84e0-103f-aaaa-0718efbc2b94 and 5f5c1f60-a2b1-11f1-9e64-15cc7be3cb83.
+        What they are for is not known. They may not be Bluetooth services at all.
+      klipper: "The app describes a conversion of the M5C to Klipper with a Raspberry Pi on USB, and turns it off for the M5. A converted printer loses the maker's remote control. Nobody has recorded what it looks like on the network; moonraker-klipper-api is the likely match."
+      fcc_id: "2AOKB-V8110"
+
 features:
   - type: "firmware_update"
     dfu:

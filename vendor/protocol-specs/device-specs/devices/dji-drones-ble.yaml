@@ -1,0 +1,168 @@
+# DJI drones (Bluetooth) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - DJI Fly Android app (static analysis)
+#   - o-gs/dji-firmware-tools
+#   - pyDJI
+
+device:
+  name: "DJI drones (Bluetooth)"
+  manufacturer: "DJI"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: "Not tried by this project. UUIDs were read from the Android app. The frame comes from open\
+      \ projects."
+  companion_apps:
+    - name: "DJI Fly"
+      package: "dji.go.v5"
+      role: "primary"
+      platform: "android"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "vehicle"
+  integration: "identify_only"
+  notes: "DJI drones that the DJI Fly app can find over Bluetooth, to start the Wi-Fi link.\
+    \ This covers how to recognise the link and the message frame."
+  safety_advisory:
+    severity: "danger"
+    summary: "Never send commands to a drone that can take off."
+    detail: "Take the propellers off before any test."
+    acknowledge_required: true
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No vendor protocol document was found."
+  identification:
+    manufacturer_data:
+      company_id: 2218
+      company_id_hex: "0x08AA"
+      description: "DJI. Its cameras and power stations use the number too, so also check the model byte that follows."
+    notes: "The service is fff0, which thousands of products use. Never match on it alone."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 2218
+            match: "masked"
+            pattern: "70"
+            mask: "f8"
+            description: "Model bytes 70 to 77, all drones in the app's list."
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 2218
+            match: "masked"
+            pattern: "7a"
+            mask: "fe"
+            description: "Model bytes 7a and 7b."
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 2218
+            match: "masked"
+            pattern: "7c"
+            mask: "fe"
+            description: "Model bytes 7c and 7d."
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 2218
+            match: "prefix"
+            pattern: "8c"
+            description: "Model byte 8c."
+        verification: "reported"
+        notes: "Other drones may send model bytes that are not in the app's own list. We do not know which byte is which drone."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Use the vendor app."
+    methods:
+      - type: "cloud_account"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        basis: "DJI Fly Android app (static analysis)"
+        description: "Turn the drone on and connect in the DJI app."
+        cloud:
+          local_alternative: "None known."
+        steps:
+          - action: "Turn the drone on and connect in the DJI app."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably. Nothing in the sources says a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The sources do not say whether a bond is needed."
+
+services:
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: "DJI link"
+    characteristics:
+      - uuid: "0000fff3-0000-1000-8000-00805f9b34fb"
+        name: "Channel 3"
+        properties: ["write_without_response"]
+        notes: "The app writes here without an answer. It calls this one extra data and does not need it."
+      - uuid: "0000fff4-0000-1000-8000-00805f9b34fb"
+        name: "Channel 4"
+        properties: ["notify"]
+        notes: "The app subscribes here."
+      - uuid: "0000fff5-0000-1000-8000-00805f9b34fb"
+        name: "Channel 5"
+        properties: ["write_without_response"]
+        notes: "The app writes here without an answer. This is the main write side."
+
+protocol_details:
+  advertisement:
+    verification: "reported"
+    note: "From the DJI Fly app. Offsets count from the byte after the company number."
+    byte_0: "Model. 8c, 70 to 77 and 7a to 7d are drones, 51 is a pair of goggles and a0 a beacon."
+    byte_2: "The top two bits say how often the unit has started. The app reads this for model 8c only."
+    bytes_3_to_8: "Probably the unit's own address. Do not publish it."
+    byte_9: "Bit 0: connect once to wake the unit. Bit 1: the phone must not connect by itself. Bits 2 to 4: what its Wi-Fi can do. Bit 5: the newer layout, below."
+    newer_layout: "When bit 5 of byte 9 is set, bytes 6 to 8 are the short address and byte 5 holds flags. If bit 2 of byte 5 is set, bytes 10 and 11 are the product number, low byte first, and the high four bits of byte 13 are 1 for a drone and 2 for goggles."
+  frame:
+    start: "55"
+    header_checksum: "CRC-8 reflected polynomial 8c, start value 77, over bytes 0-2"
+    checksum: "CRC-16 reflected polynomial 8408, start value 3692, over everything before it"
+    verification: "hypothesis"
+    note: "Probably the same frame as on DJI's other links."
+
+remaining_unknowns:
+  - "Names in the advertisement, and which model byte is which drone."
+  - "Which drones have Bluetooth."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "dji.go.v5"
+      description: "Read from the Android app. No device was contacted."
+    - type: "public_implementation"
+      artifact: "o-gs/dji-firmware-tools"
+      url: "https://github.com/o-gs/dji-firmware-tools"
+      description: "Frame layout and checksums."

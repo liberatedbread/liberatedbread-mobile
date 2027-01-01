@@ -1,0 +1,132 @@
+# iSmartGate PRO, LITE and MINI garage door openers — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The maker's Android app ismartgate 4.1.4 (static analysis).
+#   - bdraco/ismartgate, an open-source client (listed in the research, not read line by line).
+#   - The maker's PRO / LITE setup manual.
+# Nothing here was run on a device by this project.
+
+device:
+  name: "iSmartGate Garage Door Controllers"
+  aliases: ["iSmartGate PRO", "iSmartGate LITE", "iSmartGate MINI", "ISG-01", "ISG-02"]
+  manufacturer: "Remsol (iSmartGate)"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - {url: "https://github.com/bdraco/ismartgate", title: "bdraco/ismartgate", covers: "The local API, as Python."}
+  testing: {status: untested, notes: "Read from the vendor app. Home Assistant uses the same local API, but this project did not try it."}
+  protocol: "wifi"
+  transport: "http"
+  category: "motor"
+  type: "garage-door-controller"
+  companion_apps:
+    - {name: "ismartgate", package: "com.ismartgate.app", role: "primary", platform: "android"}
+  notes: "Controls up to three doors on the PRO and one on the MINI. It closes a relay on the door motor and reads a wireless tilt sensor. The unit has its own web server on port 80."
+  safety_advisory:
+    severity: "danger"
+    summary: "Moves a heavy door or gate. Never run it on a timer or unattended, and make sure the door's own safety sensor works."
+  identification:
+    lan_protocols: ["ismartgate-udp"]
+    notes: "Listen on UDP port 8005. The layout is in protocol_details.broadcast."
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast: {port: 8005, passive_ok: true, response_format: "binary", identity_mapping: {stable_keys: [{source: "source_ip", key: "ip"}], display: {source: "binary:name"}}}
+        verification: "reported"
+        notes: "The unit sends by itself. Only listen."
+    identity: {stable_keys: ["ip"], display: "ip"}
+  setup:
+    required: true
+    notes: "Setup is done in the maker's app."
+    confidence: "medium"
+    methods:
+      - type: "softap_http"
+        role: "primary"
+        name: "Maker's app"
+        verified: false
+        basis: "PRO / LITE setup manual and the vendor app."
+        description: "The app joins the unit to your Wi-Fi and makes the admin name and password. A client then needs only these."
+        steps:
+          - {action: "Set the unit up with the ismartgate app. Choose the admin password.", actor: "user"}
+          - {action: "Give the client the unit's address, the name and the password.", actor: "user"}
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Clears users and network details. Afterwards it starts in setup mode, which takes about 2 minutes."
+      procedures:
+        - name: "Reset button, all models"
+          verified: false
+          basis: "PRO / LITE setup manual and the maker's help page."
+          steps:
+            - {action: "Leave the unit powered on.", actor: "user"}
+            - {action: "Press the RESET button with a paperclip for about 10 seconds.", actor: "user"}
+            - {action: "Check that the connection and status lights are off.", actor: "user"}
+    rejoin: {requires_factory_reset: false, notes: "Not checked. The app has a Wi-Fi setting for a unit that is already set up."}
+    credentials: {wifi_passphrase_protection: "unknown", stored_on_device: ["Wi-Fi details", "User names and passwords"], issued_to_client: []}
+  pairing: {required: false, confidence: "medium", security_mode: "app_layer", bonding: "none", enter_pairing_mode: {required: false}, notes: "No pairing. Each call is encrypted with a key made from a user's name and password."}
+protocol_details:
+  broadcast:
+    verification: "reported"
+    checksum: "XOR of all bytes is 0. Ignore packets under 16 or over 200 bytes."
+    layout: "Byte 0: aa. Byte 1: L. From byte 2: the name, L - 4 letters. Byte L + 1: model, 0 LITE, 1 PRO, 2 MINI, 3 newer LITE. From byte L + 2: the unit's id, 10 letters."
+    address: "Take the address from the packet's sender."
+    warning: "The id also names the unit at the maker's remote service. Do not publish it."
+  request:
+    verification: "reported"
+    url: "http://ADDRESS/api.php?data=DATA&t=RANDOM&token=TOKEN"
+    data: "A JSON list as text, encrypted, then URL-encoded."
+    token: "SHA-1, as lower case hex, of the user name in lower case followed by @ismartgate."
+    t: "Any random number."
+  encryption:
+    verification: "reported"
+    cipher: "AES-128-CBC with PKCS7 padding"
+    steps:
+      - "H = SHA-1, as lower case hex, of the user name in lower case followed by the password."
+      - "Key, 16 letters: H[32..35] + a + H[7..9] + ! + H[18..20] + *# + H[24..25]. Counting starts at 0 and both ends are included."
+      - "IV: 16 random hex letters, used as text."
+      - "Send the IV text followed by the Base64 of the encrypted text."
+      - "The answer has the same form: 16 letters of IV, then Base64."
+    example:
+      user: "admin"
+      password: "example"
+      key: "b6f1af61!3d6*#85"
+      token: "f7001ecfe4d09ea0e58cb09058ba11ffe3ea36f0"
+      iv: "0123456789abcdef"
+      plain: '["admin","example","info","",""]'
+      data: "0123456789abcdefyXDQfSq0oTdNU9w4ZucY/sE+Wv/x+LIuTPf3ReEKAVsHh/3xbBSO2K3tKWVFueRK"
+  calls:
+    verification: "reported"
+    info: '["NAME","PASSWORD","info","",""]'
+    move_door: '["NAME","PASSWORD","activate","DOOR","APICODE"]'
+    close_all: '["NAME","PASSWORD","closeall","0","APICODE"]'
+    notes: "DOOR is 1, 2 or 3. APICODE is the door's own code from the info answer. The answer to activate has OK in it when it worked."
+    warning: "activate presses the door's button once. Read the door state first, and do not send it when the door is already where you want it."
+  info_answer:
+    verification: "reported"
+    format: "XML"
+    fields: "ismartgatename, model, apiversion, firmwareversion, newfirmware, remoteaccess, and for each door: enabled, permission, apicode, name, gate, mode, status (opened or closed), sensor (yes or no), sensorid, temperature (°C), voltage, events, camera"
+    notes: "A door without a sensor still reports a status. Only trust it when sensor is yes."
+  other: {verification: "reported", notes: "/api_config.py takes the same form for settings: config-info, event-files, get-events, clear-events, wifi-scan. /api_install.php is for a new unit."}
+http_endpoints:
+  - method: "GET"
+    path: "/api.php"
+    name: "All calls"
+    description: "Query: data (encrypted call), t (random number), token (hash of the user name). See protocol_details for the recipe. The answer is encrypted XML."
+  - method: "GET"
+    path: "/api_config.py"
+    name: "Settings calls"
+    description: "Same form as /api.php."
+local_access: {status: "native", internet_block_safe: true, summary: "HTTP on the home network with the owner's name and password. The maker's remote service is not needed."}
+evidence:
+  app_static_analysis: "Broadcast, encryption, calls and answer fields from ismartgate 4.1.4."
+  documentation: "Reset from the maker's manual and help page."
+  open_questions: ["Does the temperature field always come in °C? The app converts it from °C."]
+remaining_unknowns: ["Unit of voltage.", "What mode and gate change."]
+helpful_urls:
+  - {title: "bdraco/ismartgate", url: "https://github.com/bdraco/ismartgate", kind: "implementation", description: "Python client behind the Home Assistant integration."}
+  - {title: "Home Assistant Gogogate2 and iSmartGate", url: "https://www.home-assistant.io/integrations/gogogate2/", kind: "implementation", description: "Local control of both makes."}
+  - {title: "MINI setup manual", url: "https://setup.ismartgate.com/wp-content/uploads/2022/05/MINI-Setup-Manual-EN.pdf", kind: "manual", description: "Setup manual for the iSmartGate MINI."}

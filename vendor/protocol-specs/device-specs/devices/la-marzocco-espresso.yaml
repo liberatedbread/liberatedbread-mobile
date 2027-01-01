@@ -1,0 +1,176 @@
+# La Marzocco home espresso machines — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - zweckj/pylamarzocco, the client behind the Home Assistant integration.
+#   - The maker's Android app 1.8.2, which holds the same identifiers.
+# Nothing here was run on a device by this project.
+
+device:
+  name: "La Marzocco Home Espresso Machines"
+  aliases: ["Linea Micra", "Linea Mini", "Linea Mini R", "GS3 AV", "GS3 MP"]
+  manufacturer: "La Marzocco"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - {url: "https://github.com/zweckj/pylamarzocco", title: "zweckj/pylamarzocco", covers: "The Bluetooth and cloud interfaces, as Python."}
+  testing:
+    status: untested
+    notes: "From an open client that many people run through Home Assistant. Not tried by this project."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "appliance"
+  type: "espresso-machine"
+  companion_apps:
+    - {name: "La Marzocco", package: "com.lamarzocco.app", role: "primary", platform: "android", notes: "Replaced the older Home and Pro apps."}
+  notes: "Home espresso machines with a connected gateway. Other La Marzocco machines appear in the app, but nothing shows that they have this Bluetooth interface."
+  safety_advisory:
+    severity: "warning"
+    summary: "Turning the machine on heats two boilers. Do it only when someone is near and the tank has water."
+  identification:
+    local_name_prefixes: ["MICRA_", "MINI_", "LINEA_", "LINEAR_", "GS3_", "GS3AV_", "GS3MP_"]
+    notes: "The rest of the name is the serial number. MINI_ and GS3_ are short, so check after connecting that the characteristics below exist."
+  discovery:
+    methods:
+      - {type: "ble_scan", ble: {local_name_prefix: "MICRA_"}, verification: "reported"}
+      - {type: "ble_scan", ble: {local_name_prefix: "LINEA"}, verification: "reported"}
+      - {type: "ble_scan", ble: {local_name_prefix: "MINI_"}, verification: "reported", notes: "A short name. Confirm by the characteristics."}
+      - {type: "ble_scan", ble: {local_name_prefix: "GS3"}, verification: "reported"}
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "A client needs the machine's token once."
+    methods:
+      - type: "ble_direct"
+        role: "primary"
+        name: "Read the token in pairing mode"
+        verified: false
+        basis: "pylamarzocco."
+        description: "No account needed."
+        steps:
+          - {action: "Put the machine in pairing mode, as its app or manual says.", actor: "user"}
+          - {action: "Connect and read 0c0b7847-e12b-09a8-b04b-8e0922a9abab. The text is the token. Store it like a password.", actor: "client"}
+      - type: "cloud_account"
+        role: "alternative"
+        name: "Take the token from the account"
+        verified: false
+        basis: "pylamarzocco."
+        description: "The maker's cloud also gives the token for a machine you own."
+        account: {vendor: "La Marzocco", required: false, purpose: "Another way to get the token."}
+        cloud: {local_alternative: "Read the token over Bluetooth in pairing mode."}
+    factory_reset: {applicable: "unknown", confidence: "low", effect: "No reset steps were found."}
+    rejoin: {requires_factory_reset: false, notes: "The token keeps working without the cloud."}
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Bluetooth token", "Wi-Fi details"]
+      issued_to_client: ["Bluetooth token"]
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: true
+      notes: "Use the machine or the maker's app. The steps are not recorded in our sources."
+    notes: "No Bluetooth bond. The token logs a client in. Pairing mode is only for reading the token."
+services:
+  - uuid: "d30a7847-e12b-09a8-b04b-8e0922a9abab"
+    name: "Machine"
+    characteristics:
+      - uuid: "0d0b7847-e12b-09a8-b04b-8e0922a9abab"
+        name: "Login"
+        properties: ["read", "write"]
+        role: "command"
+        commands:
+          login:
+            description: "Write the token as text, no zero at the end. Then read this characteristic until it returns 01."
+            template: ["{token}"]
+            parameters:
+              token: {type: "bytes", min_length: 1, max_length: 200, source: "credential:ble_token", description: "The machine's token. Read it in pairing mode, take it from the maker's account, or from the QR label on the machine."}
+            notes: "The open client reads up to 10 times, 50 ms apart."
+            verification: "reported"
+      - uuid: "0c0b7847-e12b-09a8-b04b-8e0922a9abab"
+        name: "Token"
+        properties: ["read"]
+      - uuid: "0a0b7847-e12b-09a8-b04b-8e0922a9abab"
+        name: "Settings"
+        properties: ["read", "write"]
+        role: "command"
+        framing: {description: "Write the name of a setting as text with a zero byte after it, then read the same characteristic. The answer is JSON up to the first zero byte."}
+        commands:
+          read_mode:
+            description: "On or standby. Returns BrewingMode, EcoMode or StandBy."
+            value: [0x6D, 0x61, 0x63, 0x68, 0x69, 0x6E, 0x65, 0x4D, 0x6F, 0x64, 0x65, 0x00]
+            notes: "Text machineMode."
+            verification: "reported"
+          read_tank:
+            description: "Water tank state, true or false."
+            value: [0x74, 0x61, 0x6E, 0x6B, 0x53, 0x74, 0x61, 0x74, 0x75, 0x73, 0x00]
+            notes: "Text tankStatus."
+            verification: "reported"
+          read_boilers:
+            description: "Both boilers: id, isEnabled, target and current temperature in °C."
+            value: [0x62, 0x6F, 0x69, 0x6C, 0x65, 0x72, 0x73, 0x00]
+            notes: "Text boilers."
+            verification: "reported"
+      - uuid: "0b0b7847-e12b-09a8-b04b-8e0922a9abab"
+        name: "Commands"
+        properties: ["read", "write"]
+        role: "command"
+        framing: {description: "JSON {name, parameter} with a zero byte after it. Read the same characteristic for the result: id, message, status."}
+        commands:
+          turn_on:
+            description: "Turn the machine on."
+            value: [0x7B, 0x22, 0x6E, 0x61, 0x6D, 0x65, 0x22, 0x3A, 0x22, 0x4D, 0x61, 0x63, 0x68, 0x69, 0x6E, 0x65, 0x43, 0x68, 0x61, 0x6E, 0x67, 0x65, 0x4D, 0x6F, 0x64, 0x65, 0x22, 0x2C, 0x22, 0x70, 0x61, 0x72, 0x61, 0x6D, 0x65, 0x74, 0x65, 0x72, 0x22, 0x3A, 0x7B, 0x22, 0x6D, 0x6F, 0x64, 0x65, 0x22, 0x3A, 0x22, 0x42, 0x72, 0x65, 0x77, 0x69, 0x6E, 0x67, 0x4D, 0x6F, 0x64, 0x65, 0x22, 0x7D, 0x7D, 0x00]
+            notes: "{\"name\":\"MachineChangeMode\",\"parameter\":{\"mode\":\"BrewingMode\"}}"
+            advanced: true
+            advanced_reason: "Heats the boilers."
+            verification: "reported"
+          turn_off:
+            description: "Put the machine in standby."
+            value: [0x7B, 0x22, 0x6E, 0x61, 0x6D, 0x65, 0x22, 0x3A, 0x22, 0x4D, 0x61, 0x63, 0x68, 0x69, 0x6E, 0x65, 0x43, 0x68, 0x61, 0x6E, 0x67, 0x65, 0x4D, 0x6F, 0x64, 0x65, 0x22, 0x2C, 0x22, 0x70, 0x61, 0x72, 0x61, 0x6D, 0x65, 0x74, 0x65, 0x72, 0x22, 0x3A, 0x7B, 0x22, 0x6D, 0x6F, 0x64, 0x65, 0x22, 0x3A, 0x22, 0x53, 0x74, 0x61, 0x6E, 0x64, 0x42, 0x79, 0x22, 0x7D, 0x7D, 0x00]
+            notes: "{\"name\":\"MachineChangeMode\",\"parameter\":{\"mode\":\"StandBy\"}}"
+            verification: "reported"
+      - uuid: "0e0b7847-e12b-09a8-b04b-8e0922a9abab"
+        name: "Live data"
+        properties: ["notify"]
+        role: "notify"
+        framing: {description: "JSON with only the values that changed. The first message after you subscribe is an old one: drop it. Older firmware does not have this characteristic."}
+protocol_details:
+  settings:
+    verification: "reported"
+    names:
+      machineCapabilities: "family, groups, boilers, modes"
+      machineMode: "BrewingMode, EcoMode or StandBy"
+      tankStatus: "true or false. Which one means full was not checked"
+      boilers: "list of CoffeeBoiler1 and SteamBoiler"
+      smartStandBy: "mode, minutes, enabled"
+      isPlumbedIn: "true or false"
+  commands:
+    verification: "reported"
+    MachineChangeMode: '{"mode": "BrewingMode" or "StandBy"}'
+    SettingBoilerEnable: '{"identifier": "SteamBoiler", "state": true or false}. Heats'
+    SettingBoilerTarget: '{"identifier": "CoffeeBoiler1" or "SteamBoiler", "value": degrees C}. Heats'
+    SettingSmartStandby: '{"minutes": n, "mode": "LastBrewing" or "PowerOn", "enabled": true or false}'
+  live_data:
+    verification: "reported"
+    shot: ["BrewingStartedGroup1DoseIndex", "BrewingUpdateGroup1Time (s)", "BrewingUpdateGroup1Ev", "BrewingUpdateGroup1Backflush", "BrewingStoppedGroup1Time (s)", "BrewingStoppedGroup1StopReason", "FlushStoppedGroup1Time (s)"]
+    machine: ["CoffeeBoiler1UpdateTemperature (C)", "SteamBoilerUpdateTemperature (C)", "MachineMode", "MachineStatistics"]
+  service_note: "The service above comes from a dump of an older machine, where it held characteristics 03 to 09. The maker's app has it as the working service of the home machines. For machines with a newer radio chip the app has e30a7847-e12b-09a8-b04b-8e0922a9abab, and for professional machines a0345678-1234-5678-1234-56789abcdef1. Setup uses d10a7847-e12b-09a8-b04b-8e0922a9abab, or e10a7847-e12b-09a8-b04b-8e0922a9abab on the newer chip. The open client looks for its characteristics in all services. Do the same."
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Works over Bluetooth with the token. Statistics and schedules need the cloud."
+  software:
+    - {name: "pylamarzocco", role: "controller", url: "https://github.com/zweckj/pylamarzocco", language: "Python", verification: "reported"}
+evidence:
+  source_code: "pylamarzocco's Bluetooth client and models."
+  app_static_analysis: "La Marzocco 1.8.2 holds the same five characteristics and the name prefixes."
+  open_questions: ["Which home machines have the newer radio chip and its service?"]
+remaining_unknowns: ["How to enter pairing mode on each model.", "The older characteristics 03 to 09."]
+helpful_urls:
+  - {title: "zweckj/pylamarzocco", url: "https://github.com/zweckj/pylamarzocco", kind: "implementation", description: "Python client used by Home Assistant."}

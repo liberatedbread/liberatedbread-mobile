@@ -1,0 +1,253 @@
+# Edimax SP-1101W and SP-2101W smart plugs — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - IoT Sentinel dataset recordings of the SP-1101W and SP-2101W
+#   - mwittig/edimax-smartplug index.js, rkabadi/pyedimax
+#   - Edimax manuals
+
+device:
+  name: Edimax SP-1101W and SP-2101W smart plugs
+  manufacturer: Edimax
+  manufacturer_status: active
+  protocol: wifi
+  transport: http
+  category: switch
+  testing:
+    status: untested
+    notes: From network recordings of both plugs made by researchers in 2016, two open clients and the
+      user manuals. This project used no plug.
+  notes: |
+    Wi-Fi plugs with a local XML interface over HTTP. No account is needed on the home network.
+
+    Not covered: SP-2101W V2 and V3. An open client says V2 does not work with this protocol. The default password is public. The plug accepts user admin and password 1234 until you change it. Anyone on the network can then switch it.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: smart-plug
+  pictogram: outlet
+  variants:
+    - model: SP-1101W
+      notes: On and off only.
+    - model: SP-2101W
+      notes: Also measures power.
+  companion_apps:
+    - {name: EdiSmart, platform: android, role: primary, package: com.edimax.edismart}
+  identification:
+    mac_prefixes: ["74:da:38"]
+    lan_protocols: [edimax-udp]
+    default_port: 10000
+    notes: The address prefix belongs to Edimax and is not only used for plugs.
+  discovery:
+    methods:
+      - type: udp_broadcast
+        udp_broadcast:
+          port: 20560
+          broadcast_address: "255.255.255.255"
+          probe_hex: "ffffffffffff4544494d415800000000000000a1ff5e"
+          passive_ok: false
+          response_format: binary
+          identity_mapping:
+            stable_keys:
+              - {source: 'binary:mac', key: mac}
+            display: {source: 'binary:name'}
+          response_match:
+            - {source: 'binary:model', match: prefix, value: SP}
+        verification: reported
+        notes: The probe is from an open client. The answers were also seen in the recordings, 186 bytes
+          each. See payload_formats.SearchReply.
+    identity:
+      stable_keys: [mac]
+      display: name
+    static_ip_required: true
+  setup:
+    required: true
+    confidence: medium
+    notes: 2.4 GHz Wi-Fi.
+    methods:
+      - type: softap_http
+        name: EdiSmart app
+        role: primary
+        description: Set the plug up with the vendor app. It is the only way we know.
+        verified: false
+        issues_credentials:
+          edimax_password:
+            user_entered: true
+            notes: The password of the plug. 1234 from the factory. The owner can change it in the app.
+        steps:
+          - {action: Plug it in and wait until the network light flashes slowly in red., actor: user}
+          - {action: Follow the app to give the plug your Wi-Fi name and password., actor: user, expect: The
+              network light is green.}
+    factory_reset:
+      applicable: true
+      confidence: medium
+      effect: Goes back to factory settings.
+      procedures:
+        - name: Reset button
+          verified: false
+          basis: Edimax's manual for the SP-1101W and SP-2101W V2.
+          hold_seconds: 10
+          description: Hold the reset button for about 10 seconds, until the network light flashes quickly
+            in red.
+          steps:
+            - {action: 'Hold the reset button for about 10 seconds, until the network light flashes quickly
+                in red.', actor: user, expect: The plug is ready again when the light flashes slowly in
+                red.}
+    rejoin:
+      in_place_supported: false
+      requires_factory_reset: true
+      notes: Reset the plug and set it up again.
+    credentials:
+      wifi_passphrase_protection: unknown
+      stored_on_device: [Name and password of the home network]
+  pairing:
+    required: false
+    confidence: medium
+    security_mode: app_layer
+    bonding: "none"
+    notes: There is no pairing. Every request carries the user name admin and the plug's password. Firmware
+      from 2.04 (SP-1101W) and 2.08 (SP-2101W) asks for HTTP digest login instead of basic.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: false
+http_endpoints:
+  - {method: POST, path: /smartplug.cgi, name: Everything, description: One XML document asks for values
+      (CMD id get) or sets them (CMD id setup).}
+auth_schemes:
+  admin:
+    type: http_basic
+    username: admin
+    password: '{edimax_password}'
+    credential: edimax_password
+    description: The factory password is 1234. Newer firmware answers 401 and wants digest login with
+      the same name and password.
+commands:
+  turn_on:
+    description: Switch on.
+    transport: http
+    method: POST
+    path: /smartplug.cgi
+    headers:
+      Content-Type: application/xml
+    body: <?xml version="1.0" encoding="UTF8"?><SMARTPLUG id="edimax"><CMD id="setup"><Device.System.Power.State>ON</Device.System.Power.State></CMD></SMARTPLUG>
+    verification: reported
+    auth: [admin]
+  turn_off:
+    description: Switch off.
+    transport: http
+    method: POST
+    path: /smartplug.cgi
+    headers:
+      Content-Type: application/xml
+    body: <?xml version="1.0" encoding="UTF8"?><SMARTPLUG id="edimax"><CMD id="setup"><Device.System.Power.State>OFF</Device.System.Power.State></CMD></SMARTPLUG>
+    verification: reported
+    auth: [admin]
+  get_state:
+    description: Ask if it is on.
+    transport: http
+    method: POST
+    path: /smartplug.cgi
+    headers:
+      Content-Type: application/xml
+    body: <?xml version="1.0" encoding="UTF8"?><SMARTPLUG id="edimax"><CMD id="get"><Device.System.Power.State/></CMD></SMARTPLUG>
+    notes: The answer has the same shape, with ON or OFF inside the tag. This exchange is in the recordings.
+    verification: reported
+    auth: [admin]
+  get_power:
+    description: 'SP-2101W: power and energy now.'
+    transport: http
+    method: POST
+    path: /smartplug.cgi
+    headers:
+      Content-Type: application/xml
+    body: <?xml version="1.0" encoding="UTF8"?><SMARTPLUG id="edimax"><CMD id="get"><NOW_POWER/></CMD></SMARTPLUG>
+    notes: The answer has NowPower, NowCurrent, and NowEnergy.Day, .Week and .Month. The units are probably
+      W, A and kWh.
+    verification: reported
+    auth: [admin]
+  get_info:
+    description: Maker, model, firmware and address.
+    transport: http
+    method: POST
+    path: /smartplug.cgi
+    headers:
+      Content-Type: application/xml
+    body: <?xml version="1.0" encoding="UTF8"?><SMARTPLUG id="edimax"><CMD id="get"><SYSTEM_INFO><Run.Cus/><Run.Model/><Run.FW.Version/><Run.LAN.Client.MAC.Address/></SYSTEM_INFO></CMD></SMARTPLUG>
+    verification: reported
+    auth: [admin]
+  get_schedule:
+    description: The weekly schedule.
+    transport: http
+    method: POST
+    path: /smartplug.cgi
+    headers:
+      Content-Type: application/xml
+    body: <?xml version="1.0" encoding="UTF8"?><SMARTPLUG id="edimax"><CMD id="get"><SCHEDULE></SCHEDULE></CMD></SMARTPLUG>
+    verification: reported
+    auth: [admin]
+  get_time:
+    description: Clock and time zone.
+    transport: http
+    method: POST
+    path: /smartplug.cgi
+    headers:
+      Content-Type: application/xml
+    body: <?xml version="1.0" encoding="UTF8"?><SMARTPLUG id="edimax"><CMD id="get"><Device.System.Time></Device.System.Time><SYSTEM_INFO><Device.System.TimeZone.Zone></Device.System.TimeZone.Zone><Device.System.TimeZone.Daylight.Enable></Device.System.TimeZone.Daylight.Enable></SYSTEM_INFO></CMD></SMARTPLUG>
+    notes: 'The time has 14 digits: year, month, day, hour, minute, second. This exchange is in the recordings.'
+    verification: reported
+    auth: [admin]
+payload_formats:
+  SearchReply:
+    description: Answer to the UDP search, 186 bytes. Text fields end at the first zero byte.
+    fields:
+      - {index: 0, length: 6, name: mac, role: identity}
+      - {index: 6, length: 12, name: maker, description: EDIMAX}
+      - {index: 18, length: 4, name: header, description: 01 a1 fe 5e was seen.}
+      - {index: 22, length: 14, name: model, role: identity, description: SP1101W for example.}
+      - {index: 36, length: 8, name: firmware}
+      - {index: 44, length: 128, name: name}
+      - {index: 172, length: 2, name: port, description: Low byte first. 10000.}
+      - {index: 174, length: 4, name: ip}
+      - {index: 178, length: 4, name: netmask}
+      - {index: 182, length: 4, name: gateway}
+protocol_details:
+  schedule_times: 'Times use one character per number: 0 to 9, then a to z for 10 to 35, then A to Z for
+    36 to 61. An entry is start hour, start minute, end hour, end minute, and 1 for on. A minus sign separates
+    entries. List 0 is Sunday.'
+  energy_history: Ask for Device.System.Power.History.Energy with a unit and a date range in a POWER_HISTORY
+    tag. Values are base 64 with the same digits plus + and /, divided by 1000, separated by minus signs.
+    A lone equals sign is 0.
+entities:
+  - platform: switch
+    name: Socket
+    device_class: outlet
+    state_command: get_state
+    state_path: SMARTPLUG.CMD.Device.System.Power.State
+    state_mapping:
+      is_on: 'ON'
+    commands:
+      turn_on: turn_on
+      turn_off: turn_off
+helpful_urls:
+  - title: mwittig/edimax-smartplug
+    url: https://github.com/mwittig/edimax-smartplug
+    kind: implementation
+    description: Node.js client. Lists which firmware works.
+  - title: rkabadi/pyedimax
+    url: https://github.com/rkabadi/pyedimax
+    kind: implementation
+    description: Python client used by Home Assistant.
+evidence:
+  artifacts:
+    - {type: capture, artifact: 'IoT Sentinel dataset, 2017', description: 'Public research recordings
+        of plug set-up. Search replies, the clock request and the state request are in them.'}
+    - {type: reference_implementation, artifact: mwittig/edimax-smartplug, files: [index.js]}
+  open_questions:
+    - Which firmware version stopped the local interface, if any? One client says 2.09 and later on the
+      SP-2101W is not supported.
+remaining_unknowns:
+  - How the app hands over the Wi-Fi password.
+  - The last four header bytes in the search answer.

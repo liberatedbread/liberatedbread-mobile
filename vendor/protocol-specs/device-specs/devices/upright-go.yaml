@@ -1,0 +1,587 @@
+# Upright GO — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: our own static reading of the vendor's two Android apps, the older 1.7.0 and the newer one (facts only,
+# no code is copied) and the GO 2 user manual. No device was used.
+
+device:
+  name: "Upright GO posture trainer"
+  manufacturer: "Upright"
+  manufacturer_status: "active"
+  aliases: ["Upright GO", "Upright GO 2", "Upright GO S", "Upright Pro"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No public protocol."
+  testing:
+    status: untested
+    notes: >
+      No device was used and there is no recording. Everything comes from how
+      the vendor's apps build and read their messages. What each
+      characteristic allows (read, write, notify) was worked out from how the
+      app uses it.
+  companion_apps:
+    - name: "UPRIGHT"
+      package: "com.uprightpose.upright_go"
+      role: "primary"
+      platform: "android"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "wearable"
+  type: "posture-trainer"
+  integration: "supported"
+  notes: >
+    A small sensor for the upper back that buzzes when you slouch. GO 1 and
+    GO 2 use different services and different byte orders, so check the name
+    first. GO 1 is UprightGO, GO 2 is UprightGO2 and GO S is UprightGOS. The
+    newer app uses the GO 2 services for the GO S too.
+  safety_advisory:
+    severity: "caution"
+    summary: "Not a medical device. Stop if the buzzing or the adhesive hurts."
+    acknowledge_required: false
+  identification:
+    local_name_prefixes: ["UprightGO", "UprightGo2"]
+    local_names: ["Upright"]
+    notes: "Exact names: UprightGO (GO 1), UprightGO2 (GO 2), UprightGOS (GO S), UprightGo2DFU (GO 2 waiting for firmware), Upright (Pro, not described here). The service numbers are made-up short ones, so do not match on them alone."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "regex"
+            value: "^Upright(G[Oo][2S]?(DFU)?)?$"
+        verification: "reported"
+        notes: "The names the apps use."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Button actions are from the GO 2 manual. Connecting was not tried."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        basis: "Vendor app and GO 2 manual."
+        description: "Turn it on and connect. No account step was seen in the Bluetooth part of the app."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Press the button once to turn it on. Close the UPRIGHT app."
+            actor: "user"
+            expect: "Blue light: on, not connected."
+          - action: "Connect and read the battery: aaa1 on GO 1, bad1 on GO 2."
+            actor: "client"
+            expect: "Green light: connected."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known. No source says what a reset clears."
+      description: "The manual has no reset. Clearing the calibration is a separate command."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["calibration", "training settings", "posture history"]
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: false
+    notes: "The app read here has no pairing step for the device. Whether a device asks for one was not checked."
+  variants:
+    - model: "GO 1"
+      identification: {local_names: ["UprightGO"]}
+      notes: "Services aaa0 to aae0. Calibration numbers are big-endian."
+    - model: "GO 2"
+      identification: {local_names: ["UprightGO2"]}
+      notes: "Services baa0 to baf0. Calibration numbers are little-endian."
+    - model: "GO S"
+      identification: {local_names: ["UprightGOS"]}
+      notes: "The newer app has one list of services for the GO 2 and the GO S. Not checked on a GO S."
+
+services:
+  - uuid: "0000aaa0-0000-1000-8000-00805f9b34fb"
+    name: "Power and alerts (GO 1)"
+    variants: ["GO 1"]
+    characteristics:
+      - uuid: "0000aaa1-0000-1000-8000-00805f9b34fb"
+        name: "Battery"
+        properties: ["read"]
+        role: "notify"
+        format:
+          - {offset: 0, length: 1, name: "battery_level", type: "uint8", unit: "%", device_class: "battery"}
+      - uuid: "0000aaa2-0000-1000-8000-00805f9b34fb"
+        name: "Charging"
+        properties: ["read", "notify"]
+        role: "notify"
+        notes: "The app treats any value other than 0 and 1 as full."
+        format:
+          - {offset: 0, length: 1, name: "charging", type: "uint8", values: {0: "not_charging", 1: "charging", 2: "full"}}
+      - uuid: "0000aaa3-0000-1000-8000-00805f9b34fb"
+        name: "Power answer"
+        properties: ["read"]
+        notes: "Answer to aaa4. Values not known."
+      - uuid: "0000aaa4-0000-1000-8000-00805f9b34fb"
+        name: "Power control"
+        properties: ["write"]
+        role: "command"
+        commands:
+          sleep:
+            description: "Put the GO 1 to sleep."
+            value: [0x07]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Turns the radio off or puts the device to sleep. You need the button to wake it."
+          radio_off:
+            description: "Turn the radio off (airplane mode)."
+            value: [0x08]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Turns the radio off or puts the device to sleep. You need the button to wake it."
+      - uuid: "0000aaa5-0000-1000-8000-00805f9b34fb"
+        name: "Vibration"
+        properties: ["write"]
+        role: "command"
+        commands:
+          set_vibration:
+            description: "Choose the buzz pattern and strength."
+            template: ["{pattern}", "{strength}", "{preview}"]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Runs the motor against the skin. A low strength number is the strongest."
+            parameters:
+              pattern: {type: "uint8", notes: "0 long, 1 medium, 2 short, 3 growing, 4 knocking."}
+              strength: {type: "uint8", notes: "0 is strong, 1 medium and 2 gentle."}
+              preview: {type: "uint8", min: 0, max: 1, notes: "1 buzzes once now."}
+      - uuid: "0000aaa6-0000-1000-8000-00805f9b34fb"
+        name: "Light time"
+        properties: ["write"]
+        notes: "How long the light stays on. The unit is not known."
+  - uuid: "0000aab0-0000-1000-8000-00805f9b34fb"
+    name: "Posture setup (GO 1)"
+    variants: ["GO 1"]
+    characteristics:
+      - uuid: "0000aab1-0000-1000-8000-00805f9b34fb"
+        name: "Posture command"
+        properties: ["write"]
+        role: "command"
+        notes: "GO 2 uses different numbers for the same actions."
+        commands:
+          start_calibration:
+            description: "Save the current posture as upright. Sit straight first."
+            value: [0x01]
+            verification: "reported"
+          clear_calibration:
+            description: "Forget the saved posture."
+            value: [0x02]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Erases the saved posture. The wearer must set it again."
+      - uuid: "0000aab2-0000-1000-8000-00805f9b34fb"
+        name: "Posture setup state"
+        properties: ["read", "notify"]
+        role: "notify"
+        format:
+          - {offset: 0, length: 1, name: "calibration_state", type: "uint8", values: {0: "none", 1: "started", 2: "finished"}}
+      - uuid: "0000aab3-0000-1000-8000-00805f9b34fb"
+        name: "Saved angles"
+        properties: ["read"]
+        notes: "Big-endian, unlike the other numbers. 01 2c ff 9c is 300 and -100."
+        format:
+          - {offset: 0, length: 2, name: "upright_angle_raw", type: "int16", endianness: "big", notes: "The app divides by 10. Probably degrees."}
+          - {offset: 2, length: 2, name: "slouch_angle_raw", type: "int16", endianness: "big", notes: "The app divides by 10. Probably degrees."}
+  - uuid: "0000aac0-0000-1000-8000-00805f9b34fb"
+    name: "Training (GO 1)"
+    variants: ["GO 1"]
+    characteristics:
+      - uuid: "0000aac1-0000-1000-8000-00805f9b34fb"
+        name: "Sensitivity"
+        properties: ["read", "write"]
+        notes: "The app sends at most 9. Which end is stricter is not known."
+        format:
+          - {offset: 0, length: 1, name: "sensitivity", type: "uint8"}
+      - uuid: "0000aac2-0000-1000-8000-00805f9b34fb"
+        name: "Buzz delay"
+        properties: ["write"]
+        notes: "Delay times 10 (uint16 little-endian), number of buzzes, then 30. On firmware 0.4.2 the first two bytes are the low byte and 0."
+      - uuid: "0000aac3-0000-1000-8000-00805f9b34fb"
+        name: "Worn"
+        properties: ["read", "notify"]
+        role: "notify"
+        notes: "Says whether it is attached. Values not known."
+      - uuid: "0000aac4-0000-1000-8000-00805f9b34fb"
+        name: "Posture score"
+        properties: ["read", "notify"]
+        role: "notify"
+        format:
+          - {offset: 0, length: 1, name: "posture_score_raw", type: "int8", notes: "Meaning of the number is not known."}
+      - uuid: "0000aac5-0000-1000-8000-00805f9b34fb"
+        name: "Time"
+        properties: ["write"]
+        notes: "Layout not known."
+      - uuid: "0000aac6-0000-1000-8000-00805f9b34fb"
+        name: "Stop training"
+        properties: ["write"]
+        notes: "Value not known."
+      - uuid: "0000aac7-0000-1000-8000-00805f9b34fb"
+        name: "Mode"
+        properties: ["read", "write", "notify"]
+        role: "command"
+        format:
+          - {offset: 0, length: 1, name: "mode", type: "uint8", values: {0: "training", 1: "tracking"}}
+        commands:
+          training_mode:
+            description: "Buzz when slouching."
+            value: [0x00]
+            verification: "reported"
+          tracking_mode:
+            description: "Only record, no buzzing."
+            value: [0x01]
+            verification: "reported"
+      - uuid: "0000aac8-0000-1000-8000-00805f9b34fb"
+        name: "Start tracking by itself"
+        properties: ["write"]
+        role: "command"
+        notes: "The numbers are the wrong way round: 0 is on."
+        commands:
+          auto_track_on:
+            description: "Start tracking when worn."
+            value: [0x00]
+            verification: "reported"
+          auto_track_off:
+            description: "Do not start tracking by itself."
+            value: [0x01]
+            verification: "reported"
+      - uuid: "0000aac9-0000-1000-8000-00805f9b34fb"
+        name: "Training numbers"
+        properties: ["read"]
+        notes: "Layout not known."
+      - uuid: "0000aaca-0000-1000-8000-00805f9b34fb"
+        name: "Live angle"
+        properties: ["read", "notify"]
+        role: "notify"
+        notes: "Used by the app on firmware 1.1 and 1.2."
+        format:
+          - {offset: 0, length: 2, name: "angle_raw", type: "int16", endianness: "little", notes: "The app divides by 10. Probably degrees."}
+  - uuid: "0000aad0-0000-1000-8000-00805f9b34fb"
+    name: "Test (GO 1)"
+    variants: ["GO 1"]
+    characteristics:
+      - uuid: "0000aad1-0000-1000-8000-00805f9b34fb"
+        name: "Sensor"
+        properties: ["read", "notify"]
+        role: "notify"
+        notes: "The app takes the live angle from here on older firmware. The first 8 bytes are not known."
+        format:
+          - {offset: 8, length: 2, name: "angle_raw", type: "int16", endianness: "little", notes: "The app divides by 10. Probably degrees."}
+      - uuid: "0000aad3-0000-1000-8000-00805f9b34fb"
+        name: "Test buzz"
+        properties: ["write"]
+        notes: "Value not known."
+  - uuid: "0000aae0-0000-1000-8000-00805f9b34fb"
+    name: "History (GO 1)"
+    variants: ["GO 1"]
+    characteristics:
+      - uuid: "0000aae1-0000-1000-8000-00805f9b34fb"
+        name: "How much is stored"
+        properties: ["read"]
+        notes: "Layout not known."
+      - uuid: "0000aae2-0000-1000-8000-00805f9b34fb"
+        name: "History command"
+        properties: ["write"]
+        notes: "Layout not known."
+      - uuid: "0000aae3-0000-1000-8000-00805f9b34fb"
+        name: "History data"
+        properties: ["notify"]
+        notes: "Layout not known."
+      - uuid: "0000aae4-0000-1000-8000-00805f9b34fb"
+        name: "Settings"
+        properties: ["write"]
+        notes: "Layout not known."
+      - uuid: "0000aae5-0000-1000-8000-00805f9b34fb"
+        name: "Session"
+        properties: ["read"]
+        notes: "Layout not known."
+      - uuid: "0000aae6-0000-1000-8000-00805f9b34fb"
+        name: "Save flag"
+        properties: ["write"]
+        notes: "Layout not known."
+  - uuid: "0000baa0-0000-1000-8000-00805f9b34fb"
+    name: "History (GO 2)"
+    variants: ["GO 2"]
+    characteristics:
+      - uuid: "0000baa1-0000-1000-8000-00805f9b34fb"
+        name: "How much is stored"
+        properties: ["read"]
+        notes: "Layout not known."
+      - uuid: "0000baa2-0000-1000-8000-00805f9b34fb"
+        name: "History data"
+        properties: ["notify"]
+        notes: "Layout not known."
+      - uuid: "0000baa3-0000-1000-8000-00805f9b34fb"
+        name: "Packet number"
+        properties: ["write"]
+        notes: "Layout not known."
+      - uuid: "0000baa4-0000-1000-8000-00805f9b34fb"
+        name: "History answer"
+        properties: ["write"]
+        notes: "Layout not known."
+      - uuid: "0000baa5-0000-1000-8000-00805f9b34fb"
+        name: "Live data"
+        properties: ["notify"]
+        notes: "Layout not known."
+      - uuid: "0000baa6-0000-1000-8000-00805f9b34fb"
+        name: "Time"
+        properties: ["write"]
+        notes: "Layout not known."
+  - uuid: "0000bab0-0000-1000-8000-00805f9b34fb"
+    name: "Settings (GO 2)"
+    variants: ["GO 2"]
+    characteristics:
+      - uuid: "0000bab1-0000-1000-8000-00805f9b34fb"
+        name: "Training plan"
+        properties: ["write"]
+        notes: "Probably the same layout as bab2."
+      - uuid: "0000bab2-0000-1000-8000-00805f9b34fb"
+        name: "Training settings"
+        properties: ["write"]
+        notes: "Eight bytes, see protocol_details.go2_training."
+      - uuid: "0000bab3-0000-1000-8000-00805f9b34fb"
+        name: "General settings"
+        properties: ["read", "write"]
+        role: "command"
+        notes: "When read, byte 4 is 0 if tracking starts by itself."
+        format:
+          - {offset: 4, length: 1, name: "auto_track", type: "uint8", values: {0: "on", 1: "off"}}
+        commands:
+          auto_track_on:
+            description: "Start tracking when worn."
+            value: [0x0b, 0x00, 0x00, 0x00, 0x01]
+            verification: "hypothesis"
+            advanced: true
+            advanced_reason: "Which value means on was only seen in the reading code."
+          auto_track_off:
+            description: "Do not start tracking by itself."
+            value: [0x0b, 0x00, 0x00, 0x01, 0x01]
+            verification: "hypothesis"
+            advanced: true
+            advanced_reason: "Which value means off was only seen in the reading code."
+      - uuid: "0000bab4-0000-1000-8000-00805f9b34fb"
+        name: "Session mode"
+        properties: ["write"]
+        notes: "Values not known."
+      - uuid: "0000bab5-0000-1000-8000-00805f9b34fb"
+        name: "Mode"
+        properties: ["read", "notify"]
+        role: "notify"
+        format:
+          - {offset: 0, length: 1, name: "mode", type: "uint8", values: {0: "training", 1: "tracking"}}
+  - uuid: "0000bac0-0000-1000-8000-00805f9b34fb"
+    name: "Posture (GO 2)"
+    variants: ["GO 2"]
+    characteristics:
+      - uuid: "0000bac1-0000-1000-8000-00805f9b34fb"
+        name: "Posture command"
+        properties: ["write"]
+        role: "command"
+        notes: "GO 1 uses 1 and 2 for these. Sending 1 here erases instead of saving."
+        commands:
+          start_calibration:
+            description: "Save the current posture as upright. Sit straight first."
+            value: [0x00]
+            verification: "reported"
+          clear_calibration:
+            description: "Forget the saved posture."
+            value: [0x01]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Erases the saved posture. The wearer must set it again."
+      - uuid: "0000bac2-0000-1000-8000-00805f9b34fb"
+        name: "Posture setup result"
+        properties: ["read", "notify"]
+        role: "notify"
+        notes: "Little-endian, unlike GO 1. 00 2c 01 9c ff is state 0, 300 and -100."
+        format:
+          - {offset: 0, length: 1, name: "calibration_state", type: "uint8", values: {0: "none", 1: "started", 2: "finished"}}
+          - {offset: 1, length: 2, name: "upright_angle_raw", type: "int16", endianness: "little", notes: "The app divides by 10. Probably degrees."}
+          - {offset: 3, length: 2, name: "slouch_angle_raw", type: "int16", endianness: "little", notes: "The app divides by 10. Probably degrees."}
+      - uuid: "0000bac3-0000-1000-8000-00805f9b34fb"
+        name: "Posture state"
+        properties: ["read", "notify"]
+        role: "notify"
+        notes: "The newer app names these: 0 straight, 1 slouching, 2 leaning, 3 bending, 4 slouching back, 5 lying back. Which byte holds it was not worked out."
+      - uuid: "0000bac4-0000-1000-8000-00805f9b34fb"
+        name: "Live angle"
+        properties: ["read", "notify"]
+        role: "notify"
+        format:
+          - {offset: 0, length: 2, name: "angle_raw", type: "int16", endianness: "little", notes: "The app divides by 10. Probably degrees."}
+      - uuid: "0000bac5-0000-1000-8000-00805f9b34fb"
+        name: "Worn"
+        properties: ["read", "notify"]
+        role: "notify"
+        notes: "Values not known."
+  - uuid: "0000bad0-0000-1000-8000-00805f9b34fb"
+    name: "Power (GO 2)"
+    variants: ["GO 2"]
+    characteristics:
+      - uuid: "0000bad1-0000-1000-8000-00805f9b34fb"
+        name: "Battery"
+        properties: ["read"]
+        role: "notify"
+        format:
+          - {offset: 0, length: 1, name: "battery_level", type: "uint8", unit: "%", device_class: "battery"}
+      - uuid: "0000bad2-0000-1000-8000-00805f9b34fb"
+        name: "Charging"
+        properties: ["read", "notify"]
+        role: "notify"
+        notes: "Probably the same values as GO 1."
+        format:
+          - {offset: 0, length: 1, name: "charging", type: "uint8", values: {0: "not_charging", 1: "charging", 2: "full"}}
+      - uuid: "0000bad3-0000-1000-8000-00805f9b34fb"
+        name: "Error"
+        properties: ["read", "notify"]
+        role: "notify"
+        notes: "Values not known."
+      - uuid: "0000bad4-0000-1000-8000-00805f9b34fb"
+        name: "Power control"
+        properties: ["write"]
+        role: "command"
+        notes: "One higher than on GO 1."
+        commands:
+          sleep:
+            description: "Put the GO 2 to sleep."
+            value: [0x08]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Turns the radio off or puts the device to sleep. You need the button to wake it."
+          radio_off:
+            description: "Turn the radio off (airplane mode)."
+            value: [0x09]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Turns the radio off or puts the device to sleep. You need the button to wake it."
+  - uuid: "0000baf0-0000-1000-8000-00805f9b34fb"
+    name: "Firmware mode (GO 2)"
+    variants: ["GO 2"]
+    characteristics:
+      - uuid: "0000baf1-0000-1000-8000-00805f9b34fb"
+        name: "Battery in firmware mode"
+        properties: ["read"]
+        notes: "Used in place of bad1 when the name is UprightGo2DFU."
+      - uuid: "0000baf2-0000-1000-8000-00805f9b34fb"
+        name: "Charging in firmware mode"
+        properties: ["read", "notify"]
+        notes: "Used in place of bad2 when the name is UprightGo2DFU."
+  - uuid: "f000ffc0-0451-4000-b000-000000000000"
+    name: "Firmware update (TI)"
+    characteristics:
+      - uuid: "f000ffc1-0451-4000-b000-000000000000"
+        name: "Firmware header"
+        properties: ["write", "notify"]
+        notes: "Do not write to it."
+      - uuid: "f000ffc2-0451-4000-b000-000000000000"
+        name: "Firmware data"
+        properties: ["write", "notify"]
+        notes: "Do not write to it."
+
+entities:
+  - platform: "sensor"
+    name: "GO 1 battery"
+    device_class: "battery"
+    unit: "%"
+    variants: ["GO 1"]
+    state_characteristic: "0000aaa1-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "battery_level"}
+  - platform: "sensor"
+    name: "GO 1 angle (raw)"
+    variants: ["GO 1"]
+    state_characteristic: "0000aaca-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "angle_raw"}
+  - platform: "sensor"
+    name: "GO 1 mode"
+    variants: ["GO 1"]
+    state_characteristic: "0000aac7-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "mode"}
+  - platform: "sensor"
+    name: "GO 2 battery"
+    device_class: "battery"
+    unit: "%"
+    variants: ["GO 2"]
+    state_characteristic: "0000bad1-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "battery_level"}
+  - platform: "sensor"
+    name: "GO 2 angle (raw)"
+    variants: ["GO 2"]
+    state_characteristic: "0000bac4-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "angle_raw"}
+  - platform: "sensor"
+    name: "GO 2 mode"
+    variants: ["GO 2"]
+    state_characteristic: "0000bab5-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "mode"}
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["ti_oad"]
+      dfu_mode:
+        local_names: ["UprightGo2DFU"]
+      verification: "reported"
+      notes: "The app has the Texas Instruments update service. Which model uses it was not worked out. Do not try it."
+
+protocol_details:
+  go2_training:
+    verification: "reported"
+    layout: "Byte 0 range; 1 and 2 delay times 10 (uint16 little-endian); 3 buzz pattern, plus 80 (hex) to try it now; 4 strength; 5 number of buzzes; 6 and 7 length times 10 (uint16 little-endian)."
+    range: "7 minus the sensitivity. If the firmware version has 04 in it, 10 minus the sensitivity."
+    strength: {1: "strong", 35: "medium", 70: "gentle"}
+    strength_note: "The numbers run backwards: 1 is the strongest. Both apps agree."
+    pattern: {0: "long", 1: "medium", 2: "short", 3: "growing", 4: "knocking", 5: "heartbeat", 6: "three knocks", 7: "lively", 8: "muzzle"}
+    delays: "The newer app offers 5, 15, 30 and 60 seconds. So the numbers in the message are tenths of a second."
+    example: "A length of 30 is sent as 2c 01."
+  models_differ: "The same action has other numbers on each model. Save posture is 1 on GO 1 and 0 on GO 2. Clear is 2 on GO 1 and 1 on GO 2."
+  button: "GO 2: one press turns it on, a long press turns it off, two presses save the posture, one press switches training and tracking."
+  lights: "GO 2: green connected, blue not connected, red battery low. Green also means fully charged."
+
+evidence:
+  open_questions: "Are the angles in tenths of a degree?"
+  artifacts:
+    - type: "android_app"
+      artifact: "UPRIGHT 1.7.0"
+      description: "All services, commands and layouts."
+    - type: "android_app"
+      artifact: "com.uprightpose.upright_go2"
+      description: "The newer app: GO S name, strength and posture numbers."
+    - type: "other"
+      artifact: "UPRIGHT GO 2 user manual"
+      url: "https://uprightpose.com/wp-content/uploads/docs/go-2-multi-web-user-manual.pdf"
+      description: "Button and lights."
+
+remaining_unknowns:
+  - "What each characteristic really allows. No device was read."
+  - "The unit of the angles."
+  - "How stored history is sent."
+  - "Whether a GO S answers exactly like a GO 2."
+
+helpful_urls:
+  - title: "GO 2 user manual"
+    url: "https://uprightpose.com/wp-content/uploads/docs/go-2-multi-web-user-manual.pdf"
+    kind: "manual"
+    description: "Button, lights and charging."
+  - title: "GO S user manual"
+    url: "https://uprightpose.com/wp-content/uploads/docs/go-s-multi-web-user-manual.pdf"
+    kind: "manual"
+    description: "The same for the GO S."
+  - title: "Upright getting started"
+    url: "https://www.uprightpose.com/start/"
+    kind: "vendor_support"
+    description: "Setup page."

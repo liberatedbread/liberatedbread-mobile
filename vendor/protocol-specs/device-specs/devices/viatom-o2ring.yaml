@@ -1,0 +1,299 @@
+# Viatom / Wellue O2Ring family oximeters — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only):
+#   - Static read of the vendor app com.viatom.vihealth 2.75.65 (XAPK SHA-256
+#     b12019b92cb222b98d364b063c6f10bd5c2605dd521bf9e5b609f686dafcf179).
+#     No app code or names are reproduced.
+#   - Viatom user manuals in the FCC filings of grantee 2ADXK
+
+device:
+  name: "Viatom / Wellue O2Ring, Checkme O2, SleepU and Oxylink Oximeters"
+  manufacturer: "Viatom (Shenzhen Viatom Technology)"
+  manufacturer_status: "active"
+  aliases: ["Wellue O2Ring", "Checkme O2", "SleepU", "Oxylink", "WearO2", "KidsO2", "BabyO2", "O2Ring S"]
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "health"
+  category_hierarchy: ["measurement", "health", "pulse_oximetry"]
+  type: "pulse-oximeter"
+  testing:
+    status: untested
+    notes: "Read from the vendor app only. No unit and no capture was available. The frames below follow the app's own builder and CRC."
+  notes: >
+    Wearable overnight oximeters. A client connects, sends short request
+    frames and reads back SpO2, pulse rate, movement, battery and the stored
+    nights.
+
+    There are two protocols. The older rings use frames that start AA. Newer
+    models (O2Ring S and its relatives) use frames that start A5 on other
+    UUIDs, and may encrypt. A byte in the advertisement says which one a unit
+    speaks. Entities here bind the older protocol only.
+  openness: {status: "undocumented", reverse_engineered: true}
+  safety_advisory:
+    severity: "warning"
+    summary: "Readings from this spec are not for medical decisions or for alarms."
+    detail: >
+      The layouts come from reading an app and were never checked against the
+      ring's own display. Do not use them to decide on oxygen, medicine or
+      urgent care, and do not replace the ring's own alarm with a client.
+      Movement, cold hands and poor contact give wrong values.
+    acknowledge_required: true
+  companion_apps:
+    - {name: "ViHealth", package: "com.viatom.vihealth", platform: "android", role: "primary"}
+  identification:
+    local_name_prefixes: ["Checkme_O2", "O2Ring", "O2R WAVE", "O2RMed", "O2M", "O2BAND", "O2NCI", "SleepU", "SleepO2", "WearO2", "Oxylink", "OxyRing", "OxyU", "Oxyfit", "KidsO2", "BabyO2", "CMRing", "SHQO2Pro", "SI PO"]
+    service_uuids: ["14839ac4-7d7e-415c-9a42-167340cf2339"]
+    notes: "The app's list has more names, such as O2 and O2S. They are too short to match alone. Checkme_O2 is from the research notes; the app's list says O2. Other products of this maker use the same service, so check the name too."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["14839ac4-7d7e-415c-9a42-167340cf2339"]
+        notes: "Whether every ring puts the service in its advertisement is not known. Fall back to the names."
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "prefix", values: ["Checkme_O2", "O2Ring", "O2R WAVE", "O2RMed", "O2M", "O2BAND", "O2NCI", "SleepU", "SleepO2", "WearO2", "Oxylink", "OxyRing", "OxyU", "Oxyfit", "KidsO2", "BabyO2", "CMRing", "SHQO2Pro", "SI PO"]}
+        notes: "See protocol_details.advertisement for the protocol flags."
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Most units have no login. If the advertisement asks for encryption, open a session first. See protocol_details.a5_protocol.encryption."
+    methods:
+      - type: "ble_direct"
+        description: "Connect, subscribe, then poll."
+        verified: false
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Put the ring on. It turns on by itself.", actor: "user"}
+          - {action: "Connect, ask for an MTU of 247 and subscribe to the reply characteristic.", actor: "client"}
+          - {action: "Send get_info, then set_clock, then get_live about once a second.", actor: "client", expect: "One reply for each request. Wait for it before the next request; the app allows six seconds."}
+    factory_reset:
+      effect: "Probably clears the stored nights and the settings."
+      applicable: "unknown"
+      confidence: low
+      description: "A factory reset command exists. It was not tried, and no button steps were found."
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Any client can connect when the phone app is closed."}
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Stored nights of SpO2, pulse and movement"]
+      notes: "Health data. Most older units have no login, so anyone near can probably read them."
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    notes: "One advertisement byte asks for pairing on some models."
+    exclusivity: {single_connection: true, single_bond: false, recovery: "Close the ViHealth app."}
+    enter_pairing_mode: {required: false}
+  variants:
+    - {model: "AA protocol (O2Ring, Checkme O2, SleepU, Oxylink and others)", notes: "The services and entities below."}
+    - {model: "A5 protocol (O2Ring S and newer)", notes: "See protocol_details.a5_protocol. Which names use it is not fully known."}
+
+services:
+  - uuid: "14839ac4-7d7e-415c-9a42-167340cf2339"
+    name: "Viatom commands"
+    characteristics:
+      - uuid: "8b00ace7-eb0b-49b0-bbe9-9aee0a26e1a3"
+        name: "Requests"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        notes: "Frame: AA, command, inverted command, counter u16, length u16, data, CRC-8. Numbers are low byte first. See protocol_details.frame."
+        commands:
+          get_live:
+            description: "Read the live values. The reply is the format on the other characteristic."
+            encoding: "bytes"
+            value: [0xaa, 0x17, 0xe8, 0x00, 0x00, 0x00, 0x00, 0x1b]
+            verification: "reported"
+          get_info:
+            description: "Read device information as JSON text, with the list of stored files."
+            encoding: "bytes"
+            value: [0xaa, 0x14, 0xeb, 0x00, 0x00, 0x00, 0x00, 0xc6]
+            verification: "reported"
+          get_waveform:
+            description: "Read the next part of the pulse waveform."
+            encoding: "bytes"
+            value: [0xaa, 0x1b, 0xe4, 0x00, 0x00, 0x01, 0x00, 0x00, 0x5e]
+            verification: "reported"
+          get_ppg:
+            description: "Read raw red and infrared samples."
+            encoding: "bytes"
+            value: [0xaa, 0x1c, 0xe3, 0x00, 0x00, 0x01, 0x00, 0x00, 0x92]
+            verification: "reported"
+          finish_file:
+            description: "End a file read."
+            encoding: "bytes"
+            value: [0xaa, 0x05, 0xfa, 0x00, 0x00, 0x00, 0x00, 0x21]
+            verification: "reported"
+          factory_reset:
+            description: "Reset the ring."
+            encoding: "bytes"
+            value: [0xaa, 0x18, 0xe7, 0x00, 0x00, 0x00, 0x00, 0xbb]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Probably erases the stored nights and settings."
+      - uuid: "0734594a-a8e7-4b1a-a6b1-cd5243059a57"
+        name: "Replies"
+        properties: ["notify"]
+        role: "notify"
+        notes: "Reply frame: 55, state (0 is good), inverted state, block number u16, length u16, content, CRC-8. A long reply comes in several notifications. Replies do not repeat the command, so a client must remember what it asked. The format below is the get_live reply only. Its content starts at byte 7."
+        format_match: {offset: 5, value: 13, notes: "Live replies with 13 content bytes. Some firmware sends 12, without alarm_flags. Also check that get_live was the last request."}
+        format:
+          - {offset: 7, length: 1, name: "spo2", type: "uint8", unit: "%", no_reading: {values: {0: "no contact", 255: "no contact"}}, notes: "The two no-contact values are a guess."}
+          - {offset: 8, length: 2, name: "pulse_rate", type: "uint16", endianness: "little", unit: "bpm", no_reading: {values: {0: "no contact", 65535: "no contact"}}, notes: "The two no-contact values are a guess."}
+          - {offset: 10, length: 4, name: "steps", type: "uint32", endianness: "little"}
+          - {offset: 14, length: 1, name: "battery", type: "uint8", unit: "%", device_class: "battery"}
+          - {offset: 15, length: 1, name: "charge_state", type: "uint8", values: {0: "not charging", 1: "charging", 2: "charged"}}
+          - {offset: 16, length: 1, name: "movement", type: "uint8", notes: "Raw number. No unit is known."}
+          - {offset: 17, length: 1, name: "perfusion_index_raw", type: "uint8", notes: "Probably tenths of a percent, as in the newer protocol. The app leaves it raw here."}
+          - {offset: 18, length: 1, name: "worn", type: "uint8", mask: 1, values: {0: "off the finger", 1: "on the finger"}}
+          - {offset: 18, length: 1, name: "countdown", type: "uint8", mask: 240, notes: "Meaning not known."}
+          - {offset: 19, length: 1, name: "alarm_flags", type: "uint8", notes: "Two bits each from the low end: no signal, SpO2, pulse, movement. In the newer protocol 0 is normal, 1 is an alarm, 2 is an alarm with the ring silent."}
+  - uuid: "e8fb0001-a14b-98f9-831b-4e2941d01248"
+    name: "Newer protocol (A5)"
+    notes: "Used instead when the advertisement says so. Layouts are in protocol_details.a5_protocol and payload_formats."
+    characteristics:
+      - {uuid: "e8fb0002-a14b-98f9-831b-4e2941d01248", name: "Requests (A5)", properties: ["write", "write_without_response"], role: "command"}
+      - {uuid: "e8fb0003-a14b-98f9-831b-4e2941d01248", name: "Replies (A5)", properties: ["notify"], role: "notify"}
+
+entities:
+  - {platform: "sensor", name: "SpO2", unit: "%", state_characteristic: "0734594a-a8e7-4b1a-a6b1-cd5243059a57", state_mapping: {value: "spo2"}, commands: {poll: "get_live"}, command_characteristic: "8b00ace7-eb0b-49b0-bbe9-9aee0a26e1a3"}
+  - {platform: "sensor", name: "Pulse Rate", unit: "bpm", state_characteristic: "0734594a-a8e7-4b1a-a6b1-cd5243059a57", state_mapping: {value: "pulse_rate"}}
+  - {platform: "sensor", name: "Battery", unit: "%", device_class: "battery", state_characteristic: "0734594a-a8e7-4b1a-a6b1-cd5243059a57", state_mapping: {value: "battery"}}
+  - {platform: "sensor", name: "Movement", state_characteristic: "0734594a-a8e7-4b1a-a6b1-cd5243059a57", state_mapping: {value: "movement"}}
+
+payload_formats:
+  Waveform:
+    description: "Waveform part of the newer protocol's live reply. Low byte first."
+    fields:
+      - {name: "sample_offset", index: 0, length: 4, type: "uint32_le", description: "Position of the first sample."}
+      - {name: "count", index: 4, length: 2, type: "uint16_le", description: "Number of samples, one byte each from byte 6."}
+    parse_rules: ["Samples 9c and f6 mean no sample. The app fills them from their neighbours. It draws 127 minus the value."]
+  WaveformOlderRing:
+    description: "Content of the older ring's get_waveform reply. Low byte first."
+    fields:
+      - {name: "spo2", index: 0, length: 1, type: "uint8", description: "Percent."}
+      - {name: "pulse_rate", index: 1, length: 2, type: "uint16_le", description: "Beats per minute."}
+      - {name: "battery", index: 3, length: 1, type: "uint8", description: "Percent."}
+      - {name: "charge_state", index: 4, length: 1, type: "uint8", description: "0 not charging, 1 charging, 2 charged."}
+      - {name: "perfusion_index", index: 5, length: 1, type: "uint8", description: "Raw."}
+      - {name: "contact", index: 6, length: 1, type: "uint8", description: "0 off the finger, 1 on the finger, else a fault."}
+      - {name: "sleep_state", index: 7, length: 1, type: "uint8", description: "Raw code."}
+      - {name: "count", index: 10, length: 2, type: "uint16_le", description: "Number of samples, one byte each from byte 12."}
+  PpgSamples:
+    description: "Content of the get_ppg reply."
+    fields:
+      - {name: "count", index: 0, length: 2, type: "uint16_le", description: "Number of records."}
+      - {name: "records", index: 2, description: "Nine bytes each: infrared u32, red u32, movement u8. Low byte first. Raw counts."}
+  StoredNight:
+    description: "A stored file of the older protocol. Low byte first. 40 header bytes, then 5 bytes per sample."
+    fields:
+      - {name: "version", index: 0, length: 1, type: "uint8", description: "File version."}
+      - {name: "mode", index: 1, length: 1, type: "uint8", description: "Operating mode."}
+      - {name: "start", index: 2, length: 7, type: "bytes", description: "Year u16, then month, day, hour, minute, second. Ring local time."}
+      - {name: "size", index: 9, length: 4, type: "uint32_le", description: "Whole file size in bytes."}
+      - {name: "recording_time", index: 13, length: 2, type: "uint16_le", description: "Probably seconds."}
+      - {name: "asleep_time", index: 15, length: 2, type: "uint16_le", description: "Probably seconds."}
+      - {name: "average_spo2", index: 17, length: 1, type: "uint8", description: "Percent."}
+      - {name: "lowest_spo2", index: 18, length: 1, type: "uint8", description: "Percent."}
+      - {name: "drops_3_percent", index: 19, length: 1, type: "uint8", description: "Count of drops of 3 %."}
+      - {name: "drops_4_percent", index: 20, length: 1, type: "uint8", description: "Count of drops of 4 %."}
+      - {name: "asleep_percent", index: 21, length: 1, type: "uint8", description: "Role taken from the app. Percent."}
+      - {name: "time_below_90", index: 22, length: 2, type: "uint16_le", description: "Time below 90 %. Probably seconds."}
+      - {name: "drops_below_90", index: 24, length: 1, type: "uint8", description: "Count."}
+      - {name: "o2_score", index: 25, length: 1, type: "uint8", description: "The vendor's own score. Probably tenths."}
+      - {name: "steps", index: 26, length: 4, type: "uint32_le", description: "Step count."}
+      - {name: "samples", index: 40, description: "Each: SpO2 u8 %, pulse u16 bpm, movement u8, flags u8. Flag 80 SpO2 alarm, 40 pulse alarm, 20 movement alarm, 10 bad signal. The app also reads bits 4-5 as a sleep state, which overlaps. The time between samples is not in the header."}
+  LiveA5:
+    description: "First part of the newer protocol's live reply (commands 2 and 4). 20 bytes. Low byte first."
+    fields:
+      - {name: "duration", index: 0, length: 4, type: "uint32_le", description: "Probably seconds since the start."}
+      - {name: "run_state", index: 4, length: 1, type: "uint8", description: "0 preparing, 1 about to measure, 2 measuring, 3 finished."}
+      - {name: "sensor_state", index: 5, length: 1, type: "uint8", description: "0 no finger, 1 normal, 2 probe unplugged, 3 sensor fault."}
+      - {name: "spo2", index: 6, length: 1, type: "uint8", description: "Percent."}
+      - {name: "perfusion_index", index: 7, length: 1, type: "uint8", description: "Divide by 10. Percent by convention; the app states no unit."}
+      - {name: "pulse_rate", index: 8, length: 2, type: "uint16_le", description: "Beats per minute."}
+      - {name: "flag", index: 10, length: 1, type: "uint8", description: "Bit 0: pulse beat marker."}
+      - {name: "movement", index: 11, length: 1, type: "uint8", description: "Raw."}
+      - {name: "charge_state", index: 12, length: 1, type: "uint8", description: "0 normal, 1 charging, 2 charged, 3 low (under 10 %)."}
+      - {name: "battery", index: 13, length: 1, type: "uint8", description: "Percent."}
+      - {name: "alarms", index: 14, length: 1, type: "uint8", description: "Two bits each: no signal, SpO2, pulse, movement. 0 none, 1 alarm, 2 alarm but silent."}
+      - {name: "red_current", index: 15, length: 1, type: "uint8", description: "LED drive step."}
+      - {name: "infrared_current", index: 16, length: 1, type: "uint8", description: "LED drive step."}
+  StoredNightA5:
+    description: "A stored file of the newer protocol. 10 header bytes, 3 bytes per sample, then a 48-byte summary."
+    fields:
+      - {name: "version", index: 0, length: 1, type: "uint8", description: "File version."}
+      - {name: "kind", index: 1, length: 1, type: "uint8", description: "File type."}
+      - {name: "model", index: 8, length: 2, type: "uint16_le", description: "Model number."}
+      - {name: "samples", index: 10, description: "Each: SpO2 %, pulse bpm (one byte), then a byte with movement in bits 0-5 (times 2), pulse alarm in bit 6 and SpO2 alarm in bit 7."}
+      - {name: "summary", description: "Counted from the end of the samples: checksum u32, magic u32, start time u32 (local time, as Unix seconds), sample count u32, interval u8 seconds. Then at 32 asleep time u16, 34 average SpO2, 35 lowest SpO2, 36 and 37 drops of 3 and 4 %, 38 percent of time below 90 %, 39 time below 90 % u16, 41 drops below 90 %, 42 score, 43 steps u32, 47 average pulse."}
+
+protocol_details:
+  frame:
+    layout: "aa | command | ff xor command | counter u16 | length u16 | data | crc8"
+    numbers: "low byte first"
+    crc8: "Polynomial 07, start 00, high bit first, no final change, over every byte before it."
+    counter: "Zero, except in read-file-content, where it is the block number."
+    write_size: "Split to the MTU. The app asks for 247."
+  set_clock:
+    command: "0x16"
+    data: "JSON text: {\"SetTIME\":\"yyyy-MM-dd,HH:mm:ss\"}. Phone local time."
+  settings:
+    command: "0x16, with one JSON key for each setting. Values are text."
+    keys: {SetOxiThr: "SpO2 alarm limit, %", SetMotor: "vibration strength", SetPedtar: "step target", SetLightingMode: "screen mode", SetHRSwitch: "pulse alarm on or off", SetHRLowThr: "low pulse limit", SetHRHighThr: "high pulse limit", SetLightStr: "brightness", SetBuzzer: "beeper", SetOxiSwitch: "SpO2 alarm on or off", SetMtSW: "movement alarm", SetMtThr: "movement limit", SetIvSW: "no-signal alarm", SetIvThr: "no-signal time", SetAvgTime: "averaging time", SetCDTime: "countdown time", SetLRMode: "hand"}
+    warning: "These change the ring's alarms. Do not switch an alarm off for someone who relies on it. Allowed values are not known."
+  read_file:
+    steps:
+      - "Take a file name from the get_info reply."
+      - "Command 03 with the name as ASCII and a zero byte. The reply has the size."
+      - "Command 04 again and again, with the block number in the counter, until the size is reached."
+      - "Command 05 to end."
+  commands_not_offered: {"0x15": "echo", "0x19 and 0x1a": "factory writes. Never send them.", "0x1d": "box information", "0x40": "measure again", "0xff": "opens an encrypted session, see a5_protocol.encryption"}
+  advertisement:
+    source: "Manufacturer data, counted with the two company ID bytes."
+    verification: "reported"
+    byte_2: "1: the unit asks for pairing."
+    bytes_3_and_4: "Present on newer units. Byte 3 describes the first service and byte 4 the second. The low half-byte gives the protocol (1 older, 2 newer) and the high half-byte the encryption (1 optional, 2 required, else none)."
+  a5_protocol:
+    verification: "reported"
+    frame: "a5 | command | ff xor command | type (0 request, 1 good reply) | sequence | length u16 | data | crc8. Same CRC as above."
+    commands: {0: "read settings", 1: "write settings", 2: "live values", 3: "waveform", 4: "live values and waveform", 5: "red and infrared samples", 6: "list files, 16-byte names after a count", 7: "start file: 16-byte name, then offset u32", 8: "read file at offset", 9: "end file", 16: "choose pushed data: bit 0 live, 1 waveform, 2 samples, 3 acceleration", 225: "information", 228: "battery", 236: "set time: year u16, month, day, hour, minute, second, local time"}
+    dangerous: {commands: [226, 227, 234, 235, 238, 248, 250], reason: "Restart, factory reset, factory writes, full reset, delete files and update mode. They are listed so that a client avoids them."}
+    error_types: {2: "bad CRC", 224: "no such file", 241: "bad parameter", 242: "not allowed", 243: "could not decrypt", 251: "busy", 252: "bad format", 253: "not supported", 255: "other error"}
+    encryption:
+      when: "Only when the advertisement says so. The older protocol can use it too: same steps and bytes, in an AA frame with command 0xff. Then all data and replies, also the live reply, are encrypted."
+      session: "Command 255 opens the session. The ring answers with a session key. Later data is AES-ECB with PKCS#7 padding under that key. The CRC is over the encrypted bytes."
+      open_request: "16 bytes: bytes 0, 2, 4 ... 14 of MD5(\"lepucloud\"), then four ASCII digits (0000 by default), then four time bytes. All 16 are XORed with the MD5 value."
+      open_reply: "XORed the same way. Byte 1 is the key length and the key starts at byte 4."
+      note: "The time bytes in the app are the Unix time shifted right by 0, 1, 2 and 3 bits, which looks like a slip in the app. Whether the ring checks them is not known."
+    write_settings: "Command 1, 8 bytes for one setting: a number, three zeros, the value, three zeros. Numbers: 1 SpO2 alarm, 2 SpO2 limit, 3 pulse alarm, 4 low pulse, 5 high pulse, 6 vibration, 7 beeper, 8 screen mode, 9 brightness, 10 storage interval, 13 averaging time, 14 countdown, 15 hand, 20 movement alarm, 21 movement limit, 22 no-signal alarm, 23 no-signal time (u16), 24 function switch."
+    settings_block: "Order: SpO2 alarm switch, SpO2 limit, low pulse, high pulse, vibration, beeper, screen mode, brightness, storage interval, UTC offset, push switches, averaging time, countdown, hand, movement alarm, movement limit, no-signal alarm, no-signal time u16, function switch. One byte each unless stated. Two alarm switches appear to share byte 0: bits 0 and 1 for SpO2, bits 4 and 5 for pulse (vibrate, beep)."
+  sister_products:
+    note: "The same app drives many other Viatom and Lepu products: BP2 and BP3 blood pressure monitors, ER1, ER2, ER3 and DuoEK ECG recorders, PC-60FW, PC-80B, PC-100, PC-300, SP-20, AP-20 and AirBP. Most use the a5 frame with their own commands. They need their own specs."
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["nordic_secure_dfu"]
+      transport: "ble"
+      notes: "The app contains the Nordic update library. Which models use it is not known."
+      verification: "hypothesis"
+
+evidence:
+  artifacts:
+    - {type: "app_static_analysis", artifact: "com.viatom.vihealth 2.75.65", sha256: "b12019b92cb222b98d364b063c6f10bd5c2605dd521bf9e5b609f686dafcf179", description: "Vendor app, read for interoperability."}
+  open_questions:
+    - "Which values mean no contact in the live reply?"
+    - "Which names use the newer protocol?"
+    - "What is the sample interval of an older file?"
+
+remaining_unknowns:
+  - "Units of the times in an older stored night."
+
+helpful_urls:
+  - {title: "Wellue O2Ring S8-AW manual", url: "https://fccid.co/api/files/s1/2adxk_s8_aw_usersmanual_7403217_b162ebcf79.pdf", kind: "manual", description: "User manual for the O2Ring model S8-AW."}
+  - {title: "Wellue O2Ring S9 manual", url: "https://fccid.co/api/files/s1/2adxk_s9_usersmanual_7403686_e54ebbf26f.pdf", kind: "manual", description: "User manual for the O2Ring model S9."}

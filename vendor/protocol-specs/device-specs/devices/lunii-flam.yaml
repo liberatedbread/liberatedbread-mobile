@@ -1,0 +1,82 @@
+# Lunii FLAM — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Lunii Android app (static analysis)
+
+device:
+  name: "Lunii FLAM"
+  manufacturer: "Lunii"
+  manufacturer_status: "active"
+  protocol: "wifi"
+  type: "audio-player"
+  category: "speaker"
+  integration: "identify_only"
+  notes: >-
+    An audio player for children with its own Wi-Fi. During setup the app joins the player's network and talks to
+    it over a WebSocket. Version 3 of the Lunii storyteller also has Wi-Fi and uses the same app. Older storytellers
+    are only a USB drive.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on hardware by this project."
+  identification:
+    notes: "During setup it opens its own Wi-Fi network. Its exact name was not found."
+  discovery:
+    none: "Only the setup network is known. Its name was not read exactly."
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "softap_http"
+        name: "Lunii app"
+        softap: {gateway_ip: "192.168.4.1"}
+        verified: false
+        basis: "The Lunii app."
+        description: >-
+          The app joins the player's own network and opens a WebSocket at the player. Port and path were not found. The app holds the address 192.168.4.1, which is
+          probably the player.
+        steps:
+          - action: "Use the Lunii app to add Wi-Fi."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "The app can reset the player while it is connected to it. No button steps were found. On the version 3 storyteller this erases everything on it."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably by running setup again. Not confirmed."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi details"]
+      issued_to_client: []
+      notes: "No key was found."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing button was found in the sources."
+
+protocol_details:
+  setup_messages: ["ADD_WIFI", "LIST_WIFI", "REMOVE_WIFI", "SCAN_WIFI", "LINK_FAH", "UPDATE_CONTENT", "FACTORY_RESET"]
+  setup_messages_note: >-
+    Message kinds found in the app. The JSON around them is unknown. FACTORY_RESET erases the player.
+  storyteller: >-
+    The first Lunii is a USB drive with its stories in a hidden folder named .content. It has no radio. Version 3
+    has Wi-Fi, which is on only while it links to the phone or syncs. To link it, hold the Home button for 3
+    seconds, turn the dial to the link symbol and press OK. It can keep 10 Wi-Fi networks, 2.4 GHz only.
+
+evidence:
+  documentation_review: "Lunii Android app (static analysis) and the manual of the version 3.1 storyteller"
+  open_questions: ["Network name, port and path.", "The JSON fields.", "Whether it answers on the home network."]
+
+remaining_unknowns: ["Network name, port and path.", "The JSON fields.", "Whether it answers on the home network."]

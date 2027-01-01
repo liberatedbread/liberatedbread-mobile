@@ -1,0 +1,392 @@
+# EPEVER built-in Bluetooth solar charge controller device spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Scope: EPEVER charge controllers with the built-in HN_ Bluetooth module.
+# The eBox-BLE-01 and BLE RJ45 D plug-in adapters are related but not covered.
+# Sources: eliasweingaertner/epever-ble, rosswarren/epevermodbus, the maker's
+# B-Series Modbus document V2.3, and the vendor app bundle.
+
+device:
+  name: "EPEVER Solar Charge Controller (built-in Bluetooth)"
+  manufacturer: "EPEVER"
+  manufacturer_status: "active"
+  aliases: ["EPEVER", "EPSolar", "Tracer CPN", "XTRA-N G3 BLE", "XTRA3210N G3"]
+  companion_apps:
+    - {name: "Solar Guardian", package: "com.epever.epeverApp", role: "primary", platform: "android", notes: "Version 2.2.7 was read. It has an offline mode that needs no login."}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/eliasweingaertner/epever-ble"
+    notes: "The maker published the wired Modbus map. The Bluetooth wrapper is from a community project."
+  testing:
+    status: untested
+    notes: >
+      Not run on our hardware. The community project tested a Tracer CPN 7810
+      and an XTRA3210N G3. Coils other than the load switch come from a 2015
+      document for wired models.
+  protocol: "ble"
+  category: "energy"
+  type: "solar-charge-controller"
+  notes: >
+    Modbus RTU carried over Bluetooth. Write a whole frame with its CRC to 2b14
+    and read the reply from 2b10. Unit address 1. Function 4 reads live values, 3
+    reads settings, 1 reads switches, 5 writes one switch. Registers are high
+    byte first; 32-bit values have the low word first.
+
+
+    Read at most 8 registers at a time, and get a larger MTU first. With the
+    default MTU an 8-register reply is 21 bytes and the module drops the last
+    one, so its CRC fails.
+
+
+    Four replies here have the same length. Send one request, wait for its
+    reply, then send the next.
+  identification:
+    notes: >
+      Names start HN_. The vendor app also looks for names starting ep_ and ebox,
+      ignoring case. Those may be the plug-in adapters, so they are not matched.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "prefix", value: "HN_"}
+        verification: "reported"
+        confidence: "low"
+        notes: "Low confidence: the prefix is short. Check that 2b10 and 2b14 exist, then that read_pv gives a good CRC."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to provision for local reads."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect without pairing, subscribe, then read."
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Connect and ask for an MTU of 247.", actor: "client"}
+          - {action: "Find 2b10 and 2b14 by UUID across all services, and enable notifications on 2b10.", actor: "client"}
+          - {action: "Write read_pv to 2b14.", actor: "client", expect: "01 04 10, 16 data bytes and a good CRC."}
+        timing:
+          poll_interval_s: "5"
+          notes: "The open client leaves 0.3 s between reads. A full round takes about 3 s."
+    factory_reset:
+      applicable: "unknown"
+      confidence: low
+      effect: "Not known."
+      description: "The maker's 2015 document has a restore-defaults switch (coil 0x13). It has not been tried over Bluetooth."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership. A new client just connects."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "None are used by this interface."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: >
+      The open client does not pair. That does not prove every model skips it.
+
+services:
+  - uuid: "00002b14-0000-1000-8000-00805f9b34fb"
+    name: "Modbus bridge (containing service not known)"
+    verification: "hypothesis"
+    notes: >
+      CONTAINING SERVICE UUID UNKNOWN. This entry's UUID is a stand-in equal to
+      the write characteristic's. Find the characteristics by listing every
+      service. Do not match this UUID as an advertised service. The vendor app
+      does not fix a service either: it skips the standard ones and uses the
+      first characteristic that can be written and the first that notifies.
+    initialization:
+      - characteristic: "00002b10-0000-1000-8000-00805f9b34fb"
+        subscribe: true
+        notes: "Subscribe first."
+      - characteristic: "00002b14-0000-1000-8000-00805f9b34fb"
+        write: [0x01, 0x04, 0x31, 0x00, 0x00, 0x08, 0xff, 0x30]
+        notes: "First read."
+    characteristics:
+      - uuid: "00002b10-0000-1000-8000-00805f9b34fb"
+        name: "Replies"
+        properties: ["notify"]
+        role: "notify"
+        notes: "The format is the reply to read_pv only. Bit 7 of byte 1 marks an error reply."
+        format_match: {offset: 2, value: 16, notes: "16 data bytes. read_load and the energy reads give the same count, so also pair by request."}
+        format:
+          - {offset: 0, length: 1, name: "unit_address", type: "uint8", role: "framing", notes: "1 by default."}
+          - {offset: 1, length: 1, name: "function", type: "uint8", role: "framing"}
+          - {offset: 2, length: 1, name: "byte_count", type: "uint8", role: "framing"}
+          - {offset: 3, length: 2, name: "pv_voltage", type: "uint16", endianness: "big", scale: 0.01, unit: "V", device_class: "voltage"}
+          - {offset: 5, length: 2, name: "pv_current", type: "uint16", endianness: "big", scale: 0.01, unit: "A", device_class: "current"}
+          - {offset: 7, length: 4, name: "pv_power", type: "bytes", notes: "32 bits, low word first, each word high byte first. Times 0.01 W."}
+          - {offset: 11, length: 2, name: "charging_voltage", type: "uint16", endianness: "big", scale: 0.01, unit: "V", device_class: "voltage", notes: "Battery side of the charger. The maker's 2015 document uses this register in its example for reading battery voltage."}
+          - {offset: 13, length: 2, name: "charging_current", type: "uint16", endianness: "big", scale: 0.01, unit: "A", device_class: "current"}
+          - {offset: 15, length: 4, name: "charging_power", type: "bytes", notes: "As pv_power."}
+          - {offset: 19, length: 2, name: "crc", type: "uint16", endianness: "little", role: "framing", notes: "CRC-16/MODBUS, low byte first."}
+      - uuid: "00002b14-0000-1000-8000-00805f9b34fb"
+        name: "Requests"
+        properties: ["write_without_response", "notify"]
+        role: "command"
+        commands:
+          read_pv:
+            description: "Read 0x3100-0x3107: solar input and charging. Decoded by the format on 2b10."
+            verification: "reported"
+            value: [0x01, 0x04, 0x31, 0x00, 0x00, 0x08, 0xff, 0x30]
+          read_battery:
+            description: "Read 0x3108-0x310B: battery voltage and output. Layout: payload_formats.Battery."
+            verification: "reported"
+            value: [0x01, 0x04, 0x31, 0x08, 0x00, 0x04, 0x7e, 0xf7]
+          read_load:
+            description: "Read 0x310C-0x3113: load and temperatures. Layout: payload_formats.Load."
+            verification: "reported"
+            value: [0x01, 0x04, 0x31, 0x0c, 0x00, 0x08, 0x3f, 0x33]
+            notes: "The reply is the same length as read_pv. Pair it with the request."
+          read_soc:
+            description: "Read 0x311A-0x311B: battery charge in percent, then a second battery temperature."
+            verification: "reported"
+            value: [0x01, 0x04, 0x31, 0x1a, 0x00, 0x02, 0x5e, 0xf0]
+          read_status:
+            description: "Read 0x3200-0x3202: status words. Bits are in protocol_details.status_bits."
+            verification: "reported"
+            value: [0x01, 0x04, 0x32, 0x00, 0x00, 0x03, 0xbe, 0xb3]
+          read_net_current:
+            description: "Read 0x331B-0x331C: signed battery current, low word first, times 0.01 A. Positive = charging."
+            verification: "reported"
+            value: [0x01, 0x04, 0x33, 0x1b, 0x00, 0x02, 0x0e, 0x88]
+            notes: "Seen by the controller only. Loads wired straight to the battery are not counted."
+          read_consumed_energy:
+            description: "Read 0x3304-0x330B. Layout: payload_formats.Energy."
+            verification: "reported"
+            value: [0x01, 0x04, 0x33, 0x04, 0x00, 0x08, 0xbf, 0x49]
+            notes: "The reply is the same length as read_pv. Pair it with the request."
+          read_generated_energy:
+            description: "Read 0x330C-0x3313. Layout: payload_formats.Energy."
+            verification: "reported"
+            value: [0x01, 0x04, 0x33, 0x0c, 0x00, 0x08, 0x3e, 0x8b]
+            notes: "The reply is the same length as read_pv. Pair it with the request."
+          read_battery_settings:
+            description: "Read holding registers 0x9000-0x900E. Layout: payload_formats.BatterySettings."
+            verification: "reported"
+            value: [0x01, 0x03, 0x90, 0x00, 0x00, 0x0f, 0x28, 0xce]
+            notes: "35 bytes in all: needs a larger MTU."
+          read_charge_times:
+            description: "Read 0x906B-0x906C: equalize and boost minutes."
+            verification: "reported"
+            value: [0x01, 0x03, 0x90, 0x6b, 0x00, 0x02, 0x98, 0xd7]
+          read_clock:
+            description: "Read 0x9013-0x9015: second and minute, hour and day, month and year. In each register the first-named value is the low byte. Year counts from 2000."
+            verification: "reported"
+            value: [0x01, 0x03, 0x90, 0x13, 0x00, 0x03, 0xd9, 0x0e]
+          read_load_mode:
+            description: "Read 0x903D: 0 manual, 1 light on/off, 2 light on plus timer, 3 time control."
+            verification: "reported"
+            value: [0x01, 0x03, 0x90, 0x3d, 0x00, 0x01, 0x38, 0xc6]
+          read_load_switch:
+            description: "Read coil 2: bit 0 of byte 3 is the load switch."
+            verification: "reported"
+            value: [0x01, 0x01, 0x00, 0x02, 0x00, 0x01, 0x5c, 0x0a]
+          load_on:
+            description: "Load output on: write coil 2."
+            verification: "reported"
+            value: [0x01, 0x05, 0x00, 0x02, 0xff, 0x00, 0x2d, 0xfa]
+            advanced: true
+            advanced_reason: "Powers whatever is wired to the load terminals: a pump, heater or motor may start."
+            notes: "Works only when the load mode is manual. The reply repeats the request."
+          load_off:
+            description: "Load output off: write coil 2."
+            verification: "reported"
+            value: [0x01, 0x05, 0x00, 0x02, 0x00, 0x00, 0x6c, 0x0a]
+            advanced: true
+            advanced_reason: "Cuts power to whatever is wired to the load terminals."
+            notes: "Works only when the load mode is manual. The reply repeats the request."
+          charging_on:
+            description: "Charging on: write coil 0."
+            verification: "hypothesis"
+            value: [0x01, 0x05, 0x00, 0x00, 0xff, 0x00, 0x8c, 0x3a]
+            advanced: true
+            advanced_reason: "Starts charging the battery."
+            notes: "In the maker's 2015 wired document for the B and A series. Not tried over Bluetooth. The document prints register numbers in hex without saying so for switches; the number is read as hex here."
+          charging_off:
+            description: "Charging off: write coil 0."
+            verification: "hypothesis"
+            value: [0x01, 0x05, 0x00, 0x00, 0x00, 0x00, 0xcd, 0xca]
+            advanced: true
+            advanced_reason: "Stops charging. The battery can run flat."
+            notes: "In the maker's 2015 wired document for the B and A series. Not tried over Bluetooth. The document prints register numbers in hex without saying so for switches; the number is read as hex here."
+          load_test_on:
+            description: "Load test mode on: write coil 5."
+            verification: "hypothesis"
+            value: [0x01, 0x05, 0x00, 0x05, 0xff, 0x00, 0x9c, 0x3b]
+            advanced: true
+            advanced_reason: "May switch the load output."
+            notes: "In the maker's 2015 wired document for the B and A series. Not tried over Bluetooth. The document prints register numbers in hex without saying so for switches; the number is read as hex here."
+          load_test_off:
+            description: "Load test mode off: write coil 5."
+            verification: "hypothesis"
+            value: [0x01, 0x05, 0x00, 0x05, 0x00, 0x00, 0xdd, 0xcb]
+            advanced: true
+            advanced_reason: "May switch the load output."
+            notes: "In the maker's 2015 wired document for the B and A series. Not tried over Bluetooth. The document prints register numbers in hex without saying so for switches; the number is read as hex here."
+          restore_defaults:
+            description: "Restore factory settings: write coil 0x13."
+            verification: "hypothesis"
+            value: [0x01, 0x05, 0x00, 0x13, 0xff, 0x00, 0x7d, 0xff]
+            advanced: true
+            advanced_reason: "Resets battery type and voltages. Wrong values can damage a lithium battery."
+            notes: "In the maker's 2015 wired document for the B and A series. Not tried over Bluetooth. The document prints register numbers in hex without saying so for switches; the number is read as hex here."
+          clear_energy_totals:
+            description: "Clear the generated energy totals: write coil 0x14."
+            verification: "hypothesis"
+            value: [0x01, 0x05, 0x00, 0x14, 0xff, 0x00, 0xcc, 0x3e]
+            advanced: true
+            advanced_reason: "Erases history with no way back."
+            notes: "In the maker's 2015 wired document for the B and A series. Not tried over Bluetooth. The document prints register numbers in hex without saying so for switches; the number is read as hex here. It says special rights are needed."
+      - uuid: "00002b16-0000-1000-8000-00805f9b34fb"
+        name: "Reply copy"
+        properties: ["notify"]
+        notes: "Repeats the replies. Not needed."
+
+payload_formats:
+  Battery:
+    description: "Reply to read_battery."
+    fields:
+      - {name: "battery_voltage", offset: 3, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "V", description: "Two sources disagree: a wired client reads 0x331A for this, as the maker's document does."}
+      - {name: "battery_output_current", offset: 5, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "A"}
+      - {name: "battery_output_power", offset: 7, length: 4, type: "bytes", description: "32 bits, low word first. Times 0.01 W."}
+
+  Load:
+    description: "Reply to read_load."
+    fields:
+      - {name: "load_voltage", offset: 3, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "V"}
+      - {name: "load_current", offset: 5, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "A"}
+      - {name: "load_power", offset: 7, length: 4, type: "bytes", description: "32 bits, low word first. Times 0.01 W."}
+      - {name: "battery_temperature", offset: 11, length: 2, type: "int16", endianness: "big", scale: 0.01, unit: "C", description: "Register 0x3110. One client calls it the remote sensor. The maker calls 0x311B the remote sensor."}
+      - {name: "controller_temperature", offset: 13, length: 2, type: "int16", endianness: "big", scale: 0.01, unit: "C"}
+      - {name: "mosfet_temperature", offset: 15, length: 2, type: "int16", endianness: "big", scale: 0.01, unit: "C", description: "Register 0x3112. Checked on an XTRA3210N G3 only, and only above zero."}
+
+  Energy:
+    description: "Reply to read_consumed_energy or read_generated_energy."
+    fields:
+      - {name: "today", offset: 3, length: 4, type: "bytes", description: "32 bits, low word first. Times 0.01 kWh."}
+      - {name: "this_month", offset: 7, length: 4, type: "bytes", description: "32 bits, low word first. Times 0.01 kWh."}
+      - {name: "this_year", offset: 11, length: 4, type: "bytes", description: "32 bits, low word first. Times 0.01 kWh."}
+      - {name: "total", offset: 15, length: 4, type: "bytes", description: "32 bits, low word first. Times 0.01 kWh."}
+
+  BatterySettings:
+    description: "Reply to read_battery_settings. Writing these needs function 0x10 in one block. That is not offered as a command: wrong voltages damage batteries."
+    fields:
+      - {name: "battery_type", offset: 3, length: 2, type: "uint16", endianness: "big", description: "0 user, 1 sealed, 2 gel, 3 flooded. Newer models may have more."}
+      - {name: "battery_capacity", offset: 5, length: 2, type: "uint16", endianness: "big", unit: "Ah"}
+      - {name: "temperature_compensation", offset: 7, length: 2, type: "uint16", endianness: "big", description: "Times 0.01, in mV per degree C per 2 V. Whether it is signed is not settled."}
+      - {name: "overvoltage_disconnect", offset: 9, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "V"}
+      - {name: "charging_limit_voltage", offset: 11, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "V"}
+      - {name: "overvoltage_reconnect", offset: 13, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "V"}
+      - {name: "equalize_voltage", offset: 15, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "V"}
+      - {name: "boost_voltage", offset: 17, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "V"}
+      - {name: "float_voltage", offset: 19, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "V"}
+      - {name: "boost_reconnect_voltage", offset: 21, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "V"}
+      - {name: "low_voltage_reconnect", offset: 23, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "V"}
+      - {name: "undervoltage_warning_recover", offset: 25, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "V"}
+      - {name: "undervoltage_warning", offset: 27, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "V"}
+      - {name: "low_voltage_disconnect", offset: 29, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "V"}
+      - {name: "discharging_limit_voltage", offset: 31, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "V"}
+
+protocol_details:
+  attribute_handles:
+    verification: "reported"
+    notes: "On a Tracer CPN 7810 the module cannot complete Linux service discovery. One client skips it and uses raw handles: 0x0010 replies, 0x001e requests, 0x0026 copy, and 01 00 written to 0x0011, 0x001f and 0x0027 to subscribe. Another client uses UUIDs normally on an XTRA3210N G3."
+  status_bits:
+    verification: "reported"
+    source: "Maker's B-Series Modbus document V2.3. Only the charging stage is used by the Bluetooth client."
+    battery_3200: "Bits 0-3: 0 normal, 1 overvoltage, 2 undervoltage, 3 low voltage disconnect, 4 fault. Bits 4-7: 0 normal, 1 too hot, 2 too cold. Bit 8: internal resistance abnormal. Bit 15: wrong rated voltage."
+    charging_3201: "Bit 0 running. Bit 1 fault. Bits 2-3: 0 none, 1 float, 2 boost, 3 equalize. Bit 4 solar short. Bit 7 load MOSFET short. Bit 8 load short. Bit 9 load overcurrent. Bit 10 input overcurrent. Bits 11-13 MOSFET shorts. Bits 14-15: 0 normal, 1 no input, 2 input high, 3 input error."
+    discharging_3202: "Bit 0 running. Bit 1 fault. Bits 4-11 output and short-circuit faults. Bits 12-13: 0 light, 1 moderate, 2 rated, 3 overload. Bits 14-15: 0 normal, 1 input low, 2 input high, 3 no access."
+  plug_in_adapters:
+    verification: "hypothesis"
+    notes: "eBox-BLE-01 and EPEVER BLE RJ45 D carry the same RS485 traffic at 115200 baud. Community posts give services ffe0 and ffe1 for the eBox. Nothing confirms that."
+  test_vectors:
+    - {command: "read_pv", hex: "01 04 31 00 00 08 ff 30"}
+    - {command: "read_load_switch", hex: "01 01 00 02 00 01 5c 0a"}
+    - {description: "Maker's document: read one register at 0x3104", hex: "01 04 31 04 00 01 7e f7", reply: "01 04 02 04 ce 3a 64", value: 12.3}
+
+entities:
+  - platform: "sensor"
+    name: "Solar Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.01
+    state_characteristic: "00002b10-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "pv_voltage"
+    commands:
+      poll: "read_pv"
+  - platform: "sensor"
+    name: "Solar Current"
+    device_class: "current"
+    unit: "A"
+    precision: 0.01
+    state_characteristic: "00002b10-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "pv_current"
+    commands:
+      poll: "read_pv"
+  - platform: "sensor"
+    name: "Charging Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.01
+    state_characteristic: "00002b10-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "charging_voltage"
+    commands:
+      poll: "read_pv"
+  - platform: "sensor"
+    name: "Charging Current"
+    device_class: "current"
+    unit: "A"
+    precision: 0.01
+    state_characteristic: "00002b10-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "charging_current"
+    commands:
+      poll: "read_pv"
+  - platform: "switch"
+    name: "Load Output"
+    device_class: "outlet"
+    command_characteristic: "00002b14-0000-1000-8000-00805f9b34fb"
+    commands:
+      turn_on: "load_on"
+      turn_off: "load_off"
+    notes: "Advanced. Works only in manual load mode. Read the state back with read_load_switch."
+
+evidence:
+  open_questions:
+    - "Which service holds 2b10 and 2b14?"
+    - "Do the plug-in adapters use the same characteristics?"
+remaining_unknowns:
+  - "Advertised services and manufacturer data."
+  - "Whether the built-in module passes every function code."
+
+helpful_urls:
+  - title: "eliasweingaertner/epever-ble"
+    url: "https://github.com/eliasweingaertner/epever-ble"
+    description: "Python client and Home Assistant integration for the HN_ module."
+  - title: "rosswarren/epevermodbus"
+    url: "https://github.com/rosswarren/epevermodbus"
+    description: "Wired Modbus client with more status bits."
+  - title: "XTRA-N G3 BLE manual (PDF)"
+    url: "https://www.epever.com/wp-content/uploads/2024/01/XTRA-N-G3-BLE-Manual-EN-V1.6.pdf"
+    kind: "manual"
+    description: "User manual for the XTRA-N G3 and XTRA-N G3 BLE controllers."

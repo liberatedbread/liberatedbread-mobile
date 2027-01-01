@@ -1,0 +1,492 @@
+# GoPro HERO and MAX cameras — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - Open GoPro, public documents and MIT library by GoPro
+#   - GoPro Quik Android app 13.41, static reading (UUIDs)
+
+device:
+  name: "GoPro HERO and MAX cameras"
+  manufacturer: "GoPro"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: >-
+      From GoPro's own public documents and its open library. The UUIDs also match the GoPro Quik app.
+      We have not tried a camera.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "camera"
+  type: "action-camera"
+  notes: >-
+    GoPro publishes this protocol as Open GoPro, for the HERO9 Black and newer. Bluetooth starts and stops
+    recording, reads status and turns the camera's Wi-Fi on. Over that Wi-Fi, HTTP gives files and a live
+    preview.
+  openness:
+    status: "documented_api"
+    reverse_engineered: true
+    source_code: "https://github.com/gopro/OpenGoPro"
+    license: "MIT"
+  identification:
+    local_name_prefixes: ["GoPro"]
+    service_uuids: ["0000fea6-0000-1000-8000-00805f9b34fb"]
+    manufacturer_data:
+      company_id: 754
+      company_id_hex: "0x02F2"
+      description: "GoPro. See payload_formats."
+    notes: "The name ends in the last four digits of the serial number."
+  companion_apps:
+    - {name: "GoPro Quik", package: "com.gopro.smarty", platform: "android"}
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["0000fea6-0000-1000-8000-00805f9b34fb"]}
+        notes: >-
+          This number is registered to GoPro. The camera advertises while it is on and for 8 hours after.
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "ble_direct"
+        name: "Pair with the camera"
+        verified: false
+        description: "Bond over Bluetooth, then turn on Wi-Fi if you need files."
+        ble: {pairing_required: true, bonding: "required"}
+        steps:
+          - action: "Open the pairing screen for the GoPro app in the camera menu."
+            actor: "user"
+          - action: "Connect, bond and subscribe to every notify characteristic."
+            actor: "client"
+          - action: >-
+              For files: read the Wi-Fi name and password, write wifi_on, and join that Wi-Fi.
+            actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Restores the original settings, clears all device connections and ends the link to a GoPro subscription. Files on the card stay."
+      procedures:
+        - name: "Camera menu (HERO10 Black)"
+          verified: false
+          basis: "HERO10 Black user manual."
+          steps:
+            - {action: "Swipe down on the rear screen, then swipe left.", actor: "user"}
+            - {action: "Tap Preferences, Reset, Factory Reset.", actor: "user"}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Paired phones", "Wi-Fi name and password"]
+      issued_to_client: ["Bluetooth bond", "Camera Wi-Fi password"]
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "required"
+    enter_pairing_mode: {required: true, notes: "Follow the steps in setup."}
+    notes: "Once for each phone. A factory reset clears it."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Bluetooth and the camera's own Wi-Fi. No account is needed."
+
+services:
+  - uuid: "0000fea6-0000-1000-8000-00805f9b34fb"
+    name: "Control"
+    characteristics:
+      - uuid: "b5f90072-aa8d-11e3-9046-0002a5d5c51b"
+        name: "Command"
+        properties: ["write"]
+        role: "command"
+        commands:
+          shutter_on:
+            description: "Start recording or take a photo."
+            encoding: "bytes"
+            value: [0x03, 0x01, 0x01, 0x01]
+            verification: "reported"
+          shutter_off:
+            description: "Stop recording."
+            encoding: "bytes"
+            value: [0x03, 0x01, 0x01, 0x00]
+            verification: "reported"
+          sleep:
+            description: "Put the camera to sleep."
+            encoding: "bytes"
+            value: [0x01, 0x05]
+            verification: "reported"
+          wifi_on:
+            description: "Turn the camera's Wi-Fi on."
+            encoding: "bytes"
+            value: [0x03, 0x17, 0x01, 0x01]
+            verification: "reported"
+          wifi_off:
+            description: "Turn the camera's Wi-Fi off."
+            encoding: "bytes"
+            value: [0x03, 0x17, 0x01, 0x00]
+            verification: "reported"
+          get_hardware_info:
+            description: "Read model, firmware and names."
+            encoding: "bytes"
+            value: [0x01, 0x3c]
+            verification: "reported"
+            notes: "The reply contains the serial number. Do not log it."
+          get_api_version:
+            description: "Read the API version."
+            encoding: "bytes"
+            value: [0x01, 0x51]
+            verification: "reported"
+          highlight:
+            description: "Mark this moment in the video."
+            encoding: "bytes"
+            value: [0x01, 0x18]
+            verification: "reported"
+          video_group:
+            description: "Choose the video presets."
+            encoding: "bytes"
+            value: [0x04, 0x3e, 0x02, 0x03, 0xe8]
+            verification: "reported"
+          photo_group:
+            description: "Choose the photo presets."
+            encoding: "bytes"
+            value: [0x04, 0x3e, 0x02, 0x03, 0xe9]
+            verification: "reported"
+          timelapse_group:
+            description: "Choose the time lapse presets."
+            encoding: "bytes"
+            value: [0x04, 0x3e, 0x02, 0x03, 0xea]
+            verification: "reported"
+          reboot:
+            description: "Restart the camera."
+            encoding: "bytes"
+            value: [0x01, 0x11]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Stops a recording."
+      - uuid: "b5f90073-aa8d-11e3-9046-0002a5d5c51b"
+        name: "Command reply"
+        properties: ["notify"]
+        role: "notify"
+        notes: "Length, command, result (0 good, 1 error, 2 wrong value), data."
+      - uuid: "b5f90074-aa8d-11e3-9046-0002a5d5c51b"
+        name: "Setting"
+        properties: ["write"]
+        role: "command"
+        commands:
+          keep_alive:
+            description: "Stop the camera from going to sleep. Send every 3 seconds."
+            encoding: "bytes"
+            value: [0x03, 0x5b, 0x01, 0x42]
+            verification: "reported"
+      - uuid: "b5f90075-aa8d-11e3-9046-0002a5d5c51b"
+        name: "Setting reply"
+        properties: ["notify"]
+        role: "notify"
+      - uuid: "b5f90076-aa8d-11e3-9046-0002a5d5c51b"
+        name: "Query"
+        properties: ["write"]
+        role: "command"
+        commands:
+          get_battery:
+            description: "Read the battery percentage."
+            encoding: "bytes"
+            value: [0x02, 0x13, 0x46]
+            verification: "reported"
+          get_encoding:
+            description: "Read whether it is recording."
+            encoding: "bytes"
+            value: [0x02, 0x13, 0x0a]
+            verification: "reported"
+          get_busy:
+            description: "Read whether it is busy."
+            encoding: "bytes"
+            value: [0x02, 0x13, 0x08]
+            verification: "reported"
+          watch_main:
+            description: "Send battery, recording and busy now and when they change."
+            encoding: "bytes"
+            value: [0x04, 0x53, 0x46, 0x0a, 0x08]
+            verification: "reported"
+      - uuid: "b5f90077-aa8d-11e3-9046-0002a5d5c51b"
+        name: "Query reply"
+        properties: ["notify"]
+        role: "notify"
+        notes: >-
+          Length, query, result, then for each value its number, its length and the value. The layout
+          is for a reply to get_battery.
+        format:
+          - offset: 5
+            length: 1
+            name: "battery"
+            type: "uint8"
+            unit: "%"
+            device_class: "battery"
+        format_match: {offset: 3, value: 0x46}
+  - uuid: "b5f90001-aa8d-11e3-9046-0002a5d5c51b"
+    name: "Camera Wi-Fi"
+    characteristics:
+      - uuid: "b5f90002-aa8d-11e3-9046-0002a5d5c51b"
+        name: "Wi-Fi name"
+        properties: ["read", "write"]
+      - uuid: "b5f90003-aa8d-11e3-9046-0002a5d5c51b"
+        name: "Wi-Fi password"
+        properties: ["read", "write"]
+        notes: "Needs the bond. A secret. Do not log it."
+      - uuid: "b5f90004-aa8d-11e3-9046-0002a5d5c51b"
+        name: "Wi-Fi power"
+        properties: ["write"]
+      - uuid: "b5f90005-aa8d-11e3-9046-0002a5d5c51b"
+        name: "Wi-Fi state"
+        properties: ["read", "indicate"]
+  - uuid: "b5f90090-aa8d-11e3-9046-0002a5d5c51b"
+    name: "Network setup"
+    characteristics:
+      - uuid: "b5f90091-aa8d-11e3-9046-0002a5d5c51b"
+        name: "Network command"
+        properties: ["write"]
+        notes: "Protobuf messages, to join a home network."
+      - uuid: "b5f90092-aa8d-11e3-9046-0002a5d5c51b"
+        name: "Network reply"
+        properties: ["notify"]
+
+http_endpoints:
+  - method: "GET"
+    path: "/gopro/camera/state"
+    name: "Get state"
+    description: "Read all settings and status values."
+  - method: "GET"
+    path: "/gopro/camera/info"
+    name: "Get info"
+    description: "Read model and firmware."
+  - method: "GET"
+    path: "/gopro/camera/shutter/start"
+    name: "Shutter start"
+    description: "Start recording or take a photo."
+  - method: "GET"
+    path: "/gopro/camera/shutter/stop"
+    name: "Shutter stop"
+    description: "Stop recording."
+  - method: "GET"
+    path: "/gopro/camera/keep_alive"
+    name: "Keep alive"
+    description: "Stop the camera from going to sleep. Send every 3 seconds."
+  - method: "GET"
+    path: "/gopro/media/list"
+    name: "List media"
+    description: "List files on the card."
+  - method: "GET"
+    path: "/videos/DCIM/{folder}/{file}"
+    name: "Download"
+    description: "Download a file."
+  - method: "GET"
+    path: "/gopro/media/thumbnail?path={path}"
+    name: "Thumbnail"
+    description: "Get a small picture of a file."
+  - method: "GET"
+    path: "/gopro/camera/stream/start"
+    name: "Preview start"
+    description: "Start the preview stream."
+  - method: "GET"
+    path: "/gopro/camera/stream/stop"
+    name: "Preview stop"
+    description: "Stop the preview stream."
+  - method: "GET"
+    path: "/gopro/camera/presets/set_group?id={id}"
+    name: "Load group"
+    description: "Choose a preset group."
+  - method: "GET"
+    path: "/gopro/media/delete/file?path={path}"
+    name: "Delete file"
+    description: "Delete one file."
+
+commands:
+  get_state:
+    description: "Read all settings and status values."
+    transport: "http"
+    method: "GET"
+    path: "/gopro/camera/state"
+    verification: "reported"
+  get_info:
+    description: "Read model and firmware."
+    transport: "http"
+    method: "GET"
+    path: "/gopro/camera/info"
+    verification: "reported"
+  shutter_start:
+    description: "Start recording or take a photo."
+    transport: "http"
+    method: "GET"
+    path: "/gopro/camera/shutter/start"
+    verification: "reported"
+  shutter_stop:
+    description: "Stop recording."
+    transport: "http"
+    method: "GET"
+    path: "/gopro/camera/shutter/stop"
+    verification: "reported"
+  keep_alive:
+    description: "Stop the camera from going to sleep. Send every 3 seconds."
+    transport: "http"
+    method: "GET"
+    path: "/gopro/camera/keep_alive"
+    verification: "reported"
+  list_media:
+    description: "List files on the card."
+    transport: "http"
+    method: "GET"
+    path: "/gopro/media/list"
+    verification: "reported"
+  download:
+    description: "Download a file."
+    transport: "http"
+    method: "GET"
+    path: "/videos/DCIM/{folder}/{file}"
+    parameters:
+      folder: {type: "string", required: true, description: "From list_media."}
+      file: {type: "string", required: true, description: "From list_media."}
+    verification: "reported"
+  thumbnail:
+    description: "Get a small picture of a file."
+    transport: "http"
+    method: "GET"
+    path: "/gopro/media/thumbnail?path={path}"
+    parameters:
+      path: {type: "string", required: true, description: "Folder and file name."}
+    verification: "reported"
+  preview_start:
+    description: "Start the preview stream."
+    transport: "http"
+    method: "GET"
+    path: "/gopro/camera/stream/start"
+    verification: "reported"
+  preview_stop:
+    description: "Stop the preview stream."
+    transport: "http"
+    method: "GET"
+    path: "/gopro/camera/stream/stop"
+    verification: "reported"
+  load_group:
+    description: "Choose a preset group."
+    transport: "http"
+    method: "GET"
+    path: "/gopro/camera/presets/set_group?id={id}"
+    parameters:
+      id:
+        type: "integer"
+        required: true
+        description: "1000 video, 1001 photo, 1002 time lapse."
+        min: 1000
+        max: 1002
+    verification: "reported"
+  delete_file:
+    description: "Delete one file."
+    transport: "http"
+    method: "GET"
+    path: "/gopro/media/delete/file?path={path}"
+    parameters:
+      path: {type: "string", required: true, description: "Folder and file name."}
+    advanced: true
+    advanced_reason: "The file is gone for good."
+    verification: "reported"
+
+entities:
+  - platform: "button"
+    name: "Start recording"
+    command_characteristic: "b5f90072-aa8d-11e3-9046-0002a5d5c51b"
+    commands: {press: "shutter_on"}
+  - platform: "button"
+    name: "Stop recording"
+    command_characteristic: "b5f90072-aa8d-11e3-9046-0002a5d5c51b"
+    commands: {press: "shutter_off"}
+  - platform: "sensor"
+    name: "Battery"
+    unit: "%"
+    device_class: "battery"
+    state_characteristic: "b5f90077-aa8d-11e3-9046-0002a5d5c51b"
+    state_mapping: {value: "battery"}
+
+payload_formats:
+  Advertisement:
+    description: "Manufacturer data, offsets after the company number."
+    fields:
+      - {name: "schema", offset: 0, type: "uint8", description: "2 or 3."}
+      - name: "status"
+        offset: 1
+        type: "uint8"
+        description: >-
+          Bit 0 awake, bit 1 Wi-Fi on, bit 2 pairing, bit 3 central role, bit 4 new files.
+      - {name: "model", offset: 2, type: "uint8"}
+      - {name: "capabilities", offset: 3, type: "uint8"}
+      - name: "offload"
+        offset: 11
+        type: "uint8"
+        description: >-
+          Bit 0 available, bit 1 new files, bit 2 battery good, bit 3 card good, bit 4 busy, bit 5 paused.
+
+protocol_details:
+  packets:
+    short: "One byte with the length, up to 31."
+    long: >-
+      Two bytes: 0x20 plus the top bits of the length, then the low byte. Up to 8191.
+    longest: "0x40, then the length as u16. Only from the camera."
+    following: "0x80 plus a counter from 0 to 15."
+    size: "20 bytes in each packet. Numbers are big-endian."
+  status_numbers:
+    "1": "battery present"
+    "2": "battery bars"
+    "6": "too hot"
+    "8": "busy"
+    "10": "recording"
+    "13": "recording time"
+    "30": "Wi-Fi name"
+    "33": "card"
+    "34": "photos left"
+    "35": "video time left"
+    "38": "photos"
+    "39": "videos"
+    "54": "space left"
+    "69": "Wi-Fi on"
+    "70": "battery percent"
+    "82": "ready"
+    "96": "preset group"
+    "97": "preset"
+  clock: "Command 0d, then 07 and year u16, month, day, hour, minute, second."
+  http:
+    wifi: "http://10.5.5.9:8080 on the camera's own Wi-Fi."
+    usb: >-
+      On a USB cable the camera is at 172.2X.1YZ.51 port 8080, where XYZ are the last three digits of
+      its serial number.
+    preview: "The preview is an MPEG transport stream to UDP port 8554 of the client."
+  older_cameras: "Cameras before the HERO9 use /gp/gpControl paths. See goprowifihack."
+
+evidence:
+  artifacts:
+    - type: "apk"
+      artifact: "com.gopro.smarty 13.41"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. Not redistributed."
+    - type: "other"
+      artifact: "Open GoPro"
+      description: "GoPro's public documents and library."
+
+remaining_unknowns: ["Which older cameras accept which command."]
+
+helpful_urls:
+  - title: "Open GoPro"
+    url: "https://gopro.github.io/OpenGoPro/"
+    kind: "standard"
+    description: "GoPro's own public documents for Bluetooth and HTTP."
+  - title: "gopro/OpenGoPro"
+    url: "https://github.com/gopro/OpenGoPro"
+    kind: "implementation"
+    description: "GoPro's own examples and libraries."
+  - title: "KonradIT/goprowifihack"
+    url: "https://github.com/KonradIT/goprowifihack"
+    kind: "protocol_writeup"
+    description: "Notes on older cameras."
+  - title: "KonradIT/gopro-py-api"
+    url: "https://github.com/KonradIT/gopro-py-api"
+    kind: "implementation"
+    description: "Python client for older cameras."

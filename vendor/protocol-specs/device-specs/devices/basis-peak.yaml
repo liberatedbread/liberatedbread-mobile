@@ -1,0 +1,256 @@
+# Basis Peak watch — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static analysis of the last Android app.
+
+device:
+  name: "Basis Peak"
+  manufacturer: "Basis Science (Intel)"
+  manufacturer_status: "shutdown"
+  testing:
+    status: "untested"
+    notes: "Read in the last Android app. Nothing was tried on a watch by this project."
+  protocol: "ble"
+  type: "fitness-watch"
+  category: "fitness"
+  notes: "A fitness watch with a heart rate sensor. Intel recalled it in 2016 because it could overheat, and closed\
+    \ the service. The Bluetooth protocol in the last app is complete enough to read the watch and set its clock\
+    \ without the service."
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: "The watch was recalled because it could overheat and burn the skin."
+    detail: "Do not wear it. Do not leave it charging alone. Use it on a desk, to get data out of it."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The maker publishes no protocol."
+  identification:
+    service_uuids: ["70d4f432-e9a9-412e-bc09-e8dc113dcdb9"]
+    notes: "The app scans for the heart rate service (180d) and then looks for this number in the\
+      \ service list of the advertisement."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["70d4f432-e9a9-412e-bc09-e8dc113dcdb9"]
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "The app signed in to the Basis service first. That service is gone. The messages to the watch do not\
+      \ carry an account."
+    methods:
+      - type: "ble_direct"
+        name: "Pair and set the clock"
+        verified: false
+        basis: "Static analysis of the last app."
+        description: "The app signed in to the Basis service first. That service is gone. The messages to the\
+          \ watch do not carry an account."
+        steps:
+          - action: "Connect and let the system pair."
+            actor: "client"
+          - action: "Turn on notifications on the data and control characteristics that offer them."
+            actor: "client"
+          - action: "Ask for the version."
+            actor: "client"
+            expect: "Four bytes."
+          - action: "Send SetClock."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "required"
+    enter_pairing_mode:
+      required: false
+      notes: "The app pairs with the watch. Whether the watch shows a code is not known."
+
+services:
+  - uuid: "70d4f432-e9a9-412e-bc09-e8dc113dcdb9"
+    name: "Basis link"
+    characteristics:
+      - uuid: "70d4d8f4-e9a9-412e-bc09-e8dc113dcdb9"
+        name: "Data to the watch"
+        properties: ["write_without_response"]
+        notes: "One Packet per write."
+        commands:
+          get_version:
+            description: "Ask for the firmware version."
+            value: [0x80, 0x10, 0x08, 0x00, 0x00]
+            verification: "reported"
+          get_serial:
+            description: "Ask for the serial number."
+            value: [0x80, 0x11, 0x08, 0x00, 0x00]
+            verification: "reported"
+          get_battery:
+            description: "Ask for the battery level."
+            value: [0x80, 0x12, 0x08, 0x00, 0x00]
+            verification: "reported"
+          get_charger:
+            description: "Ask whether the charger is attached."
+            value: [0x80, 0x13, 0x08, 0x00, 0x00]
+            verification: "reported"
+          get_recording_info:
+            description: "Ask which blocks of recorded data the watch holds."
+            value: [0x80, 0x00, 0x18, 0x00, 0x00]
+            verification: "reported"
+          pull_recording:
+            description: "Ask for a range of recorded blocks. The blocks are not decoded."
+            template: [0x80, 0x04, 0x18, 0x04, 0x00, "{start}", "{end}"]
+            parameters:
+              start: {"type": "uint16", "endianness": "little", "description": "First block."}
+              end: {"type": "uint16", "endianness": "little", "description": "Last block."}
+            verification: "reported"
+          get_language:
+            description: "Ask for the language."
+            value: [0x80, 0x0E, 0x20, 0x00, 0x00]
+            verification: "reported"
+          get_languages:
+            description: "Ask which languages the watch has."
+            value: [0x80, 0x0F, 0x20, 0x00, 0x00]
+            verification: "reported"
+          get_clock_display:
+            description: "Ask how the clock is shown."
+            value: [0x80, 0x06, 0x20, 0x00, 0x00]
+            verification: "reported"
+          get_body_profile:
+            description: "Ask for age, height and weight."
+            value: [0x80, 0x08, 0x20, 0x00, 0x00]
+            verification: "reported"
+      - uuid: "70d4120e-e9a9-412e-bc09-e8dc113dcdb9"
+        name: "Data from the watch"
+        properties: ["notify"]
+        notes: "One Packet per notification. Join them until the top bit of the first byte is set."
+      - uuid: "70d4f445-e9a9-412e-bc09-e8dc113dcdb9"
+        name: "Control to the watch"
+        properties: ["write_without_response"]
+        notes: "Two bytes. See protocol_details.flow."
+      - uuid: "70d40e63-e9a9-412e-bc09-e8dc113dcdb9"
+        name: "Control from the watch"
+        properties: ["notify"]
+        notes: "Two bytes, the same form as the control packets to the watch. The app turns this on right\
+          \ after the data notifications, and counts the watch as ready only then."
+
+payload_formats:
+  Packet:
+    description: "A message is cut into packets of at most 20 bytes."
+    fields:
+      - {"index": 0, "length": 1, "name": "counter", "type": "uint8", "role": "framing", "description": "Low 7 bits\
+          \ count up. The top bit marks the last packet of a message."}
+      - {"index": 1, "length": 19, "name": "part", "type": "bytes", "description": "Up to 19 bytes of the Message."}
+    example: "80 12 08 00 00"
+  Message:
+    description: "The joined packets. The example asks for the battery level."
+    fields:
+      - {"index": 0, "length": 1, "name": "type", "type": "uint8", "role": "framing", "description": "The message\
+          \ number inside its group."}
+      - {"index": 1, "length": 1, "name": "group_and_action", "type": "uint8", "role": "framing", "description": "Top\
+          \ 5 bits group, low 3 bits action: 0 request, 1 answer, 2 refused, 3 event."}
+      - {"index": 2, "length": 2, "name": "length", "type": "uint16", "endianness": "little", "role": "framing",
+        description: "Bytes that follow."}
+      - {"index": 4, "length": 1, "name": "data", "type": "bytes", "description": "As long as length says."}
+    parse_rules:
+      - "Groups: 1 status, 2 firmware, 3 recorded data, 4 settings, 5 logging, 6 notifications, 7 media."
+      - "Answer events and requests you do not handle with action 2 and the byte 04."
+    example: "12 08 00 00"
+  SetClock:
+    description: "Data of group 4, type 1. Group 4, type 3 sends only the last 7 bytes."
+    fields:
+      - {"index": 0, "length": 2, "name": "year", "type": "uint16", "endianness": "little"}
+      - {"index": 2, "length": 1, "name": "month", "type": "uint8"}
+      - {"index": 3, "length": 1, "name": "day", "type": "uint8"}
+      - {"index": 4, "length": 1, "name": "hour", "type": "uint8"}
+      - {"index": 5, "length": 1, "name": "minute", "type": "uint8"}
+      - {"index": 6, "length": 1, "name": "second", "type": "uint8"}
+      - {"index": 7, "length": 1, "name": "weekday", "type": "uint8", "description": "1 is Sunday."}
+      - {"index": 8, "length": 4, "name": "unix_time", "type": "uint32", "endianness": "little"}
+      - {"index": 12, "length": 1, "name": "zone_offset", "type": "int8", "description": "Quarter hours from UTC."}
+      - {"index": 13, "length": 1, "name": "dst_offset", "type": "int8", "description": "Quarter hours."}
+      - {"index": 14, "length": 4, "name": "next_change", "type": "bytes", "description": "Month, day, hour, minute\
+          \ of the next clock change. The app sends the hour on a 12 hour clock here."}
+      - {"index": 18, "length": 1, "name": "next_dst_offset", "type": "int8", "description": "Quarter hours after\
+          \ the change."}
+  SendNotification:
+    description: "Data of group 6, type 0. Five texts follow, each ended with 00."
+    fields:
+      - {"index": 0, "length": 4, "name": "id", "type": "uint32", "endianness": "little"}
+      - {"index": 4, "length": 2, "name": "kind", "type": "uint16", "endianness": "little", "description": "0 alert,\
+          \ 1 email, 2 news, 3 incoming call, 4 missed call, 5 text, 6 voicemail, 7 calendar, 8 urgent, 9 chat,\
+          \ 16 app, 17 habit."}
+      - {"index": 6, "length": 2, "name": "flag", "type": "uint16", "endianness": "little"}
+      - {"index": 8, "length": 1, "name": "texts", "type": "string", "description": "At most 45, 90, 256, 30 and\
+          \ 30 bytes."}
+    parse_rules:
+      - "Take one away with group 6, type 2: id and kind."
+
+entities:
+  - platform: "button"
+    name: "Refresh Battery"
+    command_characteristic: "70d4d8f4-e9a9-412e-bc09-e8dc113dcdb9"
+    commands:
+      press: "get_battery"
+  - platform: "button"
+    name: "Refresh Charger"
+    command_characteristic: "70d4d8f4-e9a9-412e-bc09-e8dc113dcdb9"
+    commands:
+      press: "get_charger"
+  - platform: "button"
+    name: "Refresh Version"
+    command_characteristic: "70d4d8f4-e9a9-412e-bc09-e8dc113dcdb9"
+    commands:
+      press: "get_version"
+
+protocol_details:
+  verification: "reported"
+  flow: "Control packets are two bytes: 00 n send again from n, 01 n received up to n, 02 x error. The app confirms\
+    \ every 16 packets. It gives up after 10 seconds."
+  answers:
+    version: "4 bytes, in the order they are shown: byte 0 . byte 1 . byte 2 . byte 3."
+    serial: "13 to 16 bytes of text."
+    battery: "One byte, percent."
+    charger: "2 is attached, 1 is not attached."
+    recording_info: "A count, then start and end of each range, 16 bit, low byte first."
+  settings: "Group 4: 5 clock display (two bytes, meaning uncertain), 7 body profile (age, sex code, height in\
+    \ cm 16 bit, weight in 0.1 kg 16 bit), 9 key and value (key, 1, value, each 16 bit), 0b (hex) phone name of\
+    \ up to 29 bytes and 00, 0d (hex) set language, 10 (hex) nudge rules."
+  recorded_data: >-
+    Group 3: 9 the watch asks for a transfer, 0a (hex) transfer interval, e0 (hex) a block of data,
+    e1 (hex) send a block again, e2 (hex) stop the transfer. Type 1 erases a range of recorded data; it is advanced and not bound to an entity, because
+    erased data cannot come back, so download the range first.
+  media: "Group 7: 0 and 1 come from the watch. 1 carries a button: 0 play, 1 pause, 3 next, 4 previous, 5 and\
+    \ 6 probably volume. 2 sends the state and the names to the watch."
+  firmware: >-
+    Group 2 writes the firmware. Flashing is advanced: an interrupted or wrong image can brick the watch,
+    so have a known-good image and the vendor recovery path ready first. The message numbers are 0 announce,
+    1 download complete, 2 update complete, 3 the watch asks for a part (file id, offset and size, each
+    32 bit), 5 load, 6 load complete, and e0 to e2 (hex) as for recorded data. No firmware image is
+    published here.
+
+remaining_unknowns: ["The layout of the recorded blocks.", "What the clock display bytes mean.", "Whether pairing\
+    \ needs a code."]
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Basis Peak for Android, last version"
+      sha256: "d12c65382b1720df881ad081f17514d48cbf403585289c1043117ecd4ba587ca"
+      description: "Service numbers, packets, messages and settings."

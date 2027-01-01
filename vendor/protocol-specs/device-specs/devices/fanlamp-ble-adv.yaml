@@ -1,0 +1,210 @@
+# FanLamp Pro and LampSmart Pro ceiling lights — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - NicoIIT/ha-ble-adv (MIT): frame layouts, scrambling, commands and test packets.
+
+device:
+  name: "FanLamp Pro and LampSmart Pro ceiling lights"
+  manufacturer: "Various (Jingyuan apps)"
+  manufacturer_status: "active"
+  aliases: ["FanLamp Pro", "LampSmart Pro", "BLE ADV ceiling light"]
+  testing:
+    status: "untested"
+    notes: "Written from the open ha-ble-adv project. Its test packets were decoded with the rules given here\
+      \ and the checksums and a version 3 signature fit. This project has not tried a lamp."
+  protocol: "ble"
+  type: "ceiling-fan-light"
+  category: "light"
+  notes: "Cheap ceiling lights and fan lights that never accept a connection. The phone or remote sends a Bluetooth\
+    \ advert that holds the command, and every paired lamp in range that hears it obeys. The lamp never answers,\
+    \ so its state is unknown. They are sold under many names and use the apps FanLamp Pro, LampSmart Pro and similar\
+    \ ones."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The maker publishes no protocol."
+  identification: {}
+  discovery:
+    none: "The lamp sends nothing. Nobody can find it by scanning. The user adds it by hand and pairs it."
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "The lamp learns the ID of the sender. Keep the ID, because it is the only key."
+    methods:
+      - type: "ble_direct"
+        name: "Pair by advert"
+        verified: false
+        basis: "The ha-ble-adv project."
+        description: "The lamp learns the ID of the sender. Keep the ID, because it is the only key."
+        steps:
+          - action: "Choose a random ID and keep it. It works like a remote control."
+            actor: "client"
+          - action: "Switch the lamp off and on at the wall."
+            actor: "user"
+          - action: "Send the pair command within about 5 seconds."
+            actor: "client"
+            expect: "The lamp blinks."
+          - action: "Send light on."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Use the same ID again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["ID of the sender"]
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: true
+      notes: "Switch the power of the lamp off and on, then send the pair command within a few seconds."
+
+services:
+  - uuid: "00001800-0000-1000-8000-00805f9b34fb"
+    name: "None"
+    notes: "A stand-in, because the lamp has no services. All control is in payload_formats and protocol_details."
+    characteristics:
+      - uuid: "00002a00-0000-1000-8000-00805f9b34fb"
+        name: "Device name"
+        properties: ["read"]
+
+payload_formats:
+  FrameV1:
+    description: "Advert data, 26 bytes, sent as AD type 03 after flags 19. Fields are shown after unscrambling.\
+      \ The example is light off (code 11)."
+    fields:
+      - {"index": 0, "length": 2, "name": "header", "type": "bytes", "role": "framing", "description": "77 f8. Not\
+          \ scrambled."}
+      - {"index": 2, "length": 8, "name": "prefix", "type": "bytes", "role": "framing", "description": "b6 5f 2b\
+          \ 5e 00 fc 31 51. Always the same."}
+      - {"index": 10, "length": 1, "name": "command", "type": "uint8", "description": "See protocol_details.commands."}
+      - {"index": 11, "length": 2, "name": "sender_id", "type": "uint16", "endianness": "little", "role": "identity",
+        description: "ID without bits 8 to 11, which hold the number of the lamp group."}
+      - {"index": 13, "length": 1, "name": "argument_1", "type": "uint8"}
+      - {"index": 14, "length": 1, "name": "argument_2", "type": "uint8"}
+      - {"index": 15, "length": 1, "name": "argument_3", "type": "uint8", "description": "Blue\
+          \ with command 22. FanLamp wants 83 here with every other command but 12, 13, 1e and 1f. LampSmart wants\
+          \ 81 with the pair command only. Otherwise 0."}
+      - {"index": 16, "length": 1, "name": "counter", "type": "uint8", "description": "Goes up by one for each command."}
+      - {"index": 17, "length": 1, "name": "parameter", "type": "uint8"}
+      - {"index": 18, "length": 1, "name": "id_check", "type": "uint8", "description": "seed_low XOR bits 16 to\
+          \ 23 of the ID."}
+      - {"index": 19, "length": 1, "name": "seed_low", "type": "uint8"}
+      - {"index": 20, "length": 2, "name": "seed", "type": "uint16", "endianness": "big", "description": "Random."}
+      - {"index": 22, "length": 2, "name": "checksum_1", "type": "uint16", "endianness": "big", "role": "framing"}
+      - {"index": 24, "length": 2, "name": "checksum_2", "type": "uint16", "endianness": "big", "role": "framing"}
+    parse_rules:
+      - "Bytes 10 to 25 are scrambled: to read them, apply the whitening in protocol_details with start value 0c,\
+        \ then turn round the bit order of each byte. To send, do it the other way round."
+      - "checksum_1 is CRC-16 (polynomial 1021, high bit first, start = seed XOR ffff) over bytes 10 to 21."
+      - "checksum_2 is the same CRC with start a5be over bytes 10 to 23."
+    example: "77 f8 b6 5f 2b 5e 00 fc 31 51 50 fe d2 08 24 0a 73 fc 08 66 f4 90 14 af b4 e5"
+  FrameV2:
+    description: "Advert data, 26 bytes. Version 2 has 10 in byte 2. Version 3 has 20 or 30 there and carries\
+      \ a signature. Fields are shown after unscrambling."
+    fields:
+      - {"index": 0, "length": 2, "name": "header", "type": "bytes", "role": "framing", "description": "f0 08."}
+      - {"index": 2, "length": 3, "name": "version", "type": "bytes", "role": "framing", "description": "10 80 00\
+          \ is version 2. 20 80 00 is version 3 for FanLamp, 30 80 00 for LampSmart. The last byte is scrambled."}
+      - {"index": 5, "length": 1, "name": "counter", "type": "uint8"}
+      - {"index": 6, "length": 2, "name": "lamp_type", "type": "uint16", "endianness": "little", "description": "0400\
+          \ FanLamp, 0100 LampSmart."}
+      - {"index": 8, "length": 4, "name": "sender_id", "type": "uint32", "endianness": "little", "role": "identity"}
+      - {"index": 12, "length": 1, "name": "lamp_number", "type": "uint8"}
+      - {"index": 13, "length": 1, "name": "command", "type": "uint8"}
+      - {"index": 14, "length": 1, "name": "zero", "type": "uint8", "role": "framing"}
+      - {"index": 15, "length": 1, "name": "parameter", "type": "uint8"}
+      - {"index": 16, "length": 1, "name": "argument_1", "type": "uint8"}
+      - {"index": 17, "length": 1, "name": "argument_2", "type": "uint8"}
+      - {"index": 18, "length": 1, "name": "argument_3", "type": "uint8"}
+      - {"index": 19, "length": 2, "name": "signature", "type": "uint16", "endianness": "little", "description": "0\
+          \ in version 2."}
+      - {"index": 21, "length": 1, "name": "zero_2", "type": "uint8", "role": "framing"}
+      - {"index": 22, "length": 2, "name": "seed", "type": "uint16", "endianness": "little"}
+      - {"index": 24, "length": 2, "name": "checksum", "type": "uint16", "endianness": "little", "role": "framing"}
+    parse_rules:
+      - "Bytes 4 to 21 are XORed with table[((seed low byte + i + 9) AND 1f) + 32 x (byte 3 AND 3)] and with the\
+        \ seed low byte. i counts from 0 at byte 4."
+      - "The checksum is CRC-16 (polynomial 1021, high bit first, start = seed XOR ffff) over bytes 2 to 23 as sent."
+      - "Version 3 signature: AES-128-ECB over the 16 unscrambled bytes 3 to 18, keep the first 2 bytes (0 becomes ffff). The key\
+        \ is seed low, seed high, counter, 0d bf e6 42 68 41 99 2d 0f b0 54 bb 16."
+      - "The table has 128 bytes and is in protocol_details."
+    example: "f0 08 10 80 b8 52 e1 22 c6 f2 d3 a7 67 7c a4 9f 67 f6 b6 a2 22 8b 53 2b 01 6b"
+
+protocol_details:
+  verification: "reported"
+  transport: "The client advertises. There is no connection, no service and no answer."
+  sending: "Send the same advert about every 30 ms for most of a second. Count up the counter for each new command,\
+    \ or the lamp ignores it."
+  whitening: "Keep a 7-bit value r, starting with the given number. For each byte and each bit j from 0: shift\
+    \ r left; if bit 7 is now set, XOR r with 11 (hex) and flip bit j of the byte; keep the low 7 bits of r."
+  table_hex: "b7fd9326363ff7cc34a5e5f171d8311504c723c31896059a071280e2eb27b275d0efaafb434d338545f9027f503c9fa851a3408f929d38f5bcb6da2110fff3d2e0323a0a4906245cc2d3ac629195e479e7c8376d8dd54ea96c56f4ea657aae08e1f8981169d98e949b1e87e9ce5528df8ca1890dbfe6426841992d0fb054bb16"
+  commands:
+    light_on: "10"
+    light_off: "11"
+    second_light_on: "12"
+    second_light_off: "13"
+    white_levels: "21: V1 argument_1 cold, argument_2 warm. V2 argument_2 cold, argument_3 warm. 0 to 255. Parameter (V1) or argument_1 (V2) must be 0."
+    color: "22: red, green and blue in the three arguments."
+    night_light: "23"
+    color_effect_on: "1e"
+    color_effect_off: "1f"
+    fan_speed: "31: V1 argument_1 is 0 to 3. V2 argument_1 is 20 for six speeds or 00 for three, argument_2 is\
+      \ the speed. 0 is off."
+    fan_speed_of_six_v1: "32: argument_1 is the speed, argument_2 is 6."
+    fan_direction: "15: argument_1 0 forward, 1 reverse."
+    fan_swing: "16: argument_1 1 on, 0 off."
+    fan_preset: "33: 1 sleep, 2 breeze, 0 none."
+    all_off: "6f"
+    timer: "51: argument_1 is the minutes, up to 255. 41: minutes, probably low byte in argument_1 and high byte in argument_2. Seen from apps; the open project does not send them."
+    pair: "28: V1 argument_1 is the low byte of the ID, argument_2 is bits 12 to 15, argument_3 is 83 or 81."
+    unpair: "45: the lamp forgets this sender. Pair again to undo it."
+  remotes: "Wall and hand remotes send the same frames with other headers, in AD type 16 or ff."
+  other_families:
+    description: "Other lamps sold for similar apps use other scrambling. These first bytes tell them apart. The\
+      \ ha-ble-adv project decodes them."
+    zhijia: "f9 08 49, or 22 9d in newer ones"
+    zhimei: "55, 48 46 4b 4a or f9 08 49"
+    mantra: "4e 6f"
+    le_light: "ff ff ff ff"
+    ruixin: "ff ff 01 02 03 04 69 72 36 0e"
+    rw: "dd b2 da 6c 9f 01 7a 34"
+    smart_elfin: "57 46 54 58"
+    agarce: "f9 09"
+    dudugu: "f8 f2"
+
+remaining_unknowns:
+  - "Which lamp takes which version. Try version 3, then 2, then 1."
+  - "Whether unpairing always works."
+  - "The brightness steps that lamps really use."
+
+helpful_urls:
+  - title: "ha-ble-adv"
+    url: "https://github.com/NicoIIT/ha-ble-adv"
+    kind: "implementation"
+    description: "Home Assistant integration for FanLamp, LampSmart and the other families."
+  - title: "esphome-components by aronsky"
+    url: "https://github.com/aronsky/esphome-components"
+    kind: "implementation"
+    description: "ESPHome version."
+  - title: "Controlling BLE ceiling light with HA"
+    url: "https://community.home-assistant.io/t/controlling-ble-ceiling-light-with-ha/520612"
+    kind: "forum"
+    description: "Long thread with many lamp models."
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "NicoIIT/ha-ble-adv, September 2026"
+      url: "https://github.com/NicoIIT/ha-ble-adv"
+      description: "Frames, scrambling, commands and the two example packets."

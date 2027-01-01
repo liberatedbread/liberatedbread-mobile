@@ -1,0 +1,327 @@
+# SofaBaton U1, U2 and U3 remotes — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - SofaBaton Android app (static analysis)
+#   - Sofabaton U1 and U2 manuals
+
+device:
+  name: SofaBaton U1, U2 and U3 remotes
+  manufacturer: SofaBaton
+  manufacturer_status: active
+  aliases:
+  - SofaBaton U1
+  - SofaBaton U2
+  - SofaBaton U3
+  testing:
+    status: untested
+    notes: Read in the vendor's Android app. Not tried on a remote by this project.
+  companion_apps:
+  - name: SofaBaton
+    package: www.romateck.com.u1
+    role: primary
+    platform: android
+  protocol: ble
+  transport: ble-gatt
+  type: universal-remote
+  category: other
+  notes: Universal infrared and Bluetooth remotes without a hub. The app sets them up over Bluetooth. A client can
+    read the battery and change the screen settings. Nothing was found that makes the remote send a key.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+    notes: No vendor protocol document was found.
+  identification:
+    local_name_prefixes:
+    - SOFA_U3
+    notes: The app finds a U3 by a name that starts with SOFA_U3. For a U1 or U2 it looks for SB anywhere in the
+      name and then for service fff0. Those two are common, so they cannot identify the remote. Check that
+      operation 01 gets an answer that starts with A5 5A.
+  discovery:
+    methods:
+    - type: ble_scan
+      ble:
+        local_name_prefix: SOFA_U3
+      verification: reported
+      notes: U3 only. For a U1 or U2 show devices with SB in the name and let the owner pick.
+    identity:
+      stable_keys:
+      - address
+      display: local_name
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: medium
+    notes: Connect and use it. No account is needed for the Bluetooth link.
+    methods:
+    - type: ble_direct
+      name: Connect
+      verified: false
+      basis: The vendor's Android app (static analysis).
+      description: No account and no network.
+      steps:
+      - action: Wake the remote.
+        actor: user
+      - action: Connect and turn on notifications on fff1. Ask for an MTU of 510 on a U3.
+        actor: client
+      - action: Write the information request.
+        actor: client
+        expect: An answer with operation 02 on a U1 or U2, or 01 on a U3.
+    factory_reset:
+      applicable: true
+      confidence: low
+      effect: U1 and U2. Erases all data on the remote.
+      procedures:
+      - name: From the app's settings
+        verified: false
+        basis: The vendor's Android app (static analysis).
+        steps:
+        - action: With the remote connected, use the reset in the app's settings, or send factory_reset.
+          actor: client
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Probably. Nothing in the sources says a reset is needed.
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: unknown
+    confidence: low
+    security_mode: unknown
+    bonding: unknown
+    enter_pairing_mode:
+      required: unknown
+    notes: The app connects without a bond step of its own. Whether the remote asks for one is not known.
+services:
+- uuid: 0000fff0-0000-1000-8000-00805f9b34fb
+  name: Remote
+  characteristics:
+  - uuid: 0000fff1-0000-1000-8000-00805f9b34fb
+    name: Answers
+    properties:
+    - notify
+    verification: reported
+    notes: Byte 3 is the operation. The positions below are for the answer 02 of a U1 or U2 only. Only the first
+      four hold for a U3.
+    format:
+    - offset: 0
+      length: 2
+      name: start
+      type: uint16
+      endianness: big
+      role: framing
+      notes: A5 5A.
+    - offset: 2
+      length: 1
+      name: data_length
+      type: uint8
+      role: framing
+    - offset: 3
+      length: 1
+      name: operation
+      type: uint8
+      role: framing
+    - offset: 4
+      length: 6
+      name: mac
+      type: bytes
+      role: identity
+    - offset: 10
+      length: 1
+      name: battery_level
+      type: uint8
+      unit: '%'
+    - offset: 11
+      length: 1
+      name: hardware
+      type: uint8
+    - offset: 12
+      length: 4
+      name: batch
+      type: bytes
+    - offset: 16
+      length: 1
+      name: firmware
+      type: uint8
+    - offset: 18
+      length: 1
+      name: vibration
+      type: uint8
+      notes: 1 is on.
+  - uuid: 0000fff2-0000-1000-8000-00805f9b34fb
+    name: Requests
+    properties:
+    - write
+    verification: reported
+    commands:
+      get_info:
+        description: Information and battery. U1 and U2.
+        value:
+        - 165
+        - 90
+        - 0
+        - 1
+        - 0
+        verification: reported
+      get_info_u3:
+        description: Information about the remote and its repeaters. U3. See protocol_details.u3.
+        value:
+        - 165
+        - 90
+        - 1
+        - 1
+        - 255
+        - 243
+        verification: reported
+      hello:
+        description: Sent by the app right after connecting. U1 and U2.
+        value:
+        - 165
+        - 90
+        - 0
+        - 20
+        - 19
+        verification: reported
+      get_screen_timeout:
+        description: Screen time in seconds, in byte 4 of the answer.
+        value:
+        - 165
+        - 90
+        - 0
+        - 164
+        - 163
+        verification: reported
+      get_brightness:
+        description: 'Brightness in byte 4 of the answer: 1 low, 3 medium, 10 bright.'
+        value:
+        - 165
+        - 90
+        - 0
+        - 160
+        - 159
+        verification: reported
+      brightness_low:
+        description: Probably sets low brightness. The app only offers medium and bright.
+        value:
+        - 165
+        - 90
+        - 1
+        - 162
+        - 1
+        - 163
+        verification: hypothesis
+      brightness_medium:
+        description: Medium brightness. U1 and U2.
+        value:
+        - 165
+        - 90
+        - 1
+        - 162
+        - 3
+        - 165
+        verification: reported
+      brightness_high:
+        description: High brightness. U1 and U2.
+        value:
+        - 165
+        - 90
+        - 1
+        - 162
+        - 10
+        - 172
+        verification: reported
+      screen_timeout_5s:
+        description: Turn the screen off after 5 seconds. U1 and U2.
+        value:
+        - 165
+        - 90
+        - 1
+        - 166
+        - 5
+        - 171
+        verification: reported
+      screen_timeout_10s:
+        description: Turn the screen off after 10 seconds. U1 and U2.
+        value:
+        - 165
+        - 90
+        - 1
+        - 166
+        - 10
+        - 176
+        verification: reported
+      screen_timeout_30s:
+        description: Turn the screen off after 30 seconds. U1 and U2.
+        value:
+        - 165
+        - 90
+        - 1
+        - 166
+        - 30
+        - 196
+        verification: reported
+      factory_reset:
+        description: Erase everything on the remote. U1 and U2.
+        value:
+        - 165
+        - 90
+        - 0
+        - 29
+        - 28
+        advanced: true
+        advanced_reason: Deletes every device and key that was set up. It cannot be undone.
+        verification: reported
+      list_devices_u3:
+        description: List devices. U3.
+        value:
+        - 165
+        - 90
+        - 0
+        - 10
+        - 36
+        verification: reported
+entities:
+- platform: sensor
+  name: Battery
+  device_class: battery
+  unit: '%'
+  state_characteristic: 0000fff1-0000-1000-8000-00805f9b34fb
+  state_mapping:
+    value: battery_level
+  notes: U1 and U2. Only the answer to get_info holds it.
+protocol_details:
+  verification: reported
+  frame: A5 5A, data length, operation, data, check byte. On a U1 or U2 the check byte is the low byte of the sum
+    of everything before it. On a U3 it is a CRC-8 of everything before it, polynomial 07, start 0.
+  u3:
+    parts: A long answer comes in parts. Bytes 4 to 5 are the part, from 1, and bytes 6 to 7 the number of parts,
+      high byte first. The content starts at byte 12 and is the data length minus 8. Join the parts.
+    information: 'Answer 01. Byte 0 to 2 id, 3 battery, 4 hardware, 5 to 8 batch, 9 firmware, 10 type, 11 online, 12
+      mode, 13 to 18 address, 19 to 48 name.'
+    devices: The list request 0a is answered with operation 0b.
+  other_operations:
+    09 with data 1: 'U1 and U2: list or delete, not settled, so do not send it'
+    '17': 'U1 and U2: Bluetooth pairing of the remote'
+    19 and 1A: 'U1 and U2: start and stop the key test'
+    A2: 'U1 and U2: sets the brightness, 3 or 10'
+    A6: 'U1 and U2: sets the screen time in seconds, 5, 10 or 30'
+    1B and 1C: 'U1 and U2: settings, probably with an update among them, so do not send them'
+    1D: 'U1 and U2: erases the remote'
+    04 and 05: 'U3: start and stop learning infrared'
+remaining_unknowns:
+- What the type and mode numbers of a U3 mean.
+- Whether the remote can be made to send a key.
+helpful_urls:
+- title: SofaBaton U2 manual
+  url: https://www.sofabaton.com/wp-content/uploads/2024/03/U2-Instruction-manual-2023125.pdf
+  kind: manual
+  description: Buttons and setup of the U2.
+evidence:
+  artifacts:
+  - type: static_analysis
+    artifact: SofaBaton for Android, www.romateck.com.u1
+    sha256: 79accba038f3d8b80016e2adf56fc79701640ac36132813a748a78529bd71d91
+    description: Name check, characteristics and frames.

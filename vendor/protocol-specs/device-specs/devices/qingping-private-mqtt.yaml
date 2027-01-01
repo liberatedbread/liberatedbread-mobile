@@ -1,0 +1,217 @@
+# Qingping devices on a private MQTT broker — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only):
+#   - Qingping developer site: private deployment, JSON MQTT protocol for the
+#     Air Monitor, Air Monitor 2 and Air Monitor Lite, the binary MQTT protocol
+#     and the Modbus RTU register list (vendor documentation)
+#   - mash2k3/qingping_cgs1, bob-tm/ha-qingping and GreyEarl/qingping-air-monitor-mqtt
+#   - ClearGrass/sdk-go (the vendor's Go SDK)
+# Addresses and topics below are examples only.
+
+device:
+  name: "Qingping Air Monitors and Sensors on a Private MQTT Broker"
+  manufacturer: "Qingping (Cleargrass)"
+  manufacturer_status: "active"
+  aliases: ["Qingping Air Monitor", "Qingping Air Monitor 2", "Qingping Air Monitor Lite", "Qingping Bluetooth Gateway", "Qingping Temp & RH Monitor Pro", "Qingping Indoor Environment Monitor"]
+  protocol: "wifi"
+  transport: "mqtt"
+  category: "sensor"
+  category_hierarchy: ["measurement", "environmental"]
+  type: "air-quality-monitor"
+  testing:
+    status: untested
+    notes: "Taken from the vendor's own protocol pages. Not run on hardware by this project."
+  notes: >
+    Qingping lets an owner point a Wi-Fi monitor at their own MQTT broker. The
+    device is the MQTT client. It opens no port, so a controller has to be, or
+    use, the broker.
+
+    Two message families exist. The Air Monitor, Air Monitor 2, Air Monitor
+    Lite and Bluetooth Gateway send JSON. The battery sensors and the
+    industrial sensors send a small binary frame.
+
+    The switch to a private broker is made once on the vendor's developer
+    site, so a vendor account is needed at the start. After that the readings
+    stay on the owner's network. Weather, clock and firmware still come from
+    the vendor.
+
+    For the Bluetooth advertisements of the same brand, see
+    qingping-stock-ble.
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - {url: "https://developer.qingping.co/private/communication-protocols/air-monitor/mqtt", title: "Air Monitor MQTT protocol", covers: "JSON messages"}
+      - {url: "https://developer.qingping.co/private", title: "Private deployment", covers: "How to move a device to a private broker"}
+  identification:
+    notes: "Nothing answers on the network. The device appears as a client of the broker. The prefix 58:2D:34 is Qingping's. Some monitors use 04:CF:8C, which is shared with other makers."
+    mac_prefixes: ["58:2D:34"]
+  discovery:
+    none: "The device connects out to the broker and opens no port. Find it by watching its topic on the broker."
+    identity: {stable_keys: ["mac"], display: "mac", notes: "JSON messages carry a mac field. The example topics also use it."}
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "The vendor's site is needed once. No way to set the broker without it was found."
+    methods:
+      - type: "cloud_account"
+        description: "Add the device in the Qingping app, then assign a private broker on the developer site."
+        verified: false
+        cloud: {local_alternative: "None known for the first change of broker. After it, the readings stay on your own broker."}
+        steps:
+          - {action: "Set up the device in the Qingping+ app, so that it is on Wi-Fi and in an account.", actor: "user"}
+          - {action: "Sign in at developer.qingping.co with the same account and create a private configuration: broker host, port, user, password, client ID, and the two topics.", actor: "user"}
+          - {action: "Assign the configuration to the device and restart it.", actor: "user", expect: "The device connects to your broker."}
+          - {action: "Subscribe to the device's upload topic.", actor: "client", expect: "Messages of type 12 or 17, or binary frames that start 43 47."}
+    factory_reset:
+      effect: "Probably clears the Wi-Fi network. Whether the broker settings go too is not known."
+      applicable: "unknown"
+      confidence: low
+      description: "The binary protocol has a reset key. Button steps were not in the pages that were read."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "The broker can be changed later with a message. See change_broker in protocol_details.json_commands."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi password", "Broker address, user and password"]
+      issued_to_client: []
+      notes: "Anyone who can publish to the device's download topic can move it to another broker. Protect the broker with a password and topic rights."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    notes: "Access is controlled by the broker."
+    enter_pairing_mode: {required: false}
+  variants:
+    - {model: "Air Monitor (CGS1)", notes: "JSON. Needs firmware 3.4.5_0148 or newer."}
+    - {model: "Air Monitor 2 (CGS2)", notes: "JSON. All firmware."}
+    - {model: "Air Monitor Lite (CGDN1)", notes: "JSON. Sends readings only after the broker side answers its type 10 message."}
+    - {model: "Bluetooth Gateway", notes: "JSON. Relays Bluetooth advertisements."}
+    - {model: "Temp & RH Monitor Pro, CO2 & Temp & RH Monitor, Indoor Environment Monitor", notes: "Binary frames."}
+
+mqtt:
+  transport_security: "plaintext"
+  auth:
+    client_id: "required"
+    credentials:
+      - {name: "username", description: "The user name of your own MQTT broker, as entered in the private configuration."}
+      - {name: "password", description: "The password of your own MQTT broker, as entered in the private configuration."}
+
+mqtt_topics:
+  - topic: "sensor/{mac}/up"
+    name: "Upload"
+    direction: "subscribe"
+    description: "The owner chooses this name. This is the vendor's example. It carries every message from the device. Look at type first."
+    payload_format:
+      encoding: "json"
+      fields:
+        - {name: "type", type: "string", description: "12 live, 17 stored, 9 relayed Bluetooth, 10 asks for the sub-device list, 28 settings, 18 acknowledgement."}
+        - {name: "mac", type: "string", description: "Device address."}
+        - {name: "id", type: "integer", description: "Message number, used in the answer."}
+        - {name: "need_ack", type: "integer", description: "1: the device sends the message again until it gets an answer."}
+        - {name: "sensorData[].temperature.value", type: "number", unit: "C", description: "Temperature."}
+        - {name: "sensorData[].humidity.value", type: "number", unit: "%", description: "Relative humidity."}
+        - {name: "sensorData[].co2.value", type: "number", unit: "ppm", description: "CO2."}
+        - {name: "sensorData[].pm25.value", type: "number", unit: "µg/m³", description: "PM2.5."}
+        - {name: "sensorData[].pm10.value", type: "number", unit: "µg/m³", description: "PM10."}
+        - {name: "sensorData[].tvoc.value", type: "number", unit: "ppb", description: "TVOC. First Air Monitor."}
+        - {name: "sensorData[].tvoc_index.value", type: "number", description: "TVOC index. Air Monitor 2."}
+        - {name: "sensorData[].noise.value", type: "number", unit: "dB", description: "Noise. Air Monitor 2."}
+        - {name: "sensorData[].battery.value", type: "number", unit: "%", description: "Battery. Its status is 0 on battery, 1 charging, 2 full."}
+        - {name: "sensorData[].timestamp.value", type: "integer", description: "Unix time of the reading."}
+        - {name: "sensorData[].*.status", type: "integer", description: "0 good, 1 abnormal, 2 starting, 3 turned off, 4 not fitted. Show a value only when it is 0. The Lite leaves it out."}
+  - topic: "sensor/{mac}/down"
+    name: "Download"
+    direction: "publish"
+    description: "The owner chooses this name too. Answers and settings go here. See protocol_details."
+
+entities:
+  - {platform: "sensor", name: "Temperature", unit: "C", device_class: "temperature", state_topic: "sensor/{mac}/up", state_path: "sensorData.0.temperature.value"}
+  - {platform: "sensor", name: "Humidity", unit: "%", device_class: "humidity", state_topic: "sensor/{mac}/up", state_path: "sensorData.0.humidity.value"}
+  - {platform: "sensor", name: "CO2", unit: "ppm", device_class: "carbon_dioxide", state_topic: "sensor/{mac}/up", state_path: "sensorData.0.co2.value"}
+  - {platform: "sensor", name: "PM2.5", unit: "µg/m³", device_class: "pm25", state_topic: "sensor/{mac}/up", state_path: "sensorData.0.pm25.value"}
+  - {platform: "sensor", name: "PM10", unit: "µg/m³", device_class: "pm10", state_topic: "sensor/{mac}/up", state_path: "sensorData.0.pm10.value"}
+  - {platform: "sensor", name: "Battery", unit: "%", device_class: "battery", state_topic: "sensor/{mac}/up", state_path: "sensorData.0.battery.value"}
+
+payload_formats:
+  BinaryFrame:
+    description: "Frame of the binary family. Low byte first."
+    fields:
+      - {name: "start", index: 0, length: 2, type: "bytes", description: "43 47, the letters CG."}
+      - {name: "command", index: 2, length: 1, type: "uint8", description: "See protocol_details.binary.commands."}
+      - {name: "length", index: 3, length: 2, type: "uint16_le", description: "Length of the items."}
+      - {name: "items", index: 5, description: "Each: key u8, length u16, value."}
+      - {name: "checksum", length: 2, type: "uint16_le", description: "Last two bytes. Sum of every byte before it."}
+    parse_rules: ["The example is the vendor's settings packet: report every 60 minutes, record every 900 s."]
+    example: "43473218000402003c000502008403070b0001a4010000580200000c03c502"
+  SensorItem:
+    description: "The six-byte reading used in the first binary version."
+    fields:
+      - {name: "temperature_humidity", index: 0, length: 3, type: "uint24_le", description: "High 12 bits: temperature times 10 plus 500. Low 12 bits: humidity times 10."}
+      - {name: "pressure_or_co2", index: 3, length: 2, type: "uint16_le", description: "Pressure in hundredths of a kPa, or CO2 in ppm. It depends on the product."}
+      - {name: "battery", index: 5, length: 1, type: "uint8", description: "Percent."}
+    parse_rules: ["In stored data, a unix time u32 and an interval u16 come first. Six ff bytes end the list."]
+  SensorItemV2:
+    description: "Key 85, the reading used in the second binary version."
+    fields:
+      - {name: "time", index: 0, length: 4, type: "uint32_le", description: "Unix time."}
+      - {name: "kind", index: 4, length: 1, type: "uint8", description: "4 is temperature, humidity and CO2. 3 is temperature, humidity and pressure (tenths of a kPa). 10 adds PM2.5, PM10, VOC index, noise (u16 each) and light (u32) after CO2. 13 is CO2, VOC index and noise."}
+      - {name: "temperature", index: 5, length: 2, type: "int16_le", description: "Divide by 10 for °C."}
+      - {name: "humidity", index: 7, length: 2, type: "uint16_le", description: "Divide by 10 for percent."}
+      - {name: "third_value", index: 9, length: 2, type: "uint16_le", description: "CO2 in ppm for kind 4."}
+    parse_rules:
+      - "A high byte of f0 in a value means an error, not a reading."
+      - "The example is the value of the vendor's item 85 0b00: time 1741312850, 23.8 °C, 16.6 %, 507 ppm."
+    example: "5253ca6704ee00a600fb01"
+
+protocol_details:
+  json_answers:
+    stored_data: "A type 17 message with need_ack 1 wants {\"type\":\"18\",\"ack_id\":<id>,\"code\":0,\"desc\":\"\",\"timestamp\":<now>}. Without it the device sends the data again."
+    sub_device_list:
+      request: "The Lite and the gateway send {\"id\":<n>,\"type\":\"10\"}."
+      answer: "Type 11 with code 0, timestamp and dev_list. With no sub-devices, send dev_list [\"FFFFFFFFFFFF\"]. The device sets its clock from timestamp. The Lite sends no readings before this."
+    relayed_bluetooth: "Type 9 has mac, rssi and adv_data, a whole advertisement in hex. Decode it with qingping-stock-ble."
+  json_commands:
+    live_rate: "{\"type\":\"12\",\"up_itvl\":\"60\",\"duration\":\"60\"}. Send live data every up_itvl seconds (more than 2) for duration seconds (60 to 3600). Both are text. No answer."
+    stored_rate: "{\"type\":\"17\",\"id\":<n>,\"timestamp\":<now>,\"setting\":{\"report_interval\":60,\"collect_interval\":60}}. Seconds. Answer type 18."
+    settings: "Type 17 with other keys in setting. Answer type 28 with every setting. Keys: is_12_hour_mode, temperature_unit (C or F), timezone (hours times 10), screensaver_type (0 all readings in turn, 1 one reading, 2 clock and readings in turn, 3 clock and one reading), display_off_time s, power_off_time min, auto_slideing_time s (the vendor's spelling), night_mode_start_time and night_mode_end_time in minutes after midnight, page_sequence, co2_asc, and *_led_th colour limits."
+    offsets: "Type 17 with temperature_offset (times 100), humidity_offset (times 10), co2_offset, pm25_offset and pm10_offset (times 1), and matching *_zoom values (percent times 10). One vendor page says every offset is times 100."
+    scenes: "Type 32 sets alarm rules on the Air Monitor 2, firmware 4.3.9_0110 or newer. Sensor numbers: 2 battery, 4 temperature, 5 humidity, 7 CO2, 8 TVOC, 9 PM10, 10 PM2.5, 15 TVOC index, 17 noise. Operators: 1 above, 2 below, 3 equal, 4 at least, 5 at most."
+    alarm_clock: "Type 40 reads and changes the clock alarms on the Air Monitor 2."
+    read_settings: "{\"type\":\"28\"}. The answer is type 28 with every setting."
+    change_broker: "{\"type\":\"16\",\"timestamp\":<now>,\"host\":{\"host\":..,\"port\":\"1883\",\"user\":..,\"password\":..,\"client_id\":..,\"sub_topic\":..,\"pub_topic\":..}}. The details sit inside an object that is also called host, and the port is text. No answer. A wrong value cuts the device off, and only the vendor's site can bring it back."
+  binary:
+    commands: {"0x31": "stored data", "0x32": "settings to the device", "0x33": "firmware", "0x34": "event", "0x39": "settings from the device", "0x3a": "network", "0x3b": "ask for live data", "0x41": "event, version 2", "0x42": "stored data, version 2", "0x43": "live data, version 2", "0x44": "event, version 2"}
+    keys: {"0x04": "report interval, minutes", "0x05": "record interval, seconds", "0x07 and 0x08": "high and low temperature limits", "0x0a and 0x0b": "high and low humidity limits", "0x0d and 0x0e": "high and low pressure limits", "0x11": "firmware version", "0x14": "live event", "0x15": "time", "0x19": "temperature unit", "0x2c": "USB power", "0x38": "product number", "0x3b": "CO2 interval, minutes", "0x40": "CO2 self-calibration", "0x42": "live duration, seconds", "0x64": "battery", "0x65": "signal", "0x85": "version 2 reading", "0x88": "time zone times 10"}
+    dangerous_keys: {"0x12 and 0x13": "firmware address. Plain HTTP only.", "0x1d": "disconnect", "0x1e": "factory reset", "0x20": "Wi-Fi name and password", "0x25": "broker settings", "0x41": "CO2 calibration"}
+    encryption: "Optional AES-128-ECB with a key from the developer site. The pages also mention Base64 text when no format is chosen."
+    page_errors: "The vendor's table for the settings packet gives the length as 1d. Its own bytes say 18, and 18 is right."
+  modbus:
+    device: "Indoor Environment Monitor on RS-485"
+    line: "9600 baud, 8N1, address 1, functions 3 and 6"
+    registers: {"0x38": "CO2, ppm. fffd while it starts.", "0x39": "PM2.5, µg/m³", "0x3a": "PM10, µg/m³", "0x3b": "TVOC, in the unit that 0x45 picks, but µg/m³ when it picks mg/m³", "0x3c": "temperature times 10, in the unit that 0x44 picks", "0x3d": "humidity times 10, percent", "0x3e": "noise, dB", "0x3f and 0x40": "light, lux, u32, high half first", "0x41": "light on the unit, read and write", "0x42": "battery. 00ff means mains.", "0x43": "firmware", "0x44": "temperature unit, read and write: 0 °C, 1 °F", "0x45": "TVOC unit, read and write: 0 rating, 1 index, 2 µg/m³, 3 mg/m³, 4 ppb"}
+    read_all: "01 03 00 38 00 0e 45 c3"
+    errors: "ffff not fitted and fffe a fault for particles, fffd starting and fffe a fault for TVOC, 3000 a fault for temperature and humidity."
+    notes: "The vendor prints the last two bytes as c3 45. Standard Modbus puts the low byte first, which gives 45 c3. Try the standard order first."
+
+evidence:
+  open_questions:
+    - "Does the broker setting survive a factory reset?"
+    - "Can a monitor use TLS to a private broker?"
+
+remaining_unknowns:
+  - "How to set the broker without a vendor account."
+  - "Which scale the offsets really use. Two vendor pages disagree."
+  - "Whether TLS works with a private broker."
+
+helpful_urls:
+  - {title: "Qingping MQTT protocol for air monitors", url: "https://developer.qingping.co/private/communication-protocols/air-monitor/mqtt", kind: "vendor_support", description: "Vendor protocol page."}
+  - {title: "Qingping private deployment", url: "https://developer.qingping.co/private", kind: "vendor_support", description: "How to move a device to your own broker."}
+  - {title: "qingping_cgs1", url: "https://github.com/mash2k3/qingping_cgs1", kind: "implementation", description: "Home Assistant integration for private MQTT."}
+  - {title: "ha-qingping", url: "https://github.com/bob-tm/ha-qingping", kind: "implementation", description: "Home Assistant integration."}
+  - {title: "qingping-air-monitor-mqtt", url: "https://github.com/GreyEarl/qingping-air-monitor-mqtt", kind: "implementation", description: "MQTT notes and code for the air monitors."}

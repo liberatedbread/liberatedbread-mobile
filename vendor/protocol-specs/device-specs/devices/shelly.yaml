@@ -1,0 +1,772 @@
+# Shelly relays, rollers, lights and meters (Gen1 REST, Gen2+ RPC) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+
+device:
+  name: "Shelly relays, rollers, lights and meters (Gen1 REST, Gen2+ RPC)"
+  manufacturer: "Shelly Europe (formerly Allterco Robotics)"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not run against hardware by this project. The commands come from the
+      vendor's public API documentation. The Bluetooth advertisement layout
+      comes from one open-source client. The digest examples were computed
+      with made-up values.
+  protocol: "wifi"
+  category: "switch"
+  transport: "http"
+  notes: >
+    Shelly publishes its local API, and it works with no account and no
+    internet. There are two different APIs. Generation 1 (models SHxx) uses
+    plain REST paths such as /relay/0?turn=on. Generations 2, 3 and 4 (models
+    starting SN, SP, SA, S3, S4) share one JSON-RPC API under /rpc.
+    GET /shelly works on all of them without a password and tells them apart:
+    the reply has `gen` (2 or more) on the newer devices and no `gen` on
+    Generation 1. A device has only the parts its hardware has, so a 404 or a
+    "no handler" error means the component is not there, not that the device
+    is broken.
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - url: "https://shelly-api-docs.shelly.cloud/gen1/"
+        title: "Shelly Gen1 API reference"
+        covers: "REST paths, CoIoT, MQTT topics, settings and factory reset for SHxx models."
+      - url: "https://shelly-api-docs.shelly.cloud/gen2/"
+        title: "Shelly Gen2+ API reference"
+        covers: "JSON-RPC frames, channels, authentication, components and the Bluetooth RPC service."
+  companion_apps:
+    - name: "Shelly Smart Control"
+      package: "cloud.shelly.smartcontrol"
+      role: "primary"
+      platform: "android"
+    - name: "Shelly Cloud (older app)"
+      package: "allterco.bg.shelly"
+      role: "historical"
+      platform: "android"
+      notes: "No longer listed. Its last web payload only says it is deprecated."
+
+  identification:
+    default_port: 80
+    default_scheme: "http"
+    mdns_service_type: "_shelly._tcp.local."
+    ssid_prefix: "shelly"
+    notes: >
+      Generation 1 devices announce _http._tcp with a host name of the form
+      shelly<model>-<id>, where the id is the last 6 hex digits of the MAC
+      address or all 12. Newer devices also announce _shelly._tcp. Confirm
+      with GET /shelly.
+  variants:
+    - model: "Gen1 relay"
+      identification:
+        model_prefix: "SH"
+        state_probe:
+          command: "get_device_info"
+          keys_present: ["type"]
+          keys_absent: ["gen"]
+      notes: "Any SHxx model with a relay. Newest Gen1 firmware is 1.14.0 for most models; the line is frozen."
+    - model: "Gen1 roller"
+      identification:
+        state_probe:
+          command: "gen1_get_roller"
+          keys_present: ["last_direction"]
+      notes: "A Gen1 device (Shelly 2, 2.5) set to roller mode. /relay then does not apply."
+    - model: "Gen2+ switch"
+      identification:
+        state_probe:
+          command: "get_device_info"
+          keys_present: ["gen"]
+      notes: "Gen2, Gen3 and Gen4 devices that have a Switch component."
+
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_shelly._tcp.local."
+          port: 80
+          txt_record_keys: ["gen", "fw_id", "ver", "app"]
+          identity_mapping:
+            stable_keys:
+              - source: "http:/shelly#mac"
+                key: "mac"
+            display:
+              source: "http:/shelly#id"
+        notes: "Gen2 and later. A missing gen key should be read as generation 1."
+      - type: "mdns"
+        mdns:
+          service_type: "_http._tcp.local."
+          port: 80
+          identity_mapping:
+            stable_keys:
+              - source: "http:/shelly#mac"
+                key: "mac"
+        notes: "Gen1. Many products use this service type. Accept a record only if its host name starts with shelly and GET /shelly answers with a mac."
+    identity:
+      stable_keys: ["mac"]
+      display: "id"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Everything can be done locally over the device's own access point."
+    methods:
+      - type: "softap_http"
+        name: "Join the Shelly access point"
+        role: "primary"
+        verified: false
+        description: "The same HTTP API answers on the setup network."
+        softap:
+          ssid_prefix: "shelly"
+          open_network: true
+          gateway_ip: "192.168.33.1"
+          port: 80
+        issues_credentials:
+          device_username:
+            user_entered: true
+            notes: "Gen1 only, and only if the owner set a password. The owner chose this name."
+          device_password:
+            user_entered: true
+            notes: "Only if the owner set one. New devices have none."
+        steps:
+          - action: "Power the device and join its open network, named shelly<model>-<id>."
+            actor: "user"
+          - action: "Gen1: send gen1_set_wifi. Gen2+: send gen2_set_wifi. Or open http://192.168.33.1/ in a browser."
+            actor: "client"
+            expect: "The device joins the home network and gets an address there."
+      - type: "ble_provisioning"
+        name: "Bluetooth RPC (Gen2+)"
+        role: "alternative"
+        verified: false
+        description: "WiFi.SetConfig sent over the Bluetooth RPC service. Firmware 2.0.0 and later needs pairing once the setup window has closed."
+        steps:
+          - action: "Connect within 15 minutes of power-on (3 minutes on battery models) and send WiFi.SetConfig as described in protocol_details.ble_rpc."
+            actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Erases the Wi-Fi, password and all settings, and brings back the open setup network."
+      procedures:
+        - name: "Gen1 wall-switch reset"
+          verified: false
+          basis: "Shelly Gen1 API reference, Shelly 1 and 2.5 sections."
+          press_count: 5
+          power_state: "on"
+          steps:
+            - action: "Cut and restore power. Within the first minute, flip the connected switch on and off five times."
+              actor: "user"
+              expect: "The relay clicks and the setup network appears."
+            - action: "If nothing happens, the owner may have turned this off (setting factory_reset_from_switch)."
+              actor: "user"
+        - name: "Shelly 2.5 button reset"
+          verified: false
+          basis: "Shelly Gen1 API reference, Shelly 2.5 section."
+          hold_seconds: 10
+          power_state: "on"
+          steps:
+            - action: "Hold the button for 10 seconds. Holding it only 5 seconds turns on the access point and keeps the settings."
+              actor: "user"
+        - name: "Gen2+ over the network"
+          verified: false
+          basis: "Shelly Gen2 API reference, Shelly.FactoryReset."
+          power_state: "on"
+          steps:
+            - action: "Send gen2_factory_reset."
+              actor: "client"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Send the Wi-Fi command again over the LAN. Settings are kept."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Wi-Fi credentials", "Optional device password"]
+      issued_to_client: []
+      notes: "The setup network is open and uses plain HTTP, so a nearby listener can read the Wi-Fi password."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: >
+      No password by default. The owner can set one. Gen1 then wants HTTP Basic
+      with a user name the owner chose. Gen2+ wants SHA-256 digest with the
+      fixed user name admin (protocol_details.gen2_digest).
+
+auth_schemes:
+  gen1_basic:
+    type: "http_basic"
+    credential: "device_password"
+    username: "{device_username}"
+    password: "{device_password}"
+    description: "Gen1 only, and only when GET /shelly says auth is true. Without a password set, send nothing."
+
+commands:
+  get_device_info:
+    description: "Identity and generation. Never needs a password."
+    transport: "http"
+    method: "GET"
+    path: "/shelly"
+    returns:
+      - {name: "mac", type: "string", description: "MAC address without separators."}
+      - {name: "type", type: "string", description: "Gen1 model code, such as SHSW-1."}
+      - {name: "auth", type: "boolean", description: "Gen1: a password is set."}
+      - {name: "fw", type: "string", description: "Gen1 firmware."}
+      - {name: "longid", type: "integer", description: "Gen1: 1 means the device id uses all 12 MAC digits, otherwise the last 6."}
+      - {name: "gen", type: "integer", description: "Gen2+: 2, 3 or 4."}
+      - {name: "id", type: "string", description: "Gen2+ device id. It is also the digest realm."}
+      - {name: "model", type: "string", description: "Gen2+ model code."}
+      - {name: "ver", type: "string", description: "Gen2+ firmware version."}
+      - {name: "app", type: "string", description: "Gen2+ application name."}
+      - {name: "auth_en", type: "boolean", description: "Gen2+: a password is set."}
+    verification: "reported"
+  gen1_relay_on:
+    description: "Gen1: turn a relay on."
+    transport: "http"
+    method: "GET"
+    path: "/relay/{channel}?turn=on"
+    auth: ["gen1_basic"]
+    parameters: &g1p
+      channel: {type: "integer", default: 0, min: 0, max: 3, description: "Relay number, from 0."}
+      device_username: {type: "string", source: "credential:device_username", description: "User name the owner chose, if a password is set."}
+      device_password: {type: "string", source: "credential:device_password", description: "Device password, if set."}
+    returns:
+      - {name: "ison", type: "boolean"}
+      - {name: "has_timer", type: "boolean"}
+      - {name: "overpower", type: "boolean", description: "The relay tripped on too much load."}
+      - {name: "source", type: "string", description: "What caused the last change."}
+    notes: "Add &timer=<seconds> to switch back by itself after that time."
+    verification: "reported"
+  gen1_relay_off:
+    description: "Gen1: turn a relay off."
+    transport: "http"
+    method: "GET"
+    path: "/relay/{channel}?turn=off"
+    auth: ["gen1_basic"]
+    parameters: *g1p
+    verification: "reported"
+  gen1_relay_toggle:
+    description: "Gen1: flip a relay."
+    transport: "http"
+    method: "GET"
+    path: "/relay/{channel}?turn=toggle"
+    auth: ["gen1_basic"]
+    parameters: *g1p
+    verification: "reported"
+  gen1_get_relay:
+    description: "Gen1: read one relay."
+    transport: "http"
+    method: "GET"
+    path: "/relay/{channel}"
+    auth: ["gen1_basic"]
+    parameters: *g1p
+    returns:
+      - {name: "ison", type: "boolean"}
+      - {name: "overpower", type: "boolean"}
+    verification: "reported"
+  gen1_get_status:
+    description: "Gen1: read everything at once."
+    transport: "http"
+    method: "GET"
+    path: "/status"
+    auth: ["gen1_basic"]
+    parameters:
+      device_username: {type: "string", source: "credential:device_username"}
+      device_password: {type: "string", source: "credential:device_password"}
+    returns:
+      - {name: "relays", type: "array"}
+      - {name: "meters", type: "array", description: "power in W; total in watt-minutes, back to 0 after a restart."}
+      - {name: "emeters", type: "array", description: "EM and 3EM: power W, voltage V, total and total_returned in Wh."}
+      - {name: "inputs", type: "array"}
+      - {name: "temperature", type: "number", unit: "C", description: "Inside the device. Only on models with a sensor."}
+      - {name: "overtemperature", type: "boolean"}
+      - {name: "update", type: "object", description: "Firmware update state."}
+    verification: "reported"
+  gen1_get_emeter:
+    description: "Gen1 EM and 3EM: read one meter channel."
+    transport: "http"
+    method: "GET"
+    path: "/emeter/{channel}"
+    auth: ["gen1_basic"]
+    parameters: *g1p
+    returns:
+      - {name: "power", type: "number", unit: "W"}
+      - {name: "reactive", type: "number", unit: "var", description: "The vendor page says watts here, which looks like a slip."}
+      - {name: "voltage", type: "number", unit: "V"}
+      - {name: "pf", type: "number", description: "Power factor."}
+      - {name: "total", type: "number", unit: "Wh", description: "Energy used."}
+      - {name: "total_returned", type: "number", unit: "Wh", description: "Energy sent back to the grid."}
+    notes: "Energy is in Wh here but in watt-minutes under /meter and status.meters. Divide watt-minutes by 60."
+    verification: "reported"
+  gen1_light_on:
+    description: "Gen1 bulbs and dimmers: turn a light on."
+    transport: "http"
+    method: "GET"
+    path: "/light/{channel}?turn=on"
+    auth: ["gen1_basic"]
+    parameters: *g1p
+    verification: "reported"
+  gen1_light_off:
+    description: "Gen1 bulbs and dimmers: turn a light off."
+    transport: "http"
+    method: "GET"
+    path: "/light/{channel}?turn=off"
+    auth: ["gen1_basic"]
+    parameters: *g1p
+    verification: "reported"
+  gen1_light_brightness:
+    description: "Gen1 bulbs and dimmers: turn on at a brightness."
+    transport: "http"
+    method: "GET"
+    path: "/light/{channel}?turn=on&brightness={brightness}"
+    auth: ["gen1_basic"]
+    parameters:
+      channel: {type: "integer", default: 0, min: 0, max: 3}
+      brightness: {type: "integer", required: true, min: 0, max: 100, description: "Percent."}
+      device_username: {type: "string", source: "credential:device_username"}
+      device_password: {type: "string", source: "credential:device_password"}
+    notes: "Colour models also take temp (kelvin, 3000-6500 on the bulb), red, green, blue, white, gain and effect. The paths /color/0 and /white/<n> do the same for RGBW devices."
+    verification: "reported"
+  gen1_get_roller:
+    description: "Gen1 roller mode: read the cover."
+    transport: "http"
+    method: "GET"
+    path: "/roller/{channel}"
+    auth: ["gen1_basic"]
+    parameters: *g1p
+    returns:
+      - {name: "state", type: "string", description: "open, close or stop. This is the motor state."}
+      - {name: "current_pos", type: "integer", unit: "%", description: "100 is fully open. Only valid after calibration."}
+      - {name: "positioning", type: "boolean", description: "The roller is calibrated."}
+      - {name: "stop_reason", type: "string"}
+      - {name: "last_direction", type: "string"}
+      - {name: "power", type: "number", unit: "W"}
+    verification: "reported"
+  gen1_roller_open:
+    description: "Gen1 roller mode: open."
+    transport: "http"
+    method: "GET"
+    path: "/roller/{channel}?go=open"
+    auth: ["gen1_basic"]
+    parameters: *g1p
+    advanced: true
+    advanced_reason: "Starts a motor. Check that nothing is in the way."
+    verification: "reported"
+  gen1_roller_close:
+    transport: "http"
+    method: "GET"
+    auth: ["gen1_basic"]
+    parameters: *g1p
+    advanced: true
+    advanced_reason: "Starts a motor. Check that nothing is in the way."
+    verification: "reported"
+    description: "Gen1 roller mode: close."
+    path: "/roller/{channel}?go=close"
+  gen1_roller_stop:
+    description: "Gen1 roller mode: stop now."
+    transport: "http"
+    method: "GET"
+    path: "/roller/{channel}?go=stop"
+    auth: ["gen1_basic"]
+    parameters: *g1p
+    verification: "reported"
+  gen1_roller_position:
+    transport: "http"
+    method: "GET"
+    auth: ["gen1_basic"]
+    advanced: true
+    advanced_reason: "Starts a motor. Check that nothing is in the way."
+    verification: "reported"
+    description: "Gen1 roller mode: move to a position. Needs calibration first."
+    path: "/roller/{channel}?go=to_pos&roller_pos={position}"
+    parameters:
+      channel: {type: "integer", default: 0, min: 0, max: 3}
+      position: {type: "integer", required: true, min: 0, max: 100, description: "Percent open."}
+      device_username: {type: "string", source: "credential:device_username"}
+      device_password: {type: "string", source: "credential:device_password"}
+  gen1_set_wifi:
+    description: "Gen1: join a Wi-Fi network."
+    transport: "http"
+    method: "GET"
+    path: "/settings/sta?enabled=1&ssid={ssid}&key={wifi_password}"
+    parameters:
+      ssid: {type: "string", required: true, description: "Network name, URL-encoded."}
+      wifi_password: {type: "string", required: true, description: "Password, URL-encoded."}
+    advanced: true
+    advanced_reason: "A wrong name or password takes the device off the network."
+    verification: "reported"
+  gen1_reboot:
+    description: "Gen1: restart."
+    transport: "http"
+    method: "GET"
+    path: "/reboot"
+    auth: ["gen1_basic"]
+    parameters:
+      device_username: {type: "string", source: "credential:device_username"}
+      device_password: {type: "string", source: "credential:device_password"}
+    advanced: true
+    advanced_reason: "Restarts the device and may switch its load."
+    verification: "reported"
+  gen1_update_from_url:
+    description: "Gen1: install firmware from a URL."
+    transport: "http"
+    method: "GET"
+    path: "/ota?url={firmware_url}"
+    auth: ["gen1_basic"]
+    parameters:
+      firmware_url: {type: "string", required: true, description: "Plain HTTP URL of a firmware zip for this exact model."}
+      device_username: {type: "string", source: "credential:device_username"}
+      device_password: {type: "string", source: "credential:device_password"}
+    advanced: true
+    advanced_reason: "Writes firmware. An image for another model can brick the device."
+    verification: "reported"
+  gen2_switch_on:
+    description: "Gen2+: turn a switch on."
+    transport: "http"
+    method: "POST"
+    path: "/rpc/Switch.Set"
+    headers: {Content-Type: "application/json"}
+    body: '{"id":{channel},"on":true}'
+    parameters: &g2p
+      channel: {type: "integer", default: 0, min: 0, max: 3, description: "Switch number, from 0."}
+    example_body: '{"id":0,"on":true}'
+    returns: [{name: "was_on", type: "boolean", description: "State before this command."}]
+    notes: "GET /rpc/Switch.Set?id=0&on=true does the same. With a password set, the digest in protocol_details.gen2_digest is needed."
+    verification: "reported"
+  gen2_switch_off:
+    description: "Gen2+: turn a switch off."
+    transport: "http"
+    method: "POST"
+    path: "/rpc/Switch.Set"
+    headers: {Content-Type: "application/json"}
+    body: '{"id":{channel},"on":false}'
+    parameters: *g2p
+    example_body: '{"id":0,"on":false}'
+    verification: "reported"
+  gen2_switch_toggle:
+    description: "Gen2+: flip a switch."
+    transport: "http"
+    method: "POST"
+    path: "/rpc/Switch.Toggle"
+    headers: {Content-Type: "application/json"}
+    body: '{"id":{channel}}'
+    parameters: *g2p
+    example_body: '{"id":0}'
+    verification: "reported"
+  gen2_get_switch:
+    description: "Gen2+: read one switch."
+    transport: "http"
+    method: "GET"
+    path: "/rpc/Switch.GetStatus?id={channel}"
+    parameters: *g2p
+    returns:
+      - {name: "output", type: "boolean"}
+      - {name: "apower", type: "number", unit: "W", description: "Only on models that measure power."}
+      - {name: "voltage", type: "number", unit: "V"}
+      - {name: "current", type: "number", unit: "A"}
+      - {name: "aenergy.total", type: "number", unit: "Wh"}
+      - {name: "temperature.tC", type: "number", unit: "C"}
+      - {name: "source", type: "string"}
+    verification: "reported"
+  gen2_get_status:
+    description: "Gen2+: read every component at once. Keys look like switch:0, cover:0, em:0, sys."
+    transport: "http"
+    method: "GET"
+    path: "/rpc/Shelly.GetStatus"
+    verification: "reported"
+  gen2_cover_open:
+    description: "Gen2+: open a cover."
+    transport: "http"
+    method: "POST"
+    path: "/rpc/Cover.Open"
+    headers: {Content-Type: "application/json"}
+    body: '{"id":{channel}}'
+    parameters: *g2p
+    example_body: '{"id":0}'
+    advanced: true
+    advanced_reason: "Starts a motor. Check that nothing is in the way."
+    notes: "Add duration, in seconds, to stop after that time."
+    verification: "reported"
+  gen2_cover_close:
+    transport: "http"
+    method: "POST"
+    headers: {Content-Type: "application/json"}
+    body: '{"id":{channel}}'
+    parameters: *g2p
+    example_body: '{"id":0}'
+    advanced: true
+    advanced_reason: "Starts a motor. Check that nothing is in the way."
+    verification: "reported"
+    description: "Gen2+: close a cover."
+    path: "/rpc/Cover.Close"
+  gen2_cover_stop:
+    description: "Gen2+: stop a cover now."
+    transport: "http"
+    method: "POST"
+    path: "/rpc/Cover.Stop"
+    headers: {Content-Type: "application/json"}
+    body: '{"id":{channel}}'
+    parameters: *g2p
+    example_body: '{"id":0}'
+    verification: "reported"
+  gen2_cover_position:
+    description: "Gen2+: move a cover to a position. Needs calibration first."
+    transport: "http"
+    method: "POST"
+    path: "/rpc/Cover.GoToPosition"
+    headers: {Content-Type: "application/json"}
+    body: '{"id":{channel},"pos":{position}}'
+    parameters:
+      channel: {type: "integer", default: 0, min: 0, max: 3}
+      position: {type: "integer", required: true, min: 0, max: 100, description: "Percent open."}
+    example_body: '{"id":0,"pos":20}'
+    advanced: true
+    advanced_reason: "Starts a motor. Check that nothing is in the way."
+    verification: "reported"
+  gen2_get_cover:
+    description: "Gen2+: read one cover."
+    transport: "http"
+    method: "GET"
+    path: "/rpc/Cover.GetStatus?id={channel}"
+    parameters: *g2p
+    returns:
+      - {name: "state", type: "string", description: "Such as open, closed, opening, closing or stopped."}
+      - {name: "current_pos", type: "integer", unit: "%", description: "100 is fully open. Empty if not calibrated."}
+      - {name: "pos_control", type: "boolean", description: "The cover is calibrated."}
+      - {name: "apower", type: "number", unit: "W"}
+    verification: "reported"
+  gen2_set_wifi:
+    description: "Gen2+: join a Wi-Fi network."
+    transport: "http"
+    method: "POST"
+    path: "/rpc/WiFi.SetConfig"
+    headers: {Content-Type: "application/json"}
+    body: '{"config":{"sta":{"ssid":"{ssid}","pass":"{wifi_password}","enable":true}}}'
+    parameters:
+      ssid: {type: "string", required: true}
+      wifi_password: {type: "string", required: true}
+    example_body: '{"config":{"sta":{"ssid":"HomeNetwork","pass":"example-password","enable":true}}}'
+    advanced: true
+    advanced_reason: "A wrong name or password takes the device off the network."
+    verification: "reported"
+  gen2_reboot:
+    description: "Gen2+: restart."
+    transport: "http"
+    method: "POST"
+    path: "/rpc/Shelly.Reboot"
+    advanced: true
+    advanced_reason: "Restarts the device and may switch its load."
+    verification: "reported"
+  gen2_factory_reset:
+    description: "Gen2+: erase all settings."
+    transport: "http"
+    method: "POST"
+    path: "/rpc/Shelly.FactoryReset"
+    advanced: true
+    advanced_reason: "Erases Wi-Fi, scripts, schedules and the password."
+    verification: "reported"
+  gen2_update:
+    description: "Gen2+: install the newest stable firmware."
+    transport: "http"
+    method: "POST"
+    path: "/rpc/Shelly.Update"
+    headers: {Content-Type: "application/json"}
+    body: '{"stage":"stable"}'
+    advanced: true
+    advanced_reason: "Writes firmware. Send url instead of stage to install a chosen file."
+    verification: "reported"
+
+entities:
+  - platform: "switch"
+    name: "Relay"
+    key: "power"
+    device_class: "outlet"
+    variants: ["Gen1 relay"]
+    state_command: "gen1_get_relay"
+    state_mapping: {is_on: "ison"}
+    commands: {turn_on: "gen1_relay_on", turn_off: "gen1_relay_off", toggle: "gen1_relay_toggle"}
+    notes: "Shows relay 0. Use the channel parameter for the others."
+  - platform: "cover"
+    name: "Roller"
+    variants: ["Gen1 roller"]
+    state_command: "gen1_get_roller"
+    state_mapping: {value: "current_pos"}
+    commands: {open_cover: "gen1_roller_open", close_cover: "gen1_roller_close", stop_cover: "gen1_roller_stop", set_cover_position: "gen1_roller_position"}
+    notes: "100 is open. The position means nothing until positioning is true."
+  - platform: "switch"
+    name: "Switch"
+    key: "power"
+    device_class: "outlet"
+    variants: ["Gen2+ switch"]
+    state_command: "gen2_get_switch"
+    state_mapping: {is_on: "output"}
+    commands: {turn_on: "gen2_switch_on", turn_off: "gen2_switch_off", toggle: "gen2_switch_toggle"}
+    notes: "Shows switch 0. Use the channel parameter for the others."
+  - platform: "sensor"
+    name: "Power"
+    device_class: "power"
+    unit: "W"
+    variants: ["Gen2+ switch"]
+    state_command: "gen2_get_switch"
+    state_mapping: {value: "apower"}
+  - platform: "sensor"
+    name: "Energy"
+    device_class: "energy"
+    unit: "Wh"
+    variants: ["Gen2+ switch"]
+    state_command: "gen2_get_switch"
+    state_mapping: {value: "aenergy.total"}
+
+services:
+  - uuid: "5f6d4f53-5f52-5043-5f53-56435f49445f"
+    name: "Mongoose OS RPC service (Gen2+)"
+    notes: "Used by any product built on Mongoose OS, not only Shelly. Do not identify a Shelly by this UUID alone."
+    characteristics:
+      - uuid: "5f6d4f53-5f52-5043-5f64-6174615f5f5f"
+        name: "RPC data"
+        properties: ["read", "write"]
+        notes: "JSON request in, JSON reply out, in pieces. See protocol_details.ble_rpc."
+      - uuid: "5f6d4f53-5f52-5043-5f74-785f63746c5f"
+        name: "Request length"
+        properties: ["write"]
+        notes: "Write the request length as uint32, big-endian, before the data."
+      - uuid: "5f6d4f53-5f52-5043-5f72-785f63746c5f"
+        name: "Reply length"
+        properties: ["read", "notify"]
+        notes: "Read until it is not zero. uint32, big-endian."
+
+protocol_details:
+  gen2_rpc:
+    frame: '{"id":1,"src":"my-client","method":"Switch.Set","params":{"id":0,"on":true}}'
+    http: "POST the frame to /rpc, or POST only the params to /rpc/<Method>, or GET /rpc/<Method>?key=value."
+    websocket: >
+      ws://<address>/rpc carries the same frames. Send one frame with a src
+      first; after that the device pushes NotifyStatus, NotifyFullStatus and
+      NotifyEvent frames to that connection.
+    limits: "At most 6 non-persistent connections at once. HTTP connections are not kept open."
+    udp: "RPC over UDP exists and is off by default. The owner picks the port."
+    verification: "reported"
+  gen2_digest:
+    summary: >
+      Like RFC 7616 with SHA-256. The user name is always admin and the realm
+      is the device id.
+    ha1: "SHA256(admin:<realm>:<password>)"
+    ha2_http: "SHA256(<METHOD>:<URI>), for example GET:/rpc/Shelly.GetStatus"
+    ha2_rpc: "SHA256(dummy_method:dummy_uri), for the auth object inside a WebSocket or RPC frame"
+    response: "SHA256(<ha1>:<nonce>:<nc>:<cnonce>:auth:<ha2>)"
+    nonce: >
+      Before firmware 2.0.0 the nonce is a number. The HTTP header prints it in
+      hex and the JSON body in decimal. From 2.0.0 it is a base64 string, valid
+      for 1 hour or 30,000 uses, nc must go up as 8 hex digits, a stale nonce
+      is answered with stale=true, and too many failures give HTTP 429.
+    not_used_for: ["GET /shelly", "Shelly.GetDeviceInfo", "MQTT", "the serial port", "outbound WebSocket"]
+    test_vector:
+      note: "Computed from made-up values, not taken from a device."
+      realm: "shellyplus1-00005e005301"
+      password: "example-password"
+      nonce: "1625053638"
+      nc: "00000001"
+      cnonce: "313273957"
+      ha1: "4245abd2c2f36a27e8419414a74a7831b8733018115c0888fc4a466bf4af8682"
+      rpc_response: "be5483528f6b131935e1ae29bda9de811dcc051243f7766081b457e3c5b3fbee"
+      http_request: "GET:/rpc/Shelly.GetStatus"
+      http_response: "33e460dfa51bfda2719490fc007f2548d6433887143f9f063f1a04aae23d6d7a"
+    verification: "reported"
+  ble_rpc:
+    write: "Write the JSON length to the request-length characteristic (uint32, big-endian), then the JSON to the data characteristic in pieces of at most 256 bytes."
+    read: "Poll the reply-length characteristic about every second until it is not zero, then read the data characteristic until that many bytes have arrived. Count bytes, not characters."
+    pairing: >
+      Firmware 2.0.0 and later: open for the first 15 minutes after power-on (3
+      on battery models). After that the client must be bonded (Just Works, up
+      to 20 bonds). BLE.StartPairing opens a new window.
+    example_request: '{"id":1,"method":"Shelly.GetDeviceInfo"}'
+    example_length_hex: "00000028"
+    verification: "reported"
+  ble_advertisement:
+    summary: "Names start with Shelly. Manufacturer data uses company id 0x0BA9."
+    blocks: >
+      A list of blocks, each one type byte and its value. 0x01: flags, uint16
+      little-endian (bit 0 discoverable, 1 password set, 2 RPC over Bluetooth,
+      3 buzzer, 4 pairing mode). 0x0A: MAC address, 6 bytes, reversed. 0x0B:
+      model number, uint16 little-endian.
+    evidence: "One open-source client, aioshelly. Not in the vendor pages we hold."
+    verification: "hypothesis"
+  gen1_coiot:
+    summary: "Gen1 devices push status as CoAP over UDP port 5683 to multicast 224.0.1.187. The owner can set a single receiver instead."
+    describe: "GET /cit/d returns {blk:[{I,D}],sen:[{I,T,D,U,R,L}]}: sensor ids, types, names, units and ranges."
+    status: "GET /cit/s, or a pushed packet with code 0.30, returns {G:[[0,<sensor id>,<value>],...]}."
+    options: >
+      3332: device id text <type>#<id>#<version>. 3412: how long the status is
+      valid, uint16 big-endian; if the lowest bit is 0 the unit is 0.1 s,
+      otherwise 4 s. 3420: serial, uint16 big-endian, changes when a value
+      changes.
+    verification: "reported"
+  gen1_mqtt:
+    summary: "Off by default. Turning MQTT on turns the Shelly cloud off."
+    topics:
+      - "shellies/<model>-<id>/relay/<n> : on, off or overpower"
+      - "shellies/<model>-<id>/relay/<n>/command : send on, off or toggle"
+      - "shellies/<model>-<id>/relay/<n>/power : W"
+      - "shellies/<model>-<id>/relay/<n>/energy : watt-minutes"
+      - "shellies/<model>-<id>/input/<n> : 0 or 1"
+      - "shellies/<model>-<id>/temperature : °C"
+      - "shellies/<model>-<id>/online : true or false"
+    verification: "reported"
+  gen2_mqtt:
+    topics:
+      - "<id>/rpc : send RPC frames here"
+      - "<src>/rpc : replies"
+      - "<id>/events/rpc : pushed status"
+      - "<id>/online : true or false"
+    verification: "reported"
+  gen1_other_paths:
+    erase_meters: "GET /reset_data erases stored energy data. /emeter/<n>?reset_totals=1 clears one channel."
+    settings: "GET /settings reads all settings. /settings?reset=1 is a factory reset."
+    password: "/settings/login?enabled=1&username=..&password=.. sets the password."
+    cloud: "/settings/cloud?enabled=0 turns the vendor cloud off."
+    thermostat: "The TRV uses /thermostats/0."
+    verification: "reported"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Full local control with no account. Turn the cloud off in the settings if it is not wanted."
+  covers: ["Relays, lights, rollers, meters, settings, firmware"]
+  not_covered: ["Gen2+ component details beyond Switch and Cover"]
+  software:
+    - name: "aioshelly"
+      role: "reference_implementation"
+      url: "https://github.com/home-assistant-libs/aioshelly"
+      language: "Python"
+      verification: "reported"
+cloud:
+  required: false
+  vendor_service: "Shelly Cloud, for remote access and the app's account features."
+  failure_mode: "Local control keeps working."
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "Shelly Gen1 and Gen2+ API references, read 2026"
+      url: "https://shelly-api-docs.shelly.cloud/gen2/"
+      description: "Source of every command marked reported."
+    - type: "source_code"
+      artifact: "aioshelly"
+      description: "Bluetooth advertisement layout."
+  open_questions: >
+    Nothing was run on hardware. The Bluetooth advertisement layout and how each older model differs are not checked.
+
+helpful_urls:
+  - {title: "Gen1 API reference", url: "https://shelly-api-docs.shelly.cloud/gen1/", kind: "standard", description: "All Gen1 REST paths by model."}
+  - {title: "Gen2+ RPC protocol", url: "https://shelly-api-docs.shelly.cloud/gen2/General/RPCProtocol", kind: "standard", description: "The JSON-RPC frame."}
+  - {title: "Gen2+ authentication", url: "https://shelly-api-docs.shelly.cloud/gen2/General/Authentication", kind: "standard", description: "SHA-256 digest rules."}
+  - {title: "Gen2+ RPC channels", url: "https://shelly-api-docs.shelly.cloud/gen2/General/RPCChannels", kind: "standard", description: "HTTP, WebSocket, MQTT, UDP and Bluetooth channels."}
+  - {title: "Shelly Plus 1PM page", url: "https://kb.shelly.cloud/knowledge-base/shelly-plus-1pm", kind: "vendor_support", description: "Wiring, button and LED notes for one Gen2 model."}
+
+remaining_unknowns:
+  - "Gen2+ Light and EM methods: parameters are not transcribed here. Read them in the vendor reference."
+  - "The Bluetooth advertisement layout rests on one client library."
+  - "Button reset timings differ by model. Only three are recorded."

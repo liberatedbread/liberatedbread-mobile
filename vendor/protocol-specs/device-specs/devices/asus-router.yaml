@@ -1,0 +1,337 @@
+# ASUS home routers and ZenWiFi mesh (ASUSWRT local web API) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+
+device:
+  name: "ASUS home routers and ZenWiFi mesh (ASUSWRT local web API)"
+  manufacturer: "ASUS"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      No router was used. The calls come from static analysis of the ASUS
+      Router app and from the source code of the asusrouter Python library,
+      which many people run. Models and firmware differ in what they support.
+  protocol: "wifi"
+  category: "network"
+  type: "router"
+  pictogram: "router"
+  transport: "http"
+  integration: "identify_only"
+  admin_url: "http://{address}/"
+  aliases: ["ASUSWRT", "ZenWiFi", "ROG Rapture"]
+  companion_apps:
+    - name: "ASUS Router"
+      package: "com.asus.aihome"
+      role: "primary"
+      platform: "android"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/Vaskivskyi/asusrouter"
+    license: "Apache-2.0"
+    notes: "ASUS does not publish this API."
+  notes: >
+    ASUS routers answer the calls that their own app and web page use. With the
+    admin name and password a client can read clients, traffic, processor and
+    memory use, and can change settings. No cloud account is needed. Everything
+    hangs on one login. Reading is well known. Writing is riskier, because one
+    wrong setting can cut off the network, so all writes here are advanced.
+    Only one person can be logged in at a time on many firmware versions: a
+    client can push the owner out of the web page.
+
+  identification:
+    default_port: 80
+    default_scheme: "http"
+    tls:
+      self_signed: true
+      verification: "trust_on_first_use"
+      notes: "HTTPS is on port 8443 when the owner turns it on."
+    notes: >
+      GET / answers with the ASUS login page. www.asusrouter.com
+      reaches the router from its own network.
+
+  discovery:
+    none: >
+      The router is normally the default gateway. The app also sends a search
+      packet to UDP port 9999, but its layout is not known.
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Starts from a router that already works."
+    methods:
+      - type: "none"
+        verified: false
+        description: "Log in with the router's admin name and password."
+        steps:
+          - action: "Enter the name and password used for the router's own web page."
+            actor: "user"
+          - action: "Send login, then get_system."
+            actor: "client"
+            expect: "An asus_token in the login reply."
+        issues_credentials:
+          admin_login:
+            user_entered: true
+            notes: "base64 of name:password, then URL-encoded."
+          session_token:
+            command: "login"
+            reply_path: "asus_token"
+            notes: "Lifetime is not known. Log in again when a reply has error_status."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Erases all settings, including Wi-Fi names and the admin password."
+      procedures:
+        - name: "Reset button"
+          verified: false
+          basis: "ASUS user manuals for RT-AC68U, RT-AX86U, RT-AX58U, RT-BE88U, GT-AX11000 and ZenWiFi BT10."
+          hold_seconds: 5
+          power_state: "on"
+          steps:
+            - action: "Hold the reset button for at least 5 seconds. Let go when the power light flashes slowly (GT-AX11000 manual)."
+              actor: "user"
+        - name: "Rescue mode"
+          verified: false
+          basis: "The same ASUS manuals. This is for repairing bad firmware, not a reset."
+          power_state: "off"
+          steps:
+            - action: "Unplug the router. Hold the reset button and plug it back in. Let go when the power light flashes slowly, then use the ASUS Firmware Restoration tool."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "The router is the network."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Admin password", "Wi-Fi passwords"]
+      issued_to_client: ["session_token"]
+      notes: "base64 is not encryption. Over plain HTTP the password can be read on the network."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    exclusivity:
+      single_connection: true
+      recovery: "Error 9 means another person is logged in. Log out there, or wait."
+    enter_pairing_mode:
+      required: false
+    notes: "More than about ten wrong passwords lock the login for a while (error 7, remaining_lock_time)."
+
+commands:
+  login:
+    description: "Log in. The reply holds the token that every other call needs."
+    transport: "http"
+    method: "POST"
+    path: "/login.cgi"
+    headers: {User-Agent: "asusrouter-library-DUTUtil-1.0.0", Content-Type: "application/x-www-form-urlencoded"}
+    body: "login_authorization={admin_login}"
+    parameters:
+      admin_login: {type: "string", source: "credential:admin_login", description: "base64 of name:password, URL-encoded."}
+    example_body: "login_authorization=YWRtaW46ZXhhbXBsZQ%3D%3D"
+    returns:
+      - {name: "asus_token", type: "string"}
+      - {name: "error_status", type: "string", description: "Present on failure."}
+    notes: "The library sends a User-Agent that starts with asusrouter-. We have not checked whether the router refuses others. Some firmware also wants login_captcha."
+    verification: "reported"
+  get_system:
+    description: "Read processor, memory, traffic and uptime in one call."
+    transport: "http"
+    method: "POST"
+    path: "/appGet.cgi"
+    headers: &h {User-Agent: "asusrouter-library-DUTUtil-1.0.0", Cookie: "asus_token={session_token}"}
+    body: "hook=cpu_usage(appobj);memory_usage(appobj);netdev(appobj);uptime()"
+    parameters: &tok
+      session_token: {type: "string", source: "credential:session_token", description: "asus_token from login."}
+    returns:
+      - {name: "cpu_usage", type: "object", description: "cpu1_total and cpu1_usage are counters. Use the change between two reads."}
+      - {name: "memory_usage", type: "object", description: "mem_total, mem_free and mem_used, in KiB."}
+      - {name: "netdev", type: "object", description: "INTERNET_rx, INTERNET_tx, WIRED_rx and so on. Hex text, bytes since start."}
+      - {name: "uptime", type: "string"}
+    verification: "reported"
+  get_clients:
+    description: "List known and connected clients."
+    transport: "http"
+    method: "POST"
+    path: "/appGet.cgi"
+    headers: *h
+    body: "hook=get_clientlist()"
+    parameters: *tok
+    verification: "reported"
+  get_mesh_nodes:
+    description: "List AiMesh nodes."
+    transport: "http"
+    method: "POST"
+    path: "/appGet.cgi"
+    headers: *h
+    body: "hook=get_cfg_clientlist()"
+    parameters: *tok
+    verification: "reported"
+  get_setting:
+    description: "Read one stored setting, such as productid, firmver, buildno or extendno."
+    transport: "http"
+    method: "POST"
+    path: "/appGet.cgi"
+    headers: *h
+    body: "hook=nvram_get({name})"
+    parameters:
+      name: {type: "string", required: true, description: "Setting name."}
+      session_token: {type: "string", source: "credential:session_token"}
+    example_body: "hook=nvram_get(productid)"
+    notes: "Some settings hold passwords. Do not log the replies."
+    verification: "reported"
+  led_on:
+    description: "Turn the router's lights on."
+    transport: "http"
+    method: "POST"
+    path: "/applyapp.cgi"
+    headers: *h
+    body: "action_mode=apply&rc_service=start_ctrl_led&led_val=1"
+    parameters: *tok
+    notes: "Two sources disagree on the encoding: the app's text shows this form, the library sends the same pairs as URL-encoded JSON. See protocol_details.writes."
+    advanced: true
+    advanced_reason: "Changes a router setting, and the encoding is not settled."
+    verification: "reported"
+  led_off:
+    transport: "http"
+    method: "POST"
+    path: "/applyapp.cgi"
+    headers: *h
+    parameters: *tok
+    notes: "Two sources disagree on the encoding: the app's text shows this form, the library sends the same pairs as URL-encoded JSON. See protocol_details.writes."
+    advanced: true
+    advanced_reason: "Changes a router setting, and the encoding is not settled."
+    verification: "reported"
+    description: "Turn the router's lights off."
+    body: "action_mode=apply&rc_service=start_ctrl_led&led_val=0"
+  reboot:
+    description: "Restart the router."
+    transport: "http"
+    method: "POST"
+    path: "/applyapp.cgi"
+    headers: *h
+    body: "action_mode=apply&rc_service=reboot"
+    parameters: *tok
+    advanced: true
+    advanced_reason: "Takes the whole network down for a few minutes."
+    verification: "reported"
+  logout:
+    description: "End the session so that the owner can log in again."
+    transport: "http"
+    method: "GET"
+    path: "/Logout.asp"
+    headers: *h
+    parameters: *tok
+    verification: "reported"
+
+protocol_details:
+  login:
+    newer: >
+      Newer firmware also has get_Nonce.cgi and login_v2.cgi, a login that does
+      not send the password. We know the names but not the hash.
+    errors:
+      1: "no token"
+      2: "not authorised"
+      3: "wrong name or password"
+      4: "no referer"
+      5: "no referer on the web page"
+      6: "wrong referer"
+      7: "locked, see remaining_lock_time"
+      8: "logged out"
+      9: "another session is active"
+      10: "captcha needed"
+      11: "reset needed"
+  reads:
+    hook: "Join calls with a semicolon after hook=. GET /appGet.cgi?hook=... works too."
+    traffic: "GET /update.cgi?output=netdev returns the counters as a JavaScript value, not JSON. With two WAN links INTERNET can appear twice; add them."
+    other_pages:
+      - "ajax_status.xml"
+      - "get_port_status.cgi"
+      - "ajax_sysinfo.asp"
+      - "ajax_coretmp.asp"
+      - "ajax_onboarding.asp"
+      - "ajax_vpn_status.asp"
+      - "update_clients.asp"
+      - "detect_firmware.asp"
+    verification: "reported"
+  writes:
+    form: "action_mode=apply&rc_service=<service>&<setting>=<value>"
+    json: '{"action_mode":"apply","rc_service":"<service>","<setting>":"<value>"}, URL-encoded, as the library sends it'
+    services:
+      - "start_ctrl_led with led_val 0 or 1"
+      - "restart_wireless with wl0_radio or wl1_radio 0 or 1. This cuts Wi-Fi."
+      - "restart_firewall"
+      - "restart_wan"
+      - "restart_httpd"
+      - "reboot"
+      - "start_webs_upgrade (installs firmware)"
+    other_action_modes: ["device_reboot", "firmware_check", "update_client_list"]
+    firmware_upload: "POST /upgrade.cgi"
+    password_change: "POST /chpass.cgi"
+    aura_lights: "GET /set_ledg.cgi on gaming models, with ledg_scheme (0 off, 1 gradient, 2 static, 3 breathing, 4 evolution, 5 rainbow, 6 wave, 7 marquee), ledg_rgb for colours and ledg_night_mode, as the library sends it."
+    verification: "hypothesis"
+  bluetooth_setup:
+    summary: "First setup of newer models can go over Bluetooth."
+    service: "0000ab00-0000-1000-8000-00805f9b34fb"
+    characteristic: "0000ab10-0000-1000-8000-00805f9b34fb, write and notify"
+    advertised_services: ["0000ab8e-0000-1000-8000-00805f9b34fb", "0000ab8f-0000-1000-8000-00805f9b34fb"]
+    advertised_notes: "The app lists a router only when every advertised service is one of these two and it has a name. Other parts of the app accept ab00 to ab8d from older models."
+    notes: "Passwords are encrypted with RSA. The frame is not known. Other products use the same short service number, so do not identify a router by it."
+    verification: "hypothesis"
+  search_packet: "The router's infosv service listens on UDP port 9999. The layout is not in our research."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "The router's own login is enough."
+  covers: ["Clients, traffic, processor, memory", "Lights, restart"]
+  not_covered: ["The newer login_v2 login", "Bluetooth setup", "Most settings"]
+  software:
+    - name: "asusrouter"
+      role: "reference_implementation"
+      url: "https://github.com/Vaskivskyi/asusrouter"
+      language: "Python"
+      verification: "reported"
+    - name: "ha-asusrouter"
+      role: "controller"
+      url: "https://github.com/Vaskivskyi/ha-asusrouter"
+      language: "Python"
+      verification: "reported"
+cloud:
+  required: false
+  vendor_service: "ASUS account and DDNS, for access away from home."
+  failure_mode: "Local use keeps working."
+
+evidence:
+  artifacts:
+    - type: "vendor_app_static_analysis"
+      artifact: "ASUS Router for Android"
+      description: "Paths, search port, Bluetooth service and write form."
+    - type: "source_code"
+      artifact: "Vaskivskyi/asusrouter"
+      url: "https://github.com/Vaskivskyi/asusrouter"
+      description: "Login, hooks, error codes and units."
+    - type: "vendor_documentation"
+      artifact: "ASUS user manuals for six models"
+      description: "Reset button, rescue mode and default addresses."
+  open_questions: >
+    Which encoding applyapp.cgi really needs, how login_v2 works, how long a
+    token lasts, and the UDP 9999 search packet.
+
+helpful_urls:
+  - {title: "asusrouter library", url: "https://github.com/Vaskivskyi/asusrouter", kind: "implementation", description: "Python client for this API."}
+  - {title: "ha-asusrouter", url: "https://github.com/Vaskivskyi/ha-asusrouter", kind: "implementation", description: "Home Assistant integration built on it."}
+  - {title: "RT-AC68U V4 manual", url: "https://dlcdnets.asus.com/pub/ASUS/wireless/RT-AC68U_V4/E22791_RT-AC68U_V4_UM_WEB.pdf", kind: "manual", description: "ASUS RT-AC68U V4 user manual."}
+  - {title: "RT-AX86U manual", url: "https://dlcdnets.asus.com/pub/ASUS/wireless/RT-AX86U/E17317_RT-AX86U_UM_web_092120.pdf", kind: "manual", description: "ASUS RT-AX86U user manual."}
+  - {title: "GT-AX11000 manual", url: "https://dlcdnets.asus.com/pub/ASUS/wireless/GT-AX11000/E23420_GT-AX11000_UM_v3_WEB.pdf", kind: "manual", description: "ASUS ROG Rapture GT-AX11000 user manual."}
+  - {title: "RT-BE88U manual", url: "https://dlcdnets.asus.com/pub/ASUS/wireless/RT-BE88U/E27212_RT-BE88U_UM_v2_EAA_WEB.pdf", kind: "manual", description: "ASUS RT-BE88U user manual."}
+  - {title: "ZenWiFi BT10 manual", url: "https://dlcdnets.asus.com/pub/ASUS/wireless/BT10/E27195_ZenWiFi_BT10_UM_V2_EAA_WEB.pdf", kind: "manual", description: "ASUS ZenWiFi BT10 mesh user manual."}
+
+remaining_unknowns:
+  - "Whether applyapp.cgi wants form pairs or JSON, and whether it depends on firmware."
+  - "The hash used by login_v2.cgi."
+  - "The UDP 9999 search packet and the Bluetooth setup frames."
+  - "Which models and firmware lack which hooks."

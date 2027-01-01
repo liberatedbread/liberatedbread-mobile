@@ -1,0 +1,87 @@
+# Jacuzzi SmartTub module — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The Jacuzzi SmartTub Android app (static analysis of its script bundle).
+#   - The open-source python-smarttub client for the cloud side.
+# Nothing here was run on a device by this project.
+
+device:
+  name: "Jacuzzi SmartTub module"
+  aliases: ["SmartTub", "Jacuzzi hot tub"]
+  manufacturer: "Jacuzzi Group"
+  manufacturer_status: "active"
+  openness: {status: "undocumented", reverse_engineered: true}
+  testing:
+    status: untested
+    notes: "The UUIDs were read from the vendor app. No tub was used."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "appliance"
+  type: "hot-tub"
+  companion_apps:
+    - {name: "Jacuzzi SmartTub", package: "com.jacuzzi.smarttub", role: "primary", platform: "android"}
+  notes: >
+    A module in a hot tub. It reports to the maker's cloud and takes commands from there. Bluetooth is
+    there to give the module a Wi-Fi network. No local control is known.
+  safety_advisory:
+    severity: "warning"
+    summary: "A tub heats water. Too hot water is dangerous, so leave temperature changes to the official controls."
+  identification:
+    service_uuids: ["6e400021-b5a3-f393-e0a9-e50e24dcca9e"]
+    notes: "Near the well-known Nordic serial service, but 0021 in place of 0001. So it is not the common one. The app finds the tub by its name, which comes from the account."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuid: "6e400021-b5a3-f393-e0a9-e50e24dcca9e"}
+        verification: "hypothesis"
+        notes: "Probably advertised. The app scans for everything, takes the first device whose name starts with the name from the account, and uses the service after connecting."
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Taken from the sources named below. We have not done it."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "The vendor app."
+        description: "Use the vendor app. It connects by Bluetooth, lists networks and sends the Wi-Fi password."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Bluetooth only, as far as this spec goes. No network to rejoin."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The app stops with a message about a missing secret if the cloud gave it none. So a third party client probably cannot do the setup."
+services:
+  - uuid: "6e400021-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "Wi-Fi setup"
+    characteristics:
+      - {uuid: "6e400022-b5a3-f393-e0a9-e50e24dcca9e", name: "Transmit", properties: ["write_without_response"], role: "command", notes: "From the phone to the module. The app stops if it cannot write here without a response."}
+      - {uuid: "6e400023-b5a3-f393-e0a9-e50e24dcca9e", name: "Receive", properties: ["notify"], role: "notify", notes: "From the module to the phone."}
+      - {uuid: "6e400024-b5a3-f393-e0a9-e50e24dcca9e", name: "Version", properties: ["read"], notes: "Protocol version. The app works with version 2."}
+protocol_details:
+  messages:
+    verification: "reported"
+    notes: "This is the Bluetooth setup channel of Particle, the maker of the module's platform. The phone and the module first prove to each other that they know the same secret (EC J-PAKE on curve P-256). Then every message is encrypted with AES-CCM, with a 12-byte nonce and an 8-byte tag. Inside are Particle's protobuf requests: scan for Wi-Fi, join a network, read or clear it, and choose the antenna."
+  cloud: "Temperature, pumps and lights go through the cloud. The open-source library python-smarttub covers that."
+local_access: {status: "none_known", internet_block_safe: false, summary: "Only Wi-Fi setup is local. Control needs the cloud. The panel on the tub keeps working."}
+evidence:
+  app_static_analysis: "The service table and the setup screens in the vendor app's script bundle."
+  open_questions: ["What does the module answer after connecting without the secret?"]
+remaining_unknowns: ["Advertised name and services.", "The secret, which comes from the account."]
+helpful_urls:
+  - {title: "python-smarttub", url: "https://github.com/mdz/python-smarttub", kind: "implementation", description: "Open-source client for the cloud."}

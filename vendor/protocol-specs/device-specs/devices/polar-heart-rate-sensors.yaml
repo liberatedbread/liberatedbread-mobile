@@ -1,0 +1,235 @@
+# Polar heart rate sensors — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - polarofficial/polar-ble-sdk, commit 191a7ad (published by the maker)
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "Polar heart rate sensors"
+  aliases: ["Polar H10", "Polar H9", "Polar Verity Sense", "Polar OH1"]
+  manufacturer: "Polar"
+  manufacturer_status: "active"
+  companion_apps:
+  - {name: "Polar Flow", package: "fi.polar.polarflow", platform: "android", role: "primary"}
+  - {name: "Polar Beat", package: "fi.polar.beat", platform: "android", role: "alternative"}
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+  testing:
+    status: "untested"
+    notes: "The maker publishes this protocol. We have not run it on a sensor."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "health"
+  type: "heart-rate-sensor"
+  notes: >-
+    Chest straps and arm bands. All of them give the heart rate in the standard way. H10, OH1 and Verity
+    Sense also stream raw signals, such as ECG or motion, through a service by the maker.
+  safety_advisory:
+    severity: "caution"
+    summary: "Not a medical device."
+    detail: "Use the values for sport and hobby only."
+    acknowledge_required: false
+  identification:
+    local_name_prefixes: ["Polar H10 ", "Polar H9 ", "Polar Sense ", "Polar OH1 "]
+    manufacturer_data:
+      company_id: 107
+      company_id_hex: "0x006B"
+      description: "Polar Electro. Watches use it too."
+  discovery:
+    methods:
+    - type: "ble_scan"
+      ble:
+        local_name:
+          match: "prefix"
+          values: ["Polar H10 ", "Polar H9 ", "Polar Sense ", "Polar OH1 "]
+      verification: "reported"
+      notes: "The name ends with the device ID that is printed on the sensor."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "ble_direct"
+      name: "Connect directly"
+      verified: false
+      description: "Connect over Bluetooth LE. No network or account step is known to be needed."
+      ble:
+        pairing_required: false
+      steps:
+      - action: "Wake the device and bring it close."
+        actor: "user"
+      - action: "Connect and discover services."
+        actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not found in our sources."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: false
+    notes: >-
+      Reading the heart rate needs no bond in common use. The sources do not settle whether the raw streams
+      need one. A strap must be worn, or its contacts wetted, before it wakes.
+
+services:
+- uuid: "0000180d-0000-1000-8000-00805f9b34fb"
+  name: "Heart rate"
+  characteristics:
+  - uuid: "00002a37-0000-1000-8000-00805f9b34fb"
+    name: "Heart rate measurement"
+    properties: ["notify"]
+    format:
+    - {offset: 0, length: 1, name: "flags", type: "uint8"}
+    - {offset: 1, length: 1, name: "heart_rate", type: "uint8", unit: "bpm"}
+    notes: >-
+      Standard layout. Bit 0 of byte 0 set means a 16-bit heart rate. Times between beats follow in units
+      of 1/1024 second.
+- uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+  name: "Battery"
+  characteristics:
+  - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+    name: "Battery level"
+    properties: ["read", "notify"]
+    format:
+    - {offset: 0, length: 1, name: "battery", type: "uint8", unit: "%"}
+- uuid: "fb005c80-02e7-f387-1cad-8acd2d8df0c8"
+  name: "Raw signals"
+  characteristics:
+  - uuid: "fb005c81-02e7-f387-1cad-8acd2d8df0c8"
+    name: "Stream control"
+    properties: ["read", "write", "indicate"]
+    commands:
+      ecg_settings:
+        description: "Ask for the ECG options."
+        encoding: "bytes"
+        value: [0x01, 0x00]
+        verification: "reported"
+      start_ecg:
+        description: "Start the ECG at 130 Hz and 14 bits. H10 only."
+        encoding: "bytes"
+        value: [0x02, 0x00, 0x00, 0x01, 0x82, 0x00, 0x01, 0x01, 0x0e, 0x00]
+        verification: "reported"
+      stop_ecg:
+        description: "Stop the ECG."
+        encoding: "bytes"
+        value: [0x03, 0x00]
+        verification: "reported"
+      accelerometer_settings:
+        description: "Ask for the motion options."
+        encoding: "bytes"
+        value: [0x01, 0x02]
+        verification: "reported"
+      start_accelerometer:
+        description: "Start motion at 200 Hz, 16 bits, 8 g. Ask for the options first, because other sensors\
+          \ have other rates."
+        encoding: "bytes"
+        value: [0x02, 0x02, 0x00, 0x01, 0xc8, 0x00, 0x01, 0x01, 0x10, 0x00, 0x02, 0x01, 0x08, 0x00]
+        verification: "reported"
+      stop_accelerometer:
+        description: "Stop motion."
+        encoding: "bytes"
+        value: [0x03, 0x02]
+        verification: "reported"
+      start_beat_intervals:
+        description: "Start beat intervals on an optical sensor. The first data takes about 25 seconds."
+        encoding: "bytes"
+        value: [0x02, 0x03]
+        verification: "reported"
+      stop_beat_intervals:
+        description: "Stop beat intervals."
+        encoding: "bytes"
+        value: [0x03, 0x03]
+        verification: "reported"
+    notes: "Read it to learn which signals the sensor has. Answers start with f0."
+  - uuid: "fb005c82-02e7-f387-1cad-8acd2d8df0c8"
+    name: "Stream data"
+    properties: ["notify"]
+    notes: "See payload_formats. Ask for a large packet size first."
+
+payload_formats:
+  StreamFrame:
+    description: "One notification of the data characteristic."
+    fields:
+    - {index: 0, length: 1, name: "signal", type: "uint8", description: "Low six bits: 0 ECG, 1 light\
+        \ sensor, 2 motion, 3 beat intervals, 5 gyroscope, 6 magnetometer."}
+    - {index: 1, length: 8, name: "timestamp", type: "bytes", description: "Little-endian unsigned 64-bit,\
+        \ nanoseconds since 2000-01-01. Time of the last sample."}
+    - {index: 9, length: 1, name: "frame_type", type: "uint8", description: "Bit 7 set means packed data.\
+        \ The low seven bits are the kind."}
+    - {index: 10, name: "samples", type: "bytes"}
+    parse_rules:
+    - "ECG kind 0: signed little-endian 24-bit values in microvolts."
+    - "Motion kind 1: three signed little-endian 16-bit values in thousandths of g."
+    - >-
+      Beat intervals kind 0: heart rate (1 byte), interval and error (2 bytes each, milliseconds, little-endian),
+      flags. Flag bit 0 means bad data, bit 1 skin contact, bit 2 contact is supported.
+    - >-
+      Packed data: one full sample for each channel, then groups. A group has the bit width, the number
+      of samples, and then the signed differences, low bits first.
+    example: "00 00 ca 9a 3b 00 00 00 00 00 0a 00 00 f6 ff ff"
+
+entities:
+- platform: "sensor"
+  name: "Heart rate"
+  unit: "bpm"
+  state_characteristic: "00002a37-0000-1000-8000-00805f9b34fb"
+  state_mapping: {value: "heart_rate"}
+- platform: "sensor"
+  name: "Battery"
+  device_class: "battery"
+  unit: "%"
+  state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+  state_mapping: {value: "battery"}
+
+protocol_details:
+  example: "The example is an ECG frame at 1 second with the values 10 and -10 microvolts."
+  setting_items:
+  - "Each setting is an item number, a count and its values, little-endian."
+  - >-
+    0 rate in Hz (16-bit), 1 resolution in bits (16-bit), 2 range (16-bit), 4 channels (8-bit), 5 factor
+    (32-bit float).
+  answer: "f0, the request, the signal, a result with 0 for good, and then a byte that tells if more follows."
+  other_services:
+  - "0000feee with fb005c51, fb005c52 and fb005c53: file transfer for stored data."
+  - "6217ff4b-fb31-1140-ad5a-a45545d7ecf3: feature settings."
+
+evidence:
+  artifacts:
+  - type: "public_repository"
+    artifact: "polarofficial/polar-ble-sdk"
+    url: "https://github.com/polarofficial/polar-ble-sdk"
+    description: "Library and documents by the maker."
+  open_questions:
+  - "Do raw streams need a bond on newer firmware?"
+
+remaining_unknowns:
+- "The layout of stored recordings is in the maker library and was not copied here."
+
+helpful_urls:
+- title: "polar-ble-sdk"
+  url: "https://github.com/polarofficial/polar-ble-sdk"
+  kind: "protocol_writeup"
+  description: "Maker library with protocol documents."
+- title: "FCC Polar filings"
+  url: "https://fccid.co/fcc/INW4J"
+  kind: "other"
+  description: "FCC filing INW4J."

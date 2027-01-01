@@ -1,0 +1,144 @@
+# Yoto players — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Yoto for Android 4.1, static analysis.
+
+device:
+  name: "Yoto players"
+  manufacturer: "Yoto"
+  manufacturer_status: "active"
+  aliases: ["Yoto Player", "Yoto Mini"]
+  testing: {status: "untested", notes: "Read from the vendor's app. Nothing was tried."}
+  protocol: "wifi"
+  transport: "http"
+  category: "speaker"
+  type: "childrens-audio-player"
+  companion_apps:
+    - {name: "Yoto", package: "com.yotoplay.yoto", role: "primary", platform: "android"}
+  notes: >-
+    Audio players for children that start stories from cards. The part that works locally is the Wi-Fi
+    set-up. The app plays, stops and changes the volume through Yoto's servers.
+  openness: {status: "undocumented", reverse_engineered: true}
+  identification:
+    ssid_prefix: "Yoto_"
+    default_port: 80
+    default_scheme: "http"
+    notes: >-
+      Only the set-up network of newer players. The three characters after it start the code on the
+      player. Nothing was found that finds a player on the home network.
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >-
+      Two kinds of set-up exist. Newer players use Espressif's public set-up protocol, so Espressif's
+      own tools should work too. That was not tried.
+    methods:
+      - type: "softap_http"
+        name: "Newer players"
+        role: "primary"
+        verified: false
+        basis: "Yoto app 4.1, static analysis."
+        description: "Espressif provisioning over the player's hotspot, with the code on the player\
+          \ as proof."
+        softap: {ssid_prefix: "Yoto_", gateway_ip: "192.168.4.1"}
+        steps:
+          - {action: "Put the player in set-up mode.", actor: "user"}
+          - {action: "Join the open network Yoto_ and three characters. The player is 192.168.4.1.",
+            actor: "user"}
+          - {action: "POST to /proto-ver, then /prov-session, with the code on the player as proof\
+              \ of possession.", actor: "client"}
+          - {action: "Send the Wi-Fi name and password to /prov-config.", actor: "client"}
+      - type: "softap_http"
+        name: "Older players"
+        role: "alternative"
+        verified: false
+        basis: "Yoto app 4.1, static analysis."
+        description: "Plain JSON."
+        softap: {gateway_ip: "192.168.42.1"}
+        steps:
+          - {action: "Put the player in set-up mode and join its network.", actor: "user"}
+          - {action: "GET /wifi/ssids for the networks it sees.", actor: "client"}
+          - {action: "POST the Wi-Fi name and password to /wifi/connect.", actor: "client"}
+          - {action: "Join the same network and ask the player for /register with your Yoto user number.",
+            actor: "client"}
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi name and password", "Account link"]
+      issued_to_client: []
+      notes: "Plain text on older players, encrypted on newer ones."
+    factory_reset: {applicable: "unknown", confidence: "low", effect: "Not recorded."}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not recorded. Probably\
+        \ by running the setup again."}
+  pairing:
+    enter_pairing_mode: {required: "unknown"}
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    notes: "Newer players need the code on the player. Older ones were not seen asking for anything."
+
+http_endpoints:
+  - {method: "GET", path: "/status", name: "Status", description: "Older players in set-up mode, at\
+      \ 192.168.42.1."}
+  - method: "GET"
+    path: "/wifi/ssids"
+    name: "Networks in range"
+    description: >-
+      Older players. A list with ssid, channel, rssi and authmode. The player's number and address
+      come along, treat them as private.
+  - method: "POST"
+    path: "/wifi/connect"
+    name: "Join Wi-Fi"
+    description: "Older players. The password is sent as plain text."
+    request_body: {ssid: "<name>", passphrase: "<password>"}
+    advanced: true
+    advanced_reason: "A wrong value takes the player off the network."
+  - method: "GET"
+    path: "/register?userId=<user number>"
+    name: "Link to an account"
+    description: "Older players, after they joined the home network."
+    advanced: true
+    advanced_reason: "This links the player to a Yoto account."
+  - method: "POST"
+    path: "/proto-ver"
+    name: "Set-up version"
+    description: "Newer players, at 192.168.4.1. Part of Espressif's set-up protocol."
+  - method: "POST"
+    path: "/prov-session"
+    name: "Set-up session"
+    description: "Newer players. Security 1: X25519 key exchange, AES-CTR, and the code on the player\
+      \ as proof."
+  - method: "POST"
+    path: "/prov-config"
+    name: "Set-up data"
+    description: "Newer players. Encrypted Wi-Fi name and password."
+    advanced: true
+    advanced_reason: "A wrong value takes the player off the network."
+
+cloud: {required: true, vendor_service: "Yoto", failure_mode: "App control stops. Whether cards already\
+    \ stored keep playing was not checked."}
+
+local_access: {status: "none_known", summary: "Only set-up is local. No local play control was found."}
+
+protocol_details: {bluetooth: "The app contains the Bluetooth form of the same Espressif set-up but\
+    \ was only seen choosing the hotspot."}
+
+evidence:
+  artifacts:
+    - {type: "android_app", artifact: "com.yotoplay.yoto 4.1", description: "Both set-up ways."}
+  open_questions: ["Which model uses which set-up.", "Whether a player answers any other request on\
+      \ the home network."]
+
+helpful_urls:
+  - title: "4th generation player safety guide"
+    url: "https://fccid.co/api/files/s2/fccids/2AS6W-YP5/files/1b48f156_Users_Manual.pdf"
+    kind: "manual"
+    description: "Safety guide of the 4th generation Yoto Player, with battery replacement."
+
+remaining_unknowns:
+  - "Which model uses which set-up."
+  - "Whether a player answers any other request on the home network."
+  - "How to start set-up mode on each model."
+  - "Factory reset."

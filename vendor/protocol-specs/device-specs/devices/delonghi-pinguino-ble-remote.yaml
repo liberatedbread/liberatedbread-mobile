@@ -1,0 +1,335 @@
+# De'Longhi Pinguino air conditioner - the Bluetooth remote "Ganymede"
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: the MIT-licensed pinguino-ha-remote project (revision 5b54d079), its
+# protocol notes and its two emulators, and De'Longhi manuals. This project
+# did not use an air conditioner or a remote.
+
+device:
+  name: "De'Longhi Pinguino Bluetooth Remote (Ganymede)"
+  manufacturer: "De'Longhi"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not run against hardware by this project. One open project reports full
+      control of one model, the PAC EL112 CST WIFI, with captures of a real
+      pairing. No second source exists.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "climate"
+  type: "air-conditioner-remote"
+  model: "PAC EL112 CST WIFI"
+  aliases: ["Ganymede", "Pinguino CST remote"]
+  notes: >
+    The roles are the reverse of most products. The remote is a Bluetooth
+    keyboard that advertises, and the air conditioner connects to it. So a
+    client cannot connect to the air conditioner. It controls it by acting as
+    the remote: it advertises the same name and services, lets the air
+    conditioner bond, and sends key reports. See client_hosted_services.
+
+    `services` below describes the real remote, which a scanner can find while
+    it is in pairing mode. It has its own temperature, humidity and pressure
+    sensors.
+
+    There is no feedback. A key report says which button was pressed, and
+    nothing reports whether the air conditioner is on.
+  safety_advisory:
+    severity: "caution"
+    summary: "Power is a toggle with no feedback."
+    detail: "A client that presses Power cannot tell whether the unit turned on or off. Do not automate it without another sign, such as a power meter. Anything that bonds as the remote replaces the real one."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/bdherouville/pinguino-ha-remote"
+    notes: "The project is MIT licensed and includes working emulators."
+  identification:
+    local_names: ["Ganymede"]
+    service_uuids:
+      - "0000181a-0000-1000-8000-00805f9b34fb"
+    require_name_and_service: true
+    mac_prefixes: ["00:a0:50"]
+    notes: >
+      The remote also advertises 180a and 180f, appearance 0x03C1 (keyboard)
+      and, in the scan response, company 0x0131 with the bytes 3b 04. It does
+      not advertise 1812. The address prefix belongs to the chip maker and many
+      products share it. An emulator looks the same.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            values: ["Ganymede"]
+          service_uuids:
+            - "0000181a-0000-1000-8000-00805f9b34fb"
+          require_name_and_service: true
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+      notes: "The remote uses a public address."
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "The whole exchange must finish within 60 seconds. Only one thing named Ganymede should advertise at a time."
+    methods:
+      - type: "button_pairing"
+        name: "Bond as the remote"
+        role: "primary"
+        verified: false
+        description: "From the manual and the open project."
+        steps:
+          - action: "Start the client as a peripheral with no bond, with Limited Discoverable set in its flags (01)."
+            actor: "client"
+          - action: "With the air conditioner plugged in and turned off, hold its MODE button for about 10 seconds."
+            actor: "user"
+            expect: "A double beep, and the dot in the display blinks fast."
+          - action: "Wait for the air conditioner to connect and bond."
+            actor: "device"
+            expect: "Another double beep, and the display returns to normal."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Pairing again replaces the old remote."
+      description: "No full reset was found. Pairing again replaces the bond."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "To bring the real remote back, hold its MODE button for about 10 seconds until its light blinks, then hold MODE on the air conditioner."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Bluetooth bond"]
+      issued_to_client: []
+      notes: "Only the Bluetooth bond."
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "just_works"
+    bonding: "required"
+    exclusivity:
+      single_connection: true
+      single_bond: true
+      recovery: "Pair the other remote again, as in setup.rejoin."
+      notes: "One remote at a time. Whether the air conditioner forgets the old remote at once is not recorded."
+    enter_pairing_mode:
+      required: true
+      notes: "The air conditioner looks for flags 01 (Limited Discoverable). With 06 it only reconnects to a remote it knows."
+    notes: "Legacy Just Works: no input and no output, no secure connections, no man-in-the-middle protection, 16-byte key. The air conditioner starts it. Keep the bond across restarts."
+
+local_access:
+  status: "bridge_hardware"
+  notes: >
+    The open project uses an nRF52840 board for Bluetooth and an ESP32 for
+    Wi-Fi. Its ESP32-only attempts failed. Whether a phone or a PC can act as
+    the remote is not known.
+
+services:
+  - uuid: "0000181a-0000-1000-8000-00805f9b34fb"
+    name: "Environmental Sensing (real remote)"
+    notes: "Served by the remote. You can read it only while the remote is in pairing mode and not joined to the air conditioner."
+    characteristics:
+      - uuid: "00002a6e-0000-1000-8000-00805f9b34fb"
+        name: "Temperature"
+        properties: ["read", "notify"]
+        verification: "reported"
+        notes: "At the remote."
+        format:
+          - {offset: 0, length: 2, name: "temperature", type: "int16", endianness: "little", scale: 0.01, unit: "C"}
+      - uuid: "00002a6f-0000-1000-8000-00805f9b34fb"
+        name: "Humidity"
+        properties: ["read", "notify"]
+        verification: "reported"
+        notes: "At the remote."
+        format:
+          - {offset: 0, length: 2, name: "humidity", type: "uint16", endianness: "little", scale: 0.01, unit: "%"}
+      - uuid: "00002a6d-0000-1000-8000-00805f9b34fb"
+        name: "Pressure"
+        properties: ["read", "notify"]
+        verification: "reported"
+        notes: "Steps of 0.1 Pa."
+        format:
+          - {offset: 0, length: 4, name: "pressure", type: "uint32", endianness: "little", scale: 0.1, unit: "Pa"}
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery (real remote)"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery Level"
+        properties: ["read", "notify"]
+        verification: "reported"
+        notes: "The remote batteries."
+        format:
+          - {offset: 0, length: 1, name: "battery", type: "uint8", unit: "%"}
+  - uuid: "00001812-0000-1000-8000-00805f9b34fb"
+    name: "HID (real remote)"
+    notes: "Not advertised. Found after connecting. The layout is in client_hosted_services."
+    characteristics:
+      - uuid: "00002a4d-0000-1000-8000-00805f9b34fb"
+        name: "Button report"
+        properties: ["read", "notify"]
+        verification: "reported"
+        notes: "8 bytes for each press. See protocol_details.buttons."
+
+client_hosted_services:
+  - uuid: "00001812-0000-1000-8000-00805f9b34fb"
+    name: "HID keyboard (the client acts as the remote)"
+    requirement: "required"
+    link: "device_connects"
+    advertised: false
+    characteristics:
+      - uuid: "00002a4b-0000-1000-8000-00805f9b34fb"
+        name: "Report Map"
+        properties: ["read"]
+        notes: "63 bytes. See protocol_details.report_map."
+      - uuid: "00002a4d-0000-1000-8000-00805f9b34fb"
+        name: "Input Report"
+        properties: ["read", "notify"]
+        notes: "8 bytes. Report Reference (2908) is 00 01. The air conditioner does not write the notification setting, so send notifications anyway. The real remote has the value at handle 0x003B."
+      - uuid: "00002a4a-0000-1000-8000-00805f9b34fb"
+        name: "HID Information"
+        properties: ["read"]
+        notes: "11 01 00 02."
+      - uuid: "00002a4c-0000-1000-8000-00805f9b34fb"
+        name: "HID Control Point"
+        properties: ["write_without_response"]
+        notes: "Not used."
+      - uuid: "00002a4e-0000-1000-8000-00805f9b34fb"
+        name: "Protocol Mode"
+        properties: ["read", "write_without_response"]
+        notes: "01, report mode."
+      - uuid: "00002a22-0000-1000-8000-00805f9b34fb"
+        name: "Boot Keyboard Input"
+        properties: ["read", "notify"]
+        notes: "All zero."
+      - uuid: "00002a32-0000-1000-8000-00805f9b34fb"
+        name: "Boot Keyboard Output"
+        properties: ["read", "write", "write_without_response"]
+        notes: "Not used."
+    verification: "reported"
+    notes: "The service that carries the button presses."
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information"
+    requirement: "unknown"
+    link: "device_connects"
+    advertised: true
+    characteristics:
+      - uuid: "00002a29-0000-1000-8000-00805f9b34fb"
+        name: "Manufacturer Name"
+        properties: ["read"]
+        notes: "Text. Value not recorded."
+      - uuid: "00002a24-0000-1000-8000-00805f9b34fb"
+        name: "Model Number"
+        properties: ["read"]
+        notes: "Text. Value not recorded."
+      - uuid: "00002a50-0000-1000-8000-00805f9b34fb"
+        name: "PnP ID"
+        properties: ["read"]
+        notes: "7 bytes. Value not recorded."
+    verification: "reported"
+    notes: "The real remote has it, with the usual serial and revision texts too. Whether the air conditioner needs it is not tested."
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    requirement: "unknown"
+    link: "device_connects"
+    advertised: true
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery Level"
+        properties: ["read", "notify"]
+        notes: "Percent."
+    verification: "reported"
+    notes: "Advertised by the working emulator."
+  - uuid: "0000181a-0000-1000-8000-00805f9b34fb"
+    name: "Environmental Sensing"
+    requirement: "unknown"
+    link: "device_connects"
+    advertised: true
+    characteristics:
+      - uuid: "00002a6e-0000-1000-8000-00805f9b34fb"
+        name: "Temperature"
+        properties: ["read", "notify"]
+        notes: "int16 little-endian, 0.01 C."
+      - uuid: "00002a6f-0000-1000-8000-00805f9b34fb"
+        name: "Humidity"
+        properties: ["read", "notify"]
+        notes: "uint16 little-endian, 0.01 %."
+      - uuid: "00002a6d-0000-1000-8000-00805f9b34fb"
+        name: "Pressure"
+        properties: ["read", "notify"]
+        notes: "uint32 little-endian, 0.1 Pa."
+    verification: "reported"
+    notes: "The eco button's comfort mode may use the remote's readings. That is a guess."
+
+entities:
+  - platform: "sensor"
+    name: "Remote temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_characteristic: "00002a6e-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "temperature"}
+  - platform: "sensor"
+    name: "Remote humidity"
+    device_class: "humidity"
+    unit: "%"
+    state_characteristic: "00002a6f-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "humidity"}
+  - platform: "sensor"
+    name: "Remote battery"
+    device_class: "battery"
+    unit: "%"
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    state_mapping: {value: "battery"}
+
+protocol_details:
+  report_map:
+    verification: "reported"
+    hex: "05010906a101050719e029e71500250175019508810295017508810195057501050819012905910295017503910195067508150025650507190029658100c0"
+    length: 63
+    notes: "A plain boot keyboard: one 8-byte input report with no ID, one light output byte. The project's text says 61 bytes, but its own data has 63."
+  buttons:
+    verification: "reported"
+    rule: "Send the 8 bytes twice. Do not send a release. All other bytes are zero."
+    reports:
+      power: "0000010000000000"
+      down: "0000020000000000"
+      up: "0000040000000000"
+      mode: "0000080000000000"
+      eco: "0000100000000000"
+      timer: "0000200000000000"
+      fan: "0000400000000000"
+      silent: "0000800000000000"
+      swing: "0000000100000000"
+    disputed: "Two sources disagree on up and down. The captures and the first emulator have down 02 and up 04. The newer emulator has them the other way round. Test with one press and look at the display."
+  advertising:
+    verification: "reported"
+    pairing: "Flags 01, name Ganymede, services 180a 180f 181a, appearance 0x03C1. Scan response ff 31 01 3b 04."
+    bonded: "The same with flags 06."
+    notes: "The address does not matter. Any unique public address works. Whether the scan response is needed is not tested."
+  connection:
+    verification: "reported"
+    preferred_parameters: "2a04 reads 80 0c 80 0c 00 00 b8 0b: 4 second interval, no latency, 30 second timeout."
+    notes: "Reading the real remote often fails at the first tries. An interval of 30 to 50 ms, a 5 second timeout and no scan at the same time work best."
+  manual_button_names: "The sources name the MODE button on the air conditioner C2, C3 or C4. The button is the one marked MODE."
+  other_apps: "Wi-Fi models also have a De'Longhi app. Its protocol was not studied."
+
+evidence:
+  open_source_code: "Advertising data, services, report map and button bytes are from the project's notes and both emulators. The maps are identical."
+  documentation_review: "The pairing steps are in two De'Longhi manuals."
+  open_questions: "Other Pinguino models, and the direction of bits 02 and 04."
+
+remaining_unknowns:
+  - "Which other Pinguino models use this remote."
+  - "Whether the air conditioner needs the battery, information and sensing services."
+  - "Whether any message reports the air conditioner's state. None was found."
+  - "Whether a phone or a PC can act as the remote."
+
+helpful_urls:
+  - title: "bdherouville/pinguino-ha-remote"
+    url: "https://github.com/bdherouville/pinguino-ha-remote"
+    kind: "implementation"
+    description: "Protocol notes and working emulators."
+  - title: "De'Longhi Pinguino manual EN-5715117753"
+    url: "https://dls.delonghigroup.com/files/docs/5/EN-5715117753.pdf"
+    kind: "manual"
+    description: "English manual with the remote pairing steps. It is for a related Pinguino, not checked against the PAC EL112."

@@ -1,0 +1,96 @@
+# Makeblock mBot and Bluetooth Module — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Makeblock Android app (static analysis)
+
+device:
+  name: "Makeblock mBot and Bluetooth Module"
+  manufacturer: "Makeblock"
+  manufacturer_status: "active"
+  protocol: "ble"
+  type: "education-robot"
+  category: "robot"
+  integration: "identify_only"
+  notes: >-
+    Learning robots with a Makeblock Bluetooth module. The module passes bytes straight to the robot's program,
+    so what works depends on that program.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on hardware by this project."
+  identification:
+    local_name_prefix: "Makeblock"
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "Makeblock"
+        verification: "reported"
+        notes: "Makeblock or Makeblock_LE."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Makeblock Android app (static analysis)"
+        description: "Connect and turn on notifications."
+        ble:
+          pairing_required: false
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No key was found."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing button was found in the sources."
+
+services:
+  - uuid: "0000ffe1-0000-1000-8000-00805f9b34fb"
+    name: "Serial link"
+    characteristics:
+      - uuid: "0000ffe3-0000-1000-8000-00805f9b34fb"
+        name: "To the robot"
+        properties: ["write", "write_without_response"]
+      - uuid: "0000ffe2-0000-1000-8000-00805f9b34fb"
+        name: "From the robot"
+        properties: ["notify"]
+
+protocol_details:
+  payload: >-
+    Probably the published Makeblock serial frames that start ff 55. The app code we read only passes bytes through,
+    so this is a guess.
+
+evidence:
+  documentation_review: "Makeblock Android app (static analysis)"
+  open_questions:
+    - "The frames used by each robot's stock program."
+
+remaining_unknowns:
+  - "The frames used by each robot's stock program."

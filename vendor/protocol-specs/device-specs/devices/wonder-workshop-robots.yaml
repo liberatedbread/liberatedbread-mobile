@@ -1,0 +1,291 @@
+# Wonder Workshop Dash, Dot and Cue — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - IlyaSukhanov/morseapi at efe747e5.
+#   - playi/WonderPy at 8b3fc738.
+#   - Wonder Workshop getting started guide, 2024.
+
+device:
+  name: "Wonder Workshop Dash, Dot and Cue"
+  manufacturer: "Wonder Workshop"
+  manufacturer_status: "active"
+  aliases: ["Dash robot", "Dot robot", "Cue robot", "Dash & Dot"]
+  testing:
+    status: "untested"
+    notes: >-
+      An open client uses these commands with Dash and Dot. The identifiers are also in the maker's
+      library. Nothing was tried here.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "robot"
+  type: "toy-robot"
+  companion_apps:
+    - {name: "Blockly for Dash & Dot", package: "com.makewonder.blockly", role: "primary", platform: "android"}
+    - {name: "Go for Dash & Dot", package: "com.w2.apps.go", role: "primary", platform: "android"}
+  notes: >-
+    Toy robots for learning to program. Dash and Cue drive, Dot stands still. Lights, head, sounds
+    and wheels are set with short commands, and sensor data comes about without asking. The commands
+    come from an open client for Dash and Dot. The maker has published its own Python library with
+    the same identifiers.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - {url: "https://github.com/IlyaSukhanov/morseapi", title: "morseapi", covers: "Commands and\
+          \ sensor fields."}
+      - {url: "https://github.com/playi/WonderPy", title: "WonderPy", covers: "The maker's library:\
+          \ identifiers and robot kinds."}
+  identification:
+    service_uuids: ["af237777-879d-6186-1f49-deca0e85d9c1", "af237778-879d-6186-1f49-deca0e85d9c1"]
+    notes: "The first service is on Dash and Dot, the second on Cue. The owner chooses the name."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["af237777-879d-6186-1f49-deca0e85d9c1", "af237778-879d-6186-1f49-deca0e85d9c1"]}
+        verification: "reported"
+        notes: "The maker's library scans for these."
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    confidence: "medium"
+    notes: "Switch it on and connect."
+    methods:
+      - type: "ble_direct"
+        description: "Connect over Bluetooth."
+        verified: false
+        basis: "IlyaSukhanov/morseapi and playi/WonderPy."
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Press the power button on the robot.", actor: "user"}
+          - {action: "Connect and subscribe to the sensor data.", actor: "client"}
+    required: false
+    factory_reset: {applicable: "unknown", confidence: "low", effect: "Not recorded."}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Nothing to rejoin: there\
+        \ is no network setup."}
+    credentials: {wifi_passphrase_protection: "not_applicable", stored_on_device: [], issued_to_client: []}
+  pairing:
+    enter_pairing_mode: {required: false}
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    notes: "Neither open library pairs."
+
+services:
+  - uuid: "af237777-879d-6186-1f49-deca0e85d9c1"
+    name: "Robot"
+    notes: "On Cue the service is af237778 with the same characteristics."
+    characteristics:
+      - uuid: "af230002-879d-6186-1f49-deca0e85d9c1"
+        name: "Commands"
+        properties: ["write"]
+        role: "command"
+        commands:
+          chest_color:
+            description: "Set the colour of Dash's chest or Dot's eye."
+            template: [0x03, "{red}", "{green}", "{blue}"]
+            parameters:
+              red: {type: "uint8", min: 0, max: 255}
+              green: {type: "uint8", min: 0, max: 255}
+              blue: {type: "uint8", min: 0, max: 255}
+            verification: "reported"
+          left_ear_color:
+            description: "Set the colour of the left ear."
+            template: [0x0B, "{red}", "{green}", "{blue}"]
+            parameters:
+              red: {type: "uint8", min: 0, max: 255}
+              green: {type: "uint8", min: 0, max: 255}
+              blue: {type: "uint8", min: 0, max: 255}
+            verification: "reported"
+          right_ear_color:
+            description: "Set the colour of the right ear."
+            template: [0x0C, "{red}", "{green}", "{blue}"]
+            parameters:
+              red: {type: "uint8", min: 0, max: 255}
+              green: {type: "uint8", min: 0, max: 255}
+              blue: {type: "uint8", min: 0, max: 255}
+            verification: "reported"
+          top_color:
+            description: "Set the colour of the light on top of the head."
+            template: [0x0D, "{red}", "{green}", "{blue}"]
+            parameters:
+              red: {type: "uint8", min: 0, max: 255}
+              green: {type: "uint8", min: 0, max: 255}
+              blue: {type: "uint8", min: 0, max: 255}
+            verification: "reported"
+          eye_brightness:
+            description: "Set the brightness of the eye."
+            template: [0x08, "{level}"]
+            parameters:
+              level: {type: "uint8", min: 0, max: 255}
+            verification: "reported"
+          tail_brightness:
+            description: "Dash: set the brightness of the tail light."
+            template: [0x04, "{level}"]
+            parameters:
+              level: {type: "uint8", min: 0, max: 255}
+            verification: "reported"
+          eye_all_on:
+            description: "Light all twelve eye lights."
+            value: [0x09, 0x1F, 0xFF]
+            verification: "reported"
+            notes: "The number is a bit mask, high byte first. Bit 0 is the top light, then clockwise."
+          eye_all_off: {description: "Switch the eye lights off.", value: [0x09, 0x00, 0x00], verification: "reported"}
+          head_turn:
+            description: "Dash: turn the head."
+            template: [0x06, "{angle}"]
+            parameters:
+              angle: {type: "int8", min: -53, max: 53, description: "Degrees."}
+            verification: "reported"
+          head_tilt:
+            description: "Dash: tilt the head."
+            template: [0x07, "{angle}"]
+            parameters:
+              angle: {type: "int8", min: -5, max: 10, description: "Degrees."}
+            verification: "reported"
+          say_hi: {description: "Say hi.", value: [0x18, 0x53, 0x59, 0x53, 0x54, 0x44, 0x41, 0x53,
+              0x48, 0x5F, 0x48, 0x49, 0x5F, 0x56, 0x4F, 0x0B, 0x00, 0xC9, 0x00], verification: "reported"}
+          stop: {description: "Stop the wheels.", value: [0x02, 0x00, 0x00, 0x00], verification: "reported"}
+          drive_forward:
+            description: "Dash: drive forward at a moderate speed until stop."
+            value: [0x02, 0xC8, 0x00, 0x00]
+            advanced: true
+            advanced_reason: "The robot keeps driving until you send stop. Keep it on the floor."
+            verification: "reported"
+          spin:
+            description: "Dash: spin clockwise until stop."
+            value: [0x02, 0x00, 0xC8, 0x00]
+            advanced: true
+            advanced_reason: "The robot keeps turning until you send stop. Keep it on the floor."
+            verification: "reported"
+          clear: {description: "Switch the lights off and centre the head.", value: [0xC8, 0x04],
+            verification: "reported"}
+          restart: {description: "Restart the robot.", value: [0xC8, 0x03], advanced: true, advanced_reason: "The\
+              \ connection is lost.", verification: "reported"}
+      - uuid: "af230003-879d-6186-1f49-deca0e85d9c1"
+        name: "Sensors, all robots"
+        properties: ["notify"]
+        role: "stream"
+        format:
+          - {offset: 7, length: 1, name: "sound_level", type: "uint8"}
+          - {offset: 8, length: 1, name: "button_main", type: "uint8", mask: 0x10}
+          - {offset: 8, length: 1, name: "button_1", type: "uint8", mask: 0x20}
+          - {offset: 8, length: 1, name: "button_2", type: "uint8", mask: 0x40}
+          - {offset: 8, length: 1, name: "button_3", type: "uint8", mask: 0x80}
+          - {offset: 11, length: 1, name: "bumped_or_clap", type: "uint8", mask: 0x01, notes: "The\
+              \ same bit is read as a bump and as a clap."}
+          - {offset: 11, length: 1, name: "picked_up", type: "uint8", mask: 0x04}
+      - uuid: "af230006-879d-6186-1f49-deca0e85d9c1"
+        name: "Sensors, Dash and Cue"
+        properties: ["notify"]
+        role: "stream"
+        format:
+          - {offset: 6, length: 1, name: "distance_right", type: "uint8", notes: "Raw. Higher probably\
+              \ means closer."}
+          - {offset: 7, length: 1, name: "distance_left", type: "uint8", notes: "Raw."}
+          - {offset: 8, length: 1, name: "distance_rear", type: "uint8", notes: "Raw."}
+          - {offset: 14, length: 2, name: "left_wheel", type: "uint16", endianness: "little", notes: "Raw\
+              \ counter."}
+          - {offset: 16, length: 2, name: "right_wheel", type: "uint16", endianness: "little", notes: "Raw\
+              \ counter."}
+          - {offset: 18, length: 1, name: "head_tilt", type: "int8"}
+          - {offset: 19, length: 1, name: "head_turn", type: "int8"}
+
+entities:
+  - platform: "sensor"
+    name: "Sound level"
+    state_characteristic: "af230003-879d-6186-1f49-deca0e85d9c1"
+    state_mapping: {value: "sound_level"}
+  - platform: "binary_sensor"
+    name: "Main button"
+    state_characteristic: "af230003-879d-6186-1f49-deca0e85d9c1"
+    state_mapping: {value: "button_main"}
+  - platform: "binary_sensor"
+    name: "Picked up"
+    state_characteristic: "af230003-879d-6186-1f49-deca0e85d9c1"
+    state_mapping: {value: "picked_up"}
+  - platform: "sensor"
+    name: "Distance rear"
+    state_characteristic: "af230006-879d-6186-1f49-deca0e85d9c1"
+    state_mapping: {value: "distance_rear"}
+  - platform: "number"
+    name: "Eye brightness"
+    command_characteristic: "af230002-879d-6186-1f49-deca0e85d9c1"
+    min: 0
+    max: 255
+    step: 1
+    commands: {set_value: "eye_brightness"}
+  - platform: "number"
+    name: "Head turn"
+    command_characteristic: "af230002-879d-6186-1f49-deca0e85d9c1"
+    min: -53
+    max: 53
+    step: 1
+    commands: {set_value: "head_turn"}
+  - platform: "button"
+    name: "Say hi"
+    command_characteristic: "af230002-879d-6186-1f49-deca0e85d9c1"
+    commands: {press: "say_hi"}
+  - platform: "button"
+    name: "Stop"
+    command_characteristic: "af230002-879d-6186-1f49-deca0e85d9c1"
+    commands: {press: "stop"}
+
+local_access: {status: "native", internet_block_safe: true, summary: "Direct Bluetooth control without\
+    \ an account."}
+
+protocol_details:
+  drive:
+    verification: "reported"
+    command: "02"
+    forward: "speed, low 8 bits | 00 | speed, bits 8 to 11. Backward speeds are 2048 minus the speed."
+    spin: "00 | speed, low 8 bits | the high bits moved right by 5"
+    usual_speed: 200
+  move:
+    verification: "reported"
+    command: "23"
+    layout: >-
+      distance low | 00 | turn low | time high | time low | distance high, or turn high times 64 |
+      c0 for a turn to the other side | 80, or 81 to go backwards without turning round
+    units: "Distance in mm, turn in hundredths of a radian, time in ms."
+    examples: {turn: "00008c082e40c080", turn the other way: "000074082e800080"}
+  sounds: >-
+    18, then a 14-character name such as SYSTDASH_HI_VO, then four more bytes. Names are in morseapi/constants.py
+    of the open client.
+  motion: >-
+    Pitch, roll and acceleration are 12-bit numbers in bytes 2 to 6 of the first sensor message. Their
+    scale is not known.
+  robot_kind: >-
+    In the maker's library, the second byte of the manufacturer data is 1 for Dash, 2 for Dot and
+    3 for Cue. The two low bits of the first are 3 in normal use and 1 in update mode. It is not clear
+    whether the library counts the company number.
+  cue: >-
+    Cue uses the same characteristics in the maker's library. Whether it takes the same command bytes
+    was not checked.
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "IlyaSukhanov/morseapi at efe747e5"
+      url: "https://github.com/IlyaSukhanov/morseapi"
+      description: "Commands, sensor fields and tests. Used with Dash and Dot."
+    - type: "public_implementation"
+      artifact: "playi/WonderPy at 8b3fc738"
+      url: "https://github.com/playi/WonderPy"
+      description: "The maker's library. Identifiers and robot kinds."
+  open_questions: ["Whether Cue takes the same command bytes.", "The scale of the motion and distance\
+      \ values."]
+
+helpful_urls:
+  - title: "Dash getting started guide"
+    url: "https://www.makewonder.com/wp-content/uploads/2024/08/Dash-Getting-Started-Guide-2024.pdf"
+    kind: "manual"
+    description: "Teacher guide for Dash."
+  - {title: "morseapi", url: "https://github.com/IlyaSukhanov/morseapi", kind: "implementation", description: "Open\
+      \ Python client."}
+  - {title: "WonderPy", url: "https://github.com/playi/WonderPy", kind: "implementation", description: "The\
+      \ maker's Python library."}
+
+remaining_unknowns: ["Whether Cue takes the same command bytes.", "The scale of the motion and distance\
+    \ values.", "The battery level.", "Factory reset."]

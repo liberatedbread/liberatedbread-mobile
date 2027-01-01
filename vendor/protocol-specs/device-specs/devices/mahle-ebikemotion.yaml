@@ -1,0 +1,332 @@
+# Mahle ebikemotion X35 and X20 E-bike Drives — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Mahle MySmartBike app for Android (static analysis)
+#   - ReneNulschDE/ha-mysmartbike_ble, an open-source client
+
+device:
+  name: "Mahle ebikemotion X35 and X20 E-bike Drives"
+  manufacturer: "Mahle (ebikemotion)"
+  manufacturer_status: "active"
+  aliases: ["ebikemotion X35", "Mahle X20", "MySmartBike"]
+  protocol: "ble"
+  type: "ebike-drive"
+  category: "vehicle"
+  notes: >-
+    Hub motor drives found on many light road and gravel e-bikes. Over Bluetooth they report battery, motor and
+    trip data and accept an assist level.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on hardware by this project."
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: "Changing the assist level changes how a bike pulls."
+    detail: >-
+      Do it while standing still. Raising assist beyond the local limit can make the bike illegal on the road.
+  identification:
+    notes: >-
+      The app filters on service ffe0, which thousands of other devices also use. No advertised name was found,
+      so this spec cannot recognise a bike by itself. Connect to the address the rider picks and send get_protocol_version:
+      an answer starting $s$P# proves it.
+  discovery:
+    none: "Only a shared generic service UUID is advertised, so the rider has to choose the bike."
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: >-
+          Mahle MySmartBike app for Android (static analysis); ReneNulschDE/ha-mysmartbike_ble, an open-source client
+        description: "Connect and turn on notifications."
+        ble:
+          pairing_required: false
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No key was found."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing button was found in the sources."
+
+services:
+  - uuid: "0000ffe0-0000-1000-8000-00805f9b34fb"
+    name: "ebikemotion serial"
+    characteristics:
+      - uuid: "0000ffe2-0000-1000-8000-00805f9b34fb"
+        name: "Requests"
+        properties: ["write", "write_without_response"]
+        notes: "ASCII text starting with $ and ending in #@."
+        commands:
+          get_protocol_version:
+            description: "Ask which message version the bike speaks."
+            value: [0x24, 0x53, 0x24, 0x50, 0x23, 0x40]
+            verification: "reported"
+          get_frame_number:
+            description: "Ask for the frame number."
+            value: [0x24, 0x53, 0x24, 0x56, 0x23, 0x40]
+            verification: "reported"
+          diagnosis_start:
+            description: "Start a diagnosis session."
+            value: [0x24, 0x44, 0x24, 0x49, 0x23, 0x40]
+            verification: "reported"
+          diagnosis_end:
+            description: "End the diagnosis session."
+            value: [0x24, 0x44, 0x24, 0x45, 0x23, 0x40]
+            verification: "reported"
+          calibrate:
+            description: "Calibrate the sensor."
+            value: [0x24, 0x49, 0x24, 0x43, 0x23, 0x53, 0x23, 0x40]
+            advanced: true
+            advanced_reason: "It changes a sensor the motor uses. Keep the bike still."
+            verification: "reported"
+          reset_trip:
+            description: "Reset the trip. Versions 100 and 102."
+            value: [0x24, 0x4D, 0x24, 0x52, 0x23, 0x40]
+            advanced: true
+            advanced_reason: "It erases the trip figures."
+            verification: "reported"
+          get_power_source:
+            description: "Ask which battery is in use. Version 102."
+            value: [0x24, 0x42, 0x24, 0x50, 0x23, 0x3F, 0x23, 0x40]
+            verification: "reported"
+          use_internal_battery:
+            description: "Use the inner battery. Version 102."
+            value: [0x24, 0x42, 0x24, 0x52, 0x23, 0x49, 0x23, 0x40]
+            verification: "reported"
+          use_external_battery:
+            description: "Use the range extender. Version 102."
+            value: [0x24, 0x42, 0x24, 0x52, 0x23, 0x45, 0x23, 0x40]
+            verification: "reported"
+          get_map_global:
+            description: "Ask for the motor map. Version 200."
+            value: [0x24, 0x4D, 0x24, 0x47, 0x23, 0x52, 0x23, 0x40]
+            verification: "reported"
+          set_assist_level:
+            description: "Set the assist level."
+            template: [0x24, 0x4D, 0x24, 0x41, 0x23, "{level}", 0x23, 0x40]
+            parameters:
+              level:
+                type: "bytes"
+                min_length: 1
+                max_length: 1
+                description: "One ASCII digit, 0 is off. The reply gives the lowest and highest level."
+            advanced: true
+            advanced_reason: "It changes how hard the motor pushes."
+            verification: "reported"
+          set_clock:
+            description: "Set the clock."
+            template: [0x24, 0x53, 0x24, 0x54, 0x23, "{time}", 0x23, 0x40]
+            parameters:
+              time:
+                type: "bytes"
+                min_length: 5
+                max_length: 5
+                description: "ASCII HH:mm."
+            verification: "reported"
+          read_unit:
+            description: "Read one unit in a diagnosis session."
+            template: [0x24, 0x44, 0x24, 0x52, 0x23, "{unit}", 0x23, 0x40]
+            parameters:
+              unit:
+                type: "bytes"
+                min_length: 1
+                max_length: 1
+                description: >-
+                  ASCII: 0 all, 1 joystick, 2 display, 3 tracker, 4 controller, 5 battery, 6 motor, 7 range extender,
+                  8 radar, D built-in display.
+            verification: "reported"
+      - uuid: "0000ffd1-0000-1000-8000-00805f9b34fb"
+        name: "Messages"
+        properties: ["notify"]
+        notes: >-
+          Bytes 0-4 name the message: $b$Z# battery, $m$Z# motor, $j$Z# bike. Numbers are high byte first. This
+          layout is the battery message. The others are in payload_formats.
+        format_match:
+          offset: 1
+          value: 0x62
+        format:
+          - {offset: 5, length: 2, name: "voltage_raw", type: "uint16", endianness: "big", notes: "Hundredths of\
+              \ a volt on version 100 and later, tenths on the first version (EBM)."}
+          - {offset: 7, length: 1, name: "battery", type: "uint8", mask: 0x7F, unit: "%", device_class: "battery"}
+          - {offset: 7, length: 1, name: "charging", type: "uint8", mask: 0x80, notes: "1 while it charges. Version 200 only."}
+          - {offset: 8, length: 1, name: "battery_temperature", type: "int8", unit: "C", device_class: "temperature"}
+          - {offset: 9, length: 2, name: "current", type: "int16", endianness: "big", unit: "A", scale: 0.1, notes: "Not\
+              \ signed on the first version."}
+          - {offset: 11, length: 2, name: "nominal_capacity", type: "uint16", endianness: "big", scale: 0.1, notes: "Probably\
+              \ Wh."}
+          - {offset: 13, length: 2, name: "remaining_energy", type: "uint16", endianness: "big", unit: "Wh", scale: 0.1}
+          - {offset: 15, length: 1, name: "mosfet_temperature", type: "int8", unit: "C", notes: "Version 100 and\
+              \ later."}
+          - {offset: 16, length: 2, name: "cycles_raw", type: "uint16", endianness: "big", notes: "Version 100 and\
+              \ later: the value divided by 10000 says 1 main or 2 second battery, the rest is charge cycles."}
+      - uuid: "0000ffe1-0000-1000-8000-00805f9b34fb"
+        name: "Second notify channel"
+        properties: ["notify"]
+        notes: "The app knows it. Use not traced."
+  - uuid: "0000180d-0000-1000-8000-00805f9b34fb"
+    name: "Heart rate"
+    notes: "Standard service, on some bikes."
+  - uuid: "0000fe59-0000-1000-8000-00805f9b34fb"
+    name: "Firmware update"
+    notes: "Leave it alone."
+
+entities:
+  - platform: "sensor"
+    name: "Battery"
+    unit: "%"
+    device_class: "battery"
+    state_characteristic: "0000ffd1-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "battery"
+  - platform: "button"
+    name: "Read version"
+    command_characteristic: "0000ffe2-0000-1000-8000-00805f9b34fb"
+    commands:
+      press: "get_protocol_version"
+
+payload_formats:
+  Motor:
+    description: "Starts $m$Z#, 20 bytes. High byte first."
+    fields:
+      - index: 5
+        length: 1
+        name: "assist_level"
+        description: "Signed."
+      - index: 6
+        length: 1
+        name: "temperature"
+        unit: "C"
+        description: "Signed."
+      - index: 7
+        length: 2
+        name: "power_raw"
+        description: "EBM and version 100: motor current, divide by 10 for A. Versions 102, 200 and 300: motor power, divide\
+          \ by 100 for W."
+      - index: 9
+        length: 2
+        name: "speed"
+        unit: "km/h"
+        scale: 0.1
+        description: "Speed."
+      - index: 11
+        length: 1
+        name: "cadence"
+        unit: "rpm"
+        description: "Pedal cadence. On versions 102, 200 and 300 it counts only when bytes 16-17 are not 0."
+      - index: 12
+        length: 2
+        name: "torque_raw"
+        description: "Version 100: torque, percent times 100, signed. Versions 102, 200 and 300: the rider's power, divide\
+          \ by 10 for W. EBM: torque in percent, only byte 12."
+      - index: 14
+        length: 2
+        name: "max_current"
+        unit: "A"
+        scale: 0.1
+        description: "On EBM at byte 13."
+      - index: 16
+        length: 2
+        name: "max_torque"
+        description: "Percent. On EBM one byte, at 15."
+  Bike:
+    description: "Starts $j$Z#, 17 or more bytes. High byte first. This is the layout of versions 100, 102, 200 and 300."
+    fields:
+      - index: 5
+        length: 3
+        name: "odometer"
+        unit: "km"
+        scale: 0.1
+        description: "Total distance."
+      - index: 8
+        length: 2
+        name: "range"
+        unit: "km"
+        scale: 0.1
+        description: "Distance left."
+      - index: 10
+        length: 1
+        name: "lights"
+        description: "1 is on."
+      - index: 11
+        length: 1
+        name: "error"
+        description: "Error number. On version 200 only the low five bits, and the low half of byte 12 says which part."
+  BikeEbm:
+    description: "The same message on the first version (EBM)."
+    fields:
+      - index: 5
+        length: 4
+        name: "odometer"
+        unit: "km"
+        scale: 0.1
+      - index: 9
+        length: 4
+        name: "range"
+        unit: "km"
+        scale: 0.1
+      - index: 13
+        length: 1
+        name: "lights"
+        description: "1 is on."
+      - index: 14
+        length: 1
+        name: "error"
+        description: "Error number."
+  AssistReply:
+    description: >-
+      Starts $m$A#. ASCII digits: lowest at 5, highest at 6, current at 7. The short form has OK at 5.
+  VersionReply:
+    description: "$s$P#, then EBM, 100, 102, 200 or 300, then #@."
+
+protocol_details:
+  workshop_messages:
+    note: >-
+      Seen in the app and not given as commands: they write the frame number, unit coding or motor maps.
+    text:
+      "$D$Z#@": "start a secure session"
+      "Z0...@": "answer its challenge"
+      "$D$T#n#@": "write a status"
+      "W0...@": "write the frame number"
+      "C...@": "write coding"
+      "$M$M#R / $M$M#W": "read or write a motor map"
+      "$S$LFB#...#@": "blink the lights, version 102"
+      "$F$C / $F$D": "connect or drop an extra display"
+
+helpful_urls:
+  - title: "ReneNulschDE/ha-mysmartbike_ble"
+    url: "https://github.com/ReneNulschDE/ha-mysmartbike_ble"
+    description: "Open client for the broadcasts."
+
+evidence:
+  documentation_review: >-
+    Mahle MySmartBike app for Android (static analysis); ReneNulschDE/ha-mysmartbike_ble, an open-source client
+  open_questions:
+    - "The advertised name."
+
+remaining_unknowns:
+  - "The advertised name."
+  - "The last bytes of the bike message."

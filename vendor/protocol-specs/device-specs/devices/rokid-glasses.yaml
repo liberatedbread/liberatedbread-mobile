@@ -1,0 +1,196 @@
+# Rokid Glasses — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: buildwithfenna/rokid-docs, commit 665ed1ae (community notes on the
+# glasses' firmware and Rokid's SDK), and Rokid's own help pages. No glasses
+# were used.
+
+device:
+  name: "Rokid Glasses"
+  model: "RV101"
+  manufacturer: "Rokid"
+  manufacturer_status: "active"
+  aliases: ["RG-glasses", "Rokid AI Glasses"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Rokid has an SDK for phone apps. It hides the Bluetooth messages in a closed library. The wire format is not published."
+  testing:
+    status: untested
+    notes: >
+      No glasses were used and there is no recording. The services and the
+      connection steps come from one community project that studied the
+      firmware. It covers one firmware build (YodaOS, Android 12).
+  companion_apps:
+    - name: "Hi Rokid"
+      package: "com.rokid.sprite.global.aiapp"
+      role: "primary"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.rokid.sprite.global.aiapp"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "wearable"
+  type: "smart-glasses"
+  integration: "identify_only"
+  notes: >
+    Glasses with a display, camera and microphones. BLE is only the first step.
+    An Android phone reads a service number over BLE, then moves to Bluetooth
+    Classic. Photos and apps go over Wi-Fi Direct. To write an app for them,
+    use Rokid's SDK. The messages themselves are not decoded.
+  identification:
+    service_uuids: ["00009100-0000-1000-8000-00805f9b34fb"]
+    notes: "9100 is a made-up short number, so other products could use it. Rokid's sample code also accepts paired devices with Glasses in the name."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["00009100-0000-1000-8000-00805f9b34fb"]
+        verification: "reported"
+        notes: "The glasses stop advertising once a phone has connected. The scan response carries their serial number under a service data number based on 9a01."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "low"
+    notes: "The order comes from the community notes. Nobody here has run it."
+    methods:
+      - type: "ble_direct"
+        name: "Android: BLE first, then Bluetooth Classic"
+        role: "primary"
+        verified: false
+        basis: "rokid-docs, cxr-service.md."
+        description: "Read the connection details over BLE, then open the Classic service they name."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Turn the glasses on. Close the Hi Rokid app."
+            actor: "user"
+          - action: "Connect over BLE and read 00009301-0000-1000-8000-00805f9b34fb."
+            actor: "client"
+            expect: "A service UUID, the glasses' Classic address, an account name, a flag and a version, packed in Rokid's own format."
+          - action: "Open that UUID over RFCOMM. The service is named rokid.CXRTransfer."
+            actor: "client"
+          - action: "Do the login step. It is inside Rokid's closed library and is not described anywhere."
+            actor: "client"
+            expect: "Message 1005 with version 1.4 and a result of 0."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known. No source says what a reset clears."
+      description: "Not covered by the research."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Not checked. No source says that a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Rokid account name", "Bluetooth link keys"]
+      issued_to_client: []
+      notes: "The glasses show the account name to anyone who reads 9300 or 9301."
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "iPhones create a BLE bond after the login step."
+
+services:
+  - uuid: "00009100-0000-1000-8000-00805f9b34fb"
+    name: "Connection setup"
+    characteristics:
+      - uuid: "00009301-0000-1000-8000-00805f9b34fb"
+        name: "Android connection details"
+        properties: ["read"]
+        notes: "Classic service UUID, Classic address, account name, panel flag and version, in Rokid's own format. The bytes are not decoded."
+      - uuid: "00009300-0000-1000-8000-00805f9b34fb"
+        name: "iPhone connection details"
+        properties: ["read"]
+        notes: "Apple accessory state, service UUID, account name, panel flag and address, in Rokid's own format."
+      - uuid: "00009201-0000-1000-8000-00805f9b34fb"
+        name: "iPhone data to glasses"
+        properties: ["write_without_response"]
+        role: "bulk"
+        notes: "Login and messages. The format is not known."
+      - uuid: "00009202-0000-1000-8000-00805f9b34fb"
+        name: "iPhone data from glasses"
+        properties: ["notify"]
+        role: "stream"
+      - uuid: "00009203-0000-1000-8000-00805f9b34fb"
+        name: "Apple accessory pairing"
+        properties: ["write_without_response"]
+        notes: "A single byte makes the glasses start Classic pairing. Longer writes are messages; 1100 (hex) asks for an Apple accessory link."
+      - uuid: "00009204-0000-1000-8000-00805f9b34fb"
+        name: "Apple accessory answers"
+        properties: ["notify"]
+
+bluetooth_classic:
+  dual_mode: true
+  ble_role: "discovery_only"
+  profiles:
+    - profile: "vendor"
+      role: "undocumented"
+      verification: "reported"
+      notes: "Carries the messages. Named rokid.CXRTransfer. Read its UUID from 9301; it is not a fixed number in the notes."
+    - profile: "iap2"
+      uuid: "00000000-deca-fade-deca-deafdecacaff"
+      role: "undocumented"
+      verification: "reported"
+      notes: "Apple accessory link for iPhones."
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    notes: "The phone is paired with the glasses over Classic during setup. The kind of pairing was not recorded."
+  verification: "reported"
+
+protocol_details:
+  login_answer:
+    verification: "reported"
+    layout: "Four numbers: 1005 (hex), major version 1, minor version 4, result."
+    results: {"0": "OK", "-1": "wrong major version", "-3": "no service", "-4": "wrong service", "-6": "already connected or refused"}
+  message_format:
+    verification: "reported"
+    notes: "A list of typed values. The type letters are known, but not how the bytes are packed."
+    types: {V: "nothing", i: "signed 32-bit", u: "unsigned 32-bit", l: "signed 64-bit", k: "unsigned 64-bit", f: "32-bit float", d: "64-bit float", S: "UTF-8 text", B: "bytes", O: "another list"}
+  wifi:
+    verification: "reported"
+    notes: "Wi-Fi Direct starts only after Bluetooth is connected. The glasses then run an HTTP server on port 8848. It can list, send and delete files, and install apps (APK)."
+    paths:
+      "POST /server/openFileList": "list a folder"
+      "POST /server/downloadFile": "get a file"
+      "POST /server/reportDownload": "say that a file was copied"
+      "POST /server/deleteFile": "delete a file"
+      "POST /server/upload": "send an app (APK)"
+    body: "Multipart form with one field, filePath. The upload sends the file itself. The list answers JSON with a list called data."
+  usb:
+    verification: "reported"
+    notes: "The magnetic port carries data with a special cable. ADB must be turned on in the app and asks for permission."
+  updates: "The glasses fetch updates from Rokid over the internet and check them with MD5. The app starts it."
+
+evidence:
+  open_questions: "What does the login exchange look like on the wire?"
+  artifacts:
+    - type: "source_code"
+      artifact: "buildwithfenna/rokid-docs at 665ed1ae"
+      url: "https://github.com/buildwithfenna/rokid-docs/blob/main/yodaos/docs/apps/cxr-service.md"
+      description: "Services, connection steps and message types."
+
+remaining_unknowns:
+  - "The login exchange and the byte format of messages."
+  - "Which folders the HTTP server allows."
+  - "The advertised name."
+  - "Whether other firmware works the same way."
+
+helpful_urls:
+  - title: "rokid-docs"
+    url: "https://github.com/buildwithfenna/rokid-docs"
+    kind: "protocol_writeup"
+    description: "Community notes on the firmware and SDK."
+  - title: "Rokid: update the firmware"
+    url: "https://global.rokid.com/blogs/academy-glasses/3-5-update-firmware"
+    kind: "vendor_support"
+    description: "Update steps in the app."

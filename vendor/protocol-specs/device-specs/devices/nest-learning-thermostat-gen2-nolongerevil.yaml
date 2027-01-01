@@ -378,6 +378,43 @@ payload_formats:
       - {name: "expires", type: "integer", unit: "ms", description: "Numeric Unix epoch expiry. The minimum 30-minute lifetime applies at initial issuance, not to subsequent polls of the same unexpired key."}
 
 protocol_details:
+  accessory_buckets:
+    verification: "hypothesis"
+    notes: >
+      Probably. Other Nest products reach the thermostat through these buckets. They
+      are from the community protocol reference, which does not say which thermostat
+      models use them, and nothing here was seen on a Gen 2. They are outside the
+      read-only allowlist above, so a server built from this spec must not store or
+      send them without more work.
+    heat_link:
+      key: "hvac_partner.{partnerId}"
+      direction: "both ways"
+      fields:
+        boiler_setpoint: "float, Celsius, -40 to 127"
+        modulation: "float, no unit given"
+        gas_usage: "float, no unit given"
+        water_temp: "float, Celsius"
+        fault_code: "string"
+        flame_on: "boolean"
+    temperature_sensor:
+      key: "kryptonite.{sensorId}"
+      direction: "both ways"
+      fields_the_thermostat_asks_for:
+        where_id: "string, the room"
+        description: "string"
+      notes: "The reading itself is not among them. Later retail listings say the sensor does not work with Gen 1 or Gen 2."
+    protect:
+      key: "topaz.{topazId}"
+      direction: "server to thermostat only"
+      fields_the_thermostat_asks_for:
+        co_status: "integer, carbon monoxide alarm"
+        smoke_status: "integer, smoke alarm"
+        line_power_present: "boolean"
+        hushed_state: "boolean"
+        spoken_where_id: "string, the room"
+        thread_mac_address: "string"
+        home_away_input: "boolean"
+      notes: "The server tells the thermostat, so this does not read a Protect. See nest-protect."
   host_server:
     role: "Owner-run HTTP server; thermostat initiates every connection"
     profile: "Gen 2 + documented NLE network-layer modification + v7 objects-array dialect"
@@ -538,6 +575,67 @@ protocol_details:
     fixtures: "tests/fixtures/nest-gen2-nolongerevil/{entry,subscribe,put,pairing}.json"
     test: "tests/test_nest_learning_thermostat_gen2_nolongerevil_spec.py"
     boundary: "Real HTTP requests only to 127.0.0.1 on an ephemeral port; wholly synthetic values, no retained capture, hardware connection or external device request."
+  outside_this_profile:
+    verification: "reported"
+    status: >
+      What the community protocol reference and the NLE server say about
+      control. This project has not tried any of it, and the profile above
+      stays read-only. Two sources disagree where a line says so.
+    warning: >
+      These values run real heating and cooling. A wrong one can freeze pipes
+      or overheat a home. A host that uses them must check the limits below,
+      check what the equipment can do, and keep the thermostat's own controls
+      working.
+    how_control_works: "The host changes a bucket and sends the changed object down the open subscription. Send only the fields that change. An old target_temperature sent again makes a new hold."
+    temperature_unit: "Celsius, always."
+    setpoint:
+      bucket: "shared.{serial}"
+      fields: ["target_temperature", "target_temperature_low", "target_temperature_high", "target_change_pending (true)"]
+      range_mode: "low and high are for range mode. target_temperature is for the rest."
+    touched_by:
+      fields: ["touched_by", "touched_at (Unix seconds)", "touched_tzo (offset, seconds)", "touched_user_id"]
+      values: {1: "schedule", 2: "dial", 3: "remote"}
+      disagreement: "The phone app has another list: 0 nobody, 1 learning, 2 local, 3 remote, 4 web, 5 Android, 6 iOS. Only 2 and 3 agree."
+    mode:
+      bucket: "shared.{serial}"
+      field: "target_temperature_type"
+      values: ["heat", "cool", "range", "off", "emergency"]
+      check_first: "can_heat, can_cool and has_emer_heat. Do not choose a mode the equipment does not have."
+    eco:
+      start: "structure.{structure_id}: manual_eco_all true and manual_eco_timestamp, Unix seconds, no more than 600 seconds old."
+      stop: "The same with false and away false, and device.{serial}.eco with mode schedule."
+      limits: "device.{serial}: away_temperature_low, away_temperature_high and their _enabled flags."
+    fan:
+      bucket: "device.{serial}"
+      field: "fan_timer_timeout"
+      value: "The Unix second when the fan stops. 0 returns to automatic."
+      disagreement: "The community reference also sets fan_timer_duration, in seconds. The NLE server sends only the timeout."
+    schedule:
+      bucket: "schedule.{serial}"
+      layout: "ver 2, name, schedule_mode, and days 0 (Monday) to 6. Each day holds numbered entries: type, time (seconds since midnight), entry_type (setpoint or continuation), and temp, or temp-min and temp-max."
+      rules: "Send the whole object. No more than 96 entries a day. The thermostat uses the last schedule that it gets within 15 seconds, and it does not confirm it."
+    older_firmware:
+      applies_to: "Protocol v3, seen with software 4.3.3."
+      subscribe: "A list of keys with no revisions, such as device.{serial}."
+      put: "Nested by bucket type and then by serial. Answers use the same nesting."
+      timeout: "The thermostat gives up after about 8 seconds."
+      user_names: "a.{serial}: for PUT and d.{serial}. for subscribe, each with more text after it."
+      newer: "The phone app uses v6. This profile covers v7 only."
+    other_host_services:
+      weather: "GET with a postal code, at the weather address from the entry answer."
+      upload: "POST, often gzip. Logs. A host can accept and drop them."
+      pro_info: "Installer details."
+      blank_addresses: "For first and second generation units the NLE server returns these addresses empty."
+    nle_control_api:
+      notes: "The NLE server's own API on port 8082, not the thermostat's."
+      request: "POST /command"
+      names: ["set_temperature", "set_mode", "set_away", "set_fan", "set_eco_temperatures", "set_schedule", "set_schedule_mode", "set_device_setting"]
+      mqtt: "nolongerevil/{serial}/{bucket}/{field}, with /set to write."
+    nle_firmware_settings_page:
+      notes: "On the thermostat with NLE firmware: TCP 8080, /cgi-bin/api/settings. It can change the server address. It wants an api_key once the thermostat has been up for 30 minutes."
+    battery: "Wi-Fi goes off below 3.6 V and comes back above 3.8 V."
+    error_handling: "On 400 the thermostat tries twice more. On 403 or 404 it starts again from the entry request. On 5xx it waits longer each time. Send X-nl-set-client-credentials only with a 200."
+    other_generations: "The first generation speaks the same protocol, by the community reference. It is not covered by the identification above."
 
 local_access:
   status: "firmware_replacement"
@@ -572,6 +670,7 @@ cloud:
   notes: "Auxiliary Google/NLE weather and upload services are excluded; discovery fields for them do not assert continuing vendor acceptance or availability."
 
 remaining_unknowns:
+  - "Everything in protocol_details.outside_this_profile on real hardware: setpoint, mode, eco, fan and schedule writes were read from community sources only."
   - "Exact path suffix a Gen 2/5.9.x v7 thermostat appends to transport_url for subscribe, PUT and metadata GET; accepted NLE aliases do not settle it."
   - "Whether/when the entry model field is Diamond-* versus Display-*; no model rewrite or universal matcher is justified. The stock 5.9.4-5 updater names Gen 2 models Display-2.0 through Display-2.19, but that does not show what the entry form sends."
   - "Actual Gen 2/v7 Basic-auth username variants and presence of x-nl-weave-device-id; do not import v3 observations into this profile."

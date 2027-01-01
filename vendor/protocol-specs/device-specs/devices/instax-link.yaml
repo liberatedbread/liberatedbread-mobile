@@ -1,0 +1,309 @@
+# Fujifilm instax Link printers and mini LiPlay — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The maker's Android apps for instax mini Link, Link WIDE and mini LiPlay (static analysis).
+#   - instax user guides.
+# Nothing here was run on a device by this project.
+
+device:
+  name: "Fujifilm instax Link Printers"
+  aliases: ["instax mini Link", "instax mini Link 2", "instax mini Link 3", "instax Link WIDE", "instax SQUARE Link", "instax mini LiPlay", "instax mini LiPlay+", "FI022", "FI023", "FI033", "FI044"]
+  manufacturer: "Fujifilm"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Several open-source clients exist. None was copied here."
+  testing:
+    status: untested
+    notes: "Frames, numbers and reply layouts were read from three vendor apps. Nothing was printed."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "printer"
+  type: "instant-film-printer"
+  companion_apps:
+    - {name: "instax mini Link", package: "com.fujifilm.instaxminiLink", role: "primary", platform: "android"}
+    - {name: "instax Link WIDE", package: "com.fujifilm.instaxLinkWide", role: "variant", platform: "android"}
+    - {name: "instax mini LiPlay", package: "com.fujifilm.instaxminiLiPlay", role: "variant", platform: "android"}
+  notes: >
+    Pocket printers that expose a picture on instant film. A phone sends a JPEG over Bluetooth
+    and then asks for a print. The older SP-1, SP-2 and SP-3 printers use Wi-Fi and another
+    protocol. They are not covered.
+  identification:
+    local_name_prefixes: ["INSTAX-"]
+    service_uuids: ["70954782-2d83-473d-9e5f-81e1d02d5273"]
+    notes: "The app looks for a name with instax and BLE in it. The digit after the dash tells the family. Whether the service UUID is in the advertisement was not seen."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name_prefix: "INSTAX-"
+        verification: "reported"
+        notes: "The app ignores case. It groups names by their first characters, for example instax-3, instax-4, instax-5, instax-7, instax-9 and instax-A. By the app's model codes: instax-0 and instax-1 SP-4 class (0 and 8 also LiPlay), instax-2 Link WIDE, instax-3 FI019, instax-4 FI023, instax-5 FI017, instax-7 FI033, instax-9 FI028, instax-A FI044, instax-P-A3 the newer wide model. One printer can show two names: an ending with IOS or BLE is the Bluetooth Low Energy side, ANDROID is the classic side."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Taken from the sources named below. We have not done it."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "The vendor app."
+        description: "Connect, turn on notifications and send read_battery."
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "The guide offers it when the printer does not work properly. It may be only a restart."
+      procedures:
+        - name: "Reset button"
+          verified: false
+          basis: "The mini Link 3 user guide."
+          steps:
+            - action: "Press the small Reset button on the printer."
+              actor: "user"
+    rejoin:
+      requires_factory_reset: false
+      notes: "Bluetooth only, as far as this spec goes. No network to rejoin."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The app checks that the phone is paired with some models before it goes on. Whether the printer itself insists on pairing is not known."
+services:
+  - uuid: "70954782-2d83-473d-9e5f-81e1d02d5273"
+    name: "Printer"
+    initialization:
+      - characteristic: "70954784-2d83-473d-9e5f-81e1d02d5273"
+        subscribe: true
+        notes: "Subscribe first. Every answer comes here."
+    characteristics:
+      - uuid: "70954783-2d83-473d-9e5f-81e1d02d5273"
+        name: "Requests"
+        properties: ["write_without_response"]
+        role: "command"
+        framing:
+          description: "41 62, length, command, data, checksum. Length is 2 bytes, high byte first, and counts the whole frame. The checksum is 255 minus the low byte of the sum of all bytes before it. A frame longer than one write is cut into pieces that fit the MTU."
+        commands:
+          read_battery:
+            description: "Battery level and charger state."
+            value: [0x41, 0x62, 0x00, 0x08, 0x00, 0x02, 0x01, 0x51]
+            verification: "reported"
+          read_printer_state:
+            description: "Prints left in the film pack, cover and busy state."
+            value: [0x41, 0x62, 0x00, 0x08, 0x00, 0x02, 0x02, 0x50]
+            verification: "reported"
+          read_image_info:
+            description: "The picture size and the largest file this printer takes. Ask before sending a picture."
+            value: [0x41, 0x62, 0x00, 0x08, 0x00, 0x02, 0x00, 0x52]
+            verification: "reported"
+          read_print_count:
+            description: "How many pictures it has printed."
+            value: [0x41, 0x62, 0x00, 0x08, 0x00, 0x02, 0x03, 0x4F]
+            verification: "reported"
+          read_manufacturer:
+            description: "Maker name."
+            value: [0x41, 0x62, 0x00, 0x08, 0x00, 0x01, 0x00, 0x53]
+            notes: "The app expects FUJIFILM."
+            verification: "reported"
+          read_model:
+            description: "Model code, such as FI033 or BO-22."
+            value: [0x41, 0x62, 0x00, 0x08, 0x00, 0x01, 0x01, 0x52]
+            verification: "reported"
+          read_serial:
+            description: "Serial number."
+            value: [0x41, 0x62, 0x00, 0x08, 0x00, 0x01, 0x02, 0x51]
+            verification: "reported"
+          read_firmware:
+            description: "Firmware version."
+            value: [0x41, 0x62, 0x00, 0x08, 0x00, 0x01, 0x04, 0x4F]
+            verification: "reported"
+          read_motion:
+            description: "Tilt of the printer. Three signed numbers with no known unit."
+            value: [0x41, 0x62, 0x00, 0x07, 0x30, 0x00, 0x25]
+            verification: "reported"
+          send_image_end:
+            description: "Say that the picture is complete."
+            value: [0x41, 0x62, 0x00, 0x07, 0x10, 0x02, 0x43]
+            verification: "reported"
+          send_image_cancel:
+            description: "Drop a picture that is being sent."
+            value: [0x41, 0x62, 0x00, 0x07, 0x10, 0x03, 0x42]
+            verification: "reported"
+          print_image:
+            description: "Print the picture that was sent. Uses one sheet of film."
+            value: [0x41, 0x62, 0x00, 0x07, 0x10, 0x80, 0xC5]
+            verification: "reported"
+          power_off:
+            description: "Turn the printer off."
+            value: [0x41, 0x62, 0x00, 0x07, 0x01, 0x00, 0x54]
+            verification: "reported"
+          set_led:
+            description: "Light the LED in one colour."
+            template: [0x41, 0x62, 0x00, 0x0E, 0x30, 0x01, "{when}", 0x01, "{step}", 0x00, "{blue}", "{green}", "{red}", "{sum}"]
+            parameters:
+              when: {type: "uint8", default: 0, min: 0, max: 3, labels: ["now", "while printing", "after printing", "pattern switch"], description: "When to show the colour."}
+              step: {type: "uint8", default: 10, scale: 10, unit: "ms", description: "Time per colour."}
+              blue: {type: "uint8", description: "Blue. It comes first on the wire."}
+              green: {type: "uint8", description: "Green."}
+              red: {type: "uint8", description: "Red."}
+              sum: {type: "uint8", auto: "checksum", checksum_xor: 255, description: "255 minus the sum."}
+            notes: "The frame can hold more colours: the 01 before the time is how many. The 00 after the time is the repeat count."
+            verification: "reported"
+      - uuid: "70954784-2d83-473d-9e5f-81e1d02d5273"
+        name: "Answers"
+        properties: ["notify"]
+        role: "notify"
+        format_match: {offset: 7, value: 2, notes: "Only the answer to read_printer_state. Check also that bytes 4 and 5 are 00 02."}
+        format:
+          - {offset: 0, length: 2, name: "start", type: "bytes", role: "framing", notes: "61 42, by a community client. The app does not check them."}
+          - {offset: 2, length: 2, name: "length", type: "uint16", endianness: "big", role: "framing"}
+          - {offset: 4, length: 2, name: "command", type: "bytes", role: "framing", notes: "Same as in the request."}
+          - {offset: 6, length: 1, name: "result", type: "uint8", role: "framing", notes: "0 is success. See protocol_details.results."}
+          - {offset: 7, length: 1, name: "kind", type: "uint8", role: "framing", notes: "Which of the four questions this answers."}
+          - {offset: 8, length: 1, name: "prints_left", type: "uint8", mask: 15}
+          - {offset: 8, length: 1, name: "battery_step", type: "uint8", mask: 112, notes: "A small step number, not percent."}
+          - {offset: 8, length: 1, name: "charging", type: "uint8", mask: 128}
+          - {offset: 9, length: 1, name: "cover_open", type: "uint8", mask: 1}
+          - {offset: 10, length: 1, name: "last_print_result", type: "uint8", notes: "0 done, 1 cover open, 2 no film, 127 working, 240 error."}
+          - {offset: 11, length: 1, name: "print_wait_raw", type: "uint8", notes: "Time to wait for the print. Probably seconds."}
+          - {offset: 12, length: 4, name: "error_bits", type: "uint32", endianness: "big"}
+payload_formats:
+  BatteryReply:
+    description: "Answer to read_battery. Offsets count from the start of the frame."
+    fields:
+      - {name: "level", offset: 8, type: "uint8", description: "Low three bits: 0 empty, 1 to 3 usable. The app wants 3 before it sends new firmware."}
+      - {name: "capacity", offset: 9, type: "uint8", unit: "%", description: "Shown as percent in the app."}
+      - {name: "charger_type", offset: 10, type: "uint8"}
+      - {name: "charger_state", offset: 11, type: "uint8"}
+  ImageInfoReply:
+    description: "Answer to read_image_info. Offsets count from the start of the frame."
+    fields:
+      - {name: "width", offset: 8, type: "uint16", endianness: "big", unit: "px"}
+      - {name: "height", offset: 10, type: "uint16", endianness: "big", unit: "px"}
+      - {name: "picture_types", offset: 12, type: "uint8", description: "Bits: 1 BMP, 2 JPEG, 4 PNG."}
+      - {name: "picture_options", offset: 13, type: "uint8"}
+      - {name: "largest_file", offset: 14, type: "uint32", endianness: "big", unit: "B"}
+  TextReply:
+    description: "Answer to the maker, model, serial and firmware reads: offset 7 is the kind, offset 8 the number of characters, offset 9 the text."
+  PrintCountReply:
+    description: "Answer to read_print_count."
+    fields:
+      - {name: "total_prints", offset: 8, type: "uint32", endianness: "big"}
+      - {name: "total_covers_ejected", offset: 12, type: "uint32", endianness: "big"}
+  MotionReply:
+    description: "Answer to read_motion. Unit not known."
+    fields:
+      - {name: "x", offset: 7, type: "int16", endianness: "big"}
+      - {name: "y", offset: 9, type: "int16", endianness: "big"}
+      - {name: "z", offset: 11, type: "int16", endianness: "big"}
+      - {name: "orientation", offset: 13, type: "uint8", description: "Meaning not recorded."}
+entities:
+  - platform: "sensor"
+    name: "Prints left"
+    state_characteristic: "70954784-2d83-473d-9e5f-81e1d02d5273"
+    state_mapping: {value: "prints_left"}
+    commands: {poll: "read_printer_state"}
+  - platform: "binary_sensor"
+    name: "Charging"
+    device_class: "battery_charging"
+    state_characteristic: "70954784-2d83-473d-9e5f-81e1d02d5273"
+    state_mapping: {value: "charging"}
+    commands: {poll: "read_printer_state"}
+protocol_details:
+  bluetooth_classic:
+    verification: "reported"
+    profile: "serial port"
+    uuid: "00001101-0000-1000-8000-00805f9b34fb"
+    notes: >-
+      The Link WIDE app uses this for the Link WIDE, not Bluetooth Low Energy. It picks names that start with
+      instax-2 and hold ANDROID. The frames are the same. Community clients reach the same printer over
+      Bluetooth Low Energy under its other name, which ends in (IOS).
+  print_a_picture:
+    verification: "reported"
+    steps:
+      - "read_image_info. Make a JPEG of exactly that size in pixels, no larger than largest_file."
+      - "read_battery and read_printer_state. Stop if the cover is open or no film is left."
+      - "On newer printers the app sends this frame first: 41 62 00 0f 01 03 00 0c 00 0c 00 00 01 90 a0. It asks for a faster Bluetooth link."
+      - "Start: command 10 00, data 02 (JPEG), 00 (options), 00 00, then the file length in 4 bytes, high byte first."
+      - "The answer to start holds, from offset 7, the block size in 4 bytes, high byte first. Use that size."
+      - "For each block: command 10 01, data = block number in 4 bytes from 0, then the block. Fill the last block with zeros. Wait for each answer."
+      - "send_image_end, then print_image. The answer to print_image has one more byte, probably how long to wait."
+    image_options: {16: "first print", 32: "forced print", 64: "only one", 128: "do not save", 8: "use the printer's colour table"}
+  results:
+    0: "done"
+    1: "printer busy"
+    2: "camera busy"
+    127: "answer comes later"
+    128: "command not supported"
+    129: "bad value"
+    130: "wrong order"
+    144: "battery low"
+    145: "no battery"
+    146: "battery too hot"
+    147: "charging fault"
+    176: "cover open"
+    177: "no film"
+    178: "film used up"
+    179: "bad picture"
+    181: "print fault"
+    194: "already printing"
+    241: "hardware fault"
+    242: "mechanical fault"
+  other_commands:
+    verification: "reported"
+    notes: "Numbers only. Not declared as commands because their data was not traced or their effect is not clear."
+    table:
+      "01 01": "reset. What it clears is not known"
+      "01 02": "sleep timer, read or set"
+      "10 81": "eject the film cover"
+      "20 00 to 20 03": "firmware download. Do not send"
+      "20 80, 20 81": "firmware backup and update. Do not send"
+      "30 10": "extra printer details: battery voltage and temperature, or print attempts"
+      "30 80, 30 81": "print head light correction"
+      "80 00, 80 01": "camera settings, LiPlay"
+      "81 00 to 81 08": "sound and picture upload, LiPlay"
+      "82 00 to 82 30": "live view and remote shutter, LiPlay"
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["vendor_ble"]
+      transport: "ble"
+      image: {signing: "unknown", source: "unknown"}
+      enter: {how: "unknown"}
+      recovery: {interrupted: "unknown"}
+      verification: "reported"
+      notes: "Commands 20 00 to 20 03 carry it. The app wants a full battery."
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Bluetooth only. No account is needed by the printer."
+evidence:
+  app_static_analysis: "Frame, checksum, numbers and reply offsets come from the Bluetooth library inside instax Link WIDE 2.0.0. mini Link 7.0.6 and LiPlay 7.1.0 hold the same three UUIDs."
+  open_questions: ["Is pairing needed?", "Which name digit belongs to which model?"]
+remaining_unknowns:
+  - "Whether the printer needs a pause between frames."
+  - "Which models have the LED and motion commands."
+helpful_urls:
+  - title: "javl/InstaxBLE"
+    url: "https://github.com/javl/InstaxBLE"
+    kind: "implementation"
+    description: "Python client that prints on instax Link printers."
+  - title: "instax mini Link 3 user guide"
+    url: "https://www.instax.com/mini_link_3/assets/pdf/manual_naen_202408.pdf"
+    kind: "manual"
+    description: "Guide for the mini Link 3, FI033."
+  - title: "instax Link WIDE user guide"
+    url: "https://www.instax.com/link_wide/common/pdf/LinkWIDE_Full_NAEN.pdf"
+    kind: "manual"
+    description: "Guide for the Link WIDE, FI022."

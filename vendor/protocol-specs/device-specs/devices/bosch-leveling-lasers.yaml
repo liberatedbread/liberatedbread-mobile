@@ -1,0 +1,311 @@
+# Bosch Levelling Remote lasers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - Bosch Levelling Remote Android app 2.5.1 (static analysis)
+
+device:
+  name: "Bosch Levelling Remote lasers"
+  manufacturer: "Bosch Power Tools"
+  manufacturer_status: "active"
+  aliases: ["Bosch GCL", "Bosch GRL 4000", "Bosch GLL"]
+  testing:
+    status: "untested"
+    notes: "Not tried on a laser. Everything was read from the Android app. The frame and both checksums\
+      \ match the ones already known from Bosch laser measures."
+  companion_apps:
+    - name: "Levelling Remote"
+      package: "com.bosch.boschlevellingremoteapp"
+      role: "primary"
+      platform: "android"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "tool"
+  notes: "Line lasers and rotary lasers that the Bosch Levelling Remote app controls. This covers how\
+    \ to find them, the message frame, and the commands for line lasers."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No vendor protocol document was found."
+  identification:
+    service_uuids: ["02a6c0d0-0451-4000-b000-fb3210111989", "0000fde8-0000-1000-8000-00805f9b34fb"]
+    notes: "The name contains Bosch and GCL, GLL or GRL. Some lasers use a Laird or Panasonic serial module\
+      \ instead. See protocol_details.modules."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["02a6c0d0-0451-4000-b000-fb3210111989"]
+        verification: "reported"
+        notes: "First-generation module."
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["0000fde8-0000-1000-8000-00805f9b34fb"]
+        verification: "reported"
+        notes: "Second-generation module."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "The laser works without an app."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        basis: "Bosch Levelling Remote Android app 2.5.1 (static analysis)"
+        description: "Turn on Bluetooth on the laser."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Turn on Bluetooth on the laser."
+            actor: "user"
+          - action: "Connect and find which serial module it has."
+            actor: "client"
+          - action: "Subscribe, then send a request."
+            actor: "client"
+            expect: "A reply with status 0"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably. Nothing in the sources says a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The sources do not say whether a bond is needed."
+
+helpful_urls:
+  - title: "GLL330-80CG manual"
+    url: "https://ocsmedia.boschtools.com/binary/manualsmedia/o260246v2_1605A002JP_GLL33080CG_202406.pdf"
+
+services:
+  - uuid: "02a6c0d0-0451-4000-b000-fb3210111989"
+    name: "Serial, first-generation module"
+    characteristics:
+      - uuid: "02a6c0d1-0451-4000-b000-fb3210111989"
+        name: "Serial data"
+        properties: ["write", "notify"]
+        role: "command"
+        commands:
+          read_state:
+            description: "Ask for the state."
+            value: [192, 71, 0, 32]
+            encoding: "bytes"
+            verification: "reported"
+          read_state_second_generation:
+            description: "Ask a second-generation line laser for its state. The reply has another layout, in protocol_details."
+            value: [192, 79, 0, 172]
+            encoding: "bytes"
+            verification: "reported"
+          power_profile_max:
+            description: "Set the max power profile. The reply carries the battery voltage and the time left in each profile."
+            value: [192, 75, 1, 1, 46]
+            encoding: "bytes"
+            verification: "reported"
+          power_profile_medium:
+            description: "Set the medium power profile. The reply carries the battery voltage and the time left in each profile."
+            value: [192, 75, 1, 2, 98]
+            encoding: "bytes"
+            verification: "reported"
+          power_profile_low:
+            description: "Set the low power profile. The reply carries the battery voltage and the time left in each profile."
+            value: [192, 75, 1, 3, 196]
+            encoding: "bytes"
+            verification: "reported"
+          lasers_horizontal:
+            description: "Turn on the horizontal line only."
+            value: [192, 73, 1, 1, 190]
+            encoding: "bytes"
+            verification: "reported"
+          lasers_vertical:
+            description: "Turn on the vertical line only."
+            value: [192, 73, 1, 2, 242]
+            encoding: "bytes"
+            verification: "reported"
+          lasers_cross:
+            description: "Turn on both lines."
+            value: [192, 73, 1, 3, 84]
+            encoding: "bytes"
+            verification: "reported"
+          lasers_plumb:
+            description: "Turn on the plumb points only."
+            value: [192, 73, 1, 4, 106]
+            encoding: "bytes"
+            verification: "reported"
+          lasers_off:
+            description: "Turn off all lines."
+            value: [192, 73, 1, 0, 24]
+            encoding: "bytes"
+            verification: "reported"
+          step_clockwise:
+            description: "Turn the motor base one step clockwise."
+            value: [192, 74, 1, 5, 20]
+            encoding: "bytes"
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves the motor base."
+          step_counterclockwise:
+            description: "Turn the motor base one step the other way."
+            value: [192, 74, 1, 6, 88]
+            encoding: "bytes"
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Moves the motor base."
+  - uuid: "0000fde8-0000-1000-8000-00805f9b34fb"
+    name: "Serial, second-generation module"
+    characteristics:
+      - uuid: "02a6c0d2-0451-4000-b000-fb3210111989"
+        name: "Serial data"
+        properties: ["write", "notify"]
+        role: "command"
+        notes: "Same frames and commands as the first-generation module. Ask for the state with read_state_second_generation."
+  - uuid: "569a1101-b87f-490c-92cb-11ba5ea5167c"
+    name: "Laird serial module"
+    notes: "Same frames."
+    characteristics:
+      - uuid: "569a2000-b87f-490c-92cb-11ba5ea5167c"
+        name: "Module TX"
+        properties: ["notify"]
+        notes: "The app reads from this one."
+      - uuid: "569a2001-b87f-490c-92cb-11ba5ea5167c"
+        name: "Module RX"
+        properties: ["write"]
+
+protocol_details:
+  modules:
+    second_generation:
+      service: "0000fde8-0000-1000-8000-00805f9b34fb"
+      characteristic: "02a6c0d2-0451-4000-b000-fb3210111989"
+      verification: "reported"
+    panasonic_1026:
+      service: "64588201-6786-4b8a-b98d-23fd72a1c080"
+      characteristic: "38ad78f1-3d67-40ab-b871-65b716cbd2dc"
+    panasonic_1026a:
+      service: "00005301-0000-0041-5253-534f46540000"
+      characteristic: "00004301-0000-0041-5253-534f46540000"
+    panasonic_1326:
+      service: "00005301-0000-0041-5253-534f46540000"
+      write: "00004301-0000-0041-5253-534f46540000"
+      notify: "00004302-0000-0041-5253-534f46540000"
+    information: "02a6c1a0-0451-4000-b000-fb3210111989"
+  frame:
+    request: "mode, command, length, data, CRC-8. The short form leaves out length and data. A long form\
+      \ has a 16-bit length (low byte first) and CRC-16."
+    reply: "status, length, data, CRC-8"
+    crc8:
+      polynomial: "a6"
+      initial: "aa"
+      reflected: false
+    crc16:
+      polynomial: "baad"
+      initial: "aaaa"
+    status:
+      '0': "ok"
+      '1': "timeout"
+      '2': "mode not supported"
+      '3': "checksum"
+      '4': "unknown command"
+      '5': "access denied"
+      '6': "bad parameter"
+    example_hex: "c0 47 00 20"
+    verification: "reported"
+  line_laser_state:
+    layout:
+      '0': "warnings"
+      '1': "lasers, same bits as command 49"
+      '2': "battery level, raw"
+      '3': "tool temperature, degrees C"
+    warnings:
+      bit 0: "out of level"
+      bit 1: "pulse mode"
+      bit 2: "pendulum locked"
+      bit 3: "motor base attached"
+      bit 4: "shock"
+      bit 5: "too cold"
+      bit 6: "too hot"
+      bit 7: "calibration due"
+    laser_bits: "bit 0 horizontal, bit 1 vertical, bit 2 plumb points, bit 6 tilt alarm off, bit 7 buzzer"
+    verification: "reported"
+  second_generation_state:
+    command: "4f"
+    layout:
+      '0': "bit 0 out of level, bit 1 power save"
+      '1': "lasers, one bit each from bit 0"
+      '2': "battery type"
+      '3': "battery light"
+      '4-5': "battery voltage, 16 bit, low byte first, unit not known"
+      '6': "battery level, raw"
+      '7': "tool temperature, degrees C"
+      '8': "battery temperature, degrees C"
+    verification: "reported"
+  power_reply: "Profile, then four 16 bit numbers, low byte first: battery voltage and time left in profiles 1, 2 and 3. Units are not known."
+  motor: "Command 48 with three bytes. First byte: bit 0 speed, bit 1 single step, bit 2 direction, bit 7 motor on. Then an angle, 16 bit, or 0."
+  remote_keys:
+    '1': "fast clockwise"
+    '2': "fast counter-clockwise"
+    '3': "slow clockwise"
+    '4': "slow counter-clockwise"
+    '5': "step clockwise"
+    '6': "step counter-clockwise"
+    '7': "selection mode"
+    '8': "pulse mode"
+  rotary_laser_commands:
+    grl:
+      '64': "status"
+      '65': "device information"
+      '66': "slope"
+      '67': "read slope"
+      '68': "access lock"
+      '69': "log size"
+      6a: "log data"
+      6b: "read calibration guard data"
+      6c: "calibration"
+      6d: "stored data"
+    newer_grl:
+      a0: "sleep"
+      a1: "read sleep"
+      a2: "anti-drift"
+      a3: "read anti-drift"
+      a4: "slope and levelling"
+      a5: "read slope"
+      a6: "read levelling"
+      a7: "spindle"
+      a8: "read spindle"
+      a9: "mask"
+      aa: "read mask"
+      ab: "read state"
+      ac: "laser"
+      b0: "calibration action"
+      b1: "read battery type"
+      b2: "acknowledge event"
+      b3: "calibration step size"
+      b4: "read calibration step size"
+    verification: "reported"
+    note: "Command numbers only. Do not send the calibration ones."
+
+remaining_unknowns:
+  - "Units of battery voltage, battery level and time left."
+  - "The data of the rotary laser commands."
+  - "Which model has which module."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "com.bosch.boschlevellingremoteapp"
+      description: "Read from the Android app. No device was contacted."

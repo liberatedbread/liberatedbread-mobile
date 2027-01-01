@@ -1,0 +1,242 @@
+# Fibaro Home Center and Nice Yubii Home hubs — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - Fibaro Home Center Android app (static analysis)
+#   - Fibaro Home Center 3 quick start guide
+#   - Fibaro REST API documentation
+
+device:
+  name: Fibaro Home Center and Nice Yubii Home hubs
+  manufacturer: Fibar Group
+  manufacturer_status: active
+  aliases:
+  - Fibaro Home Center 3
+  - Fibaro Home Center 3 Lite
+  - Fibaro Home Center 2
+  - Nice Yubii Home
+  - Zooz Z-Box Hub
+  testing:
+    status: untested
+    notes: Read in the vendor's Android app and document. Not tried on a hub by this project.
+  companion_apps:
+  - name: Home Center
+    package: com.fibaro.homecenter
+    role: primary
+    platform: android
+  protocol: lan
+  transport: http
+  type: smart-home-hub
+  category: hub
+  notes: Z-Wave smart home hubs with a local REST API. A client can read rooms and devices, call device actions,
+    start scenes and wait for changes without the cloud.
+  safety_advisory:
+    severity: warning
+    acknowledge_required: false
+    summary: This hub can unlock doors, turn off alarms and turn on heat.
+    detail: Use an account with few rights. Ask before unlocking, disarming or heating. Plain HTTP shows the password
+      to anyone on the network.
+  openness:
+    status: documented_api
+    reverse_engineered: true
+    notes: The maker publishes an API document for firmware 4.0 and later, with its own terms of use. The hub also
+      serves API pages in its web interface.
+  identification:
+    default_port: 80
+    ssid_prefix: HC3
+    notes: The setup network of a Home Center 3 starts with HC3. The label may print FGHC3; the app changes that to HC3. A Yubii Home network starts with YH-. No broadcast search was found in the app.
+  discovery:
+    none: No local search was found. The owner enters the address of the hub, or finds it on the maker's page find.fibaro.com.
+    identity:
+      stable_keys:
+      - serial
+      display: name
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: medium
+    notes: Connect the hub to the router by cable, or join its setup network. The first login is admin with password
+      admin. Change it at once.
+    methods:
+    - type: wired
+      name: By cable
+      verified: false
+      basis: The quick start guide.
+      description: No account at the maker is needed.
+      role: primary
+      steps:
+      - action: Connect the hub to the router and to power.
+        actor: user
+      - action: Open the address of the hub and log in as admin with password admin.
+        actor: user
+      - action: Change the password and make a user for the client.
+        actor: user
+      - action: GET /api/loginStatus with HTTP Basic login.
+        actor: client
+    - type: softap_http
+      name: Over the setup network
+      verified: false
+      basis: The quick start guide and the app.
+      description: For hubs with Wi-Fi.
+      role: alternative
+      softap:
+        ssid_prefix: HC3
+        open_network: false
+        passphrase_source: Printed on the bottom of the hub.
+        gateway_ip: 10.42.0.1
+        port: 80
+      steps:
+      - action: Read the network name and password on the bottom of the hub.
+        actor: user
+      - action: Join that network and open 10.42.0.1.
+        actor: client
+      - action: Log in and give the hub the home Wi-Fi in its settings.
+        actor: user
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: The guide has a button sequence that resets only the network settings, and a recovery mode. Recovery
+        was not read in full.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Probably. Nothing in the sources says a reset is needed.
+    credentials:
+      wifi_passphrase_protection: unknown
+      stored_on_device:
+      - Wi-Fi name and password
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: medium
+    security_mode: app_layer
+    bonding: none
+    enter_pairing_mode:
+      required: false
+    notes: The login is a user name and password of the hub.
+http_endpoints:
+- method: GET
+  path: /api/loginStatus
+  name: Login check
+  status: active
+  description: Tells whether the login is good.
+- method: GET
+  path: /api/settings/info
+  name: Hub information
+  status: active
+  description: Serial number, firmware and name. Keep the serial number private.
+- method: GET
+  path: /api/devices
+  name: Devices
+  status: active
+  description: All devices with id, name, roomID, type, actions and properties. properties.value is the state.
+- method: GET
+  path: /api/devices/{id}
+  name: One device
+  status: active
+  description: As above.
+- method: POST
+  path: /api/devices/{id}/action/{action}
+  name: Device action
+  status: unverified
+  description: 'Calls an action of one device. Common names: turnOn, turnOff, toggle, setValue, open, close, stop,
+    setColor, setBrightness, setThermostatMode, setHeatingThermostatSetpoint, secure, unsecure, lock and unlock.
+    Opening, unlocking and heating change the home, so ask the owner first.'
+  request_body:
+    content_type: application/json
+    fields:
+    - name: args
+      type: array
+      description: Values of the action, such as [50] for setValue. Empty for turnOn.
+- method: POST
+  path: /api/devices/groupAction/{action}
+  name: Action on many devices
+  status: unverified
+  description: Calls one action on a group. The body has args, as above, and filters, a list that picks the devices.
+- method: GET
+  path: /api/rooms
+  name: Rooms
+  status: active
+  description: Rooms with id and name.
+- method: GET
+  path: /api/sections
+  name: Sections
+  status: active
+  description: Groups of rooms.
+- method: GET
+  path: /api/scenes
+  name: Scenes
+  status: active
+  description: Scenes with id and name.
+- method: PUT
+  path: /api/scenes/{id}/execute
+  name: Start a scene
+  status: unverified
+  description: 'Starts a scene. The app sends PUT with {"args":{}}. We have not checked whether POST works too. Older firmware uses POST /api/scenes/{id}/action/start. Not every scene is harmless.'
+- method: GET
+  path: /api/refreshStates?last={last}
+  name: Wait for changes
+  status: unverified
+  description: Answers when something changes. Use the number last from the previous answer.
+- method: GET
+  path: /api/weather
+  name: Weather
+  status: unverified
+  description: Weather as the hub knows it.
+- method: GET
+  path: /api/alarms/v1/partitions
+  name: Alarm zones
+  status: unverified
+  description: State of the alarm.
+- method: GET
+  path: /api/panels/climate
+  name: Climate zones
+  status: unverified
+  description: Heating and cooling plans.
+- method: GET
+  path: /api/profiles
+  name: Profiles
+  status: unverified
+  description: Home, away and others.
+protocol_details:
+  verification: reported
+  login:
+    basic: HTTP Basic with a hub user.
+    version_header: The app sends X-Fibaro-Version, 2 unless a call needs another. Whether the hub needs it is not known.
+    token: 'The cloud can give a local token, sent as X-Fibaro-Auth: RA-Access-Token and the token.'
+  answers:
+    '401': login not good
+    '427': login is missing something
+  left_out: The app can also arm and disarm (/api/alarms/v1/partitions/actions/arm) and restart the hub (/api/service/reboot).
+    They are named here and not offered.
+remaining_unknowns:
+- Whether newer firmware asks for HTTPS.
+- Which headers the hub needs.
+- Local search.
+helpful_urls:
+- title: Home Center 3 quick start guide
+  url: https://manuals.fibaro.com/content/manuals/en/FGHC3-001/FGHC3-S-v1.0.pdf
+  kind: manual
+  description: First login, setup network and buttons.
+- title: FIBARO REST API
+  url: https://manuals.fibaro.com/content/other/FIBARO_System_REST_API.pdf
+  kind: vendor_support
+  description: The maker's API document.
+- title: pyfibaro
+  url: https://github.com/rappenze/pyfibaro
+  kind: implementation
+  description: Python client used by Home Assistant.
+- title: Home Assistant Fibaro
+  url: https://www.home-assistant.io/integrations/fibaro/
+  kind: implementation
+  description: Local integration for these hubs.
+evidence:
+  artifacts:
+  - type: static_analysis
+    artifact: Home Center for Android, com.fibaro.homecenter
+    description: Paths, headers, setup address and action names.
+  - type: vendor_documentation
+    artifact: FIBARO System REST API
+    url: https://manuals.fibaro.com/content/other/FIBARO_System_REST_API.pdf
+    description: Main resources for firmware 4.0 and later.

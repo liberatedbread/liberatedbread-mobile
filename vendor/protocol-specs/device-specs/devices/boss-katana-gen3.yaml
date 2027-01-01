@@ -1,0 +1,168 @@
+# BOSS Katana Gen 3 amplifier — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - BOSS Tone Studio for Katana Gen 3, Android (static analysis)
+#   - BOSS Katana Gen 3 manuals
+
+device:
+  name: "BOSS Katana Gen 3 amplifier"
+  manufacturer: "BOSS (Roland)"
+  manufacturer_status: "active"
+  aliases: ["KATANA-50 Gen 3", "KATANA-100 Gen 3", "KATANA Artist Gen 3"]
+  testing:
+    status: "untested"
+    notes: "Not tried on an amplifier. The message format and address map were read from the vendor's\
+      \ editor app."
+  companion_apps:
+    - name: "BOSS Tone Studio for Katana Gen 3"
+      package: "jp.co.roland.BossKatana3Editor"
+      role: "primary"
+      platform: "android"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "speaker"
+  notes: "A guitar amplifier. With the optional BT-DUAL adaptor it takes Roland system-exclusive messages\
+    \ over standard Bluetooth MIDI. The same messages work over USB MIDI."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No vendor protocol document was found."
+  identification:
+    local_name_prefixes: ["KATANA 3 MIDI"]
+    service_uuids: ["03b80e5a-ede8-4b33-a751-6ce34ec4c700"]
+    require_name_and_service: true
+    notes: "Every Bluetooth MIDI device has this service, so the name is needed too."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["03b80e5a-ede8-4b33-a751-6ce34ec4c700"]
+          require_name_and_service: true
+          local_name:
+            match: "prefix"
+            value: "KATANA 3 MIDI"
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "The BT-DUAL adaptor must be fitted. No account is needed."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        role: "primary"
+        verified: false
+        basis: "BOSS Tone Studio for Katana Gen 3, Android (static analysis)"
+        description: "Fit the BT-DUAL adaptor and turn the amplifier on."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Fit the BT-DUAL adaptor and turn the amplifier on."
+            actor: "user"
+          - action: "Connect to KATANA 3 MIDI and subscribe."
+            actor: "client"
+          - action: "Send the identity request."
+            actor: "client"
+            expect: "A reply that names model 01 05 07"
+          - action: "Turn on editor mode so that changes are reported."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably. Nothing in the sources says a reset is needed."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The sources do not say whether a bond is needed."
+
+helpful_urls:
+  - title: "Katana Gen 3 reference manual"
+    url: "https://static.roland.com/assets/media/pdf/KTN3_reference_eng02_W.pdf"
+
+services:
+  - uuid: "03b80e5a-ede8-4b33-a751-6ce34ec4c700"
+    name: "MIDI over Bluetooth LE"
+    characteristics:
+      - uuid: "7772e5db-3868-4112-a1a9-f2669d106bf3"
+        name: "MIDI data"
+        properties: ["read", "write_without_response", "notify"]
+        role: "command"
+        notes: "Messages need the time bytes of the Bluetooth MIDI standard."
+
+protocol_details:
+  message:
+    header: "f0 41 10 01 05 07"
+    write: "12"
+    read: "11"
+    checksum: "(128 - sum mod 128) mod 128, over address and data or size"
+    identity_request: "f0 7e 10 06 01 f7"
+    address_rule: "Four bytes, each below 128. Add the block address to 20 00 00 00 and the offset to\
+      \ the last byte."
+    examples:
+      set_gain_50: "f0 41 10 01 05 07 12 20 00 06 00 32 28 f7"
+      reverb_on: "f0 41 10 01 05 07 12 20 00 08 05 01 52 f7"
+      read_name: "f0 41 10 01 05 07 11 20 00 00 00 00 00 00 10 50 f7"
+      editor_mode_on: "f0 41 10 01 05 07 12 7f 00 00 01 01 7f f7"
+    verification: "reported"
+  stored_sounds: >-
+    The same blocks for the stored sounds start at 20 10 00 00 for sound 1, then every 00 10 00 00 up to
+    20 70 00 00 for sound 7, and 21 00 00 00, 21 10 00 00 and 21 20 00 00 for sounds 8 to 10.
+  blocks:
+    name: "0x0000"
+    color: "0x0400"
+    amplifier: "0x0600"
+    switches: "0x0800"
+    booster 1-3: "0x0a00, 0x0c00, 0x0e00"
+    fx 1-6: "0x1000 to 0x1a00"
+    delay 1-6: "0x2800 to 0x3200"
+    reverb 1-3: "0x3400 to 0x3800"
+    solo: "0x3a00"
+    noise suppressor: "0x5800"
+  amplifier:
+    '0': "gain 0-100"
+    '1': "volume 0-100"
+    '2': "bass 0-100"
+    '3': "middle 0-100"
+    '4': "treble 0-100"
+    '5': "presence 0-100"
+    '7': "type 0-5"
+  switches:
+    '0': "booster"
+    '1': "mod"
+    '2': "FX"
+    '3': "delay"
+    '4': "delay 2"
+    '5': "reverb"
+  commands:
+    00 00 00 00: "number of the current sound, 2 bytes, can be read"
+    7f 00 00 01: "editor mode, 1 on"
+    7f 00 01 00: "choose a sound, 2 bytes"
+    7f 00 01 04: "store a sound. Overwrites it"
+    7f 00 01 0e: "clear a sound. Erases it"
+
+remaining_unknowns:
+  - "Whether older Katana models answer. Their model number differs."
+  - "Names of the six amplifier types."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "jp.co.roland.BossKatana3Editor"
+      description: "Read from the Android app. No device was contacted."

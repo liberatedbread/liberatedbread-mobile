@@ -1,0 +1,436 @@
+# TP-Link Archer routers, stock firmware — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only, no vendor code):
+#   - AlexandrErohin/TP-Link-Archer-C6U (Python, behind the Home Assistant
+#     TP-Link Router integration): client/c6u.py, ax72.py, sg.py,
+#     common/encryption.py
+#   - TP-Link product pages, FAQs and security advisories
+#   - Published analyses by NCC Group, Cisco Talos, STAR Labs, softScheck
+#     and Matt Graham
+#
+# NEVER COMMIT a real admin password, stok, sysauth cookie, MAC or SSID.
+
+device:
+  name: "TP-Link Archer Routers (stock firmware)"
+  manufacturer: "TP-Link"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. The web API comes from one
+      community client with many users. Its author reports the AX72 login as
+      tested on a real unit. Other models are user reports. The UDP protocols
+      come from published security research on named models and builds.
+  protocol: "wifi"
+  transport: "http"
+  category: "network"
+  type: "router"
+  pictogram: "router"
+  admin_url: "http://{address}/"
+  aliases: ["Archer AX10", "Archer AX20", "Archer AX21", "Archer AX23", "Archer AX50", "Archer AX53", "Archer AX55", "Archer AX72", "Archer AX73", "Archer AX80", "Archer AX6000", "Archer C6", "Archer C7", "Archer BE230", "Archer BE800", "Archer BE3600"]
+  companion_apps:
+    - name: "TP-Link Tether"
+      package: "com.tplink.tether"
+      role: "primary"
+      platform: "android"
+      notes: "Uses the router's own admin password on the LAN. What it speaks on TCP 20001 and 30001 is not known."
+  notes: >
+    The router's own web page is driven by a CGI API at /cgi-bin/luci/. It
+    needs the router's admin password, not a TP-Link ID, and no internet. The
+    address looks like OpenWrt's, but the API is TP-Link's own.
+
+    There are at least four ways to sign a login, and the model name does not
+    say which one a unit wants. Region and firmware change it. See
+    protocol_details.web_session.schemes.
+
+    Deco, Omada, MR and EX routers are not covered. OpenWrt replaces all of
+    this.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "TP-Link documents the web page for people, not the API. It lists the app's port numbers on some product pages."
+  security_advisory:
+    severity: "vulnerable"
+    summary: "Older Archer firmware has known holes in two local UDP services."
+    detail: >
+      The Archer AX53 v1 is affected before V1_260119 (mesh service on UDP
+      20002) and before V1_251215 (debug service on UDP 1040, CVE-2026-0834:
+      reset or restart without a password). Other models have had similar
+      bugs.
+    advisory_url: "https://www.tp-link.com/us/support/faq/4943/"
+
+  identification:
+    default_port: 80
+    default_scheme: "http"
+    tls:
+      self_signed: true
+      verification: "trust_on_first_use"
+      notes: "HTTPS works only when Local Management via HTTPS is switched on."
+    notes: >
+      The factory address is 192.168.0.1, or the name tplinkwifi.net. To check,
+      POST operation=read to /cgi-bin/luci/;stok=/login?form=keys. A reply with
+      data.password (a list of two hex strings) means this API. A Deco puts
+      the same list under result instead.
+  discovery:
+    none: >
+      No safe broadcast is documented. Use the default gateway address. The
+      mesh protocol on UDP 20002 sends its own probes every 30 seconds on some
+      units, but do not send packets to it: it has crashed routers.
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "First setup is on the router's own web page or in Tether. Neither needs a TP-Link ID for local use."
+    methods:
+      - type: "device_ui"
+        name: "Web page"
+        role: "primary"
+        verified: false
+        description: "Set an admin password and the internet connection in a browser."
+        steps:
+          - action: "Connect by cable, or join the Wi-Fi network printed on the label."
+            actor: "user"
+          - action: "Open http://tplinkwifi.net or http://192.168.0.1 and create an admin password."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "Erases the settings and the admin password."
+      procedures:
+        - name: "Reset button"
+          verified: false
+          basis: "Common to Archer user guides. The time differs by model, so check yours."
+          steps:
+            - action: "With the router on, hold the Reset button until the lights change, then let go."
+              actor: "user"
+    rejoin:
+      requires_factory_reset: false
+      in_place_supported: true
+      notes: "This is the router. Change its internet side on the web page."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Admin password", "Wi-Fi names and passwords"]
+      issued_to_client: ["stok session token", "sysauth cookie"]
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    pin:
+      source: "user_chosen"
+      notes: "The router's admin password. The user name is admin. TP-Link's FAQ says the same for Tether."
+    exclusivity:
+      single_connection: true
+      single_bond: false
+      recovery: "errorcode timeout means the session is gone. Log in again."
+      notes: "One person can be logged in at a time. A client that polls will throw the owner off the web page. Pause polling while they work."
+    enter_pairing_mode:
+      required: false
+    unpair:
+      supported: true
+      notes: "Log out. Nothing is stored for a client."
+    notes: >
+      Do not try the login schemes one after another with a real password. Each
+      wrong scheme counts as a failed login and the router can lock you out.
+      Read the two keys and the certification list first.
+
+protocol_handler: "tplink_archer_web"
+
+protocol_details:
+  web_session:
+    url: "http://<address>/cgi-bin/luci/;stok=<token>/<path>"
+    headers:
+      Referer: "http://<address>/webpages/index.html"
+      Origin: "http://<address>"
+      notes: "Some firmware answers 403 with an empty body without them."
+    steps:
+      - "POST operation=read to /login?form=keys with an empty token. data.password is [modulus, exponent] in hex."
+      - "POST operation=read to /login?form=auth. data.key is the signing key, data.seq a number."
+      - "Make an AES key and IV of 16 text characters each."
+      - "POST the login form in the envelope below. data.stok is the token. Keep the sysauth cookie."
+    envelope:
+      body: "sign=<hex>&data=<base64>, form encoded"
+      plain_body: "operation=login&password=<password under the keys key, PKCS#1 v1.5, hex>&confirm=true"
+      data: "AES-128-CBC with PKCS7 padding over the plain body, then base64."
+      login_sign_text: "k=<aes key>&i=<aes iv>&h=<hash>&s=<seq + length of data>"
+      request_sign_text: "h=<hash>&s=<seq + length of data>"
+      reply: "{\"data\":\"<base64>\"} decrypts to {\"success\":true,\"data\":{...}}."
+      notes: "After login the signing text leaves out the key and IV. A Deco keeps them."
+    schemes:
+      classic:
+        models: "Most older AX and C models"
+        hash: "MD5 of user name + password, lowercase hex"
+        sign: "53-byte pieces, each PKCS#1 v1.5 under the auth key"
+        verification: "reported"
+      v1_11:
+        models: "Some firmware numbered about 1.11"
+        sign: "No AES envelope. Only the password is encrypted with RSA."
+        login_body: "operation=login&password=<hex>, without confirm=true"
+        requests: "The client sends the fields as a JSON object and repeats them in the address, such as &operation=read."
+        notes: "Do not pick this from a version number alone. The password key is 2048 bits here. Ask for it again at each login, because a restart changes it. Failed logins lock the page."
+        verification: "reported"
+      ax72:
+        models: "Archer AX72"
+        hash: "SHA-256 of user name + password"
+        sign: "53-byte pieces, each cut again into 22-byte pieces, each RSA-OAEP with SHA-1 under the 512-bit auth key"
+        plain_body: "As classic, without confirm=true"
+        verification: "reported"
+      sg:
+        models: "Archer BE230, BE600, BE3600 and others"
+        hash: "SHA-256 of user name + password at login. Later SHA-256 of the encrypted data, for each request."
+        login_sign: "Pieces of 53 bytes, or as many as the key allows, each RSA-OAEP with SHA-1"
+        request_sign: "53-byte pieces, each HMAC-SHA256 with the text k=<key>&i=<iv> as the HMAC key, joined as hex"
+        verification: "reported"
+      choosing: >
+        POST operation=read to /cgi-bin/luci/;stok=/device_config?form=config.
+        A certification of SG CLS L1 STAGE2 or EU CE RED points to sg, but some
+        sg units show neither. A 512-bit auth key fits both ax72 and sg. When
+        unsure, ask the owner for the model.
+  other_paths:
+    source: "TP-Link-Archer-C6U client/c6u.py. Presence depends on model and firmware."
+    verification: "reported"
+    paths:
+      "admin/status?form=perf": "read"
+      "admin/status?form=internet": "read"
+      "admin/network?form=status_ipv4": "read"
+      "admin/network?form=status_ipv6": "read"
+      "admin/wireless?form=statistics": "load"
+      "admin/dhcps?form=client": "load"
+      "admin/dhcps?form=reservation": "load, insert, update, remove"
+      "admin/dhcps?form=setting": "read, write"
+      "admin/nat?form=vs": "load"
+      "admin/nat?form=dmz": "read"
+      "admin/access_control?form=enable": "read, write"
+      "admin/access_control?form=mode": "read, write"
+      "admin/access_control?form=black_list": "load, insert"
+      "admin/easymesh_network?form=get_mesh_device_list_all": "read"
+      "admin/onemesh_network?form=mesh_topology": "read"
+      "admin/smart_network?form=game_accelerator": "loadDevice"
+      "admin/smart_network?form=qos": "read"
+      "admin/openvpn?form=config": "read"
+      "admin/pptpd?form=config": "read"
+      "admin/vpn?form=enable": "read"
+      "admin/upnp?form=enable": "read"
+      "admin/ledgeneral?form=setting": "read"
+      "admin/ledpm?form=setting": "read"
+      "admin/reboot?form=set": "restart schedule"
+      "admin/firmware?form=auto_upgrade": "automatic update settings"
+  tdp:
+    description: >
+      TP-Link's mesh protocol on UDP 20002. For understanding captures, not for
+      control. Seen on Archer AX21 3.6, AX53 and older A7 and C7.
+    port: 20002
+    byte_order: "big"
+    header:
+      - {offset: 0, length: 1, name: "version", value: 1}
+      - {offset: 1, length: 1, name: "type", notes: "0x00 or 0xf0"}
+      - {offset: 2, length: 2, name: "opcode"}
+      - {offset: 4, length: 2, name: "payload_length"}
+      - {offset: 6, length: 1, name: "flags"}
+      - {offset: 7, length: 1, name: "error_or_reserved"}
+      - {offset: 8, length: 4, name: "serial_number"}
+      - {offset: 12, length: 4, name: "crc32", notes: "CRC-32 of the whole packet with 5a 6b 7c 8d in this field."}
+      - {offset: 16, name: "payload", notes: "JSON, encrypted. At most 1024 bytes."}
+    payload: >
+      AES-128-CBC or an XOR, depending on type and opcode. Which goes with
+      which on current firmware is not known. The fixed keys are not published
+      here. Methods seen: probe, probe_response, slave_key_offer.
+    test_vector:
+      notes: "Made-up opcode, serial number and body."
+      packet: "0100000100020000000000019e154b3d7b7d"
+    verification: "reported"
+  tddp:
+    description: >
+      An older debug protocol on UDP 1040. A 28-byte header, then DES with a
+      key made from the login. It can read and write settings. Newer AX53
+      firmware turns it off. Not every model has it. Do not probe it.
+    port: 1040
+    verification: "reported"
+  app_ports:
+    tcp_20001: "Listed for the app on the AX23. One AX53 build runs an SSH server here."
+    tcp_30001: "Listed for the app on the AX23. Protocol unknown. The Deco app uses TLS on the same port."
+    udp_20002: "Listed for the app, and used by tdp above. Whether they are the same thing is not known."
+    verification: "hypothesis"
+  recovery:
+    archer_ax23_v1: "Hold reset while powering on. A recovery page appears at 192.168.0.1. Runs OpenWrt (tplink_archer-ax23-v1). Version 2 is different hardware."
+    archer_ax55_v1: "Recovery takes only genuine signed images. OpenWrt supports units with the RTL8367S switch chip. Ethernet stays dead on the RTL8367S-VB."
+    archer_ax80_v1: "Recovery at 192.168.1.1 takes TP-Link firmware. OpenWrt images differ by region."
+    archer_ax53_v1: "Only an experimental OpenWrt port. Back up the radio calibration first."
+    notes: "Model, hardware version and region must all match before you flash anything."
+
+# Bodies are the text BEFORE encryption. protocol_details.web_session wraps it.
+http_endpoints:
+  - method: "POST"
+    path: "/cgi-bin/luci/;stok=/login?form=keys"
+    name: "Password Key"
+    description: "Not encrypted, no login."
+    request_body: {content_type: "application/x-www-form-urlencoded", example: "operation=read"}
+    response_body: {content_type: "application/json", example: '{"success":true,"data":{"password":["<modulus hex>","010001"]}}'}
+  - method: "POST"
+    path: "/cgi-bin/luci/;stok=/login?form=auth"
+    name: "Signing Key"
+    description: "Not encrypted, no login. Not present with every scheme."
+    request_body: {content_type: "application/x-www-form-urlencoded", example: "operation=read"}
+    response_body: {content_type: "application/json", example: '{"success":true,"data":{"key":["<modulus hex>","010001"],"seq":100000000}}'}
+  - method: "POST"
+    path: "/cgi-bin/luci/;stok=/login?form=login"
+    name: "Login"
+    description: "Encrypted and signed. Returns the token."
+    request_body: {content_type: "application/x-www-form-urlencoded", example: "operation=login&password=<hex>&confirm=true"}
+  - method: "POST"
+    path: "/cgi-bin/luci/;stok=/device_config?form=config"
+    name: "Certification"
+    description: "Not encrypted. data.certification hints at the signing scheme."
+    request_body: {content_type: "application/x-www-form-urlencoded", example: "operation=read"}
+
+commands:
+  get_status:
+    description: "Addresses, which Wi-Fi networks are on, connected devices, processor and memory use."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/luci/;stok={stok}/admin/status?form=all&operation=read"
+    body: "operation=read"
+    parameters: {stok: {type: "string", source: "credential:stok", description: "Session token from login. The person types the router's admin password."}}
+    returns:
+      - {name: "data.wan_ipv4_ipaddr", type: "string"}
+      - {name: "data.wan_ipv4_gateway", type: "string"}
+      - {name: "data.wan_ipv4_uptime", type: "integer", unit: "s", description: "Probably seconds."}
+      - {name: "data.lan_ipv4_ipaddr", type: "string"}
+      - {name: "data.cpu_usage", type: "number", description: "Probably 0 to 1. Missing on some models, see admin/status?form=perf."}
+      - {name: "data.mem_usage", type: "number", description: "As cpu_usage."}
+      - {name: "data.wireless_2g_enable", type: "string", description: "on or off. Also 5g, 5g_2 and 6g."}
+      - {name: "data.guest_2g_enable", type: "string", description: "on or off. Also 5g, 5g_2 and 6g."}
+      - {name: "data.iot_2g_enable", type: "string", description: "on or off. Also 5g and 6g."}
+      - {name: "data.access_devices_wired", type: "array", description: "macaddr, ipaddr, hostname, wire_type"}
+      - {name: "data.access_devices_wireless_host", type: "array", description: "As above, on the main Wi-Fi."}
+      - {name: "data.access_devices_wireless_guest", type: "array", description: "As above, on the guest Wi-Fi."}
+    verification: "reported"
+  get_firmware:
+    description: "Model, hardware version and firmware version."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/luci/;stok={stok}/admin/firmware?form=upgrade&operation=read"
+    body: "operation=read"
+    parameters: {stok: {type: "string", source: "credential:stok", description: "Session token from login. The person types the router's admin password."}}
+    verification: "reported"
+  guest_wifi_on:
+    description: "Turn on the 2.4 GHz guest network."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/luci/;stok={stok}/admin/wireless?form=guest_2g"
+    body: "operation=write&enable=on"
+    parameters: {stok: {type: "string", source: "credential:stok", description: "Session token from login. The person types the router's admin password."}}
+    notes: "Some firmware says yes and saves nothing. Read get_status again. For 5 and 6 GHz use the forms guest_5g and guest_6g."
+    verification: "reported"
+  guest_wifi_off:
+    description: "Turn off the 2.4 GHz guest network."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/luci/;stok={stok}/admin/wireless?form=guest_2g"
+    body: "operation=write&enable=off"
+    parameters: {stok: {type: "string", source: "credential:stok", description: "Session token from login. The person types the router's admin password."}}
+    notes: "As guest_wifi_on."
+    verification: "reported"
+  set_wifi:
+    description: "Turn one Wi-Fi network on or off."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/luci/;stok={stok}/admin/wireless?form={network}"
+    body: "operation=write&enable={enable}"
+    parameters:
+      stok: {type: "string", source: "credential:stok", description: "Session token from login. The person types the router's admin password."}
+      network: {type: "string", required: true, values: {wireless_2g: "2.4 GHz", wireless_5g: "5 GHz", wireless_6g: "6 GHz", guest_2g: "guest 2.4 GHz", guest_5g: "guest 5 GHz", guest_6g: "guest 6 GHz", iot_2g: "IoT 2.4 GHz", iot_5g: "IoT 5 GHz", iot_6g: "IoT 6 GHz"}}
+      enable: {type: "string", required: true, values: {"on": "on", "off": "off"}}
+    notes: "Turning off the network you are using cuts you off. A cable still works."
+    verification: "reported"
+  reboot:
+    description: "Restart the router. The network is down for a minute or two."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/luci/;stok={stok}/admin/system?form=reboot"
+    body: "operation=write"
+    parameters: {stok: {type: "string", source: "credential:stok", description: "Session token from login. The person types the router's admin password."}}
+    response: {expected: unknown}
+    verification: "reported"
+  logout:
+    description: "End the session, so the owner can use the web page."
+    transport: "http"
+    method: "POST"
+    path: "/cgi-bin/luci/;stok={stok}/admin/system?form=logout"
+    body: "operation=write"
+    parameters: {stok: {type: "string", source: "credential:stok", description: "Session token from login. The person types the router's admin password."}}
+    verification: "reported"
+
+entities:
+  - platform: "switch"
+    name: "Guest Wi-Fi 2.4 GHz"
+    icon: "mdi:wifi-star"
+    state_command: "get_status"
+    state_mapping: {is_on: "data.guest_2g_enable", on_value: "on"}
+    commands: {turn_on: "guest_wifi_on", turn_off: "guest_wifi_off"}
+  - platform: "button"
+    name: "Restart"
+    device_class: "restart"
+    commands: {press: "reboot"}
+  - platform: "sensor"
+    name: "Internet Address"
+    icon: "mdi:ip-network"
+    state_command: "get_status"
+    state_mapping: {value: "data.wan_ipv4_ipaddr"}
+
+cloud:
+  required: false
+  vendor_service: "TP-Link ID, HomeShield and HomeCare"
+  failure_mode: "The web page, its API and Wi-Fi keep working. Remote control, TP-Link's dynamic DNS and paid HomeShield features stop."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Status, guest Wi-Fi and restart work on the LAN with the admin password."
+  covers: ["Status", "Connected devices", "Wi-Fi networks on and off", "Restart"]
+  not_covered: ["HomeShield features", "What Tether does on its own ports"]
+  software:
+    - name: "tplinkrouterc6u"
+      url: "https://github.com/AlexandrErohin/TP-Link-Archer-C6U"
+      role: "reference_implementation"
+      language: "Python"
+      verification: "reported"
+    - name: "Home Assistant TP-Link Router"
+      url: "https://github.com/AlexandrErohin/home-assistant-tplink-router"
+      role: "controller"
+      language: "Python"
+      verification: "reported"
+
+helpful_urls:
+  - title: "TP-Link-Archer-C6U client"
+    url: "https://github.com/AlexandrErohin/TP-Link-Archer-C6U"
+    kind: "implementation"
+  - title: "Archer C7 V4 user guide (PDF)"
+    url: "https://static.tp-link.com/Archer%20C7_V4_User%20Guide.pdf"
+    kind: "manual"
+    description: "Archer C7 version 4: web page, reset and settings."
+  - title: "Archer C1200 V1 user guide (PDF)"
+    url: "https://static.tp-link.com/res/down/doc/Archer_C1200(US)_V1_UG.pdf"
+    kind: "manual"
+    description: "Archer C1200 US version 1."
+  - title: "NCC Group: TP-Link's mesh service"
+    url: "https://www.nccgroup.com/research-blog/meshyjson-a-tp-link-tdpserver-json-stack-overflow/"
+    kind: "protocol_writeup"
+    description: "UDP 20002 packet layout on the Archer AX21."
+
+evidence:
+  sources:
+    - "TP-Link-Archer-C6U client code, main branch, read for this spec"
+    - "NCC Group (AX21 3.6, firmware 1.1.1), Cisco Talos TALOS-2025-2290 (AX53 1.3.1), STAR Labs (A7)"
+  open_questions:
+    - "Which scheme each model and firmware needs."
+    - "What Tether says on TCP 20001 and 30001."
+    - "Which builds answer success without saving."
+remaining_unknowns:
+  - "The map from UDP 20002 opcode to cipher on current firmware."
+  - "Reset button time for each model."
+  - "Stock image signing and downgrade rules for each model."

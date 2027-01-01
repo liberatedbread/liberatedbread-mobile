@@ -37,6 +37,16 @@ and V2 protocols have a [separate spec and guide](inmotion-euc.md).
 The machine-readable source of truth is
 `device-specs/devices/euc-wheellog-ble.yaml`.
 
+### Begode: how the maker's app reads the frames
+
+The spec also holds the maker's own reading of the Gotway/Begode frames, under `vendor_app_reading`.
+It adds cell voltages (types 2, 3, 5 and 6), battery state (type 1), faults and settings (type 4)
+and motor temperature (type 7).
+
+How sure are we? This was read in the app and not tried on a wheel. The app and WheelLog disagree
+on the current in type 0 and on bytes 6-7 and 14-15. The spec gives both readings. The codes that change how
+the wheel balances are listed but not offered as commands.
+
 ## Ninebot Z: a distinct WheelLog variant
 
 The Ninebot Z decoder is **not** the

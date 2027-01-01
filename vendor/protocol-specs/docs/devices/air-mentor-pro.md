@@ -44,7 +44,17 @@ are the frame type. Numbers are high byte first.
 `22 21 00 b9 19 63 33 2d 01 45` is 24.99 °C in the case and 19.89 °C in the room. The room
 humidity needs a correction too; the formula is in the spec.
 
+After connecting, an owner saw the standard Device Information and Battery services and two
+vendor services: `2dd62dfe-b55c-4d82-ac85-212f500b512e` and
+`9e5d1e47-5c13-43a0-8635-82ad38a1386f`. The second one is a firmware
+update service of Broadcom chips. What the first one does is not known.
+
 See `device-specs/devices/air-mentor-pro.yaml` for the full spec.
+
+## How sure are we?
+
+The broadcast comes from one open client with worked examples. The list of services comes from
+one forum post. This project has not tried a monitor.
 
 ## References
 

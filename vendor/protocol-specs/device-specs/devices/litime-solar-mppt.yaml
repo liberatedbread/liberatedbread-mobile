@@ -1,0 +1,391 @@
+# LiTime and HQST Bluetooth solar chargers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - mavenius/litime_mppt_esphome
+#   - LiTime Solar Android app 1.5, static reading
+
+device:
+  name: LiTime and HQST Bluetooth solar chargers
+  manufacturer: LiTime
+  manufacturer_status: active
+  aliases:
+  - LiTime BT-LTMPPT4860
+  - LiTime BT-LTMPPT2430
+  - HQST M4860N
+  testing:
+    status: untested
+    notes: Taken from an ESPHome project whose author runs it on a controller, and from the vendor app. Not tried
+      by this project.
+  protocol: ble
+  transport: ble-gatt
+  type: solar-charge-controller
+  category: energy
+  notes: Solar charge controllers with built-in Bluetooth from LiTime, and the HQST model of the same make. Readings
+    and the load switch use Modbus RTU carried over Bluetooth.
+  safety_advisory:
+    severity: caution
+    acknowledge_required: false
+    summary: This can switch the load output of a battery system.
+    detail: Know what hangs on the output before you turn it on or off.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+    notes: No vendor protocol document was found. The requests are ordinary Modbus RTU.
+  identification:
+    notes: Service ffe0 is generic. No advertised name is known. Connect to what the owner picks and check that
+      the first poll gets a valid answer.
+  discovery:
+    none: What the controller advertises was never recorded, and its service number is generic. Let the owner pick
+      it from a list.
+    identity:
+      stable_keys:
+      - address
+      display: local_name
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: medium
+    notes: Nothing to set up. Connect and poll.
+    methods:
+    - type: ble_direct
+      name: Connect and poll
+      verified: false
+      basis: An open ESPHome project.
+      description: No account and no network.
+      steps:
+      - action: Choose the controller from a list.
+        actor: user
+      - action: Connect and turn on notifications.
+        actor: client
+      - action: Write the poll request every 10 seconds.
+        actor: client
+        expect: One Modbus answer with a valid CRC.
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: The vendor app has a reset to factory settings, see the command factory_reset. What it clears was
+        not recorded.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Probably. Nothing in the sources says a reset is needed.
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: medium
+    security_mode: none
+    bonding: none
+    enter_pairing_mode:
+      required: false
+    notes: The open project connects without pairing.
+services:
+- uuid: 0000ffe0-0000-1000-8000-00805f9b34fb
+  name: Modbus link
+  characteristics:
+  - uuid: 0000ffe1-0000-1000-8000-00805f9b34fb
+    name: Answers
+    properties:
+    - write
+    - notify
+    verification: reported
+    notes: One Modbus RTU answer. Join notifications until the length in byte 2 is reached and check the CRC.
+    format:
+    - offset: 0
+      length: 1
+      name: unit_address
+      type: uint8
+      role: framing
+      notes: '1.'
+    - offset: 1
+      length: 1
+      name: function_code
+      type: uint8
+      role: framing
+      notes: '3.'
+    - offset: 2
+      length: 1
+      name: byte_count
+      type: uint8
+      role: framing
+      notes: '38.'
+    - offset: 3
+      length: 2
+      name: battery_level
+      type: uint16
+      unit: '%'
+      endianness: big
+      notes: The vendor app shows it as the battery percent, but not for lithium batteries.
+    - offset: 5
+      length: 2
+      name: battery_voltage
+      type: uint16
+      unit: V
+      scale: 0.1
+      endianness: big
+    - offset: 7
+      length: 2
+      name: battery_current
+      type: uint16
+      unit: A
+      scale: 0.01
+      endianness: big
+    - offset: 9
+      length: 2
+      name: battery_power
+      type: uint16
+      unit: W
+      endianness: big
+    - offset: 11
+      length: 1
+      name: controller_temperature
+      type: uint8
+      unit: C
+      notes: Below zero was never seen, so the sign is not known.
+    - offset: 12
+      length: 1
+      name: battery_temperature
+      type: uint8
+      unit: C
+      notes: It was 255 in the sample, probably because no sensor was fitted.
+    - offset: 13
+      length: 2
+      name: load_voltage
+      type: uint16
+      unit: V
+      scale: 0.1
+      endianness: big
+    - offset: 15
+      length: 2
+      name: load_current
+      type: uint16
+      unit: A
+      scale: 0.01
+      endianness: big
+    - offset: 17
+      length: 2
+      name: load_power
+      type: uint16
+      unit: W
+      endianness: big
+    - offset: 19
+      length: 2
+      name: pv_voltage
+      type: uint16
+      unit: V
+      scale: 0.1
+      endianness: big
+    - offset: 21
+      length: 2
+      name: max_charge_power_today
+      type: uint16
+      unit: W
+      endianness: big
+    - offset: 23
+      length: 2
+      name: energy_today
+      type: uint16
+      unit: Wh
+      endianness: big
+    - offset: 25
+      length: 2
+      name: load_energy_today
+      type: uint16
+      unit: Wh
+      endianness: big
+      notes: Probably. The history block of the vendor app has the same order.
+    - offset: 27
+      length: 1
+      name: load_on
+      type: uint8
+      notes: Zero is off, anything else is on. It was 128 in the sample.
+    - offset: 28
+      length: 1
+      name: charge_mode
+      type: uint8
+      notes: 0 idle, 1 starting, 2 MPPT, 3 equalize, 4 boost, 5 float, 6 limited by power or heat.
+    - offset: 29
+      length: 2
+      name: faults
+      type: uint16
+      endianness: big
+      notes: 'Bits from the lowest: 0 battery over-discharged, 1 battery voltage too high, 2 battery voltage low
+        warning, 3 load short, 4 load too high, 5 controller too hot, 6 surroundings too hot, 7 solar power too high,
+        8 solar short, 9 solar voltage too high, 12 solar reversed, 13 battery reversed, 14 low temperature protection.'
+    - offset: 31
+      length: 2
+      name: running_days
+      type: uint16
+      unit: d
+      endianness: big
+    - offset: 33
+      length: 4
+      name: energy_total
+      type: uint32
+      unit: Wh
+      endianness: big
+    - offset: 37
+      length: 4
+      name: load_energy_total
+      type: uint32
+      unit: Wh
+      endianness: big
+    - offset: 41
+      length: 2
+      name: crc
+      type: uint16
+      endianness: little
+      role: framing
+      notes: CRC-16/MODBUS, low byte first.
+    commands:
+      poll:
+        description: 'Ask for all readings: 19 registers from 0x0101.'
+        value:
+        - 1
+        - 3
+        - 1
+        - 1
+        - 0
+        - 19
+        - 84
+        - 59
+        verification: reported
+      load_on:
+        description: Turn the load output on.
+        value:
+        - 1
+        - 6
+        - 1
+        - 32
+        - 0
+        - 1
+        - 72
+        - 60
+        verification: reported
+        advanced: true
+        advanced_reason: Powers whatever hangs on the load output. Send load_off to undo.
+      load_off:
+        description: Turn the load output off.
+        value:
+        - 1
+        - 6
+        - 1
+        - 32
+        - 0
+        - 0
+        - 137
+        - 252
+        verification: reported
+        advanced: true
+        advanced_reason: Cuts power to whatever hangs on the load output, such as a fridge or a pump. Send load_on
+          to undo.
+      factory_reset:
+        description: Put the controller back to factory settings.
+        value:
+        - 1
+        - 120
+        - 255
+        - 255
+        - 255
+        - 255
+        - 160
+        - 84
+        verification: reported
+        advanced: true
+        advanced_reason: Clears the battery type and the charge voltages. Wrong ones can damage the battery.
+entities:
+- platform: sensor
+  name: Battery Level
+  unit: '%'
+  state_characteristic: 0000ffe1-0000-1000-8000-00805f9b34fb
+  state_mapping:
+    value: battery_level
+  notes: Probably.
+- platform: sensor
+  name: Battery Voltage
+  unit: V
+  state_characteristic: 0000ffe1-0000-1000-8000-00805f9b34fb
+  state_mapping:
+    value: battery_voltage
+- platform: sensor
+  name: Battery Current
+  unit: A
+  state_characteristic: 0000ffe1-0000-1000-8000-00805f9b34fb
+  state_mapping:
+    value: battery_current
+- platform: sensor
+  name: Battery Power
+  unit: W
+  state_characteristic: 0000ffe1-0000-1000-8000-00805f9b34fb
+  state_mapping:
+    value: battery_power
+- platform: sensor
+  name: Controller Temperature
+  unit: C
+  state_characteristic: 0000ffe1-0000-1000-8000-00805f9b34fb
+  state_mapping:
+    value: controller_temperature
+- platform: sensor
+  name: Load Power
+  unit: W
+  state_characteristic: 0000ffe1-0000-1000-8000-00805f9b34fb
+  state_mapping:
+    value: load_power
+- platform: sensor
+  name: Solar Voltage
+  unit: V
+  state_characteristic: 0000ffe1-0000-1000-8000-00805f9b34fb
+  state_mapping:
+    value: pv_voltage
+- platform: sensor
+  name: Energy Today
+  unit: Wh
+  state_characteristic: 0000ffe1-0000-1000-8000-00805f9b34fb
+  state_mapping:
+    value: energy_today
+- platform: switch
+  name: Load Output
+  device_class: outlet
+  command_characteristic: 0000ffe1-0000-1000-8000-00805f9b34fb
+  commands:
+    turn_on: load_on
+    turn_off: load_off
+  state_characteristic: 0000ffe1-0000-1000-8000-00805f9b34fb
+  state_mapping:
+    value: load_on
+protocol_details:
+  verification: reported
+  more_requests:
+    settings: Read 17 registers from 0x0201. Word 2 is the battery type, 0 user, 1 flooded, 2 sealed, 3 gel, 4 lithium.
+    history: Read 5 registers from 0x0400 plus the day. Charged Wh, used Wh, highest W, then highest and lowest battery
+      voltage in tenths.
+    load_short_protection: Register 0x0121.
+    low_temperature_protection: Register 0x0122.
+    bluetooth_name: Write AT+NAME= and the new name as text to characteristic ffe2.
+  poll_interval_s: 10
+  sample_answer: 01 03 26 00 64 00 8f 05 c9 00 d3 1b ff 00 8f 00 02 00 00 03 21 03 68 04 ba 00 00 80 04 00 00 00
+    03 00 00 17 e0 00 00 00 00 a8 84
+  sample_meaning: 14.3 V, 14.81 A, 211 W, 27 C, solar 80.1 V, 872 W at most, 1210 Wh today, 3 days.
+  current_scale: The project's log line uses 0.1 but the published value uses 0.01. 14.3 V times 14.81 A is 211.8
+    W, which fits the 211 W in the same answer, so 0.01 is right.
+remaining_unknowns:
+- The advertised name.
+- How to write the battery type and the limits safely.
+helpful_urls:
+- title: litime_mppt_esphome
+  url: https://github.com/mavenius/litime_mppt_esphome
+  kind: implementation
+  description: ESPHome configuration for both controller families.
+evidence:
+  artifacts:
+  - type: app_static_analysis
+    artifact: LiTime Solar 1.5 (com.ruijing.mppt.lt)
+    description: Register order, charge states, fault bits and the load state.
+  - type: public_implementation
+    artifact: mavenius/litime_mppt_esphome
+    description: Requests, offsets, scales and a sample answer.
+    url: https://github.com/mavenius/litime_mppt_esphome

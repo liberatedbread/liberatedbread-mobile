@@ -1,0 +1,332 @@
+# Lume Cube RGB Panel Pro (Telink mesh generation) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: LumeToggle and lume-ambilight, two open clients, and a static
+# reading of the Lumecube 2.0.2 Android app. No panel was driven.
+
+device:
+  name: "Lume Cube RGB Panel Pro (V1, and 2.0 with firmware V0.C)"
+  manufacturer: "Lume Cube"
+  manufacturer_status: "active"
+  aliases: ["Lume Cube RGB Panel Pro", "Lume Cube Panel Pro 2.0 (V0.C)"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/denis0wn/lume-ambilight"
+    license: "MIT"
+    notes: "No protocol was published."
+  testing:
+    status: untested
+    notes: >
+      Each generation rests on one open client whose author used it on a real
+      panel. The vendor app agrees for V1. The two generations use different
+      commands, so check which one you have.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "light"
+  type: "photo-video-light"
+  integration: "identify_only"
+  companion_apps:
+    - {platform: "android", name: "Lumecube", package: "com.lumecube.lumecube", notes: "Version 2.0.2 was read. Gone from Google Play."}
+    - {platform: "ios", name: "Lumecube", url: "https://apps.apple.com/us/app/lumecube/id1539572816", notes: "Last updated in 2021."}
+  safety_advisory:
+    severity: "warning"
+    summary: "Some effects flash fast."
+    detail: "Siren, strobe and police can set off seizures in people with photosensitive epilepsy."
+    acknowledge_required: false
+  notes: >
+    RGB video panels on Telink's older, private Bluetooth mesh. A client logs
+    in with a mesh name and password and then sends 20-byte encrypted packets.
+    The login and the encryption are the same as in ge-cync-ble-mesh.
+
+    Newer Panel Pro 2.0 units use standard Bluetooth Mesh instead: see
+    lume-control-mesh-lights. Look at the services before choosing. With
+    1910 it is this spec. With 1827 or 1828 it is the other.
+
+    The commands below are the plain contents. protocol_handler telink_mesh
+    names the code that must encrypt them.
+  identification:
+    notes: "A panel advertises Telink's company number 0211 with the payload starting 11 02. Other Telink mesh lights do the same, so this does not prove a Lume Cube. The Bluetooth name is the mesh name: telink_mesh1 on a new panel, six random characters after the app has set it up."
+  discovery:
+    none: "Nothing in the advertisement says Lume Cube. The owner picks the panel, or a client matches the mesh name it saved."
+    identity:
+      stable_keys: ["mesh_name"]
+      display: "mesh_name"
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From the two open clients. Not run here."
+    methods:
+      - type: "ble_provisioning"
+        verified: false
+        description: "Use the values the Lumecube app gave the panel, or log in to a new panel with the factory values and write your own."
+        steps:
+          - action: "If the app has set the panel up: read the mesh name from the Bluetooth name. The password is the app's fixed one, 4rfv5tgb."
+            actor: "client"
+          - action: "If the panel is new: log in with telink_mesh1 and 123, then write a new name and password. Use the records in protocol_details.set_network."
+            actor: "client"
+            expect: "The read gives 07."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Would bring back telink_mesh1 and 123."
+      description: "No button steps were found. On V1 the v1_forget_network command probably does it."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "A client that knows the name and password can always log in."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Mesh name and password"]
+      issued_to_client: ["mesh_name", "mesh_password"]
+      notes: "The app uses one password for every customer. It keeps nobody out."
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    exclusivity:
+      single_connection: true
+      single_bond: false
+      recovery: "Close the vendor app. lume-ambilight notes that a panel takes one connection."
+    enter_pairing_mode:
+      required: false
+    notes: "No Bluetooth pairing. The mesh login is the gate."
+  variants:
+    - {model: "RGB Panel Pro V1", notes: "From 2020. Use the v1 commands, sent to address 0. No state comes back in the open client."}
+    - {model: "RGB Panel Pro 2.0, firmware V0.C", notes: "Use the v2 commands, sent to everyone (65535). It ignores its own address, by lume-ambilight."}
+
+protocol_handler: "telink_mesh"
+
+initialization:
+  - characteristic: "00010203-0405-0607-0809-0a0b0c0d1914"
+    description: "Log in: write 0c, 8 random bytes, 8-byte proof. Read 0d and the panel's 8 bytes. See protocol_details.login."
+  - characteristic: "00010203-0405-0607-0809-0a0b0c0d1911"
+    subscribe: true
+    notes: "Panel Pro 2.0."
+  - characteristic: "00010203-0405-0607-0809-0a0b0c0d1911"
+    write: [0x01]
+    notes: "Panel Pro 2.0. Turns reports on."
+
+services:
+  - uuid: "00010203-0405-0607-0809-0a0b0c0d1910"
+    name: "Telink mesh"
+    notes: "Shared by many makers."
+    characteristics:
+      - uuid: "00010203-0405-0607-0809-0a0b0c0d1911"
+        name: "Status"
+        properties: ["read", "write", "notify"]
+        role: "notify"
+        encryption: {algorithm: "aes-128-ctr", key_derivation: "handshake"}
+      - uuid: "00010203-0405-0607-0809-0a0b0c0d1912"
+        name: "Command"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        encryption: {algorithm: "aes-128-ctr", key_derivation: "handshake"}
+        notes: "Each command below starts at the destination. The handler fills it to 15 bytes, adds the sequence and check bytes, and encrypts."
+        commands:
+          v1_turn_on:
+            description: "Panel Pro V1: on."
+            encoding: "bytes"
+            value: [0x00, 0x00, 0xd0, 0x11, 0x02, 0x01, 0x00, 0x00]
+            verification: "reported"
+          v1_turn_off:
+            description: "Panel Pro V1: off."
+            encoding: "bytes"
+            value: [0x00, 0x00, 0xd0, 0x11, 0x02, 0x00, 0x00, 0x00]
+            verification: "reported"
+          v1_set_brightness:
+            description: "Panel Pro V1: brightness."
+            encoding: "bytes"
+            template: [0x00, 0x00, 0xd2, 0x11, 0x02, "{level}"]
+            parameters:
+              level: {type: "uint8", min: 5, max: 100, description: "Percent. The app stops at 5."}
+            verification: "reported"
+          v1_set_color:
+            description: "Panel Pro V1: color and brightness."
+            encoding: "bytes"
+            template: [0x00, 0x00, 0xe2, 0x11, 0x02, 0x04, "{red}", "{green}", "{blue}", "{level}"]
+            parameters:
+              red: {type: "uint8", min: 0, max: 255, description: "Red."}
+              green: {type: "uint8", min: 0, max: 255, description: "Green."}
+              blue: {type: "uint8", min: 0, max: 255, description: "Blue."}
+              level: {type: "uint8", min: 5, max: 100, description: "Percent."}
+            verification: "reported"
+          v1_set_white:
+            description: "Panel Pro V1: white and brightness."
+            encoding: "bytes"
+            template: [0x00, 0x00, 0xe2, 0x11, 0x02, 0x05, "{temperature}", "{level}"]
+            parameters:
+              temperature: {type: "uint8", min: 0, max: 100, description: "0 is 3000 K and 100 is 5700 K in the app."}
+              level: {type: "uint8", min: 5, max: 100, description: "Percent."}
+            verification: "reported"
+          v1_scene:
+            description: "Panel Pro V1: one of the app's four scenes."
+            encoding: "bytes"
+            template: [0x00, 0x00, 0xe2, 0x11, 0x02, 0x0a, "{scene}"]
+            parameters:
+              scene: {type: "uint8", min: 1, max: 4, description: "What each scene looks like is not recorded."}
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Some scenes may flash fast and can set off seizures."
+          v1_strobe_off:
+            description: "Panel Pro V1: stop the strobe."
+            encoding: "bytes"
+            value: [0x00, 0x00, 0xe2, 0x11, 0x02, 0x80, 0x00, 0x00]
+            verification: "reported"
+          v1_forget_network:
+            description: "Panel Pro V1: leave the app's mesh. The app sends this when the owner deletes the panel."
+            encoding: "bytes"
+            value: [0x00, 0x00, 0xe3, 0x11, 0x02, 0x01]
+            verification: "reported"
+            advanced: true
+            advanced_reason: "The panel probably goes back to telink_mesh1 and 123 and must be set up again."
+          v2_turn_on:
+            description: "Panel Pro 2.0 (V0.C): on."
+            encoding: "bytes"
+            value: [0xff, 0xff, 0xd0, 0x11, 0x02, 0x01]
+            verification: "reported"
+          v2_turn_off:
+            description: "Panel Pro 2.0 (V0.C): off."
+            encoding: "bytes"
+            value: [0xff, 0xff, 0xd0, 0x11, 0x02, 0x00]
+            verification: "reported"
+          v2_set_color:
+            description: "Panel Pro 2.0 (V0.C): color."
+            encoding: "bytes"
+            template: [0xff, 0xff, 0xe2, 0x11, 0x02, 0x04, "{red}", "{green}", "{blue}"]
+            parameters:
+              red: {type: "uint8", min: 0, max: 255, description: "Red."}
+              green: {type: "uint8", min: 0, max: 255, description: "Green."}
+              blue: {type: "uint8", min: 0, max: 255, description: "Blue."}
+            verification: "reported"
+            notes: "Brightness is part of the color: send lower numbers for a dimmer light."
+          v2_set_white:
+            description: "Panel Pro 2.0 (V0.C): white and brightness."
+            encoding: "bytes"
+            template: [0xff, 0xff, 0xe2, 0x11, 0x02, 0x06, "{temperature}", "{level}"]
+            parameters:
+              temperature: {type: "uint8", min: 0, max: 255, description: "0 is warm and 255 is cool."}
+              level: {type: "uint8", min: 0, max: 255, description: "Raw brightness."}
+            verification: "reported"
+          v2_effect:
+            description: "Panel Pro 2.0 (V0.C): an effect."
+            encoding: "bytes"
+            template: [0xff, 0xff, 0xe2, 0x11, 0x02, 0x0a, "{effect}", "{speed}", "{level}"]
+            parameters:
+              effect: {type: "uint8", min: 0, max: 5, description: "0 siren, 1 strobe, 2 fire, 3 color cycle, 5 police. 4 is not known."}
+              speed: {type: "uint8", min: 0, max: 255, description: "Raw speed."}
+              level: {type: "uint8", min: 0, max: 255, description: "Raw brightness."}
+            verification: "reported"
+            advanced: true
+            advanced_reason: "Siren, strobe and police flash fast and can set off seizures."
+          v2_get_status:
+            description: "Panel Pro 2.0 (V0.C): ask for the state. The answer is a db packet."
+            encoding: "bytes"
+            value: [0xff, 0xff, 0xda, 0x11, 0x02]
+            verification: "reported"
+      - uuid: "00010203-0405-0607-0809-0a0b0c0d1913"
+        name: "Firmware"
+        properties: ["write_without_response"]
+        role: "bulk"
+        notes: "A failed update can leave the panel stuck in update mode. Never write it from a control client."
+      - uuid: "00010203-0405-0607-0809-0a0b0c0d1914"
+        name: "Login"
+        properties: ["read", "write"]
+        role: "command"
+
+payload_formats:
+  Packet:
+    description: "The 20 bytes, before encryption."
+    fields:
+      - {index: 0, name: "sequence", description: "3 bytes, low byte first. New for each packet."}
+      - {index: 3, name: "check", description: "2 check bytes."}
+      - {index: 5, name: "destination", description: "2 bytes, low byte first."}
+      - {index: 7, name: "opcode", description: "Command number."}
+      - {index: 8, name: "vendor", description: "11 02."}
+      - {index: 10, name: "parameters", description: "10 bytes."}
+  Status_DB:
+    description: "Panel Pro 2.0 answer to v2_get_status, after decryption."
+    fields:
+      - {index: 7, name: "opcode", description: "db."}
+      - {index: 10, name: "values", description: "The panel also sends these by itself in packets with opcode dc, once reports are on. Red, green, blue in color mode. Temperature and brightness in white mode. How to tell the modes apart is not written down here."}
+
+protocol_details:
+  login:
+    factory_values: {mesh_name: "telink_mesh1", mesh_password: "123"}
+    app_password: "4rfv5tgb"
+    method: "np is the name XOR the password, both filled with 00 to 16 bytes. Write 0c, R, and the first 8 bytes of TE(R, np). Read 0d and D. The session key is TE(np, R then D)."
+    te: "Reverse the bytes of key and data, run AES-128-ECB, reverse the result."
+  packet_crypto:
+    send_nonce: "Last four bytes of the address, last byte first; 01; sequence."
+    receive_nonce: "Last three bytes of the address, last byte first; packet bytes 0 to 4."
+    check: "TE(key, TE(key, nonce and length) XOR contents), first two bytes."
+    stream: "TE(key, 00 then nonce). XOR it with the contents."
+  set_network: "After login write 04 and TE(session key, name), then 05 and TE(session key, password), then 06 and TE(session key, long-term key). Read 07."
+  opcode_note: "The opcode byte on the air is the command number with its two top bits set. d0, d2, e2 and da already have them."
+  ignored_on_v0c: "lume-ambilight: the panel takes f0, f1, f2, 33, c8, d2 and ee without an error and does nothing."
+  temperature_v1: "0 to 100 covers 3000 K to 5700 K in the app's table."
+  advertisement:
+    verification: "reported"
+    company_id: 529
+    company_id_hex: "0x0211"
+    mac_bytes: "Bytes 4 to 7 of the record hold the low four bytes of the address. The count starts at the company number."
+  firmware_transfer:
+    verification: "reported"
+    packet: "2-byte index, 16 image bytes, CRC-16 with polynomial a001 and start ffff."
+    product_id: {offset: 28, value: "0x8026", applies_to: "Panel Pro 2.0"}
+    warning: "The panel takes a wrong image in full before refusing it. A failed start can leave it stuck."
+    source: "The Lumecube app fetched images over plain HTTP from ota.luxon-iot.com."
+  test_vectors:
+    source: "LumeToggle's own self-test. Checked again here with the rules above. Not a capture."
+    mesh_name: "aB3xYz"
+    mesh_password: "4rfv5tgb"
+    client_random_hex: "0102030405060708"
+    device_reply_hex: "0d1112131415161718f66eb8d87523291d"
+    login_write_hex: "0c010203040506070826aa62f3641b9dd1"
+    session_key_hex: "51425719648beab6a032c231098f3558"
+    address_bytes_hex: "ffeeddcc"
+    sequence: 0x123456
+    turn_on_wire_hex: "563412e7da30b973c75c8a9bbb006423be9e202b"
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["telink_ota"]
+      transport: "ble"
+      image: {signing: "unknown", source: "vendor_cloud", notes: "Plain HTTP. No signature was seen."}
+      enter: {how: "in_place", notes: "After login."}
+      recovery: {interrupted: "unknown", notes: "lume-ambilight warns that a failed start can leave the panel stuck."}
+      verification: "reported"
+
+entities:
+  - platform: "light"
+    name: "Panel"
+    variants: ["RGB Panel Pro V1"]
+    commands: {turn_on: "v1_turn_on", turn_off: "v1_turn_off", set_brightness: "v1_set_brightness", set_color: "v1_set_color", set_color_temperature: "v1_set_white"}
+  - platform: "light"
+    name: "Panel"
+    variants: ["RGB Panel Pro 2.0, firmware V0.C"]
+    state_characteristic: "00010203-0405-0607-0809-0a0b0c0d1911"
+    commands: {turn_on: "v2_turn_on", turn_off: "v2_turn_off", set_color: "v2_set_color", set_color_temperature: "v2_set_white"}
+
+evidence:
+  clients: "LumeToggle 9b8e8b8 (V1) and lume-ambilight 5379cd7 (2.0 with V0.C)."
+  app: "Lumecube 2.0.2 for Android, static reading."
+  open_questions: "Which Panel Pro 2.0 units use this mesh and which use standard Bluetooth Mesh?"
+  artifacts:
+    - {type: "public_implementation", artifact: "tomchuk/LumeToggle", url: "https://github.com/tomchuk/LumeToggle", description: "Mac client for V1."}
+    - {type: "public_implementation", artifact: "denis0wn/lume-ambilight", url: "https://github.com/denis0wn/lume-ambilight", description: "Client for 2.0."}
+
+remaining_unknowns:
+  - "Which units of the Panel Pro 2.0 use this protocol."
+  - "How to reset a panel by hand."
+  - "Effect number 4 on the Panel Pro 2.0."
+  - "How the state answer marks color or white mode."
+  - "Whether the RGB Panel Go uses this protocol."
+
+helpful_urls:
+  - {title: "LumeToggle", url: "https://github.com/tomchuk/LumeToggle", kind: "implementation", description: "Mac menu client for the Panel Pro V1, with protocol notes."}
+  - {title: "lume-ambilight", url: "https://github.com/denis0wn/lume-ambilight", kind: "implementation", description: "Python client for the Panel Pro 2.0."}
+  - {title: "Panel Pro 2.0 manual", url: "https://www.adorama.com/col/productManuals/LUPANELPRO2.pdf", kind: "manual", description: "RGB Panel Pro 2.0: buttons and modes."}

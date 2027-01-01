@@ -1,0 +1,98 @@
+# Mobvoi TicWatch Pairing Service — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Mobvoi Android app (static analysis)
+
+device:
+  name: "Mobvoi TicWatch Pairing Service"
+  manufacturer: "Mobvoi"
+  manufacturer_status: "active"
+  protocol: "ble"
+  type: "smartwatch"
+  category: "wearable"
+  integration: "identify_only"
+  notes: >-
+    A TicWatch can offer a small Bluetooth service of its own. It seems to be for iPhones. With an Android phone
+    the watch talks through Wear OS instead. What is said over the service is unknown.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on hardware by this project."
+  identification:
+    service_uuids: ["735dc4fa-348e-11e7-a919-92ebcb67fe33"]
+    notes: "The service is there after you connect. It is not in the advertisement, so do not filter a scan on it."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "regex", value: "(?i)ticwatch"}
+        verification: "hypothesis"
+        notes: >-
+          The watch sends its Bluetooth name and manufacturer data of company number 70 (0x0046) with three random
+          bytes. That the name holds TicWatch is a guess. Connect and look for the service to be sure.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Mobvoi Android app (static analysis)"
+        description: "Connect and turn on notifications."
+        ble:
+          pairing_required: true
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No key was found."
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "required"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The watch asks for an encrypted link before it accepts a write or a read, so the phone must pair."
+
+services:
+  - uuid: "735dc4fa-348e-11e7-a919-92ebcb67fe33"
+    name: "Pairing"
+    characteristics:
+      - uuid: "c5b1d8c4-3496-11e7-b687-92ebcb67fe33"
+        name: "From the watch"
+        properties: ["read", "notify"]
+      - uuid: "c5b1dc5c-3496-11e7-b687-92ebcb67fe33"
+        name: "To the watch"
+        properties: ["write"]
+
+protocol_details:
+  frame:
+    verification: "reported"
+    layout: "97 91 8d 89, then the length of the message as four bytes, low byte first, then the message."
+    splitting: "A long message is cut into pieces of the link's packet size. Only the first piece has the eight header bytes."
+    receiving: "Join the pieces. Skip bytes until the four start bytes appear."
+    example: {message: "01 02 03", sent: "97 91 8d 89 03 00 00 00 01 02 03", made_up: true}
+
+evidence:
+  documentation_review: "Mobvoi Android app (static analysis)"
+  open_questions: ["The message contents.", "Which watches have it."]
+
+remaining_unknowns: ["The message contents.", "Which watches have it."]

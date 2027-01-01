@@ -1,0 +1,466 @@
+# Polaroid app-connected instant cameras — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: static reading of the Polaroid Android app 1.15.11. Nothing here was run
+# on a camera by this project.
+
+device:
+  name: "Polaroid Bluetooth Instant Cameras (OneStep+, Now+, I-2, Flip)"
+  aliases: ["Polaroid OneStep+", "OneStep Plus", "Polaroid Now+", "Polaroid I-2", "Polaroid Flip"]
+  manufacturer: "Polaroid"
+  manufacturer_status: "active"
+  companion_apps:
+    - name: "Polaroid"
+      package: "com.polaroidoriginals.po1"
+      role: "primary"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=com.polaroidoriginals.po1"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No public protocol. The camera talks straight to the phone, with no cloud in between."
+  testing:
+    status: untested
+    notes: >
+      One source: the vendor app. The OneStep+ messages were followed through the app's code.
+      For the other models the message numbers are known but most of their data is not. No
+      camera has been used.
+  protocol: "ble"
+  category: "camera"
+  notes: >
+    Instant film cameras that an app can trigger over Bluetooth LE. The camera takes the
+    picture on film. On these models no photo is sent to the phone, except possibly on a newer
+    model that lists stored pictures.
+
+    Three message families share one app. They look alike and use the same numbers for
+    different things. In the OneStep+ family, 13 asks for counters. In the Flip family, 13
+    ejects film. Never send one model's messages to another.
+
+    The OneStep+ part is complete enough to write a remote shutter. Each shot uses one sheet of
+    film.
+  identification:
+    local_names: ["OneStep Plus", "Now+"]
+    service_uuids:
+      - "80790001-b5a3-f393-e0a9-e50e24dcca3e"
+      - "5dbcea55-d1d6-46ee-999f-5c39feb365a9"
+    manufacturer_data:
+      company_id: 672
+      company_id_hex: "0x02A0"
+      description: "OneStep+ only. The first six bytes repeat the camera's own Bluetooth address."
+    notes: >
+      The app finds a OneStep+ by three things together: the UART-style service, company number
+      672 with the address inside, and the name. That service is used by many unrelated
+      products, so it is left out of the match list. The app finds the other models by the exact
+      names Now+, I-2 and Flip. I-2 and Flip are short common names, so check the services
+      after connecting.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            value: "OneStep Plus"
+          manufacturer_data:
+            company_id: 672
+        verification: "reported"
+        notes: "OneStep+. Also check that the company data starts with the camera's own address."
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            value: "Now+"
+        verification: "reported"
+        notes: "The app scans for this exact name."
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            value: "I-2"
+        verification: "reported"
+        notes: "The app scans for this exact name. It is a weak sign alone. Confirm with the user."
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            value: "Flip"
+          service_uuids: ["80790001-b5a3-f393-e0a9-e50e24dcca3e"]
+        verification: "hypothesis"
+        notes: "The app scans for this exact name. Whether the service shows before connecting is not known. The name alone is a weak sign."
+    identity:
+      stable_keys: ["mac"]
+      display: "name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to configure. The camera needs Bluetooth turned on and film to take a picture."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect over Bluetooth LE and send the pairing message."
+        steps:
+          - action: "Turn the camera on. On the OneStep+ and Now+, turn on Bluetooth with the plus button."
+            actor: "user"
+            expect: "The plus button flashes blue. The Flip shows A on its display."
+          - action: "Connect and let the phone pair. Wait 1.6 seconds before looking for services."
+            actor: "client"
+          - action: "Turn on notifications, then send the pairing message."
+            actor: "client"
+            expect: "The camera answers that pairing is new or already known."
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "The Now+ manual calls it a reset for a camera that misbehaves. It does not say what is erased. Other models were not checked."
+      procedures:
+        - name: "Now+ (Generation 2)"
+          verified: false
+          basis: "Polaroid Now+ Generation 2 user manual."
+          duration_seconds: 8
+          steps:
+            - {action: "Open the film door.", actor: "user"}
+            - {action: "Hold the on/off button for more than 8 seconds.", actor: "user"}
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Disconnect the old phone first. Solid blue on the plus button means another phone is connected."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "just_works"
+    bonding: "required"
+    exclusivity:
+      single_connection: true
+      recovery: "Disconnect the other phone or turn off its Bluetooth, then try again."
+    enter_pairing_mode:
+      required: true
+      notes: "Turn on the camera and its Bluetooth. The plus button does this on the OneStep+ and Now+."
+      indicator: "Flashing blue plus button on the OneStep+ and Now+."
+    notes: "The app pairs through the phone and then sends its own pairing message. The just-works kind is a guess. By the app, the OneStep+ and the newer model are bonded. The Now+, I-2 and Flip are marked as not needing a bond."
+  variants:
+    - model: "OneStep+"
+      identification:
+        local_names: ["OneStep Plus"]
+    - model: "Now+"
+      identification:
+        local_names: ["Now+"]
+    - model: "I-2"
+      identification:
+        local_names: ["I-2"]
+    - model: "Flip"
+      identification:
+        local_names: ["Flip"]
+
+services:
+  - uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "Camera control (UART-style)"
+    notes: >
+      Proven for the OneStep+. The commands below are for the OneStep+ only. The app
+      uses the same service for the I-2, with other message numbers. See protocol_details.i2.
+    characteristics:
+      - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "To the camera"
+        properties: ["write"]
+        verification: "reported"
+        notes: "Each message is 01, type, data length, data. There is no checksum."
+        commands:
+          pair:
+            description: "OneStep+: say hello. Send it first. The last 8 bytes are the app's fixed identity."
+            verification: "reported"
+            value: [0x01, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01]
+          get_status:
+            description: "OneStep+: ask for the camera's state. The app does this every 2 seconds."
+            verification: "reported"
+            value: [0x01, 0x03, 0x00]
+          take_photo:
+            description: "OneStep+: take a picture with automatic exposure. Uses a sheet of film unless keep_film is 1."
+            verification: "reported"
+            template: [0x01, 0x05, 0x03, "{keep_film}", "{flash}", "{exposure_trim}"]
+            parameters:
+              keep_film: {type: "uint8", min: 0, max: 1, labels: ["Eject the film", "Keep the film in for another exposure"], default: 0, description: "For double exposure."}
+              flash: {type: "uint8", min: 0, max: 1, labels: ["Off", "On"], default: 1, description: "Flash."}
+              exposure_trim: {type: "uint8", default: 4, description: "Brightness step. The app sends 4 in double exposure. Probably the middle. The range is not known."}
+          start_bulb:
+            description: "OneStep+: open the shutter and keep it open until stop_bulb."
+            verification: "reported"
+            template: [0x01, 0x07, 0x05, "{keep_film}", 0x00, "{aperture}", 0xFF, 0xFF]
+            parameters:
+              keep_film: {type: "uint8", min: 0, max: 1, labels: ["Eject the film", "Keep the film in"], default: 0, description: "For double exposure."}
+              aperture: {type: "uint8", description: "Aperture code. The codes are not known."}
+          stop_bulb:
+            description: "OneStep+: close the shutter after start_bulb."
+            verification: "reported"
+            value: [0x01, 0x08, 0x00]
+          take_photo_manual:
+            description: "OneStep+: take a picture with a set aperture and exposure time. The time unit and aperture codes are not known."
+            verification: "reported"
+            template: [0x01, 0x09, 0x07, "{keep_film}", 0x00, "{aperture}", "{exposure_time}", "{flash}", 0x00]
+            parameters:
+              keep_film: {type: "uint8", min: 0, max: 1, labels: ["Eject the film", "Keep the film in"], default: 0, description: "For double exposure."}
+              aperture: {type: "uint8", description: "Aperture code. The codes are not known."}
+              exposure_time: {type: "uint16", endianness: "little", description: "Exposure time, raw. The unit is not known."}
+              flash: {type: "uint8", description: "Flash setting, raw."}
+          finish_exposures:
+            description: "OneStep+: end a double exposure. Probably ejects the film."
+            verification: "reported"
+            value: [0x01, 0x0B, 0x00]
+          get_counters:
+            description: "OneStep+: ask for the use counters. On a Flip the same number ejects film."
+            verification: "reported"
+            value: [0x01, 0x0D, 0x01, 0x00]
+          set_light_gain:
+            description: "OneStep+ with firmware 1.7 or later: set the light meter's sensitivity."
+            verification: "reported"
+            template: [0x01, 0x14, 0x01, "{gain}"]
+            parameters:
+              gain: {type: "uint8", min: 0, max: 3, labels: ["Low", "Medium", "High", "Highest"], description: "Sensitivity step."}
+          measure_distance:
+            description: "OneStep+: measure the distance to the subject for portrait mode."
+            verification: "reported"
+            value: [0x01, 0x15, 0x01, 0x01]
+      - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "From the camera"
+        properties: ["notify"]
+        verification: "reported"
+        notes: "Each message is 02, type, length, data. The layout depends on the type. See protocol_details.onestep_plus.replies."
+        format_match:
+          offset: 1
+          value: 4
+        format:
+          - {offset: 0, length: 1, name: "prefix", type: "uint8", role: "framing"}
+          - {offset: 1, length: 1, name: "message_type", type: "uint8", role: "framing", notes: "4 is the state message, which is the one laid out here."}
+          - {offset: 2, length: 1, name: "data_length", type: "uint8", role: "framing"}
+          - {offset: 3, length: 1, name: "flash_enabled", type: "bool"}
+          - {offset: 4, length: 1, name: "battery_state", type: "uint8", values: {2: "critical", 3: "low", 4: "good", 5: "full"}}
+          - {offset: 5, length: 1, name: "film_door_closed", type: "bool"}
+          - {offset: 6, length: 1, name: "film_pack_present", type: "bool"}
+          - {offset: 7, length: 1, name: "exposure_switch", type: "uint8", values: {0: "middle", 1: "darker", 2: "brighter", 3: "invalid"}}
+          - {offset: 8, length: 1, name: "lens", type: "uint8", values: {0: "unknown", 2: "portrait", 5: "standard"}}
+          - {offset: 11, length: 1, name: "photos_left", type: "int8", notes: "Only valid when a film pack is present."}
+          - {offset: 12, length: 1, name: "shutter_open", type: "bool"}
+          - {offset: 13, length: 2, name: "light_level", type: "uint16", endianness: "little", unit: "lx", notes: "The app calls this lux. Not checked against a meter."}
+          - {offset: 15, length: 1, name: "light_gain", type: "uint8", values: {0: "low", 1: "medium", 2: "high", 3: "highest"}}
+          - {offset: 16, length: 1, name: "flash_ready", type: "bool"}
+  - uuid: "80790001-b5a3-f393-e0a9-e50e24dcca3e"
+    name: "Flip firmware update"
+    notes: "Writes firmware. Described in protocol_details.flip_firmware and not offered as commands."
+    characteristics:
+      - uuid: "80790002-b5a3-f393-e0a9-e50e24dcca3e"
+        name: "Update control"
+        properties: ["write"]
+        verification: "reported"
+      - uuid: "80790003-b5a3-f393-e0a9-e50e24dcca3e"
+        name: "File data to the camera"
+        properties: ["write"]
+        verification: "reported"
+      - uuid: "80790004-b5a3-f393-e0a9-e50e24dcca3e"
+        name: "Update status"
+        properties: ["notify"]
+        verification: "reported"
+      - uuid: "80790005-b5a3-f393-e0a9-e50e24dcca3e"
+        name: "File status"
+        properties: ["notify"]
+        verification: "reported"
+  - uuid: "5dbcea55-d1d6-46ee-999f-5c39feb365a9"
+    name: "Newer camera control"
+    notes: "Used by a newer model. Which one is not proven. Messages are in protocol_details.newer_camera."
+    characteristics:
+      - uuid: "7fde0655-5c56-424a-94fc-c8be77999acb"
+        name: "To the camera"
+        properties: ["write", "write_without_response"]
+        verification: "reported"
+      - uuid: "ebde95a8-ae3a-4a8d-85bc-fbd4ef47ac50"
+        name: "From the camera"
+        properties: ["notify", "write_without_response"]
+        verification: "reported"
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information"
+    characteristics:
+      - uuid: "00002a26-0000-1000-8000-00805f9b34fb"
+        name: "Firmware version"
+        properties: ["read"]
+        verification: "reported"
+      - uuid: "00002a24-0000-1000-8000-00805f9b34fb"
+        name: "Model number"
+        properties: ["read"]
+        verification: "reported"
+
+entities:
+  - platform: "button"
+    name: "Take photo"
+    variants: ["OneStep+"]
+    command_characteristic: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+    commands:
+      press: "take_photo"
+    notes: "Uses a sheet of film."
+  - platform: "sensor"
+    name: "Photos left"
+    variants: ["OneStep+"]
+    state_characteristic: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+    state_mapping:
+      value: "photos_left"
+  - platform: "sensor"
+    name: "Battery state"
+    variants: ["OneStep+"]
+    state_characteristic: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+    state_mapping:
+      value: "battery_state"
+  - platform: "binary_sensor"
+    name: "Film door closed"
+    variants: ["OneStep+"]
+    state_characteristic: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+    state_mapping:
+      value: "film_door_closed"
+      on_when: "nonzero"
+
+protocol_details:
+  onestep_plus:
+    verification: "reported"
+    replies:
+      1: "Pairing result, one byte: 0 failed, 1 new, 2 already known, 3 forgotten."
+      4: "State. See the notify characteristic."
+      6: "The film came out. No data is used."
+      10: "A picture was taken. Lens (1 byte), aperture (1), exposure time (2, low byte first), then values not worked out."
+      14: "Counters, low byte first. Bytes 0-1 pictures, 2-3 film packs, 4-5 Bluetooth switch-ons, 8-9 switch-ons. The order is probably right."
+      22: "Distance, two bytes, low byte first. Unit not known."
+  now_plus:
+    verification: "reported"
+    description: "Message is 01, type, a fixed size byte, data. The reply type is at byte 1. Most data layouts are not known."
+    requests:
+      - {type: 0, size: 8, purpose: "pair, with the same 8 bytes as the OneStep+"}
+      - {type: 3, size: 0, purpose: "get state"}
+      - {type: 5, size: 16, purpose: "change mode settings"}
+      - {type: 7, size: 0, purpose: "get mode settings"}
+      - {type: 9, size: 0, purpose: "take a picture"}
+      - {type: 11, size: 0, purpose: "finish exposure"}
+      - {type: 13, size: 0, purpose: "eject the film"}
+      - {type: 17, size: 1, purpose: "measure distance"}
+      - {type: 21, size: 0, purpose: "get exposure value"}
+      - {type: 23, size: 1, purpose: "change a camera setting"}
+      - {type: 25, size: 0, purpose: "get camera settings"}
+      - {type: 27, size: 0, purpose: "get custom settings"}
+      - {type: 29, size: 1, purpose: "change a custom setting"}
+      - {type: 30, size: 0, purpose: "stop the self-timer"}
+      - {type: 31, size: 0, purpose: "get exposure combinations"}
+    replies: {1: "pairing", 4: "state", 6: "settings changed", 8: "mode settings", 10: "film came out", 12: "picture taken", 14: "command result", 18: "distance", 22: "exposure value", 26: "camera settings", 28: "custom settings", 32: "exposure combinations", 33: "state, sent by itself", 34: "mode settings, sent by themselves", 35: "exposure value, sent by itself"}
+  i2:
+    verification: "reported"
+    description: "The same message shape as the Now+, but its own numbers. The app uses the UART-style service for it. Most data layouts are not known."
+    requests:
+      - {type: 0, size: 8, purpose: "pair, with the same 8 bytes as the OneStep+"}
+      - {type: 3, size: 0, purpose: "get state"}
+      - {type: 5, purpose: "change mode settings. The size is not clear"}
+      - {type: 7, size: 0, purpose: "get mode settings"}
+      - {type: 9, size: 0, purpose: "take a picture"}
+      - {type: 11, size: 0, purpose: "finish exposure"}
+      - {type: 13, size: 0, purpose: "eject the film"}
+      - {type: 15, size: 1, purpose: "get counters"}
+      - {type: 17, size: 1, purpose: "measure distance"}
+      - {type: 19, size: 1, purpose: "get the photo log"}
+      - {type: 21, size: 1, purpose: "get exposure value"}
+      - {type: 23, size: 1, purpose: "change a custom mode"}
+      - {type: 25, size: 0, purpose: "get custom modes"}
+      - {type: 27, size: 0, purpose: "get exposure combinations"}
+      - {type: 29, size: 1, purpose: "aperture for program mode"}
+      - {type: 31, size: 0, purpose: "stop the self-timer"}
+      - {type: 37, size: 0, purpose: "make the camera show itself"}
+    replies: {1: "pairing", 4: "state", 6: "mode changed", 8: "mode settings", 10: "film came out", 12: "picture taken", 14: "command result", 16: "counters", 18: "distance", 20: "photo log", 22: "exposure value", 24: "custom mode changed", 26: "custom modes", 28: "exposure combinations", 30: "aperture", 32: "self-timer stopped", 33: "state, sent by itself", 34: "mode settings, sent by themselves", 35: "exposure value, sent by itself", 36: "self-timer countdown", 38: "a button or ring was used", 39: "exposure combinations, sent by themselves"}
+  flip:
+    verification: "reported"
+    description: "The same message shape as the Now+, with other numbers from 25 up. Most data layouts are not known."
+    requests:
+      - {type: 0, size: 8, purpose: "pair, with the same 8 bytes as the OneStep+"}
+      - {type: 3, size: 0, purpose: "get state"}
+      - {type: 5, size: 16, purpose: "change mode settings"}
+      - {type: 7, size: 0, purpose: "get mode settings"}
+      - {type: 9, size: 0, purpose: "take a picture"}
+      - {type: 11, size: 0, purpose: "finish exposure"}
+      - {type: 13, size: 0, purpose: "eject the film"}
+      - {type: 25, size: 1, purpose: "aperture for program mode"}
+      - {type: 27, size: 0, purpose: "stop the self-timer"}
+    replies: {1: "pairing", 4: "state", 6: "settings changed", 8: "mode settings", 10: "film came out", 12: "picture taken", 14: "command result", 24: "exposure combinations", 26: "aperture", 28: "self-timer stopped", 29: "state, sent by itself", 30: "mode settings, sent by themselves", 31: "exposure value, sent by itself", 32: "self-timer countdown", 33: "shutter button half pressed", 34: "exposure combinations, sent by themselves"}
+    service_note: "Which service carries these is not proven. Probably the UART-style one."
+  newer_camera:
+    verification: "reported"
+    header:
+      - {offset: 0, length: 1, name: "request_number", type: "uint8", notes: "Goes up by one for each request."}
+      - {offset: 1, length: 1, name: "kind", type: "uint8", notes: "0 in requests. Replies carry 2 or 3, by the app's own test camera."}
+      - {offset: 2, length: 2, name: "message_type", type: "uint16", endianness: "little"}
+      - {offset: 4, length: 2, name: "data_length", type: "uint16", endianness: "little", unit: "bytes"}
+    data: "CBOR, from byte 6."
+    message_types:
+      1: "what the camera can do"
+      2: "read properties"
+      3: "change properties"
+      4: "start the self-timer"
+      5: "self-timer state"
+      6: "cancel the self-timer"
+      7: "take a picture"
+      100: "start a print from the phone"
+      102: "print a stored picture"
+      103: "print progress"
+      104: "open an L2CAP channel. The reply gives its number."
+      107: "start the live viewfinder"
+      108: "stop the live viewfinder"
+      121: "list stored pictures"
+      122: "get a stored picture, by number, full size or small"
+      123: "delete stored pictures. Erases for good."
+      150: "start a firmware update"
+    properties:
+      0: {name: "film left", values: "0 to 8, 253 dark slide still in, 254 no film pack"}
+      1: {name: "battery", values: {0: "full", 1: "high", 2: "medium", 3: "low", 4: "critical"}}
+      2: {name: "film door", values: {0: "closed", 1: "open"}}
+      3: {name: "lens"}
+      5: {name: "flash", writable: true, values: {0: "off", 1: "on", 2: "automatic"}}
+      6: {name: "self-timer", writable: true, values: {0: "off", 1: "3 s", 2: "6 s", 9: "9 s", 12: "12 s"}}
+      7: {name: "photo counter"}
+      8: {name: "film jam", values: {0: "no", 1: "yes"}}
+    bulk_data: "Pictures and the viewfinder run over an L2CAP channel opened without pairing protection. Their format is not known."
+  flip_firmware:
+    verification: "reported"
+    warning: "Writes firmware. A mistake can break the camera."
+    control: "7A 7A, data length plus 1, type, data, checksum. The checksum makes the sum of all bytes 0 in one byte."
+    control_types: {0: "enter update mode", 1: "leave update mode", 2: "set packet size", 3: "transfer mode", 5: "start the download", 6: "start the update"}
+    packet_size_data: "9B, which is 155 bytes."
+    status: "7B marks a reply. Byte 3 is the type: 0 ok, 4 state, 5 progress."
+    file_messages:
+      0: "start: file size (4 bytes, low byte first), then packets per group (1 byte, the app uses 40)"
+      1: "data"
+      2: "end of file"
+      3: "ready"
+      4: "received: group number (4 bytes, low byte first)"
+      5: "send again: group number (4 bytes, low byte first)"
+      6: "the camera gave up"
+    examples:
+      - {meaning: "set the packet size to 155", hex: "7a7a02029b6d", source: "Built from the layout. Not captured."}
+      - {meaning: "start of a 1024-byte file", hex: "000004000028", source: "Built from the layout. Not captured."}
+
+evidence:
+  app: "Names, services, message shapes, type numbers, the OneStep+ state layout and the Flip checksum were followed through the app's code."
+  correction: "An earlier note said no OneStep+ message layout or advertisement could be recovered from the app. Both are there."
+  open_questions:
+    - "Which model uses the newer service 5dbcea55."
+    - "Which service carries the Now+ and Flip messages."
+
+remaining_unknowns:
+  - "State and mode layouts for the Now+, I-2 and Flip."
+  - "Aperture codes and the exposure time unit on the OneStep+."
+  - "The live viewfinder and stored picture formats."
+
+helpful_urls:
+  - title: "How to connect your OneStep+ to the Polaroid app"
+    url: "https://support.polaroid.com/hc/en-us/articles/360008696733-How-to-connect-your-OneStep-to-the-Polaroid-app"
+    kind: "vendor_support"
+    description: "The maker's connection steps for the OneStep+."
+  - title: "Polaroid Now+ user manual"
+    url: "https://support.polaroid.com/hc/en-us/articles/4404970167570-User-manual-and-quick-start-guide-of-Polaroid-Now-Plus-camera"
+    kind: "manual"
+    description: "The maker's manual page for the Now+."
+  - title: "Polaroid I-2 user manual"
+    url: "https://support.polaroid.com/hc/en-us/articles/12703552699410-Polaroid-I-2-Instant-Camera-Quick-Start-guide-and-User-Manual"
+    kind: "manual"
+    description: "The maker's manual page for the I-2."

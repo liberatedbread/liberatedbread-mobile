@@ -1,0 +1,269 @@
+# Paradox MG/SP/EVO alarm panels via IP150 / IP150+ / PCS IP modules (Neware-IP) — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: static analysis of the vendor Android apps Insite Gold 2.9.9 (com.paradox.gold, not
+# obfuscated) and Insite Gold v2 2.6.1, cross-checked against the community PAI project (ParadoxAlarm
+# Interface). No hardware, no captures. Scope is the IP-module LAN path only; serial-port and
+# EVO 7.50+ serial encryption are out of scope. Clean-room: roles described, no vendor class name
+# reproduced; the installer password constant is not published.
+
+device:
+  name: "Paradox alarm panel (via IP150/IP150+/PCS module, Neware-IP)"
+  manufacturer: "Paradox Security Systems"
+  manufacturer_status: "active"
+  aliases: ["Paradox IP150", "IP150+", "IP100", "PCS250", "Insite Gold", "MG5050", "SP5500", "SP6000", "SP7000", "EVO192", "EVOHD"]
+  companion_apps:
+    - {name: "Insite Gold", package: "com.paradox.gold", role: "primary", platform: "android", notes: "v2.9.9. Not obfuscated; the protocol-bearing app read here."}
+    - {name: "Insite Gold v2", package: "com.paradox.insitegoldv2", role: "variant", platform: "android", notes: "v2.6.1. Adds MQTT-over-TLS transport carrying the same frames."}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/ParadoxAlarmInterface/pai"
+    notes: "Byte-for-byte agreement between the unobfuscated app and the independent PAI implementation."
+  testing:
+    status: untested
+    notes: >
+      Not run against hardware by this project. The transport, 16-byte Neware-IP framing,
+      AES-256-ECB envelope, login/session sequence and the NEIP command table are fully in
+      unobfuscated app code and agree with PAI. Bit-level status-block layouts are in PAI's
+      parsers, not re-derived here.
+  protocol: "wifi"
+  transport: "tcp"
+  category: "hub"
+  type: "alarm-panel-ip-module"
+  integration: "identify_only"
+  notes: >
+    The IP150 / IP150+ / IP100 / PCS modules bridge a Paradox MG, SP or EVO panel onto the
+    LAN. A client connects to the module's software port (default TCP 10000) and exchanges
+    AES-encrypted Neware-IP ("NEIP") frames. The module logs into the panel itself, so a
+    replacement client on the IP path needs only the MODULE PASSWORD (default "paradox") and
+    a panel USER CODE -- not the panel PC password that a serial client would need.
+
+    The SWAN cloud (insightgoldatpmh.com) is only a relay (TURN over TCP 3478) and push
+    service; nothing in the Neware session depends on it once a direct TCP connection exists.
+  safety_advisory:
+    severity: "warning"
+    summary: "This controls an intrusion alarm. Arm, disarm, bypass, PGM and panic all change the state of a real security system."
+    detail: >
+      Disarm silences an alarm and requires a user code; treat the frames and their logs as
+      credential-bearing. The module accepts ONE Neware session at a time and will evict or
+      block the vendor app and other clients. Always send the disconnect frame (FF) on exit.
+      This spec is not affiliated with Paradox, whose installation manuals govern the panels.
+
+  identification:
+    default_port: 10000
+    lan_protocols: ["paradox-neip-udp"]
+    notes: >
+      The module's software port is configurable; the discovery reply carries it as `portne`.
+      No mDNS or SSDP. Discovery is a UDP broadcast probe (below).
+
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 10000
+          broadcast_address: "255.255.255.255"
+          probe_hex: "70617261646f7869703f"
+          response_format: "delimited"
+          delimiter: "&"
+        notes: >
+          The probe is the ASCII text "paradoxip?". Each reply is one ASCII record of
+          key=value pairs joined by "&": sitename, type, ip, portweb (HTTP port), portne
+          (the Neware software port), sn, mac, ver, dhcp. Replies whose type contains "HD"
+          are cameras and are dropped. The app resends after a 2 s timeout.
+    identity:
+      stable_keys: ["mac"]
+      display: "sitename"
+      notes: "mac and sn come from the discovery reply; sn is private, do not log it."
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      An installed module on the LAN needs no provisioning to control locally: supply the
+      module password and a user code. The SWAN cloud account is only for remote access.
+    methods:
+      - type: "device_ui"
+        name: "Direct LAN (module password + user code)"
+        role: "primary"
+        verified: false
+        description: "Discover the module by the UDP probe (or a static IP), connect to TCP 10000, log in with the module password, then into the panel with a user code."
+        steps:
+          - action: "Broadcast the paradoxip? probe, or use a configured static IP."
+            actor: "client"
+          - action: "Connect TCP to portne (default 10000)."
+            actor: "client"
+          - action: "Send F0/0 with the module password (default 'paradox'); then F0/3 with a panel user code."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Module reset is an F9 frame (reset level as sub-command, payload = the module password). No full procedure is established here; the panel itself is reset by the installer."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Change the module's network settings through its web UI (portweb)."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Module password", "Panel user codes (on the panel)"]
+      issued_to_client: ["16-byte session key (per connection, from the F0/0 reply)"]
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    exclusivity:
+      single_connection: true
+      recovery: "The module allows one Neware session. Result 2/4 is 'user already connected'. Send FF on exit; evict a stale session by reconnecting."
+    enter_pairing_mode:
+      required: false
+    notes: >
+      No Bluetooth. The first frame (F0/0) is AES-encrypted under the module password; the
+      reply returns a 16-byte session key used for the rest of the connection. AES-256-ECB
+      with a 0xEE-padded key gives no integrity or replay protection, so the F0/0 reply is an
+      offline oracle for the module password.
+
+protocol_handler: "paradox_neip_aes256ecb"
+
+commands:
+  neip_connect_module:
+    description: "Connect to the module (CM 0xF0, sub 0). Payload = module password (UTF-8, default 'paradox'). Frame AES-encrypted under a key derived from that password."
+    transport: "tcp-json"
+    body: "F0 00 {module_password}"
+    body_encoding: "hex"
+    parameters:
+      module_password: {type: "string", required: true, description: "The module password as UTF-8 bytes (default 'paradox'), placed in the payload before the frame is AES-encrypted."}
+    verification: "reported"
+    notes: >
+      Reply (decrypted with the password key): byte 0 result (0 ok, 1 invalid password,
+      2/4 already connected); bytes 1-16 the SESSION KEY; bytes 17-24 hw/sw version and
+      module serial; bytes 25-61 a 37-byte panel block whose bytes 6/7 are the panel
+      family/product id. On success the cipher key becomes the session key.
+  neip_connect_panel:
+    description: "Connect to the panel (CM 0xF0, sub 3). Payload = the panel login block: the user code as packed BCD plus the per-panel read requests. The module performs the panel login itself."
+    transport: "tcp-json"
+    body: "F0 03 {user_code_bcd} {panel_read_block}"
+    body_encoding: "hex"
+    parameters:
+      user_code_bcd: {type: "string", required: true, description: "The user code as packed BCD, 3 bytes (hex); see notes."}
+      panel_read_block: {type: "string", required: true, description: "The per-panel read requests block (hex), as the module expects for this panel family."}
+    advanced: true
+    advanced_reason: "Logs a user code into the alarm panel. Holds the owner's code; treat the frame as credential-bearing."
+    verification: "reported"
+    notes: >
+      User code is packed BCD: 3 bytes (6 digits, right-padded) for a user; a leading zero
+      digit is written as the 0xA nibble before packing. Reply byte 0 & 0xF0 == 0x10 success,
+      0x70 failure (byte 2: 1 invalid code, 2 locked out, 0x11 already connected).
+  neip_keepalive:
+    description: "Keep-alive request (CM 0xF2, sub 0), empty payload. Send before the module drops an idle session."
+    transport: "tcp-json"
+    body: "F2 00"
+    body_encoding: "hex"
+    verification: "reported"
+  neip_disconnect:
+    description: "Disconnect (CM 0xFF, a single 0xFF byte payload). Reply byte 0 == 1 on success. Always send this on exit to free the single session."
+    transport: "tcp-json"
+    body: "FF"
+    verification: "reported"
+  panel_passthrough:
+    description: "Carry a panel serial-protocol message to the panel (CM 0x00, CD direction 4). The panel message is the payload; arm/disarm/bypass/PGM live here (protocol_details.panel_messages)."
+    transport: "tcp-json"
+    body: "00 {panel_message}"
+    body_encoding: "hex"
+    parameters:
+      panel_message: {type: "string", required: true, description: "The raw panel serial-protocol frame (hex), e.g. an MG/SP 37-byte action frame or an EVO partition frame (protocol_details.panel_messages)."}
+    advanced: true
+    advanced_reason: "Passes arm / disarm / bypass / PGM / panic to the alarm panel. These change the state of a live security system."
+    verification: "reported"
+
+protocol_details:
+  frame:
+    summary: >
+      16-byte header + payload padded with 0xEE to a multiple of 16. All multi-byte header
+      fields are little-endian. The frame has no CRC of its own; integrity is left to TCP.
+    header:
+      - {offset: 0, name: "start", value: "0xAA"}
+      - {offset: 1, name: "LL", type: "uint16 LE", note: "payload length BEFORE padding"}
+      - {offset: 3, name: "CD", note: "direction: 1 IP->Neware reply, 2 panel->Neware reply, 3 Neware->IP request, 4 Neware->panel request"}
+      - {offset: 4, name: "FL", note: "flags: bit0 0x01 encrypted, bit1 0x02 up/download, bit3 0x08 installer, bit4 0x10 extended Neware, bit5 0x20 live events, bit6 0x40 keep-alive. App sends 0x01|0x10|0x40"}
+      - {offset: 5, name: "CM", note: "command (F0 connect, F2 keep-alive, F3/F4 up/download, F5 bootloader, F9 reset, FB multi-command, FC single panel command, FF disconnect, 00 passthrough)"}
+      - {offset: 6, name: "SC", note: "sub-command"}
+      - {offset: 7, name: "WT", value: "14"}
+      - {offset: 8, name: "SB", value: "0"}
+      - {offset: 9, name: "ET", note: "cryptor code: 0 none, 1 PDX-256-ECB, 0xEE old module"}
+      - {offset: 11, name: "seq", note: "sequence id, incremented mod 238; a retry re-uses the id"}
+    notes: "After decryption, truncate the payload to LL and discard the 0xEE padding. Read one LL-sized frame at a time; reassemble on LL."
+    verification: "reported"
+  encryption:
+    summary: >
+      AES in ECB mode with a 256-bit key (the JNI name's '128' refers to the block size).
+      Key = the secret's bytes padded with 0xEE to 32 bytes; payload padding byte 0xEE,
+      block 16. Two keys per session: first the module password, then the 16-byte session
+      key from the F0/0 reply. PAI's crypto implements the same (14 rounds).
+    verification: "reported"
+  panel_messages:
+    summary: "Arm/disarm and the rest ride inside CM 0x00 passthrough (or CM 0xFB multi-command) frames. Two panel families differ."
+    mg_sp:
+      framing: "Fixed 37-byte serial frames; byte 36 = the 8-bit sum of bytes 0-35."
+      action_frame: "[0]=0x40, [3]=action, [4]=target index (0-based), [5]=1 to skip exit delay, [34]=6 (source), [35]=user id"
+      area_actions: {full_arm: 4, sleep: 3, stay: 1, disarm: 5}
+      other: {zone_bypass: "0x10 at [2], zone at [3]", pgm_on: "0x32", pgm_off: "0x33", panic: "0x1A ([4]=area,[5]=type 0 emergency/1 medical/2 fire,[6]=user)", clear_alarm_memory: "0x1B"}
+      read: "[0]=0x50, [2..3]=address big-endian; reply 37 bytes, data at [4..35]. Status RAM base 0x8000."
+    evo:
+      framing: "Variable-length frames; byte 1 = length, last byte = 8-bit sum checksum."
+      partition_action: "16-byte 0F 40 0F 00 00 00 00 then one nibble per area from byte 7 (even area high nibble, odd low), [11]=1 instant, checksum over bytes 1-14 at [15]"
+      area_actions: {full_arm: 2, stay: 3, instant: 4, force: 5, disarm: 6}
+      read: "50 08 <flags> 00 <addrHi> <addrLo> <len> <chk>; flags 0x80 = RAM/status block; reply address at [4..5], data from [6]"
+    notes: >
+      Bit-level status-block layouts (which bit is which zone/area) are in PAI's
+      hardware/*/parsers.py, not re-derived here. The app polls status (0xE_ live-event
+      frames are discarded; FL bit 0x20 says the module can push them).
+    verification: "reported"
+  v2_mqtt:
+    summary: >
+      Insite Gold v2 adds MQTT over TLS (ssl://mqtt-ip.insightgoldatpmh.com:8883) for
+      'MQTT'-firmware modules; the published payloads are the SAME 0xAA Neware frames. Cloud
+      transport, out of the local path's scope.
+    verification: "reported"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: >
+    Direct LAN control works with the module password and a user code; SWAN is only a relay
+    and push service. The 'MQTT'-firmware line (IP150 6.50, IP150+ 6.15, PCS265C 8.x, IP180)
+    may not serve the direct Neware listener; the app has no firmware gate on the direct path,
+    so the code cannot settle this.
+  covers: ["Arm / disarm / stay / sleep", "Zone bypass", "PGM on/off", "Panic", "Status and memory reads"]
+  not_covered: ["The M-series / BlueEye cloud MQTT+JSON protocols", "Serial-port (BabyWare) path", "Firmware images"]
+  software:
+    - name: "PAI (ParadoxAlarm Interface)"
+      role: "reference_implementation"
+      url: "https://github.com/ParadoxAlarmInterface/pai"
+      language: "Python"
+      verification: "reported"
+
+cloud:
+  required: false
+  vendor_service: "SWAN (insightgoldatpmh.com): site registry, push, and a TURN-over-TCP relay (port 3478) for remote access."
+  failure_mode: "Local direct-TCP control is unaffected once a connection to port 10000 exists. Remote access and push stop."
+
+evidence:
+  artifacts:
+    - {type: "app_analysis", artifact: "Insite Gold 2.9.9 (com.paradox.gold), Android, not obfuscated", description: "Transport, framing, AES envelope, login/session, NEIP command table, MG/SP and EVO panel messages."}
+    - {type: "source_code", artifact: "ParadoxAlarmInterface/pai", url: "https://github.com/ParadoxAlarmInterface/pai", description: "Independent implementation agreeing byte-for-byte on framing, crypto, login and action codes."}
+  open_questions: >
+    The F0/0 reply layout and session-key handover on IP150 fw >= 4.40.004 and on 6.50.001
+    'MQTT'; whether a module needs the F8 toggle or is happy with F2+F3; the idle keep-alive
+    period; the bit-level status-block layouts (present in PAI).
+
+remaining_unknowns:
+  - "Bit-level zone/area status-block layouts (use PAI's parsers)."
+  - "Whether 'MQTT'-firmware modules still serve the direct Neware listener."
+  - "The unified-panel 0xDD multiread and the M-series/BlueEye cloud protocols."
+
+helpful_urls:
+  - {title: "PAI (ParadoxAlarm Interface)", url: "https://github.com/ParadoxAlarmInterface/pai", kind: "implementation", description: "Independent Python implementation of the IP-module protocol, crypto and panel messages."}

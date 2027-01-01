@@ -1,0 +1,486 @@
+# SofaBaton X1, X1S and X2 remote hubs — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - SofaBaton Android app (static analysis)
+#   - Sofabaton X1S manual
+#   - Open-source Sofabaton projects
+
+device:
+  name: SofaBaton X1, X1S and X2 remote hubs
+  manufacturer: SofaBaton
+  manufacturer_status: active
+  aliases:
+  - SofaBaton X1
+  - SofaBaton X1S
+  - SofaBaton X2
+  testing:
+    status: untested
+    notes: Read in the vendor's Android app and compared with open projects. Not tried on a hub by this project.
+  companion_apps:
+  - name: SofaBaton
+    package: www.romateck.com.u1
+    role: primary
+    platform: android
+  protocol: lan
+  transport: tcp
+  type: universal-remote-hub
+  category: hub
+  notes: Universal remote with a hub that sends infrared, Bluetooth and Wi-Fi commands. On the home network the
+    client opens a TCP port and the hub connects to it. Then the client can list devices and activities and press
+    any key.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+    notes: No vendor protocol document was found.
+  identification:
+    lan_protocols:
+    - sofabaton-udp
+    mdns_service_type: _x1hub._udp.local.
+    default_port: 8102
+    notes: The mDNS record holds MAC, NAME, HVER (hardware), AVER (firmware) and NO. Some hubs use _sofabaton_hub._udp.local.
+      instead.
+  discovery:
+    methods:
+    - type: mdns
+      mdns:
+        service_type: _x1hub._udp.local.
+        identity_mapping:
+          stable_keys:
+          - source: txt:MAC
+            key: mac
+          display:
+            source: txt:NAME
+      verification: reported
+    - type: mdns
+      mdns:
+        service_type: _sofabaton_hub._udp.local.
+        identity_mapping:
+          stable_keys:
+          - source: txt:MAC
+            key: mac
+          display:
+            source: txt:NAME
+      verification: reported
+    - type: udp_broadcast
+      udp_broadcast:
+        port: 8102
+        probe_hex: a55a00c1c0
+        response_format: binary
+      verification: reported
+      notes: Listen on UDP port 8100, or 8101 or 8102 if it is taken. The answer is HubInfo with operation C2.
+    identity:
+      stable_keys:
+      - mac
+      display: name
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: medium
+    notes: The hub gets its Wi-Fi details from the vendor app over Bluetooth. That part was not read. After that
+      the local connection needs no account.
+    methods:
+    - type: cloud_account
+      name: Set up in the vendor app
+      verified: false
+      basis: The X1S manual.
+      description: First setup only.
+      role: primary
+      cloud:
+        local_alternative: After Wi-Fi setup the hub works with any client on the home network.
+      steps:
+      - action: Hold the button on the hub for 3 seconds to start pairing.
+        actor: user
+      - action: Add the hub in the SofaBaton app and give it the home Wi-Fi.
+        actor: user
+    - type: none
+      name: Let the hub connect to you
+      verified: false
+      basis: The vendor's Android app (static analysis).
+      description: 'The direction is unusual: the client is the TCP server.'
+      role: alternative
+      steps:
+      - action: Find the hub by mDNS or broadcast and note its MAC address.
+        actor: client
+      - action: Open a TCP server on the first free port from 8001 up.
+        actor: client
+      - action: Send the connect request by UDP to the hub.
+        actor: client
+        expect: The hub opens a TCP connection.
+      - action: Send and receive the same frames on it.
+        actor: client
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: No reset steps were found.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Probably. Nothing in the sources says a reset is needed.
+    credentials:
+      wifi_passphrase_protection: unknown
+      stored_on_device:
+      - Wi-Fi name and password
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: medium
+    security_mode: none
+    bonding: none
+    enter_pairing_mode:
+      required: false
+    notes: No login was seen on the local connection. Anyone on the network can press keys.
+http_endpoints:
+- method: GET
+  path: /
+  status: placeholder
+  name: No HTTP
+  description: Placeholder only. No HTTP interface is known.
+commands:
+  search:
+    description: Find hubs. Broadcast it to UDP port 8102.
+    transport: udp
+    body: A5 5A 00 C1 C0
+    body_encoding: hex
+    verification: reported
+  connect_request:
+    description: Ask the hub to connect to your TCP server.
+    transport: udp
+    body: A5 5A 0C C3 {hub_mac} {client_ip} {client_port} {checksum}
+    body_encoding: hex
+    parameters:
+      hub_mac:
+        type: bytes
+        min_length: 6
+        max_length: 6
+        description: MAC address of the hub, without separators.
+      client_ip:
+        type: bytes
+        min_length: 4
+        max_length: 4
+        description: Your IPv4 address, first number first.
+      client_port:
+        type: uint16
+        endianness: big
+        description: Your TCP port.
+      checksum:
+        type: uint8
+        min: 0
+        max: 255
+        description: Low byte of the sum of all bytes before it.
+    verification: reported
+  get_hub_info:
+    description: Hub information. Answered with operation 02.
+    transport: tcp-json
+    body: A5 5A 00 01 00
+    body_encoding: hex
+    verification: reported
+  list_devices:
+    description: List devices. Answered with pages of operation 0B.
+    transport: tcp-json
+    body: A5 5A 00 0A 09
+    body_encoding: hex
+    verification: reported
+  list_activities:
+    description: List activities. Answered with pages of operation 3B.
+    transport: tcp-json
+    body: A5 5A 00 3A 39
+    body_encoding: hex
+    verification: reported
+  get_hub_name:
+    description: Name of the hub.
+    transport: tcp-json
+    body: A5 5A 00 32 31
+    body_encoding: hex
+    verification: reported
+  get_power_mode:
+    description: Power mode of the hub.
+    transport: tcp-json
+    body: A5 5A 00 40 3F
+    body_encoding: hex
+    verification: reported
+  list_keys:
+    description: Keys of a device or activity.
+    transport: tcp-json
+    body: A5 5A 02 3C {id} FF {checksum}
+    body_encoding: hex
+    parameters:
+      id:
+        type: uint8
+        min: 0
+        max: 255
+        description: Device or activity number from the list.
+      checksum:
+        type: uint8
+        min: 0
+        max: 255
+        description: Low byte of the sum of all bytes before it.
+    verification: reported
+  press_key:
+    description: Press a key.
+    transport: tcp-json
+    body: A5 5A 02 3F {id} {key} {checksum}
+    body_encoding: hex
+    parameters:
+      id:
+        type: uint8
+        min: 0
+        max: 255
+        description: Device or activity number from the list.
+      key:
+        type: uint8
+        min: 0
+        max: 255
+        description: Key number from the key list. 198 and 199 on an activity turn it on and off.
+      checksum:
+        type: uint8
+        min: 0
+        max: 255
+        description: Low byte of the sum of all bytes before it.
+    verification: reported
+  set_mqtt:
+    description: Give the hub an MQTT broker.
+    transport: tcp-json
+    body: A5 5A {length} 73 {payload} {checksum}
+    body_encoding: hex
+    advanced: true
+    advanced_reason: Sends hub events to another server. Set the old broker again to undo. The password travels
+      as plain text.
+    parameters:
+      length:
+        type: uint8
+        min: 0
+        max: 255
+        description: Bytes in the payload.
+      payload:
+        type: bytes
+        min_length: 17
+        max_length: 255
+        description: Layout in MqttSetting.
+      checksum:
+        type: uint8
+        min: 0
+        max: 255
+        description: Low byte of the sum of all bytes before it.
+    verification: reported
+payload_formats:
+  HubInfo:
+    description: Operations 02 and C2.
+    fields:
+    - index: 0
+      length: 2
+      name: start
+      type: uint16
+      endianness: big
+      role: framing
+      description: A5 5A.
+    - index: 2
+      length: 1
+      name: data_length
+      type: uint8
+      role: framing
+      description: Bytes after the operation, without the sum.
+    - index: 3
+      length: 1
+      name: operation
+      type: uint8
+      role: framing
+    - index: 4
+      length: 6
+      name: mac
+      type: bytes
+    - index: 10
+      length: 1
+      name: hub_state
+      type: uint8
+      description: State or battery, not settled.
+    - index: 11
+      length: 1
+      name: hardware
+      type: uint8
+    - index: 12
+      length: 4
+      name: batch
+      type: bytes
+    - index: 16
+      length: 1
+      name: firmware
+      type: uint8
+    - index: 17
+      length: 1
+      name: hub_flag
+      type: uint8
+    - index: 19
+      length: 1
+      name: name
+      type: string
+      description: UTF-8 to the sum. The length is the data length minus 15.
+    parse_rules:
+    - The last byte is the low byte of the sum of everything before it.
+  Page:
+    description: Long answers come in pages.
+    fields:
+    - index: 0
+      length: 2
+      name: start
+      type: uint16
+      endianness: big
+      role: framing
+      description: A5 5A.
+    - index: 2
+      length: 1
+      name: data_length
+      type: uint8
+      role: framing
+      description: Bytes after the operation, without the sum.
+    - index: 3
+      length: 1
+      name: operation
+      type: uint8
+      role: framing
+    - index: 4
+      length: 1
+      name: item
+      type: uint8
+    - index: 5
+      length: 2
+      name: page
+      type: uint16
+      endianness: big
+      role: framing
+      description: From 1.
+    - index: 7
+      length: 1
+      name: chunk
+      type: bytes
+      description: Join the chunks of all pages.
+    parse_rules:
+    - Page 1 has the number of pages in bytes 8 and 9, high byte first.
+    - The last byte is the low byte of the sum of everything before it.
+  Activity:
+    description: One activity of the X1, 120 bytes of data. Positions count from the start of the frame. The X1S
+      and X2 use 210 bytes. There the name and the brand take 60 bytes each, in UTF-16 with the high byte
+      first, so the brand starts at 96.
+    fields:
+    - index: 11
+      length: 1
+      name: id
+      type: uint8
+    - index: 12
+      length: 1
+      name: icon
+      type: uint8
+    - index: 13
+      length: 1
+      name: sort_order
+      type: uint8
+    - index: 32
+      length: 1
+      name: hidden
+      type: uint8
+    - index: 35
+      length: 1
+      name: power_state
+      type: uint8
+      description: 1 when the activity is on.
+    - index: 36
+      length: 30
+      name: name
+      type: string
+    - index: 66
+      length: 30
+      name: brand
+      type: string
+  MqttSetting:
+    description: Data of operation 73.
+    fields:
+    - index: 0
+      length: 2
+      name: inner_length
+      type: uint16
+      endianness: big
+      role: framing
+      description: Data length minus 2.
+    - index: 2
+      length: 4
+      name: broker_address
+      type: bytes
+    - index: 6
+      length: 2
+      name: broker_port
+      type: uint16
+      endianness: big
+    - index: 8
+      length: 6
+      name: hub_mac
+      type: bytes
+    - index: 14
+      length: 1
+      name: user_length
+      type: uint8
+      role: framing
+      description: Number of characters, not bytes.
+    - index: 15
+      length: 1
+      name: user
+      type: bytes
+      description: UTF-16 with the high byte first, so two bytes for each character. Then the password in the
+        same way, with one count byte before it.
+protocol_details:
+  verification: reported
+  frame: A5 5A, data length, operation, data, sum. The last byte is the low byte of the sum of everything before
+    it.
+  read_operations:
+    0C: codes of one key
+    2E: remote information, answer 2F
+    '48': input settings
+    '58': Wi-Fi version of the remote, answer 59
+    '74': whether the hub is connected to its MQTT broker
+    '78': node ID, X2 only
+    '81': Matter pairing code
+  write_operations:
+    '04': start learning infrared
+    '05': stop learning
+    '23': make the remote beep, X1 and X1S. The X2 takes 03 bytes, 00 00 08.
+    '30': set the hub name
+    '41': set the power mode
+    '64': send everything to the remote
+    '65': send one device to the remote
+    '66': pair a remote
+    '71': find or pair the remote again
+    '75': forget the MQTT broker
+  do_not_send:
+    09: deletes a device
+    '10': probably deletes a key
+    '39': deletes an activity
+    1D: erases all devices and activities
+    '24': puts the hub in update mode
+    '26': firmware update
+remaining_unknowns:
+- Operations 4B and 4C.
+- Wi-Fi setup over Bluetooth.
+helpful_urls:
+- title: SofaBaton X1S manual
+  url: https://www.sofabaton.com/wp-content/uploads/2024/03/X1S-Instruction-manual-2023124.pdf
+  kind: manual
+  description: Pairing button.
+- title: home-assistant-sofabaton-x1s
+  url: https://github.com/m3tac0de/home-assistant-sofabaton-x1s
+  kind: implementation
+  description: Local integration for the X1S.
+- title: ha-sofabaton-hub
+  url: https://github.com/yomonpet/ha-sofabaton-hub
+  kind: implementation
+  description: MQTT integration for the X2.
+evidence:
+  artifacts:
+  - type: static_analysis
+    artifact: SofaBaton for Android, www.romateck.com.u1
+    sha256: 79accba038f3d8b80016e2adf56fc79701640ac36132813a748a78529bd71d91
+    description: Search, connection, frames and operations.
+  - type: public_implementation
+    artifact: m3tac0de/home-assistant-sofabaton-x1s
+    url: https://github.com/m3tac0de/home-assistant-sofabaton-x1s
+    description: Home Assistant integration with protocol notes. Meaning of keys 198 and 199, operations 1D, 23 and
+      74, and the activity layout.

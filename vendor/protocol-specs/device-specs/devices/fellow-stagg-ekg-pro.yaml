@@ -1,0 +1,374 @@
+# Fellow Stagg EKG Pro kettle (Wi-Fi) device spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - fabiankirchen/staggassistant, a Home Assistant integration
+#   - tomtastic/stagg-ekg-pro, notes and sample output
+#   - Nothing was run on a kettle.
+
+device:
+  name: "Fellow Stagg EKG Pro"
+  manufacturer: "Fellow"
+  manufacturer_status: "active"
+  aliases: ["Stagg EKG Pro", "Stagg EKG Pro Studio"]
+  protocol: "wifi"
+  transport: "http"
+  category: "appliance"
+  type: "kettle"
+  companion_apps:
+    - {name: "Fellow", package: "com.fellowproducts.Fellow", role: "primary", platform: "android"}
+    - name: "Fellow (second listing)"
+      package: "com.fellowApp"
+      role: "alternative"
+      platform: "android"
+      notes: "Both packages were in the research folder. Which one each kettle uses was not worked out."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/fabiankirchen/staggassistant"
+    license: "MIT"
+    notes: "The kettle serves its factory command line over HTTP."
+  testing:
+    status: "untested"
+    notes: >-
+      From a Home Assistant integration, staggassistant, and from command output that another owner published for firmware 1.1.75. Nothing
+      was run on a kettle by this project.
+  safety_advisory:
+    severity: "danger"
+    summary: "Anyone on the network can turn on the heater, even with no water in the kettle."
+    detail: >-
+      The screens include a "no water" state, but how well it protects an empty kettle is not known. Do not heat it unless you can see water
+      in it, and do not leave it unattended. Keep it off shared networks.
+    acknowledge_required: true
+  security_advisory:
+    severity: "reported"
+    summary: >-
+      The command line has no password. Anyone on the network can heat the kettle, read or erase its settings, or load firmware.
+    detail: >-
+      The same page also offers a firmware upload and raw control of the heater pins. Put the kettle on a network you trust, or block other
+      devices from reaching it.
+    advisory_url: "https://github.com/fabiankirchen/staggassistant"
+  notes: >-
+    The Wi-Fi kettles. Everything goes through GET /cli?cmd=..., with a plus sign for each space. The Bluetooth model is the EKG+ (fellow-stagg-ekg).
+  identification:
+    default_port: 80
+    default_scheme: "http"
+    notes: >-
+      The kettle also advertises over Bluetooth as EKG- and the last three parts of its Wi-Fi address. No host name or mDNS type is known. Confirm a candidate by asking for /cli?cmd=fwinfo or state: the answer holds
+      a line starting mode=S_.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "regex", value: "^EKG(-[0-9A-Fa-f]{2}){3}$"}
+          service_uuids: ["7aebf330-6cb1-46e4-b23b-7cc2262c605e", "2291c4b5-5d7f-4477-a88b-b266edb97142", "021a9004-0382-4aea-bff4-6b3f1c5adfb4"]
+        notes: >-
+          Newer staggassistant finds the kettle this way and then reads its network address from characteristic
+          2291c4b4-5d7f-4477-a88b-b266edb97142. Bytes 0-3 are the IPv4 address, first part first, and bytes 6-37 the network name. Or take the
+          address from the router.
+    identity: {stable_keys: ["host"], display: "name", notes: "No serial number was seen in the text that was read."}
+  setup:
+    required: true
+    confidence: "low"
+    notes: "How the kettle joins Wi-Fi was not recorded step by step."
+    methods:
+      - type: "device_ui"
+        verified: false
+        description: >-
+          From the menu pictures in the firmware: Wi-Fi is switched on in the general menu, under wireless, and finished in the Fellow app.
+        steps:
+          - {action: "Open the menu on the kettle, then general, then wireless, and turn it on.", actor: "user"}
+          - {action: "Finish in the Fellow app.", actor: "user"}
+          - action: >-
+              Find the kettle’s address in the router and open http://192.168.1.50/cli?cmd=state with that address.
+            actor: "client"
+            expect: "Text with mode=, tempr= and temprT=."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "The kettle’s menu has a factory reset screen. What it clears was not recorded."
+      procedures:
+        - name: "Menu reset"
+          verified: false
+          basis: "Names of the menu pictures in the firmware."
+          description: "The general menu probably has it."
+          steps:
+            - {action: "Open the menu on the kettle and look for factory reset.", actor: "user"}
+            - {action: "Choose select to confirm, or cancel.", actor: "user"}
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: >-
+        Probably through the wireless menu again. The command line also has provreset, which forgets the network.
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Home Wi-Fi name and passphrase"]
+      issued_to_client: []
+      notes: "The command line can show Wi-Fi settings, so treat its output as private."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    notes: "No password of any kind."
+
+http_endpoints:
+  - method: "GET"
+    path: "/temp"
+    name: "State as JSON"
+    description: "From firmware 1.2.26. JSON with temp, temp_set and state. A value can be a bare nan, which is not valid JSON, so replace it first. Older firmware answers 404."
+    verification: "reported"
+  - method: "GET"
+    path: "/cli?cmd={command}"
+    name: "Command line"
+    description: "Runs one command and returns an HTML form followed by log text. Use plus signs for spaces."
+    verification: "reported"
+    response_body:
+      content_type: "text/html"
+      example: "scrname=wnd\nmode=S_Off\ntempr=27.433256 C\ntemprB=100.000000 C\ntemprT=93.000000 C\nunits=1\nclock=8:38"
+
+commands:
+  read_state:
+    description: "Read the live state as text."
+    transport: "http"
+    method: "GET"
+    path: "/cli?cmd=state"
+    verification: "reported"
+  read_settings:
+    description: "Read the settings as text."
+    transport: "http"
+    method: "GET"
+    path: "/cli?cmd=prtsettings"
+    verification: "reported"
+  read_clock:
+    description: "Read the clock as text."
+    transport: "http"
+    method: "GET"
+    path: "/cli?cmd=prtclock"
+    verification: "reported"
+  heat_on:
+    description: "Start heating to the target."
+    transport: "http"
+    method: "GET"
+    path: "/cli?cmd=ss+S_Heat"
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Starts the heater. There must be water in the kettle and someone near it."
+  heat_off:
+    description: "Stop heating."
+    transport: "http"
+    method: "GET"
+    path: "/cli?cmd=ss+S_Off"
+    verification: "reported"
+  set_target_temperature:
+    description: "Set the target temperature, in whole °F whatever the kettle shows."
+    transport: "http"
+    method: "GET"
+    path: "/cli?cmd=setsettingd+settempr+{fahrenheit}"
+    verification: "reported"
+    parameters:
+      fahrenheit:
+        type: "integer"
+        required: true
+        min: 104
+        max: 212
+        unit: "F"
+        description: "Target. The client limits it to 40-100 °C."
+    notes: "The open client sends heat_on right after this. Sent alone it probably changes the target only."
+  set_hold_minutes:
+    description: "Keep the water hot for this long after it reaches the target. 0 is off."
+    transport: "http"
+    method: "GET"
+    path: "/cli?cmd=setsetting+hold+{minutes}"
+    verification: "reported"
+    parameters:
+      minutes: {type: "integer", required: true, min: 0, max: 60, unit: "min", description: "Hold time."}
+  pre_boil_on:
+    description: "Boil first, then cool to the target."
+    transport: "http"
+    method: "GET"
+    path: "/cli?cmd=setsetting+boil+1"
+    verification: "reported"
+    notes: "A setting for the next heating. It heats nothing by itself."
+  pre_boil_off:
+    description: "Heat straight to the target."
+    transport: "http"
+    method: "GET"
+    path: "/cli?cmd=setsetting+boil+0"
+    verification: "reported"
+  set_chime_volume:
+    description: "Set the chime volume. 0 is off."
+    transport: "http"
+    method: "GET"
+    path: "/cli?cmd=setsetting+chime+{volume}"
+    verification: "reported"
+    parameters: {volume: {type: "integer", required: true, min: 0, max: 10, description: "Volume."}}
+  set_altitude:
+    description: "Set the height above sea level, used for the boiling point."
+    transport: "http"
+    method: "GET"
+    path: "/cli?cmd=setaltitudem+{metres}"
+    verification: "reported"
+    parameters:
+      metres: {type: "integer", required: true, min: 0, max: 3000, unit: "m", description: "Altitude."}
+  set_units_celsius:
+    description: "Show °C."
+    transport: "http"
+    method: "GET"
+    path: "/cli?cmd=setunitsc"
+    verification: "reported"
+  set_units_fahrenheit:
+    description: "Show °F."
+    transport: "http"
+    method: "GET"
+    path: "/cli?cmd=setunitsf"
+    verification: "reported"
+  clock_off:
+    description: "Hide the clock."
+    transport: "http"
+    method: "GET"
+    path: "/cli?cmd=setsetting+clockmode+0"
+    verification: "reported"
+  clock_digital:
+    description: "Show a digital clock."
+    transport: "http"
+    method: "GET"
+    path: "/cli?cmd=setdigital"
+    verification: "reported"
+  clock_analog:
+    description: "Show an analog clock."
+    transport: "http"
+    method: "GET"
+    path: "/cli?cmd=setanalog"
+    verification: "reported"
+  set_clock:
+    description: "Set the time."
+    transport: "http"
+    method: "GET"
+    path: "/cli?cmd=setclock+{hour}+{minute}"
+    notes: "A third number, the seconds, is optional."
+    verification: "reported"
+    parameters:
+      hour: {type: "integer", required: true, min: 0, max: 23, description: "Hour."}
+      minute: {type: "integer", required: true, min: 0, max: 59, description: "Minute."}
+  set_schedule_temperature:
+    description: "Set the temperature for the schedule, in whole °F."
+    transport: "http"
+    method: "GET"
+    path: "/cli?cmd=setsetting+schtempr+{fahrenheit}"
+    verification: "reported"
+    parameters:
+      fahrenheit: {type: "integer", required: true, min: 104, max: 212, unit: "F", description: "Target."}
+  schedule_off:
+    description: "Turn the schedule off."
+    transport: "http"
+    method: "GET"
+    path: "/cli?cmd=setsetting+schedon+0"
+    verification: "reported"
+  schedule_on:
+    description: "Turn the schedule on."
+    transport: "http"
+    method: "GET"
+    path: "/cli?cmd=setsetting+schedon+1"
+    verification: "reported"
+    advanced: true
+    advanced_reason: "The kettle will heat by itself later, with or without water or anyone there."
+  press_menu_button:
+    description: "Press the small menu button."
+    transport: "http"
+    method: "GET"
+    path: "/cli?cmd=1"
+    verification: "reported"
+  press_main_button:
+    description: "Press the dial. On most screens it starts or stops heating."
+    transport: "http"
+    method: "GET"
+    path: "/cli?cmd=2"
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Can start the heater, depending on the screen."
+  turn_dial_left:
+    description: "Turn the dial one step left."
+    transport: "http"
+    method: "GET"
+    path: "/cli?cmd=q"
+    verification: "reported"
+  turn_dial_right:
+    description: "Turn the dial one step right."
+    transport: "http"
+    method: "GET"
+    path: "/cli?cmd=w"
+    verification: "reported"
+
+entities:
+  - {platform: "button", name: "Heat off", commands: {press: "heat_off"}}
+  - {platform: "number", name: "Hold time", commands: {set_value: "set_hold_minutes"}, unit: "min"}
+  - {platform: "number", name: "Chime volume", commands: {set_value: "set_chime_volume"}}
+  - {platform: "switch", name: "Pre-boil", commands: {turn_on: "pre_boil_on", turn_off: "pre_boil_off"}}
+  - platform: "number"
+    name: "Target temperature"
+    device_class: "temperature"
+    commands: {set_value: "set_target_temperature"}
+    unit: "F"
+  - {platform: "button", name: "Turn dial left", commands: {press: "turn_dial_left"}}
+  - {platform: "button", name: "Turn dial right", commands: {press: "turn_dial_right"}}
+
+payload_formats:
+  StateText:
+    description: "Text after the HTML form in the answer to state."
+    parse_rules:
+      - "tempr= is the water temperature, always in °C. It can be nan."
+      - "temprT= is the target in °C. temprB= is the boiling point in °C."
+      - >-
+        mode= is one of S_Off, S_StartupToTempr, S_StartupToMenu, S_StartupMenu, S_Standby, S_Heat, S_HeatOff, S_Hold, S_NoWater, S_MenuExitToTempr,
+        S_Set_clock, S_OTA_Start, S_OTA_Abort, S_clocK_menu, S_Calib_finish, S_Calib_aborted, S_Calib_Halted, S_Calib_Started or S_Check_Wireless_setup.
+      - "ketl= holds flags ho, wd, nw, ipb, bf and tr. nw is probably no water. The rest are not known."
+      - "scrname= is the screen. clock= is the time."
+  SettingsText:
+    description: "Lines starting st: in the answer to prtsettings."
+    parse_rules:
+      - "settempr and temps hold raw halves of a degree: 164 2C is 82.0 °C."
+      - "hold: minutes, 0 off. chime: 0 to 10. altitude: metres. boil: 1 is pre-boil on."
+      - "units: 1 is °C, as staggassistant reads it. Probably: the sample does not prove it."
+      - "clockmode: 0 off, 1 digital, 2 analog."
+      - >-
+        language: 0 English, 1 French, 2 Spanish, 3 simplified Chinese, 4 traditional Chinese, 5 Korean, 6 Japanese.
+      - >-
+        schedon: 1 on. Repeat_sched: 1 every day, 0 once. schtime: hour:minute. schtempr: temperature in both units.
+
+helpful_urls:
+  - url: "https://github.com/fabiankirchen/staggassistant"
+    title: "staggassistant: Home Assistant integration"
+    kind: "implementation"
+
+protocol_details:
+  long_press: >-
+    2d presses the dial and 2u lets go. Two seconds between them is a long press, which staggassistant uses to start the brew timer. 1d and
+    1u do the same for the menu button.
+  do_not_send:
+    heaton, heatoff, warmon, warmoff, gpioset, warmduty, max_duty, min_duty: "Drive the heater directly. They may bypass the temperature\
+      \ control."
+    clrsettings, wifierase, provreset: "Erase settings or Wi-Fi."
+    setpart, eraseotherpart, httpfw: "Change or erase firmware."
+    reset: "Restarts the kettle."
+  other_pages: {/upload: "Firmware upload.", /upng: "Picture upload for the screen."}
+  other_commands: >-
+    help lists everything. Others seen: fwinfo, prts, logprt, heapprt, temp, temp_offset, buz, shot, refresh, wifiprt, mdns, iot, bleen and
+    bledis.
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "fabiankirchen/staggassistant commit 942faa1a2dc51117fa64c2d1a874dc16badb4c16"
+      url: "https://github.com/fabiankirchen/staggassistant"
+      description: "Every command offered here."
+    - type: "public_research"
+      artifact: "tomtastic/stagg-ekg-pro commit f02d6deacf56577eba2fad8c3e5f63508109562a"
+      description: "The list of commands and sample output, firmware 1.1.75. The repository is no longer public."
+  open_questions: ["Does newer firmware still serve /cli?", "Does S_NoWater stop the heater?"]
+
+remaining_unknowns:
+  - "How it joins Wi-Fi."
+  - "Whether set_target_temperature alone ever starts heating."

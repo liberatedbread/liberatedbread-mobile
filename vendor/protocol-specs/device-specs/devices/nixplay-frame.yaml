@@ -1,0 +1,147 @@
+# Nixplay Wi-Fi photo frames — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Nixplay's own help articles on set-up and reset.
+#   - Write-ups by owners who replaced the software: ezhart.com, micropipes.com, NixVegas/nixpwned.
+#   - Static reading of the Nixplay Android app, which has no local protocol.
+# No frame was used by this project.
+
+device:
+  name: "Nixplay Photo Frame"
+  manufacturer: "Nixplay (Creedon Technologies)"
+  manufacturer_status: "active"
+  aliases: ["Nixplay Original", "Nixplay Edge", "Nixplay Seed", "Nixplay Iris", "Nixplay Smart Photo Frame", "Nixplay Touch"]
+  companion_apps:
+    - {name: "Nixplay", package: "com.creedon.Nixplay", role: "primary", platform: "android"}
+  type: "photo-frame"
+  protocol: "wifi"
+  category: "display"
+  integration: "identify_only"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: untested
+    notes: "From Nixplay's help pages and owners' write-ups. This project used no frame."
+  notes: >
+    Photo frames that get their pictures from Nixplay's cloud. No local control is known, and
+    the app has none: no Bluetooth and no local address. The Bluetooth-looking numbers in the
+    app belong to libraries.
+
+    Inside, the frames are small Android computers. Owners have put their own slideshow on
+    some of them. The older Original models also play photos from a USB stick or SD card.
+
+  variants:
+    - model: "W08A, W12A, W15A, W18A"
+      notes: "Original series. Plays from USB and SD."
+    - model: "W13D"
+      notes: "Android 7.1. A micro-USB port inside gives adb."
+    - model: "W10K"
+      notes: "Touchscreen. Android 5 on an RK3126C chip. Apolosign sells a frame of the same kind."
+    - model: "W10P"
+      notes: "Touchscreen, about 2023. Probably an RK3126 chip: rkflashtool lists its USB id 2207:310d under that name. The owner's write-up suggests an RK3288, whose id is 320a."
+
+  identification:
+    notes: "Nothing on the network is known to identify it. The screen shows a 16-digit serial number while it waits to be paired."
+
+  setup:
+    required: true
+    confidence: "high"
+    notes: "Needs a Nixplay account."
+    methods:
+      - type: "cloud_account"
+        name: "On the frame, then the Nixplay account"
+        role: "primary"
+        verified: false
+        basis: "Nixplay's help page."
+        description: "The Wi-Fi password is typed on the frame, with the touchscreen or the remote."
+        cloud:
+          provider: "Nixplay"
+          local_alternative: "USB stick or SD card on the Original models. Other software on some others."
+        steps:
+          - action: "Choose your Wi-Fi network on the frame and type the password."
+            actor: "user"
+            expect: "The frame updates itself, then shows a 16-digit serial number."
+          - action: "In the Nixplay app or on app.nixplay.com, add a frame and type the serial number."
+            actor: "user"
+            expect: "The frame shows photos from the account."
+    factory_reset:
+      applicable: true
+      confidence: "high"
+      effect: "The settings and photos on the frame are gone. Remove the frame from the account first, or the reset does not work properly."
+      procedures:
+        - name: "Reset button while plugging in"
+          verified: false
+          basis: "Nixplay's help page."
+          tool: "Paper clip. Not a pin."
+          power_state: "off"
+          steps:
+            - action: "Remove the frame from the account, in the app or on the website."
+              actor: "user"
+            - action: "Unplug the frame and press the button in the reset hole with a paper clip."
+              actor: "user"
+              notes: "Original: below the power socket. Edge: above the SD slot. Seed: left side, near the sensor. Iris: on the side near the light sensor. Smart and W10K: under the small square cover on the back. W10P and W08K: near the power socket."
+            - action: "Keep it pressed and plug the frame in."
+              actor: "user"
+              expect: "A red box with a blue bar, or a clock with gears. Let go then, and wait a few minutes."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Probably: choose the new network in the settings on the frame. Nixplay's pages describe this only for the first set-up."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Name and password of the home network"]
+      issued_to_client: []
+      notes: "The password is typed on the frame and never goes through a phone."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+
+cloud:
+  required: true
+  vendor_service: "Nixplay"
+  hosts: ["app.nixplay.com"]
+  failure_mode: "No new photos. Photos already on the frame probably stay."
+  notes: "In 2025 Nixplay cut free storage and limited uploads for people who don't pay."
+
+local_access:
+  status: "firmware_replacement"
+  summary: "No local control with Nixplay's software. Some models can run another slideshow app."
+  covers: ["own photos, with other software", "USB and SD on the Original models"]
+  not_covered: ["Edge, Seed and Iris", "anything over the network with Nixplay's software"]
+  software:
+    - {name: "ClearFrame", role: "controller", url: "https://github.com/hartez/ClearFrame", language: "C#", covers: "Slideshow from your own server, made for the W13D"}
+    - {name: "nixpwned", role: "controller", url: "https://github.com/NixVegas/nixpwned", covers: "Linux on the W10K. Unfinished: the picture is broken"}
+    - {name: "go-nixplay", role: "controller", url: "https://github.com/anitschke/go-nixplay", language: "Go", covers: "Cloud only"}
+
+protocol_details:
+  other_software:
+    verification: "reported"
+    w13d: "Open the case. The micro-USB port on the board gives adb, and adb can install another app."
+    w10p_w10k: "Hold the reset button and plug USB into a computer. The Rockchip chip then waits to be read or written. On the W10P it shows up as 2207:310d. The tool is rkflashtool."
+    warning: "Writing to the chip can break the frame for good. Save all parts first."
+  not_local: "The app holds ten numbers that look like Bluetooth UUIDs. They belong to libraries and to DRM, not to a frame."
+
+evidence:
+  artifacts:
+    - {type: "app", artifact: "com.creedon.Nixplay", obtained_via: "APK mirror"}
+  open_questions:
+    - "Does a frame open any port on the home network? Nobody has looked."
+
+remaining_unknowns:
+  - "Open ports of a running frame."
+  - "How a frame asks the cloud for photos, which would be needed for a stand-in server."
+  - "A way in for the Edge, Seed and Iris."
+
+helpful_urls:
+  - {title: "How to unpair and reset", url: "https://www.nixplay.com/blogs/faq/how-can-i-unpair-and-re-set-my-nixplay-frame-to-its-original-factory-settings", kind: "vendor_support", description: "Where the reset hole is on each model."}
+  - {title: "How to set up a frame", url: "https://www.nixplay.com/blogs/faq/how-do-i-set-up-my-nixplay-frame", kind: "vendor_support", description: "Set-up on the frame."}
+  - {title: "Digital frame hacking", url: "https://ezhart.com/posts/digital-frame-hacking-1", kind: "teardown", description: "Six parts on the W13D."}
+  - {title: "Jailbreak a Nixplay W10P", url: "https://micropipes.com/2025/09/14/jailbreak-a-nixplay-w10p-photo-frame/", kind: "teardown", description: "The USB way in."}
+  - {title: "nixpwned", url: "https://github.com/NixVegas/nixpwned", kind: "implementation", description: "Linux on the W10K."}

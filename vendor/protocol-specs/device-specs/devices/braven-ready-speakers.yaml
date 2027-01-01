@@ -1,0 +1,266 @@
+# BRAVEN Ready speakers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - BRAVEN Ready app for Android 1.0.4, static analysis (first look only).
+#   - Qualcomm's GAIA sample code, as published in KunYi/droid_gaia_ctrl.
+#   - BRAVEN's Ready Elite and Ready Solo manuals.
+
+device:
+  name: "BRAVEN Ready Speakers"
+  manufacturer: "Braven (ZAGG)"
+  manufacturer_status: "unsupported"
+  integration: "identify_only"
+  aliases: ["BRAVEN Ready Elite", "BRAVEN Ready Solo", "BRAVEN Ready Active", "BRAVEN Ready Prime"]
+  testing:
+    status: untested
+    notes: >
+      No Braven speaker was tried. The app opens Qualcomm's GAIA channel, so the two
+      reads here should work, but their layout comes from Qualcomm's sample code and not
+      from a Braven speaker.
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  category: "speaker"
+  type: "bluetooth-speaker"
+  companion_apps:
+    - name: "BRAVEN Ready Outdoor Speaker"
+      package: "com.braven.bravenoutdoor"
+      role: "historical"
+      platform: "android"
+      notes: "1.0.4 was read. It is no longer on Google Play."
+  notes: >
+    Outdoor Bluetooth speakers. Braven was sold to ZAGG in 2019 and the brand was later
+    dropped. Music works with any phone. The app could also rename the speaker, change
+    the sound, turn it off and update it; the commands for those have not been worked
+    out, so they are not listed.
+
+    Only the Elite and Solo manuals were read. That the Active and Prime work the same is a
+    guess.
+
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - url: "https://github.com/KunYi/droid_gaia_ctrl"
+        title: "KunYi/droid_gaia_ctrl"
+        covers: "Qualcomm's GAIA message format and standard commands."
+    notes: "Qualcomm's sample code is public. Braven published nothing."
+
+  identification:
+    local_name_prefixes: ["BRAVEN READY"]
+    notes: "The manuals print BRAVEN READY ELITE and BRAVEN READY SOLO. The owner can rename the speaker in the app."
+
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name:
+            match: "prefix"
+            value: "BRAVEN READY"
+          requires_discoverable_mode: true
+        verification: "reported"
+        notes: "After pairing, look for 00001107-d102-11e1-9b23-00025b00a5a5 in the list of services."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Pair as a speaker. No account."
+    methods:
+      - type: "bt_classic_pairing"
+        verified: false
+        basis: "The Ready Elite and Ready Solo manuals, and the app."
+        description: "Pair, then open the GAIA channel."
+        steps:
+          - action: "Hold the power button for 2 to 3 seconds. The speaker starts pairing by itself. For a second device, hold the Bluetooth button for 2 to 3 seconds until you hear the sound."
+            actor: "user"
+          - action: "Choose BRAVEN READY ELITE or BRAVEN READY SOLO in the Bluetooth settings."
+            actor: "user"
+          - action: "Look up the service 00001107-d102-11e1-9b23-00025b00a5a5 and open its RFCOMM channel. The app falls back to the standard serial port."
+            actor: "client"
+          - action: "Send read_api_version."
+            actor: "client"
+            expect: "A frame that starts with ff 01 and has command 8300."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Back to factory settings. It should forget all paired devices."
+      procedures:
+        - name: "Ready Elite reset button"
+          verified: false
+          basis: "The Ready Elite manual."
+          steps:
+            - action: "Hold the reset button under the back cover for 8 to 10 seconds."
+              actor: "user"
+        - name: "Ready Solo reset button"
+          verified: false
+          basis: "The Ready Solo manual. It gives no time."
+          steps:
+            - action: "With the speaker on, press the reset button on the back."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "It remembers the last 8 devices."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Bluetooth bonds, up to eight"]
+      issued_to_client: []
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "unknown"
+    bonding: "required"
+    enter_pairing_mode:
+      required: true
+      advertised_name: "BRAVEN READY ELITE"
+      procedures:
+        - name: "Bluetooth button"
+          verified: false
+          basis: "The Ready Elite and Ready Solo manuals."
+          steps:
+            - action: "Hold the Bluetooth button for 2 to 3 seconds."
+              actor: "user"
+              expect: "A sound."
+    notes: "The manuals mention no PIN."
+
+  host_compatibility:
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "none_known"
+      verification: "hypothesis"
+      basis: "CoreBluetooth has no RFCOMM."
+
+bluetooth_classic:
+  profiles:
+    - profile: "vendor"
+      uuid: "00001107-d102-11e1-9b23-00025b00a5a5"
+      role: "control"
+      secure: false
+      verification: "hypothesis"
+      notes: "Probably. The UUID is in the app. Whether the app asks for encryption was not recorded."
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      role: "control"
+      secure: false
+      verification: "reported"
+      notes: "The app's fallback."
+  serial:
+    profile_uuid: "00001107-d102-11e1-9b23-00025b00a5a5"
+    encoding: "binary"
+    correlation: "prefix"
+    max_in_flight: 1
+    framing:
+      tx_start_bytes: "ff"
+      rx_start_bytes: ["ff"]
+      length_prefix: true
+      length_offset: 3
+      length_size: 1
+      length_adjust: 8
+      checksum: "none"
+      resync: "scan_to_start_bytes"
+      notes: >
+        ff, 01, flags, length of the data, 00 0a, command, data. Numbers have the high
+        byte first. The data is at most 254 bytes. If bit 0 of the flags is set, one
+        more byte follows: the XOR of everything before it. Check it in answers.
+    verification: "reported"
+    notes: "An answer has the same command with 0x8000 added. Its first data byte is a status, and 0 is success. If the status is not 0, there may be nothing after it."
+  verification: "reported"
+
+commands:
+  read_api_version:
+    description: "GAIA version. Ask this first. Never tried on a Braven speaker."
+    transport: "rfcomm"
+    value: [0xFF, 0x01, 0x00, 0x00, 0x00, 0x0A, 0x03, 0x00]
+    response:
+      format:
+        - {offset: 8, length: 1, name: "status", type: "uint8", notes: "0 is success."}
+        - {offset: 9, length: 3, name: "api_version", type: "bytes", role: "identity", notes: "Three numbers, one byte each."}
+      notes: "The command in the answer is 8300."
+      verification: "reported"
+    verification: "reported"
+  read_battery:
+    description: "Battery voltage. Never tried on a Braven speaker."
+    transport: "rfcomm"
+    value: [0xFF, 0x01, 0x00, 0x00, 0x00, 0x0A, 0x03, 0x02]
+    response:
+      format:
+        - {offset: 8, length: 1, name: "status", type: "uint8", notes: "0 is success."}
+        - {offset: 9, length: 2, name: "battery_voltage", type: "uint16", endianness: "big", unit: "mV", device_class: "voltage", notes: "Millivolts, not percent."}
+      notes: "The command in the answer is 8302."
+      verification: "reported"
+    verification: "reported"
+
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["csr_ota"]
+      transport: "rfcomm"
+      image:
+        signing: "unknown"
+        source: "unknown"
+      enter:
+        how: "unknown"
+      recovery:
+        interrupted: "unknown"
+      verification: "hypothesis"
+      notes: "Probably. The app contains Qualcomm's update library. No firmware file was found, and the server for them may be gone."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Bluetooth only."
+
+protocol_details:
+  other_standard_commands:
+    notes: "Probably. Qualcomm's list. Whether a Braven speaker answers any of them is not known."
+    0x0301: "Signal strength"
+    0x0303: "Module ID"
+    0x0304: "Application version"
+    0x0320: "Host features"
+  battery_light: {red: "40% or lower", yellow: "40 to 70%", green: "70 to 100%"}
+  byte_order_warning: "Some notes on GAIA give the vendor number low byte first. Qualcomm's code writes 00 0a."
+  test_vectors:
+    origin: "From Qualcomm's sample code. Not from a speaker."
+    version_request_with_checksum: "ff 01 01 00 00 0a 03 00 f6"
+    version_answer: {hex: "ff 01 01 04 00 0a 83 00 00 01 02 03 72", version: "1.2.3"}
+    battery_request_with_checksum: "ff 01 01 00 00 0a 03 02 f4"
+    battery_answer: {hex: "ff 01 01 03 00 0a 83 02 00 0c e4 9f", millivolts: 3300}
+
+remaining_unknowns:
+  - "Whether a real speaker lists the GAIA service."
+  - "The commands for the name, the sound and turning off."
+  - "What voltage counts as full or empty."
+
+helpful_urls:
+  - title: "How do I pair my BRAVEN speaker?"
+    url: "https://support.zagg.com/hc/en-us/articles/360024868571-How-do-I-pair-my-BRAVEN-speaker"
+    description: "ZAGG's support page."
+  - title: "Ready Elite manual"
+    url: "https://web.archive.org/web/20230801060146/https://www.zagg.com/content/user-guides/braven-ready-elite-waterproof-speaker-owners-manual.pdf"
+    kind: "manual"
+    description: "Manual for the BRAVEN Ready Elite."
+  - title: "Ready Solo manual"
+    url: "https://web.archive.org/web/20230801051058/https://www.zagg.com/content/user-guides/braven-ready_solo-user-guide.pdf"
+    kind: "manual"
+    description: "Manual for the BRAVEN Ready Solo."
+  - title: "KunYi/droid_gaia_ctrl"
+    url: "https://github.com/KunYi/droid_gaia_ctrl"
+    description: "Qualcomm's GAIA sample code."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "BRAVEN Ready Outdoor Speaker for Android, com.braven.bravenoutdoor 1.0.4 (5)"
+      sha256: "ff3fa88fda567e69775efcd41a08f14065562004c150607bb504f490efa441d6"
+      description: "Hash of the APK. The two service UUIDs and the list of features."
+  open_questions:
+    - "No capture from a speaker is available."

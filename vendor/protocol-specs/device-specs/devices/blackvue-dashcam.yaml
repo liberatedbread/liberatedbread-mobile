@@ -1,0 +1,414 @@
+# BlackVue Wi-Fi dashcams — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static reading of the BlackVue Android app 4.31 and the older Wi-Fi viewer 1.90.
+#   - The community tool acolomba/blackvuesync (MIT).
+#   - FCC user manuals for several models.
+# Nothing here was run on a dashcam by this project.
+
+device:
+  name: "BlackVue Dashcam (Wi-Fi models)"
+  aliases: ["BlackVue DR590W", "BlackVue DR650GW", "BlackVue DR750X", "BlackVue DR900X", "BlackVue DR970X", "BlackVue Elite"]
+  manufacturer: "Pittasoft (BlackVue)"
+  manufacturer_status: "active"
+  companion_apps:
+    - name: "BlackVue"
+      package: "comb.blackvuec"
+      role: "primary"
+      platform: "android"
+    - name: "BlackVue Wi-Fi viewer"
+      package: "comb.BBClient"
+      role: "historical"
+      platform: "android"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/acolomba/blackvuesync"
+    notes: "No login is needed by default. Anyone on the camera's Wi-Fi can copy, and on most models delete, recordings."
+  testing:
+    status: untested
+    notes: >
+      Addresses and message layouts come from the maker's apps. The recording list and download
+      also come from a community tool that its users run on real cameras. This project only ran
+      that tool against a stand-in server.
+  protocol: "wifi"
+  transport: "http"
+  category: "camera"
+  pictogram: "ip-camera"
+  notes: >
+    Dashcams that make their own Wi-Fi network. On it, the camera serves recordings and a live
+    picture over plain HTTP, with no account. In a car connected to home Wi-Fi the same
+    addresses work on the home network.
+
+    There are two generations. Older models list recordings at /blackvue_vod.cgi and keep files
+    under /Record/. Newer Elite models list them at /vodList and serve files from the root.
+    Ask for /accessible first. Status 200 means a newer model. Status 404 means an older one.
+
+    Recordings show where the owner drives. Treat them as private.
+  identification:
+    ssid_prefix: "BlackVue"
+    default_port: 80
+    mac_prefixes:
+      - prefix: "00:25:42"
+        confidence: "medium"
+        notes: "On the app's own list."
+      - prefix: "78:44:76"
+        confidence: "low"
+        notes: "On the app's own list. The Wi-Fi module maker owns it, so other products share it."
+      - prefix: "a0:ff:22"
+        confidence: "low"
+        notes: "On the app's own list."
+      - prefix: "88:00:33"
+        confidence: "low"
+        notes: "On the app's own list."
+    notes: >
+      The app looks for BlackVue anywhere in the network name. Older manuals show names such as
+      DR500GW- or DR750LW- with six characters after them. On the camera's own network it is
+      always at 10.99.77.1. On a home network it takes an address from the router.
+  discovery:
+    none: "No announcement is known on current models. On the camera's own Wi-Fi, go to 10.99.77.1. On a home network, try http on port 80 and then https on port 443 with /accessible. Old models answered SSDP for a media server with the banner PittaSoft-BlackVue/1.0, which the current app no longer uses."
+    identity:
+      stable_keys: ["mac"]
+      display: "name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Join the camera's Wi-Fi. Nothing has to be configured to read recordings."
+    methods:
+      - type: "softap_http"
+        name: "The camera's own Wi-Fi"
+        role: "primary"
+        verified: false
+        description: "The quickest way, and it needs no account."
+        softap:
+          ssid_prefix: "BlackVue"
+          gateway_ip: "10.99.77.1"
+          port: 80
+        steps:
+          - action: "Turn on the camera's Wi-Fi with its button."
+            actor: "user"
+          - action: "Join its network. The name and password are on the label inside the camera or its box."
+            actor: "user"
+          - action: "Get http://10.99.77.1/accessible."
+            actor: "client"
+            expect: "200 for newer models, 404 for older ones."
+      - type: "cloud_account"
+        name: "BlackVue app on home or car Wi-Fi"
+        role: "alternative"
+        verified: false
+        description: "The app can put the camera on another Wi-Fi network for cloud use. The same local addresses then answer there."
+        cloud:
+          provider: "BlackVue Cloud"
+          local_alternative: "The camera's own Wi-Fi."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found in the manuals on hand."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Change the network in the app."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["The camera's own Wi-Fi password", "Names and passwords of joined networks"]
+      issued_to_client: []
+      notes: "The settings file on the card and at /Config/config.ini can hold these. Do not share it."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    notes: "The Wi-Fi password, on the label, is the only lock. Older units share one default password. Change it."
+    exclusivity:
+      single_connection: true
+      recovery: "Disconnect the other phone from the camera's Wi-Fi, then join again."
+      notes: "One Wi-Fi client at a time, by a community report."
+    enter_pairing_mode:
+      required: true
+      notes: "Wi-Fi must be on. Many models have a Wi-Fi button: press it once."
+
+camera:
+  enable_required: false
+  feed_host_source: "device"
+  streams:
+    - name: "Front (live)"
+      transport: "mjpeg"
+      url_template: "http://{address}/blackvue_live.cgi"
+      default_port: 80
+      served_by: "device"
+      auth: "none"
+      notes: "From the app. Works on both generations, as far as the app shows."
+    - name: "Rear (live)"
+      transport: "mjpeg"
+      url_template: "http://{address}/blackvue_live.cgi?direction=R"
+      default_port: 80
+      served_by: "device"
+      auth: "none"
+      notes: "Use direction=I for the inside camera and direction=O for an extra one, where fitted."
+
+http_endpoints:
+  - method: "GET"
+    path: "/accessible"
+    name: "Which generation is this?"
+    description: "200 means a newer model, 404 an older one. Anything else is an error."
+    verification: "reported"
+  - method: "GET"
+    path: "/blackvue_vod.cgi"
+    name: "Recording list (older models)"
+    description: "Text lines ending in CRLF. The first is v:1.00. Each of the others is n:/Record/<file>.mp4,s:<number>. The app reads s as the size in bytes. In the community tool it is always 1000000, so do not rely on it."
+    verification: "reported"
+    response_body:
+      content_type: "text/plain"
+      example: "v:1.00\r\nn:/Record/20181029_131513_NF.mp4,s:1000000\r\n"
+  - method: "GET"
+    path: "/Record/{file}"
+    name: "Recording or side file (older models)"
+    description: "The .mp4 file. The same name with .thm is a small picture, .gps is the track and .3gf is the motion sensor."
+    verification: "reported"
+  - method: "GET"
+    path: "/vodList"
+    name: "Recording list (newer models)"
+    description: "JSON."
+    verification: "reported"
+    response_body:
+      content_type: "application/json"
+      example: '{"filelist":[{"filename":"20181029_131513_NF.mp4"}]}'
+  - method: "GET"
+    path: "/{file}"
+    name: "Recording (newer models)"
+    description: "The .mp4 file, by the name from /vodList."
+    verification: "reported"
+  - method: "POST"
+    path: "/vodMetadata"
+    name: "Small picture or track (newer models)"
+    description: "Body: file, and types, which is a list with thumbnail or gps. The answer holds each one in base64. There is no motion sensor type."
+    verification: "reported"
+    request_body:
+      content_type: "application/json"
+      example: '{"file":"20181029_131513_NF.mp4","types":["thumbnail"]}'
+    response_body:
+      content_type: "application/json"
+      example: '{"metadata":{"thumbnail":"<base64>"}}'
+  - method: "GET"
+    path: "/cameraStatus"
+    name: "Camera state (newer models)"
+    description: "Fields not recorded."
+    verification: "reported"
+  - method: "GET"
+    path: "/deviceInfo"
+    name: "Camera details (newer models)"
+    description: "Fields not recorded."
+    verification: "reported"
+  - method: "GET"
+    path: "/Config/version.bin"
+    name: "Model and firmware"
+    description: "Text in INI form with model, version and language."
+    verification: "reported"
+  - method: "GET"
+    path: "/Config/config.ini"
+    name: "Settings file"
+    description: "Text in INI form. It can contain Wi-Fi passwords."
+    verification: "reported"
+  - method: "GET"
+    path: "/blackvue_config.cgi"
+    name: "Settings"
+    description: "GET reads the settings. The app also writes with POST, in a format not recorded."
+    verification: "reported"
+  - method: "GET"
+    path: "/blackvue_status.cgi"
+    name: "Camera state (older models)"
+    description: "Fields not recorded."
+    verification: "reported"
+  - method: "GET"
+    path: "/blackvue_livedata.cgi"
+    name: "Live GPS and motion data"
+    description: "Probably a stream of GPS and motion readings. Community reports only. The current app does not use it."
+    verification: "hypothesis"
+  - method: "GET"
+    path: "/blackvue_sos_info.cgi"
+    name: "Emergency call state"
+    description: "Models with a SIM. The app also has /blackvue_sos_start.cgi and /blackvue_sos_stop.cgi, which start and stop a call."
+    verification: "reported"
+  - method: "GET"
+    path: "/blackvue_sim_info.cgi"
+    name: "SIM details (older models)"
+    description: "Fields not recorded. Newer models use /simInfo."
+    verification: "reported"
+  - method: "GET"
+    path: "/apList"
+    name: "Wi-Fi networks in range (newer models)"
+    description: "Fields not recorded."
+    verification: "reported"
+  - method: "POST"
+    path: "/setTime"
+    name: "Set the clock (newer models)"
+    description: "Body: utc, in seconds since 1970. The app can add a signed offset of hours and minutes."
+    verification: "reported"
+    request_body:
+      content_type: "application/json"
+      example: '{"utc":1540818913}'
+  - method: "POST"
+    path: "/blackvue_delete_file.cgi"
+    name: "Delete a recording (older models)"
+    description: "The body was not recorded. The app also uses DELETE."
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Deletes recordings for good."
+  - method: "DELETE"
+    path: "/vodDelete"
+    name: "Delete recordings (newer models)"
+    description: "Body: files, a list of names."
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Deletes recordings for good."
+  - method: "GET"
+    path: "/sdFormat"
+    name: "Erase the memory card (newer models)"
+    description: "A plain GET erases everything. Never open it to see what it does, and keep crawlers away."
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Erases every recording for good."
+  - method: "GET"
+    path: "/format.cgi"
+    name: "Erase the memory card (older models)"
+    description: "Probably a plain GET. Erases everything."
+    verification: "hypothesis"
+    advanced: true
+    advanced_reason: "Erases every recording for good."
+  - method: "POST"
+    path: "/deviceRebooting"
+    name: "Restart (newer models)"
+    description: "Recording stops while it restarts."
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Stops recording for a short time."
+  - method: "POST"
+    path: "/fotaReceive"
+    name: "Firmware upload (newer models)"
+    description: "The body is the 16-byte MD5 of the file and then the file."
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Writes firmware. A bad file can break the camera."
+  - method: "POST"
+    path: "/upload.cgi"
+    name: "Firmware upload (older models)"
+    description: "A multipart form with FileType set to fwupgrade and FileData holding fwupgrade.tgz. /upgrade2.cgi probably starts the update."
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Writes firmware. A bad file can break the camera."
+
+cloud:
+  required: false
+  vendor_service: "BlackVue Cloud"
+  failure_mode: "Recording, copying files and the live picture on Wi-Fi keep working."
+
+protocol_details:
+  which_generation:
+    newer_models: ["Elite 8 from 1.013", "Elite 9 from 1.009", "Elite 10", "Elite 10 Cabin", "Elite from 1.010", "Elite Box", "Elite AIR, on https port 443 with a self-signed certificate"]
+    older_models: ["500W", "500GW", "530W", "550GW", "570W", "590W", "590X", "600GW", "650GW", "650S", "750F", "750G", "750LTE", "750LW", "750S", "750X", "770X", "900S", "900X", "970X"]
+    notes: "The list follows the app. Ask /accessible instead of trusting it."
+  file_names:
+    verification: "reported"
+    pattern: "YYYYMMDD_HHMMSS_<type><direction>[L|S].mp4"
+    types_seen: "N E P M I O A T B R X G D L Y F"
+    type_meanings:
+      N: "normal"
+      E: "event"
+      P: "parking"
+      M: "manual"
+      I: "impact"
+      O: "over the speed limit"
+      A: "fast acceleration"
+      T: "hard cornering"
+      B: "hard braking"
+      R: "map zone, kind R"
+      X: "map zone, kind X"
+      G: "map zone, kind G"
+      D: "driver camera, kind D"
+      L: "driver camera, kind L"
+      Y: "driver camera, kind Y"
+      F: "driver camera, kind F"
+    directions: {F: "front", R: "rear", I: "inside", O: "extra"}
+    suffix: "L or S marks a smaller copy or an uploaded one. Two sources do not make clear which."
+    time_zone: "The camera's own clock setting."
+  optional_login:
+    verification: "reported"
+    description: "HTTP Basic. Off unless the owner turned it on."
+  request_headers:
+    verification: "reported"
+    description: "For newer models the app sends X-IMSL-Client-ID with a random UUID. Whether the camera needs it is not known."
+  binary_socket:
+    verification: "hypothesis"
+    applies_to: "Older models"
+    port: 9771
+    port_source: "One community project only. It was not found in the app."
+    description: >
+      The older app also speaks a binary TCP protocol. Each request starts with a 12-byte header,
+      high byte first. The reply framing is not known.
+    header:
+      - {offset: 0, length: 4, name: "start", type: "uint32", endianness: "big", value: 1}
+      - {offset: 4, length: 2, name: "version", type: "uint16", endianness: "big", value: 1000, notes: "2000 for messages 16 and 17."}
+      - {offset: 6, length: 2, name: "message", type: "uint16", endianness: "big"}
+      - {offset: 8, length: 4, name: "payload_length", type: "uint32", endianness: "big", unit: "bytes"}
+    messages:
+      1: "Enter settings (0x8000) or file view (0x4000)"
+      2: "Get the time"
+      3: "Set the time, in seconds since 1970"
+      5: "Firmware update greeting"
+      6: "File transfer reply, 0 for ok"
+      7: "Save settings"
+      8: "Restart"
+      9: "Set the language"
+      10: "List Wi-Fi networks"
+      13: "Erase the memory card"
+      14: "Get SIM settings"
+      15: "Set SIM settings"
+      16: "Which features are there"
+      17: "Driver camera details"
+      18: "Upload firmware. The length is the file plus 16, and the data starts with the file's MD5."
+      19: "Camera details"
+      20: "Start tag recording"
+      21: "Stop tag recording"
+      22: "Get tag recording"
+      32: "Delete a file"
+    example:
+      meaning: "Get the time, with no data"
+      hex: "0000000103e8000200000000"
+      source: "Built from the layout. Not captured."
+  firmware:
+    verification: "reported"
+    index: "https://blackvuesrc3.blackvuecloud.com/fw_folder/firmware_info.json"
+    notes: "Files are .tgz with SHA-256 sums and no signature. See CVE-2023-27746, CVE-2023-27747 and CVE-2023-27748."
+
+evidence:
+  apps: "Addresses, request bodies, the generation check, the message header and the address prefixes come from the maker's apps."
+  community: "blackvuesync gives the older recording list, the file names and the side files."
+  open_questions:
+    - "What the number after s: in the older list means."
+    - "The port and replies of the binary socket."
+    - "The fields of the state and details answers."
+
+remaining_unknowns:
+  - "How to write settings over HTTP."
+  - "The layout of .gps and .3gf files."
+  - "Whether any current model can be found on a home network without trying addresses."
+
+helpful_urls:
+  - title: "blackvuesync"
+    url: "https://github.com/acolomba/blackvuesync"
+    kind: "implementation"
+  - title: "BlackVue manuals"
+    url: "https://manual.blackvue.com/docs/"
+    kind: "manual"
+    description: "The maker's manuals for current models."
+  - title: "DR900X-2CH user manual (FCC)"
+    url: "https://fccid.co/api/files/s1/yck_dr900x_2ch_usersmanual_4830307_6d7279c23f.pdf"
+    kind: "manual"
+    description: "The manual for the DR900X-2CH."
+  - title: "DR750X-2CH user manual (FCC)"
+    url: "https://fccid.co/api/files/s1/yck_dr750x_2ch_usersmanual_4823726_34c0255fe4.pdf"
+    kind: "manual"
+    description: "The manual for the DR750X-2CH."

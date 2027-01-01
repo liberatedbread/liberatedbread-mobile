@@ -33,10 +33,10 @@ rejected:
       proprietary 868 MHz. HomeKit exposes only basic set/read temp and
       still needs a Netatmo account for provisioning; newer Matter
       firmware likewise account-gated.
-  - lead: Sensibo Sky/Air; Mitsubishi Kumo Cloud modules
+  - lead: Sensibo Sky/Air
     reason: >
-      Cloud-only APIs. Mitsubishi local options are third-party hardware
-      mods (ESPHome MHI-AC-Ctrl), not protocol targets.
+      Cloud-only API. (Mitsubishi Kumo Cloud modules were listed here by
+      mistake: they have a local API. See mitsubishi-kumo.yaml.)
 
 status:
   rating: dud

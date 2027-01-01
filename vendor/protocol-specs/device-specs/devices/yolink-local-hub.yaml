@@ -1,0 +1,203 @@
+# YoLink Local Hub — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - YoSmart developer documents.
+#   - YS1606-UC manual.
+
+device:
+  name: "YoLink Local Hub"
+  manufacturer: "YoSmart"
+  manufacturer_status: "active"
+  testing: {status: "untested", notes: "The maker documents this interface. Nothing was tried here."}
+  protocol: "lan"
+  transport: "http"
+  category: "hub"
+  type: "sensor-hub"
+  model: "YS1606-UC"
+  companion_apps:
+    - {name: "YoLink", package: "com.yosmart.yolink", role: "primary", platform: "android"}
+  notes: >-
+    A hub for YoLink's long-range radio sensors with a local interface that the maker documents. The
+    other YoLink hubs (YS1603, YS1604, YS1605) only work through the cloud. The sensors use LoRa radio
+    with a private format, so they always need a hub.
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - {url: "https://doc.yosmart.com/docs/overall/qsg_local", title: "Local hub quick start", covers: "Token,\
+          \ device list, MQTT."}
+      - {url: "https://doc.yosmart.com/docs/protocol/local_hub/openAPILocal", title: "Local API",
+        covers: "Requests to the hub."}
+  identification:
+    default_port: 1080
+    default_scheme: "http"
+    ssid_prefix: "YS_1606"
+    notes: >-
+      The prefix is the set-up network, followed by six characters. No search on the home network
+      is documented. Look up the address in the router or the app.
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "The app and an account are needed once to get the local client number and secret."
+    methods:
+      - type: "wired"
+        name: "Network cable"
+        role: "primary"
+        description: "Connect a network cable, then get the local keys from the app."
+        verified: false
+        basis: "YS1606-UC manual."
+        steps:
+          - {action: "Connect the hub to the router and add it in the YoLink app.", actor: "user"}
+          - {action: "In the app, open the hub, Local Network, Integrations, Local API and copy the\
+              \ client number and secret.", actor: "user"}
+          - {action: "Ask the hub for a token.", actor: "client"}
+      - type: "softap_http"
+        name: "Wi-Fi"
+        role: "alternative"
+        verified: false
+        basis: "YS1606-UC manual."
+        description: "The pages on the hotspot were not recorded."
+        softap: {ssid_prefix: "YS_1606"}
+        steps:
+          - {action: "Hold the SET button for 5 seconds. The hotspot stays on for 5 minutes.", actor: "user"}
+          - {action: "Join the hotspot and enter your Wi-Fi details.", actor: "user"}
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Settings go back to the factory values. The hub stays in the account."
+      procedures:
+        - name: "SET button"
+          verified: false
+          basis: "YS1606-UC manual."
+          steps:
+            - {action: "Hold SET for 20 to 30 seconds until the light blinks, then let go. More than\
+                \ 30 seconds cancels it.", actor: "user"}
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi name and password", "Keys of the sensors"]
+      issued_to_client: ["Client number", "Client secret", "Token for each device"]
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not recorded. Probably\
+        \ by running the setup again."}
+  pairing:
+    enter_pairing_mode: {required: false}
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    notes: "Every request needs a token made from the client number and secret. The traffic is not\
+      \ encrypted."
+
+http_endpoints:
+  - method: "POST"
+    path: "/open/yolink/token"
+    name: "Get a token"
+    description: "Form data. The answer also has refresh_token and expires_in. A refresh_token grant works as well."
+    request_body: {grant_type: "client_credentials", client_id: "<client number>", client_secret: "<secret>"}
+  - method: "POST"
+    path: "/open/yolink/v2/api"
+    name: "All requests"
+    description: "JSON with the header Authorization: Bearer and the token. Code 000000 in the answer\
+      \ means success."
+    request_body: {method: "Home.getDeviceList"}
+
+mqtt_topics:
+  - topic: "ylsubnet/<subnet id>/+/report"
+    name: "Reports"
+    direction: "subscribe"
+    description: >-
+      What the sensors report. Broker on the hub, port 18080. User is the client number, password
+      the secret or a token.
+  - {topic: "ylsubnet/<subnet id>/+/request", name: "Requests", direction: "publish", description: "The\
+      \ same JSON as over HTTP."}
+  - {topic: "ylsubnet/<subnet id>/+/response", name: "Answers", direction: "subscribe", description: "Answers\
+      \ to requests."}
+
+commands:
+  list_devices:
+    description: "List all devices with number, name, type and token."
+    transport: "http"
+    method: "POST"
+    path: "/open/yolink/v2/api"
+    body: "{\"method\":\"Home.getDeviceList\"}"
+    verification: "reported"
+  get_door:
+    description: "Ask a door sensor for its state."
+    transport: "http"
+    method: "POST"
+    path: "/open/yolink/v2/api"
+    body: "{\"method\":\"DoorSensor.getState\",\"targetDevice\":\"{device}\",\"token\":\"{device_token}\"\
+      ,\"params\":{}}"
+    parameters:
+      device: {type: "string", description: "deviceId from the device list."}
+      device_token: {type: "string", description: "token of that device from the device list."}
+    verification: "reported"
+    notes: "Other kinds work the same way: the type, a dot and getState."
+  get_leak:
+    description: "Ask a leak sensor. The state is normal or alert."
+    transport: "http"
+    method: "POST"
+    path: "/open/yolink/v2/api"
+    body: "{\"method\":\"LeakSensor.getState\",\"targetDevice\":\"{device}\",\"token\":\"{device_token}\"\
+      ,\"params\":{}}"
+    parameters:
+      device: {type: "string", description: "deviceId from the device list."}
+      device_token: {type: "string", description: "token of that device from the device list."}
+    verification: "reported"
+  get_lock:
+    description: "Ask a lock. The state is locked or unlocked."
+    transport: "http"
+    method: "POST"
+    path: "/open/yolink/v2/api"
+    body: "{\"method\":\"LockV2.getState\",\"targetDevice\":\"{device}\",\"token\":\"{device_token}\"\
+      ,\"params\":{}}"
+    parameters:
+      device: {type: "string", description: "deviceId from the device list."}
+      device_token: {type: "string", description: "token of that device from the device list."}
+    verification: "reported"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: >-
+    The maker documents a local HTTP and MQTT interface. Whether the hub runs without internet for
+    good was not checked.
+
+protocol_details:
+  methods:
+    verification: "reported"
+    notes: "A method is the device type, a dot and the action. Types and fields are in the maker's\
+      \ documents."
+    hub: "Hub.getState gives the version and the Wi-Fi and cable state."
+    thermostat: >-
+      Thermostat.setState takes lowTemp and highTemp in degrees Celsius, mode (cool, heat, auto, off),
+      fan (on, auto) and sche.
+    lock: "LockV2.setState can unlock a door. It is left out of the commands on purpose."
+    battery: "0 to 4, not percent."
+  subnet: "The subnet id is in the app under General on the Local Network page."
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "YoSmart local hub documents"
+      url: "https://doc.yosmart.com/docs/protocol/local_hub/openAPILocal"
+      description: "Requests and answers."
+    - type: "vendor_documentation"
+      artifact: "YS1606-UC manual"
+      url: "https://www.yosmart.com/help/docs/products/YS1606-UC/YS1606-UC_instruction.pdf"
+      description: "Set-up and reset."
+  open_questions: ["Which device types the local interface supports."]
+
+helpful_urls:
+  - title: "YS1606-UC manual"
+    url: "https://www.yosmart.com/help/docs/products/YS1606-UC/YS1606-UC_instruction.pdf"
+    kind: "manual"
+    description: "Manual of the YS1606-UC Local Hub."
+  - title: "Local hub quick start"
+    url: "https://doc.yosmart.com/docs/overall/qsg_local"
+    kind: "vendor_support"
+    description: "The maker's guide to the local interface."
+
+remaining_unknowns: ["Which device types the local interface supports.",
+  "The LoRa format of the sensors."]

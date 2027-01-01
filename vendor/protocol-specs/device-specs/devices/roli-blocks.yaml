@@ -1,0 +1,271 @@
+# ROLI Blocks — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: ROLI's own open Blocks module in JUCE (ISC), ROLI's BLOCKS-SDK, the
+# independent blocksd project (ISC), and the Seaboard Block M manual. No Block
+# was connected.
+
+device:
+  name: "ROLI Blocks"
+  manufacturer: "ROLI (now Luminary ROLI)"
+  manufacturer_status: "active"
+  aliases: ["Lightpad Block", "Lightpad Block M", "Seaboard Block", "Live Block", "Loop Block", "Touch Block"]
+  integration: "identify_only"
+  openness:
+    status: "open_by_design"
+    reverse_engineered: false
+    source_code: "https://github.com/hyperb1iss/blocksd"
+    license: "ISC"
+    upstream_docs:
+      - title: "JUCE Blocks module (last version before it was removed)"
+        url: "https://github.com/juce-framework/JUCE/tree/6bb3b9208b1fa3cb12d35951c607163bf609c197/modules/juce_blocks_basics"
+        covers: "Every message number, field width, the packing and the checksum."
+      - title: "BLOCKS-SDK"
+        url: "https://github.com/WeAreROLI/BLOCKS-SDK"
+        covers: "Examples and how Blocks connect."
+  testing:
+    status: untested
+    notes: >
+      The message format is from ROLI's own source code. blocksd reports working
+      lights on a Lightpad Block M over USB. Nobody in our sources shows the
+      ROLI messages working over Bluetooth, so that part is an inference.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "other"
+  type: "midi-controller"
+  notes: >
+    Music blocks that snap together. There are two layers.
+
+    Playing notes is ordinary MIDI, over USB or Bluetooth LE. Any MIDI program
+    can use it. See the ble-midi spec.
+
+    The second layer is ROLI's own. It travels inside MIDI system-exclusive
+    messages. It reports which Blocks are joined, touches, buttons and settings,
+    and it can draw on a Lightpad. It needs no account.
+
+    Blocks joined by their magnetic sides are reached through the one that is
+    connected to the host.
+
+    Seaboard RISE, LUMI Keys, Piano M and Airwave are not covered.
+  identification:
+    local_name_prefixes: ["Seaboard Block ", "Lightpad Block "]
+    service_uuids: ["03b80e5a-ede8-4b33-a751-6ce34ec4c700"]
+    require_name_and_service: true
+    mac_prefixes:
+      - {prefix: "48:B6:20", confidence: "medium", notes: "ROLI's code expects an address with this start in the serial number reply. It is not proven that the Bluetooth address uses it."}
+    notes: "The Seaboard manual gives the name as Seaboard Block and the last four characters of the serial number. The Lightpad name is assumed to follow the same form. The MIDI service is on many instruments, so both must match."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "prefix", values: ["Seaboard Block ", "Lightpad Block "]}
+          service_uuids: ["03b80e5a-ede8-4b33-a751-6ce34ec4c700"]
+          require_name_and_service: true
+        verification: "hypothesis"
+        notes: "Probably right for the Seaboard Block. The Lightpad name is a guess. Control Blocks join by their magnets and were not seen with a name."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "From the Seaboard Block M manual. Other Blocks are assumed to work the same way."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Put the Block in pairing mode and connect from a Bluetooth MIDI screen or a MIDI app."
+        steps:
+          - action: "Press the Block's power button."
+            actor: "user"
+            expect: "The right light in the button turns light blue."
+          - action: "Connect to it from a MIDI app, or Audio MIDI Setup on a Mac. Do not use the normal Bluetooth settings."
+            actor: "user"
+            expect: "The right light turns dark blue."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Probably puts settings and the stored light program back to how they were sold."
+      description: "No button reset was found. The protocol has a factory reset message, listed under protocol_details.destructive. Nobody here has sent it."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Press the power button and connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No account is needed to play or to use ROLI's messages. ROLI's own desktop app does need one."
+  pairing:
+    required: unknown
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: true
+      indicator: "The right light in the power button is light blue."
+      procedures:
+        - name: "Press the power button"
+          verified: false
+          basis: "Seaboard Block M manual, section 2.7."
+          power_state: "on"
+          steps:
+            - action: "Press the power button."
+              actor: "user"
+              expect: "The right light turns light blue."
+    notes: "A MIDI connection, not a normal Bluetooth pairing. Whether the Block asks for a bond is not known."
+  variants:
+    - {model: "Lightpad Block", notes: "Serial number starts LPB. USB product 0900. 15 x 15 lights."}
+    - {model: "Lightpad Block M", notes: "Serial number starts LPM. USB product 0900. 15 x 15 lights."}
+    - {model: "Seaboard Block", notes: "Serial number starts SBB. USB product 0700. 24 keywaves."}
+    - {model: "Live Block", notes: "Serial number starts LIC."}
+    - {model: "Loop Block", notes: "Serial number starts LOC."}
+    - {model: "Touch Block", notes: "Serial number starts TCB."}
+    - {model: "Developer Control Block", notes: "Serial number starts DCB."}
+
+services:
+  - uuid: "03b80e5a-ede8-4b33-a751-6ce34ec4c700"
+    name: "MIDI"
+    characteristics:
+      - uuid: "7772e5db-3868-4112-a1a9-f2669d106bf3"
+        name: "MIDI messages"
+        properties: ["read", "write_without_response", "notify"]
+        notes: "Standard Bluetooth MIDI packets. Each command below is one packet: 80 80, the ROLI message, then 80 before the closing f7. The 80 bytes are time stamps of zero."
+        commands:
+          read_serial_number:
+            description: "Probably works over Bluetooth; it is proven only over the MIDI layer. Ask for the serial number. Safe to send first. ROLI's code repeats it every 300 ms until an answer comes."
+            verification: "hypothesis"
+            value: [0x80, 0x80, 0xf0, 0x00, 0x21, 0x10, 0x78, 0x3f, 0x80, 0xf7]
+          request_topology:
+            description: "Probably works over Bluetooth. Ask the connected Block which Blocks are joined."
+            verification: "hypothesis"
+            value: [0x80, 0x80, 0xf0, 0x00, 0x21, 0x10, 0x77, 0x00, 0x01, 0x01, 0x00, 0x5d, 0x80, 0xf7]
+          begin_api_mode:
+            description: "Probably works over Bluetooth. Turn on touch, button and setting messages for the connected Block. Send end_api_mode first to clear an old session."
+            verification: "hypothesis"
+            value: [0x80, 0x80, 0xf0, 0x00, 0x21, 0x10, 0x77, 0x00, 0x01, 0x00, 0x00, 0x5a, 0x80, 0xf7]
+          end_api_mode:
+            description: "Probably works over Bluetooth. Go back to normal playing."
+            verification: "hypothesis"
+            value: [0x80, 0x80, 0xf0, 0x00, 0x21, 0x10, 0x77, 0x00, 0x01, 0x02, 0x00, 0x60, 0x80, 0xf7]
+          ping:
+            description: "Probably works over Bluetooth. Keep API mode on. Send every 400 ms. The Block leaves API mode after 5 seconds without it."
+            verification: "hypothesis"
+            value: [0x80, 0x80, 0xf0, 0x00, 0x21, 0x10, 0x77, 0x00, 0x01, 0x03, 0x00, 0x63, 0x80, 0xf7]
+
+payload_formats:
+  RoliMessage:
+    description: "f0 00 21 10 77, one index byte, packed data, checksum, f7."
+    fields:
+      - {name: "index", description: "Low 6 bits: number of the Block in the last topology. 0 is the connected Block. 63 is all Blocks. Value 40 added means the message comes from a Block."}
+      - {name: "packed data", description: "Fields of any bit width, lowest bit first, laid end to end and cut into 7-bit bytes. Bit 7 is always 0."}
+      - {name: "checksum", description: "Start with the number of packed bytes. For each packed byte, set c to (3 x c + byte) mod 256. Send the low 7 bits."}
+    parse_rules:
+      - "From a Block: a 32-bit time in ms since it started, then one or more messages."
+      - "From the host: messages with no time."
+      - "Each message starts with a 7-bit type."
+      - "Only the topology messages carry the 8-bit protocol version, which is 1."
+    example: "f0 00 21 10 77 00 01 03 00 63 f7"
+
+protocol_details:
+  usb:
+    vendor_id: "2af4"
+    notes: "Standard USB MIDI. The same ROLI messages, without the Bluetooth packet bytes."
+  serial_number:
+    request: "f0 00 21 10 78 3f f7"
+    reply: "f0 00 21 10 78, then text that holds an address starting 48:B6:20 (17 characters), then a 16-character serial number."
+  messages_from_block:
+    verification: "reported"
+    notes: "Numbers in brackets are bit widths."
+    0x01: "topology: version (8), Blocks (7), joins (8), then each Block and each join"
+    0x02: "acknowledge: packet number (10)"
+    0x03: "firmware acknowledge: code (7), detail (32)"
+    0x04: "more topology, same form as 01"
+    0x05: "end of topology: version (8)"
+    0x06: "version: index (7), length (7), characters (7 each)"
+    0x07: "name: index (7), length (7), characters (7 each)"
+    0x10: "touch start: time offset (5), finger (5), X (12), Y (12), Z (8)"
+    0x11: "touch move: as 10"
+    0x12: "touch end: as 10"
+    0x13: "touch start with speed: as 10, then X, Y and Z speed (8 each)"
+    0x14: "touch move with speed: as 13"
+    0x15: "touch end with speed: as 13"
+    0x18: "setting: command (4), then as below"
+    0x20: "button down: time offset (5), button (12)"
+    0x21: "button up: as 20"
+    0x28: "program event: three numbers (32 each)"
+    0x30: "log text: characters (7 each)"
+  topology_entry:
+    block: "serial number, 16 characters (7 each), index (7), battery (5), charging (1)"
+    join: "first Block (7), its port (5), second Block (7), its port (5)"
+    ports: "Counted clockwise from the left end of the top edge."
+    limits: "6 Blocks and 24 joins in one message. Full messages are followed by 04 and then 05."
+    battery: "0 to 31. Raw. The code we have gives no unit."
+  touch_values: "X and Y run 0 to 4095, Z 0 to 255. Speed 0 means none; otherwise 128 is still. These are not physical units."
+  messages_from_host:
+    verification: "reported"
+    0x01: "Block command (9): 0 begin API mode, 1 request topology, 2 end API mode, 3 ping, 4 debug, 5 save program"
+    0x02: "change Block memory: packet number (16), then changes"
+    0x03: "program event: three numbers (32 each)"
+    0x10: "setting: command (4), then as below"
+    0x20: "set name"
+  setting_commands:
+    0: "set: item (8), value (32)"
+    1: "ask for one: 32 zero bits, then item (8)"
+    2: "ask for all factory settings"
+    3: "ask for all user settings"
+    4: "answer: item (8), value (32), lowest (32), highest (32)"
+    5: "answer for a user setting, with its name"
+    6: "set state"
+    7: "end of factory settings"
+    8: "cluster settings"
+    9: "factory settings reset"
+  setting_items: {0: "first MIDI channel", 1: "last MIDI channel", 2: "MPE mode", 3: "pitch bend range", 4: "octave", 5: "transpose", 6: "slide controller", 7: "slide mode", 8: "octave by position", 9: "MIDI channel range", 10: "velocity sensitivity", 11: "glide sensitivity", 12: "slide sensitivity", 13: "pressure sensitivity", 14: "lift sensitivity", 15: "fixed velocity", 16: "fixed velocity value", 17: "piano mode", 18: "glide lock", 19: "glide lock on", 20: "mode", 21: "volume", 22: "scale", 23: "hide mode", 24: "chord", 25: "arpeggio pattern", 26: "tempo", 27: "key", 28: "transpose to key", 30: "X tracking", 31: "Y tracking", 32: "Z tracking", 33: "gamma", 34: "key colour", 35: "root key colour", 36: "brightness", 40: "MPE zone"}
+  setting_items_note: "Items 64 to 95 belong to the running program. Not every Block has every item. Ask for the range before you set one."
+  session:
+    steps: ["Ask for the serial number.", "Ask for the topology.", "For each Block: end API mode, then begin API mode.", "Ping each Block. 400 ms for the connected one, about 1.7 s for joined ones.", "Ask for the topology again after a change."]
+    timeouts: "A Block leaves API mode after 5 s without a ping. blocksd counts a Block as gone after 6 s with no acknowledgement."
+  memory_changes:
+    notes: "Each change starts with a 3-bit code. Wait for the acknowledgement of each packet, or bytes are lost."
+    codes: {0: "end of packet", 1: "end of changes", 2: "skip, count (4)", 3: "skip, count (8)", 4: "bytes: value (8), more follow (1)", 5: "same value, count (4), value (8)", 6: "last value again, count (4)", 7: "same value, count (8), value (8)"}
+  lightpad_lights:
+    verification: "reported"
+    notes: "A small program has to run on the Block first. blocksd has one. The layout below is that program's, not fixed in the Block. Shown to work on a Lightpad Block M with firmware 1.1.0."
+    grid: "15 x 15"
+    pixel: "16 bits, low byte first. Red in bits 0-4, green in bits 5-10, blue in bits 11-15."
+    buffer: "Two banks of 450 bytes. Fill one while the other shows."
+  destructive:
+    notes: "Listed so that nobody sends them by accident. None is offered as a command."
+    reset_connected_block: "f0 00 21 10 49 f7"
+    factory_reset: "Message 11"
+    restart_block: "Message 12"
+    firmware_packet: "Message 04"
+    save_program: "Block command 5. Replaces the stored program."
+    debug: "Block command 4. Effect not known."
+  examples:
+    program_event: {frame: "f0 00 21 10 77 16 03 44 0a 31 12 24 00 00 00 00 7e 7f 7f 7f 0f 45 f7", meaning: "To Block 22: 424c4544, 2, 7fffffff. Test data from blocksd."}
+    touch: {frame: "f0 00 21 10 77 40 68 07 00 00 00 22 04 00 10 00 02 08 3f f7", meaning: "From Block 0 at 1000 ms: finger 1 down, time offset 2, X 2048, Y 1024, Z 128. Made from the rules."}
+
+evidence:
+  vendor_source: "ROLI's Blocks module in JUCE gives every number, width, the packing and the checksum."
+  independent: "blocksd uses the same format and adds working lights, ping timing and test messages."
+  manual: "The Seaboard Block M manual gives pairing, lights and the Bluetooth name."
+  stale_source: "The text file about the protocol inside JUCE is out of date. Its widths do not match the code. The code is used here."
+  open_questions: "Do ROLI's messages work over Bluetooth on every Block?"
+  artifacts:
+    - {type: "public_implementation", artifact: "JUCE at 6bb3b9208b1fa3cb12d35951c607163bf609c197, juce_blocks_basics", url: "https://github.com/juce-framework/JUCE/tree/6bb3b9208b1fa3cb12d35951c607163bf609c197/modules/juce_blocks_basics", description: "ROLI's own protocol code."}
+    - {type: "public_implementation", artifact: "hyperb1iss/blocksd at 45e3751308fd90e9e2af58553d4adb31ff6a2e44", url: "https://github.com/hyperb1iss/blocksd", description: "Independent host for Linux and macOS."}
+
+remaining_unknowns:
+  - "Whether ROLI's messages work over Bluetooth, and on which Blocks."
+  - "The Bluetooth names of Blocks other than the Seaboard Block."
+  - "Whether a Block asks for a bond."
+  - "The scale of the battery level."
+  - "Where a copy of the official firmware files can be found."
+
+helpful_urls:
+  - {title: "JUCE Blocks module", url: "https://github.com/juce-framework/JUCE/tree/6bb3b9208b1fa3cb12d35951c607163bf609c197/modules/juce_blocks_basics", kind: "implementation", description: "ROLI's own protocol code."}
+  - {title: "BLOCKS-SDK", url: "https://github.com/WeAreROLI/BLOCKS-SDK", kind: "implementation", description: "ROLI's SDK and examples."}
+  - {title: "Connecting Blocks", url: "https://weareroli.github.io/BLOCKS-SDK/connecting_blocks.html", kind: "vendor_support", description: "USB, Bluetooth and magnetic joins."}
+  - {title: "blocksd", url: "https://github.com/hyperb1iss/blocksd", kind: "implementation", description: "Open host program for Blocks."}
+  - {title: "Seaboard Block M manual", url: "https://m.media-amazon.com/images/I/A1MzLVq7WCL.pdf", kind: "manual", description: "Seaboard Block M: power, Bluetooth and lights."}

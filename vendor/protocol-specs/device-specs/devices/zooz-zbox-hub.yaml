@@ -1,0 +1,157 @@
+# Zooz Z-Box Hub — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Z-Box support pages and technical manual.
+#   - Fibaro's public documents and rappenze/pyfibaro.
+
+device:
+  name: "Zooz Z-Box Hub"
+  manufacturer: "Zooz (built with Fibaro)"
+  manufacturer_status: "active"
+  testing: {status: "untested", notes: "The maker says the interface exists. The requests come from\
+      \ related Fibaro hubs. Nothing was tried on a Z-Box."}
+  protocol: "lan"
+  transport: "http"
+  category: "hub"
+  type: "home-automation-controller"
+  model: "ZZB97"
+  notes: >-
+    A Z-Wave hub that runs software from Fibaro. Its web page shows a live list of all local requests.
+    The requests here come from Fibaro's public documents and an open client for Fibaro hubs, so check
+    them in that list first.
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - url: >-
+          https://www.support.zboxhub.com/kb/article/1224-how-to-access-the-api-documentation-on-your-z-box-hub/
+        title: "API documentation on the hub"
+        covers: "Where to find the live list of requests."
+  identification:
+    default_port: 80
+    default_scheme: "http"
+    ssid_prefix: "ZB-"
+    notes: >-
+      The prefix is the set-up network, followed by four characters. It is short, so check the web
+      page too. On your network the hub answers at http://zb-NNNNNNNN.local/, with its full serial number.
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Everything runs in the browser. Wi-Fi is 2.4 GHz only. An Ethernet adapter, sold separately, is the other way."
+    methods:
+      - type: "softap_http"
+        description: "Join the hub's hotspot and use its web page."
+        verified: false
+        basis: "Z-Box support page."
+        softap: {ssid_prefix: "ZB-", gateway_ip: "10.42.0.1"}
+        steps:
+          - {action: "Plug the hub in and wait for a solid red light.", actor: "user"}
+          - {action: "Join the network ZB- and four characters. The password is on the label.", actor: "user"}
+          - {action: "Open 10.42.0.1 in a browser and sign in with admin and admin.", actor: "user"}
+          - {action: "Choose your Wi-Fi and create your own local sign-in.", actor: "user"}
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Everything is erased. The Z-Wave network has its own reset."
+      procedures:
+        - name: "Recovery mode"
+          verified: false
+          basis: "Z-Box technical manual."
+          steps:
+            - {action: "In the web page, open the user menu, choose Recovery Mode and confirm.", actor: "user"}
+            - {action: "Wait for a solid red light and reload the page.", actor: "user"}
+            - {action: "Open Network Status, choose Factory Reset and confirm.", actor: "user"}
+    credentials: {wifi_passphrase_protection: "unknown", stored_on_device: ["Wi-Fi name and password",
+        "Local users", "Z-Wave keys"], issued_to_client: []}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "When the old network is\
+        \ gone, the hub opens its ZB- hotspot again and the light is solid red. Join it, open 10.42.0.1,\
+        \ then Settings, Network, WiFi Connection. Delete the old network and choose the new one."}
+  pairing:
+    enter_pairing_mode: {required: false}
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    notes: "Basic sign-in with a local user of the hub."
+
+http_endpoints:
+  - method: "GET"
+    path: "/api/settings/info"
+    name: "Hub information"
+    description: "Serial number and software version. Treat the serial number as private."
+  - {method: "GET", path: "/api/devices", name: "Devices", description: "All devices with their properties."}
+  - {method: "GET", path: "/api/devices/<number>", name: "One device", description: "One device with\
+      \ its properties."}
+  - {method: "GET", path: "/api/rooms", name: "Rooms", description: "All rooms."}
+  - {method: "GET", path: "/api/sections", name: "Sections", description: "Groups of rooms."}
+  - {method: "GET", path: "/api/scenes", name: "Scenes", description: "All scenes."}
+  - {method: "GET", path: "/api/globalVariables", name: "Variables", description: "Variables shared\
+      \ by scenes."}
+  - {method: "GET", path: "/api/loginStatus", name: "Sign-in check", description: "Tells if the sign-in is right."}
+  - {method: "GET", path: "/api/refreshStates?last=<number>", name: "Changes", description: "Changes\
+      \ since the number of the last answer. Start with 0."}
+  - method: "POST"
+    path: "/api/devices/<number>/action/<action>"
+    name: "Control a device"
+    description: >-
+      Actions such as turnOn and turnOff. The list for a device is in its own data. Locks are also
+      controlled here.
+    request_body: {args: []}
+    advanced: true
+    advanced_reason: "The same request can unlock a door or start a motor. Check the device type first."
+
+commands:
+  get_info:
+    description: "Ask for the software version and serial number."
+    transport: "http"
+    method: "GET"
+    path: "/api/settings/info"
+    verification: "reported"
+  list_devices: {description: "List all devices.", transport: "http", method: "GET", path: "/api/devices",
+    verification: "reported"}
+  list_rooms: {description: "List all rooms.", transport: "http", method: "GET", path: "/api/rooms",
+    verification: "reported"}
+  list_scenes: {description: "List all scenes.", transport: "http", method: "GET", path: "/api/scenes",
+    verification: "reported"}
+
+local_access: {status: "native", internet_block_safe: true, summary: "The web page and the requests\
+    \ are on the hub itself."}
+
+protocol_details:
+  basis: >-
+    Requests of Fibaro hubs. The maker says where the live list is: the icon at the bottom left of the
+    web page. The maker's own Z-Box app also holds the paths for devices, rooms, sections, scenes,
+    settings/info, loginStatus and refreshStates.
+  clients: "Home Assistant's fibaro integration names the Z-Box as supported."
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "Z-Box support pages"
+      url: >-
+        https://www.support.zboxhub.com/kb/article/1224-how-to-access-the-api-documentation-on-your-z-box-hub/
+      description: "The hub has a live list of requests."
+    - type: "vendor_documentation"
+      artifact: "Z-Box technical manual"
+      url: >-
+        https://products.z-wavealliance.org/ProductManual/File?folder=&filename=product_documents/4677/z-box-hub-technical-manual.pdf
+      description: "Reset and set-up."
+    - {type: "public_implementation", artifact: "rappenze/pyfibaro", description: "Requests to Fibaro\
+        \ hubs."}
+  open_questions: ["Which Fibaro requests the Z-Box leaves out or adds."]
+
+helpful_urls:
+  - title: "Z-Box technical manual"
+    url: >-
+      https://products.z-wavealliance.org/ProductManual/File?folder=&filename=product_documents/4677/z-box-hub-technical-manual.pdf
+    kind: "manual"
+    description: "Technical manual of the ZZB97."
+  - title: "Z-Box set-up"
+    url: >-
+      https://www.support.zboxhub.com/kb/article/1177-how-to-set-up-your-z-box-hub-from-a-computer-browser/
+    kind: "vendor_support"
+    description: "Set-up from a computer."
+
+remaining_unknowns: ["Which Fibaro requests the Z-Box leaves out or adds."]

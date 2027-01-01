@@ -1,0 +1,249 @@
+# Jooki children's music player — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The maker's Android app (static analysis of its script bundle).
+# Nothing here was run on a device by this project.
+
+device:
+  name: "Jooki"
+  aliases: ["Jooki 2", "MuuseLabs Jooki"]
+  manufacturer: "MuuseLabs"
+  manufacturer_status: "unsupported"
+  openness: {status: "undocumented", reverse_engineered: true}
+  testing:
+    status: untested
+    notes: "Messages were read from the vendor's app. No player was used."
+  protocol: "wifi"
+  transport: "mqtt"
+  category: "speaker"
+  type: "speaker"
+  companion_apps:
+    - {name: "Jooki", package: "com.muuselabs.jooki", role: "primary", platform: "android"}
+  notes: >
+    A children's music player that starts a playlist when a figure stands on it. It runs its own MQTT server, which
+    the app reaches over a WebSocket on port 8000. Music files and covers go over HTTP on port 80.
+  identification:
+    default_port: 8000
+    local_name_prefixes: ["jooki-", "jooki2-"]
+    notes: "The host name is jooki-xxxx.local, or jooki2-xxxx.local on the second model."
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns: {service_type: "_spotify-connect._tcp.local.", identity_mapping: {stable_keys: [{source: "hostname", key: "hostname"}]}}
+        verification: "reported"
+        notes: "Many speakers announce this. Keep only names that start with A8EEC6, the maker's address prefix. Then GET /ping to check."
+    identity: {stable_keys: ["hostname"], display: "hostname"}
+  setup:
+    required: true
+    confidence: "low"
+    notes: "A new player opens its own Wi-Fi network, named jooki-xxxx-setup, with a page to enter the home network. The Jooki 2 can also be set up over Bluetooth."
+    methods:
+      - type: "softap_http"
+        name: "Through the player's own Wi-Fi"
+        role: "primary"
+        verified: false
+        basis: "The vendor app."
+        ssid_pattern: "jooki-xxxx-setup"
+        description: "Join the player's own network and enter the home Wi-Fi on the page that opens. The address of that page is not recorded."
+        steps:
+          - {action: "Switch the player on and join its network, jooki-xxxx-setup.", actor: "user"}
+          - {action: "Choose the home network on the page and type its password.", actor: "user"}
+          - {action: "Go back to the home network and look for jooki-xxxx.local.", actor: "client"}
+    rejoin: {requires_factory_reset: false, notes: "While the player is still online, set_wifi moves it to a new network. What it does when the old network is gone is not recorded."}
+    credentials: {wifi_passphrase_protection: "plaintext", stored_on_device: ["Wi-Fi details"], issued_to_client: [], notes: "set_wifi sends the password as plain text on the local network."}
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "Erases the music and all settings."
+      procedures:
+        - name: "From the app's settings"
+          verified: false
+          basis: "The vendor app."
+          steps:
+            - {action: "With the player online, choose Factory Reset in the app, or send factory_reset.", actor: "client", expect: "The reply starts with OK. The player turns off within about 15 seconds."}
+  pairing: {required: "unknown", confidence: "low", security_mode: "none", bonding: "none", enter_pairing_mode: {required: "unknown"}, notes: "The app connects without a name or password."}
+http_endpoints:
+  - {name: "Ping", path: "/ping", method: "GET", description: "Answers JSON with the host name, the version and update progress. Good for checking that it is a Jooki."}
+  - {name: "Artwork", path: "/artwork/{track_id}.jpg", method: "GET", description: "Cover picture of a track."}
+  - {name: "Upload", path: "/upload", method: "POST", description: "Adds a music file, as a multipart form. The app refuses files of 5 kB or less."}
+mqtt_topics:
+  - topic: "/j/web/input/{type}"
+    name: "Command topic"
+    direction: "publish"
+    description: "One topic for each command. The body is JSON, {} when there is nothing to say."
+    payload_format: {encoding: "json"}
+  - topic: "/j/web/output/state"
+    name: "State"
+    direction: "subscribe"
+    description: "JSON with some of these parts: audio (config, playback, nowPlaying), db, device, power, wifi, bt, nfc, settings. A part that is left out has not changed."
+    payload_format:
+      encoding: "json"
+      fields:
+        - {name: "audio.playback.state", type: "string", description: "PLAYING, PAUSED, STARTING or ENDED. The app starts from a lower-case paused of its own."}
+        - {name: "audio.playback.position_ms", type: "integer", unit: "ms"}
+        - {name: "audio.nowPlaying.track", type: "string"}
+        - {name: "audio.nowPlaying.artist", type: "string"}
+        - {name: "audio.nowPlaying.duration_ms", type: "integer", unit: "ms"}
+        - {name: "wifi.ssid", type: "string"}
+        - {name: "wifi.signal", type: "integer", description: "Unit not recorded."}
+        - {name: "audio.config.repeat_mode", type: "integer", description: "0 off, 1 repeat all, 2 repeat one."}
+        - {name: "audio.config.shuffle_mode", type: "boolean"}
+        - {name: "power.level.p", type: "integer", description: "Battery charge. The app divides it by 10 for percent."}
+        - {name: "power.level.mv", type: "integer", unit: "mV", description: "Battery voltage."}
+        - {name: "power.level.t", type: "integer", description: "Battery temperature. The app divides it by 1000 for degrees C."}
+        - {name: "power.charging", type: "boolean"}
+        - {name: "power.connected", type: "boolean", description: "true when USB power is plugged in."}
+        - {name: "device.diskUsage.available", type: "number", description: "Free space. Unit not recorded, probably megabytes."}
+  - {topic: "/j/web/output/error", name: "Errors", direction: "subscribe", payload_format: {encoding: "json"}}
+  - {topic: "/j/debug/input/ping", name: "Ping", direction: "publish", description: "Send an empty message. The player answers on /j/debug/output/pong."}
+  - {topic: "/j/debug/output/pong", name: "Pong", direction: "subscribe"}
+commands:
+  play:
+    description: "Play."
+    transport: "mqtt"
+    path: "/j/web/input/DO_PLAY"
+    body: "{}"
+    verification: "reported"
+  pause:
+    description: "Pause."
+    transport: "mqtt"
+    path: "/j/web/input/DO_PAUSE"
+    body: "{}"
+    verification: "reported"
+  next:
+    description: "Next track."
+    transport: "mqtt"
+    path: "/j/web/input/DO_NEXT"
+    body: "{}"
+    verification: "reported"
+  previous:
+    description: "Previous track."
+    transport: "mqtt"
+    path: "/j/web/input/DO_PREV"
+    body: "{}"
+    verification: "reported"
+  get_state:
+    description: "Ask for the full state."
+    transport: "mqtt"
+    path: "/j/web/input/GET_STATE"
+    body: "{}"
+    verification: "reported"
+  set_volume:
+    description: "Set the volume."
+    transport: "mqtt"
+    path: "/j/web/input/SET_VOL"
+    body: "{\"vol\":{volume}}"
+    verification: "reported"
+    parameters: {volume: {type: "integer", min: 0, max: 100, description: "Probably 0 to 100."}}
+  seek:
+    description: "Go to a place in the track."
+    transport: "mqtt"
+    path: "/j/web/input/SEEK"
+    body: "{\"position_ms\":{position_ms}}"
+    verification: "reported"
+    parameters: {position_ms: {type: "integer", min: 0, unit: "ms"}}
+  skip_seconds:
+    description: "Jump forward or back."
+    transport: "mqtt"
+    path: "/j/web/input/SKIP_SEC"
+    body: "{\"delta_s\":{seconds}}"
+    verification: "reported"
+    parameters: {seconds: {type: "integer", min: -600, max: 600, unit: "s", description: "Below zero goes back. The limits are ours."}}
+  play_playlist:
+    description: "Play a playlist from a track."
+    transport: "mqtt"
+    path: "/j/web/input/PLAYLIST_PLAY"
+    body: "{\"playlistId\":\"{playlist_id}\",\"trackIndex\":{track_index}}"
+    verification: "reported"
+    parameters: {playlist_id: {type: "string", description: "From the db part of the state."}, track_index: {type: "integer", min: 0, default: 0}}
+  toy_safe_on:
+    description: "Turn toy-safe mode on."
+    transport: "mqtt"
+    path: "/j/web/input/SET_TOY_SAFE"
+    body: "{\"enable\":true}"
+    verification: "reported"
+  toy_safe_off:
+    description: "Turn toy-safe mode off."
+    transport: "mqtt"
+    path: "/j/web/input/SET_TOY_SAFE"
+    body: "{\"enable\":false}"
+    verification: "reported"
+  shutdown:
+    description: "Switch the player off."
+    transport: "mqtt"
+    path: "/j/web/input/SHUTDOWN"
+    body: "{\"src\":\"from-web\"}"
+    verification: "reported"
+    advanced: true
+    advanced_reason: "The player must be switched on by hand afterwards."
+  set_wifi:
+    description: "Move the player to another Wi-Fi network."
+    transport: "mqtt"
+    path: "/j/web/input/SET_WIFI"
+    body: "{\"ssid\":\"{ssid}\",\"password\":\"{password}\"}"
+    verification: "reported"
+    parameters: {ssid: {type: "string"}, password: {type: "string"}}
+    advanced: true
+    advanced_reason: "A wrong value takes the player off the network. The password is sent unencrypted."
+  set_shuffle:
+    description: "Turn shuffle on or off."
+    transport: "mqtt"
+    path: "/j/web/input/SET_CFG"
+    body: "{\"shuffle_mode\":{shuffle}}"
+    verification: "reported"
+    parameters: {shuffle: {type: "boolean"}}
+  set_repeat:
+    description: "Set the repeat mode."
+    transport: "mqtt"
+    path: "/j/web/input/SET_CFG"
+    body: "{\"repeat_mode\":{repeat}}"
+    verification: "reported"
+    parameters: {repeat: {type: "integer", enum: [0, 1, 2], description: "0 off, 1 repeat all, 2 repeat one."}}
+  reset_wifi:
+    description: "Delete every stored Wi-Fi network. Music and other settings stay."
+    transport: "http"
+    method: "GET"
+    path: "/cmd/reset_wifi"
+    verification: "reported"
+    advanced: true
+    advanced_reason: "The player leaves the network, turns off and must be set up again."
+  factory_reset:
+    description: "Erase the music and all settings."
+    transport: "http"
+    method: "GET"
+    path: "/cmd/factory_reset"
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Deletes the music on the player. It cannot be undone."
+entities:
+  - {platform: "button", name: "Play", commands: {press: "play"}}
+  - {platform: "button", name: "Pause", commands: {press: "pause"}}
+  - {platform: "button", name: "Next", commands: {press: "next"}}
+  - {platform: "button", name: "Previous", commands: {press: "previous"}}
+  - {platform: "sensor", name: "Playback", state_topic: "/j/web/output/state", state_path: "audio.playback.state"}
+  - {platform: "sensor", name: "Track", state_topic: "/j/web/output/state", state_path: "audio.nowPlaying.track"}
+  - {platform: "sensor", name: "Artist", state_topic: "/j/web/output/state", state_path: "audio.nowPlaying.artist"}
+protocol_details:
+  connection: {verification: "reported", notes: "MQTT over WebSocket at ws://<address>:8000. Use any client id. The app sends no name or password. Subscribe to the state topic, then publish GET_STATE."}
+  other_commands: {verification: "reported", playlists: "PLAYLIST_NEW, PLAYLIST_UPDATE, PLAYLIST_DELETE, PLAYLIST_ADD_TRACK, PLAYLIST_ADD_STREAM (title and url)", settings: "SET_CFG takes shuffle_mode or repeat_mode. See set_shuffle and set_repeat."}
+  bluetooth: {verification: "reported", notes: "Jooki 2 only, for headphones. Topics below /j/esp32/output/bt start a scan and connect headphones. Answers come below /j/esp32/input/bt."}
+  bluetooth_setup:
+    verification: "reported"
+    service: "2aa7f858-566e-4ff0-a83e-7bcf55ea3330"
+    read_characteristic: "2aa7f858-566e-4ff0-a83e-7bcf55ea3331"
+    write_characteristic: "2aa7f858-566e-4ff0-a83e-7bcf55ea3332"
+    notes: >
+      Text both ways. Write a request, then read the answer. Scan for the service. Write 0 for the firmware; the answer
+      is artifact_name= and the version. Write 1 for the Wi-Fi list; the answer is one line with a processor id, one with
+      the firmware, a line with --, then one line for each network with its signal and its name in hex. To join, write
+      four parts with a tab between them: 3, the network name in hex, the password, and EN, FR or DE. The answer is OK.
+      The same characteristic also runs system commands, so anyone in range may be able to control the player.
+  security: {verification: "reported", notes: "The player has an update call on port 80 that runs commands without a login. Keep the player off shared networks and never open its ports to the internet. This spec does not give the call."}
+local_access: {status: "native", internet_block_safe: true, summary: "The app controls the player on the local network. Adding songs from Spotify or Deezer needs the internet."}
+evidence:
+  app_static_analysis: "Port, topics, message fields, host names and HTTP paths in the app's script bundle."
+  open_questions: ["Does the player work fully with the internet blocked?"]
+remaining_unknowns: ["How to reset the player without the network.", "Whether the first model has the Bluetooth setup service."]
+helpful_urls: []

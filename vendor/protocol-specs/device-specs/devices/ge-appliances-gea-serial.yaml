@@ -1,0 +1,171 @@
+# GE Appliances service port (GEA) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - geappliances/tiny-gea-api at 4fa8fee8
+#   - geappliances/home-assistant-bridge at 66e24666
+#   - geappliances appliance API value list
+
+device:
+  name: GE Appliances service port (GEA)
+  manufacturer: GE Appliances
+  manufacturer_status: active
+  protocol: uart
+  category: appliance
+  testing:
+    status: untested
+    notes: From code and data that GE Appliances publishes. This project used no appliance.
+  notes: |
+    Many appliances from GE Appliances have a serial port, used by service tools and by the Wi-Fi module. GE Appliances itself publishes the library, the list of values and an example adapter for Home Assistant. This is a fully local way, without the SmartHQ cloud.
+
+    An appliance has dangerous voltages inside. Use only the port that can be reached from outside.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: home-appliance
+  safety_advisory:
+    severity: warning
+    summary: Appliances have dangerous voltages inside
+    detail: Do not open an appliance to find the port. Some values can start heat or water.
+    acknowledge_required: true
+  identification:
+    notes: A wired port. Ask for value 0x0008 to learn the kind of appliance.
+  discovery:
+    "none": This is a wired serial port. There is nothing to search for on a network.
+  setup:
+    required: true
+    confidence: medium
+    notes: The schematic of the adapter is in the repository of GE Appliances.
+    methods:
+      - type: wired
+        name: Connect an adapter
+        role: primary
+        description: Connect a serial adapter to the service port.
+        verified: false
+        steps:
+          - {action: Find the service port. Many appliances have it in the form of a network socket (RJ45).
+              It is not a network port., actor: user}
+          - {action: Connect an adapter that is made for it. Never connect network equipment., actor: user}
+          - {action: Open the serial port at 230400 baud and send read_appliance_type., actor: client,
+            expect: An answer from address c0.}
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: Not known.
+      description: No reset steps were found.
+    rejoin:
+      requires_factory_reset: false
+      notes: Not checked. We expect that new Wi-Fi details can be given without a reset.
+    credentials:
+      wifi_passphrase_protection: unknown
+      stored_on_device: []
+  pairing:
+    required: false
+    confidence: medium
+    security_mode: "none"
+    bonding: unknown
+    notes: There is no login on this port.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: unknown
+bus:
+  link:
+    type: uart
+    baud: 230400
+    framing: 8N1
+    verification: reported
+  style: request_response
+  checksum:
+    algorithm: crc16
+    scope: Destination, length, source and payload, before escaping. Polynomial 0x1021, start value 0x1021,
+      high byte first, sent high byte first.
+    verification: reported
+  messages:
+    - {name: read_request, description: Read one value., direction: to_device, request: "e2 c0 0b e4 a0\
+        \ 01 00 08 1c 20 e3", payload_offset: 4, fields: [{offset: 0, length: 1, name: command, type: uint8,
+          verification: reported, encoding: "a0"}, {offset: 1, length: 1, name: request_id, type: uint8,
+          verification: reported, encoding: Your choice. The answer has the same.}, {offset: 2, length: 2,
+          name: value_id, type: uint16, verification: reported, endianness: big}], writes: false, verification: reported}
+    - {name: read_answer, description: Answer to a read., direction: from_device, payload_offset: 4, fields: [
+        {offset: 0, length: 1, name: command, type: uint8, verification: reported, encoding: "a1"}, {
+          offset: 1, length: 1, name: request_id, type: uint8, verification: reported}, {offset: 2, length: 1,
+          name: result, type: uint8, verification: reported, encoding: '0 good, 1 no such value, 2 busy'},
+        {offset: 3, length: 2, name: value_id, type: uint16, verification: reported, endianness: big},
+        {offset: 5, length: 1, name: size, type: uint8, verification: reported}, {offset: 6, length: 1,
+          name: data, type: bytes, verification: reported, notes: size bytes. Absent when result is not
+            0.}], writes: false, verification: reported}
+    - {name: write_request, description: Write one value., direction: to_device, payload_offset: 4, fields: [
+        {offset: 0, length: 1, name: command, type: uint8, verification: reported, encoding: "a2"}, {
+          offset: 1, length: 1, name: request_id, type: uint8, verification: reported}, {offset: 2, length: 2,
+          name: value_id, type: uint16, verification: reported, endianness: big}, {offset: 4, length: 1,
+          name: size, type: uint8, verification: reported}, {offset: 5, length: 1, name: data, type: bytes,
+          verification: reported, notes: size bytes.}], writes: true, verification: reported, advanced: true,
+      advanced_reason: 'Some values start heat, water or motors. Check the list of values first.'}
+    - {name: write_answer, description: Answer to a write., direction: from_device, payload_offset: 4,
+      fields: [{offset: 0, length: 1, name: command, type: uint8, verification: reported, encoding: "a3"},
+        {offset: 1, length: 1, name: request_id, type: uint8, verification: reported}, {offset: 2, length: 1,
+          name: result, type: uint8, verification: reported, encoding: '0 good, 1 no such value, 2 wrong
+            size, 3 busy'}, {offset: 3, length: 2, name: value_id, type: uint16, verification: reported,
+          endianness: big}], writes: false, verification: reported}
+    - {name: subscribe_all, description: 'Ask for every value, and for each change after that.', direction: to_device,
+      request: "e2 c0 0a e4 a4 01 00 5c 89 e3", payload_offset: 4, fields: [{offset: 0, length: 1, name: command,
+          type: uint8, verification: reported, encoding: "a4"}, {offset: 1, length: 1, name: request_id,
+          type: uint8, verification: reported}, {offset: 2, length: 1, name: kind, type: uint8, verification: reported,
+          encoding: '0 new, 1 keep an old one'}], writes: false, verification: reported}
+    - {name: publication, description: Changed values., direction: from_device, payload_offset: 4, fields: [
+        {offset: 0, length: 1, name: command, type: uint8, verification: reported, encoding: "a6"}, {
+          offset: 1, length: 1, name: context, type: uint8, verification: reported}, {offset: 2, length: 1,
+          name: request_id, type: uint8, verification: reported}, {offset: 3, length: 1, name: count,
+          type: uint8, verification: reported, notes: 'Then count times: value id (2 bytes), size (1 byte),
+            data.'}], writes: false, verification: reported}
+    - {name: publication_acknowledgment, description: Answer to each publication., direction: to_device,
+      payload_offset: 4, fields: [{offset: 0, length: 1, name: command, type: uint8, verification: reported,
+          encoding: "a7"}, {offset: 1, length: 1, name: context, type: uint8, verification: reported},
+        {offset: 2, length: 1, name: request_id, type: uint8, verification: reported, notes: Both from
+            the publication.}], writes: false, verification: reported}
+  notes: 'Frame: e2, destination, length, source, payload, check value (2 bytes), e3. The length is the
+    payload plus 7. Between e2 and e3, put e0 in front of every byte from e0 to e3. The main board is
+    c0 and the published adapter is e4. ff is for everyone. Answer a good frame that is for you with the
+    single byte e1.'
+protocol_details:
+  older_port: GEA2 uses one wire for both directions and the same frame. Read is f0, a count, then value
+    ids. Write is f1, a count, a value id, a size, the data. Its speed is not in our notes.
+  common_values:
+    '0x0001': Model number, text, 32 bytes, zeros at the end
+    '0x0002': Serial number, text, 32 bytes. Keep it private
+    '0x0005': 'Clock: hours, minutes, seconds, 1 byte each'
+    '0x0008': Kind of appliance, 1 byte. 0 water heater, 1 dryer, 2 washer, 3 refrigerator, 4 microwave,
+      5 Advantium, 6 dishwasher, 7 oven
+    '0x1004': 'Refrigerator now: fresh food and freezer, 1 signed byte each, Fahrenheit'
+    '0x1005': 'Refrigerator target: the same layout. Can be written'
+    '0x2000': Laundry state, 1 byte. 0 idle, 1 standby, 2 running, 3 paused, 4 end of cycle
+    '0x2007': Laundry time left, 2 bytes, seconds
+    '0x2012': Washer lid, 1 byte. 0 open, 1 closed
+  value_notes: Numbers have the high byte first. The published list has 2226 values.
+  test_frames:
+    read_model_number: "e2 c0 0b e4 a0 01 00 01 8d 09 e3"
+    read_appliance_type: "e2 c0 0b e4 a0 01 00 08 1c 20 e3"
+    subscribe_all: "e2 c0 0a e4 a4 01 00 5c 89 e3"
+helpful_urls:
+  - title: geappliances/tiny-gea-api
+    url: https://github.com/geappliances/tiny-gea-api
+    kind: implementation
+    description: Library of the maker for both serial ports.
+  - title: geappliances/home-assistant-adapter
+    url: https://github.com/geappliances/home-assistant-adapter
+    kind: implementation
+    description: Example adapter of the maker, with schematic.
+evidence:
+  artifacts:
+    - {type: reference_implementation, artifact: geappliances/tiny-gea-api, revision: "4fa8fee8297e24baa91bfe4a464088a73e7c6a5a",
+      files: [include/tiny_gea_constants.h, include/tiny_gea3_erd_api.h, src/tiny_gea3_interface.c]}
+    - {type: reference_implementation, artifact: geappliances/home-assistant-bridge, revision: "66e246662b56e827a105086d4ea08c782ddaa1aa",
+      files: [include/HomeAssistantBridge.h]}
+  open_questions: ['Which appliances have the newer port?']
+remaining_unknowns:
+  - Which appliances have the newer port and which the older one.
+  - The speed of the older port.
+  - The local side of the Wi-Fi module. None is known.

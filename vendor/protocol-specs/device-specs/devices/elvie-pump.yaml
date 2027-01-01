@@ -1,0 +1,239 @@
+# Elvie Pump — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - Elvie Pump Android app 1.37.11
+
+device:
+  name: Elvie Pump
+  manufacturer: Chiaro Technology (Elvie)
+  manufacturer_status: active
+  protocol: ble
+  transport: ble-gatt
+  category: health
+  testing:
+    status: untested
+    notes: From the Elvie Pump app 1.37.11. This project used no pump.
+  notes: |
+    A wearable breast pump. The app controls it over Bluetooth and keeps the history in an account. The same app also runs the Elvie Stride, which uses protobuf messages on other characteristics.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: breast-pump
+  companion_apps:
+    - {name: Elvie Pump, platform: android, role: primary, package: com.chiaro.elviepump, notes: Version
+        1.37.11 was read.}
+  safety_advisory:
+    severity: warning
+    summary: This is a body-worn pump
+    detail: Follow the manual of the pump. Too much vacuum or a long session can hurt. Keep the buttons
+      on the pump within reach.
+    acknowledge_required: true
+  identification:
+    notes: The app takes any name that contains PUMP, in upper or lower case. Other products can have
+      such a name, so this is a weak match. The service UUIDs are not in the app. After connecting, look
+      for the characteristic that ends in 85c2-fcaa142b0bea.
+  discovery:
+    methods:
+      - type: ble_scan
+        ble:
+          local_name: {match: contains, value: PUMP}
+        verification: reported
+        notes: Low confidence on its own, because the word is common. The app ignores case. Check the characteristics
+          after connecting. An Elvie Stride has LIMA or STRIDE in its name.
+    identity:
+      stable_keys: [ble_address]
+      display: local_name
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: low
+    notes: No account or login was seen on the Bluetooth side.
+    methods:
+      - type: ble_direct
+        name: Connect over Bluetooth
+        role: primary
+        description: Connect directly over Bluetooth.
+        verified: false
+        steps:
+          - {action: Close the vendor app on every phone nearby., actor: user}
+          - {action: Scan for the device and connect., actor: client}
+          - {action: Turn on notifications., actor: client}
+          - {action: Read the pump state., actor: client, expect: A state byte from 0 to 5.}
+    factory_reset:
+      applicable: true
+      confidence: medium
+      effect: The manual calls it a factory reset. It does not say what is cleared.
+      procedures:
+        - name: Hold both intensity buttons
+          verified: false
+          basis: The Elvie Pump manual, section 6.4.
+          steps:
+            - {action: Take the pump off the breast and turn it on., actor: user}
+            - {action: Hold + and - together for 5 seconds., actor: user, expect: 'The Play/Pause and side
+                lights flash, then the pump turns off.'}
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Nothing ties the device to one phone as far as we know.
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+  pairing:
+    required: unknown
+    confidence: low
+    security_mode: "none"
+    bonding: unknown
+    notes: The state list of the pump has "ready to bond", so it probably bonds with the phone.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: unknown
+services:
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: Battery
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: Battery level
+        properties: [read, notify]
+        verification: reported
+        format:
+          - {offset: 0, length: 1, name: battery, type: uint8, unit: '%'}
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: Device information
+    characteristics:
+      - uuid: "00002a29-0000-1000-8000-00805f9b34fb"
+        name: Maker
+        properties: [read]
+        verification: reported
+      - uuid: "00002a27-0000-1000-8000-00805f9b34fb"
+        name: Hardware revision
+        properties: [read]
+        verification: reported
+      - uuid: "00002a26-0000-1000-8000-00805f9b34fb"
+        name: Firmware revision
+        properties: [read]
+        verification: reported
+      - uuid: "00002a23-0000-1000-8000-00805f9b34fb"
+        name: System ID
+        properties: [read]
+        notes: It can identify your pump. Do not share it.
+        verification: reported
+entities:
+  - platform: sensor
+    name: Battery
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: battery
+    unit: '%'
+    device_class: battery
+protocol_details:
+  why_here: The app finds these characteristics without naming their service, so we cannot list them under
+    services. Connect, list everything, and match by characteristic.
+  pump_characteristics:
+    - uuid: "189abb64-2b50-11e7-85c2-fcaa142b0bea"
+      name: Command
+      properties: [write, indicate]
+      notes: The pump answers with an indication.
+      commands:
+        start: {meaning: Start pumping., bytes: "10 10", caution: 'The pump pulls on the breast. Only
+            start it when it is in place, and start at a low level.'}
+        end: {meaning: End the session., bytes: "07"}
+        pause: {meaning: Pause., bytes: "08"}
+        resume: {meaning: Go on after a pause., bytes: "09", caution: 'The pump pulls on the breast. Only
+            start it when it is in place, and start at a low level.'}
+        switch_mode: {meaning: Change between stimulation and expression., bytes: "0a", caution: 'The
+            pump pulls on the breast. Only start it when it is in place, and start at a low level.'}
+        set_vacuum: {meaning: Change the vacuum level., bytes: '0b {level}', caution: 'The pump pulls
+            on the breast. Only start it when it is in place, and start at a low level.'}
+        set_side: {meaning: Tell the pump which breast it is on., bytes: '0e {side}'}
+    - uuid: "1f26b1a4-2b50-11e7-99a8-fcaa142b0bea"
+      name: Pump state
+      properties: [read, notify]
+      fields:
+        - {offset: 0, length: 1, name: state, type: uint8, notes: '0 off, 1 primed, 2 ready to bond, 3
+            pumping, 4 paused, 5 busy.'}
+        - {offset: 1, length: 1, name: vacuum_level, type: int8, notes: -3 to 3.}
+        - {offset: 2, length: 1, name: mode, type: uint8, notes: '0 stimulation, 1 expression.'}
+        - {offset: 3, length: 1, name: configuration, type: uint8}
+        - {offset: 4, length: 1, name: side, type: uint8, notes: '0 left, 1 right, 2 not known.'}
+    - uuid: "32daa188-2b50-11e7-bff1-fcaa142b0bea"
+      name: Bottle
+      properties: [notify, indicate]
+      fields:
+        - {offset: 0, length: 2, name: milk_volume, type: uint16, endianness: little, notes: Probably
+            ml. The app shows it without a conversion that we saw.}
+        - {offset: 2, length: 1, name: confidence, type: uint8}
+        - {offset: 6, length: 2, name: bottle_size, type: uint16, endianness: little, notes: Probably
+            ml.}
+        - {offset: 8, length: 1, name: bottle_status, type: uint8, notes: '0 absent, 1 empty, 2 not empty,
+            3 may overflow, 4 full, 5 not known.'}
+    - uuid: "2e418704-2b50-11e7-b209-fcaa142b0bea"
+      name: Session time
+      properties: [read, notify]
+      fields:
+        - {offset: 0, length: 4, name: elapsed, type: uint32, endianness: little, unit: s, notes: Probably
+            seconds.}
+    - uuid: "e896548c-4b2c-4f8c-b5ab-ba209525e897"
+      name: Level sensor raw values
+      properties: [notify]
+      notes: Raw numbers without a unit.
+      fields:
+        - {offset: 0, length: 2, name: accel_x, type: int16, endianness: little}
+        - {offset: 2, length: 2, name: accel_y, type: int16, endianness: little}
+        - {offset: 4, length: 2, name: accel_z, type: int16, endianness: little}
+        - {offset: 6, length: 2, name: proximity_1, type: int16, endianness: little}
+        - {offset: 8, length: 2, name: proximity_2, type: int16, endianness: little}
+        - {offset: 10, length: 2, name: proximity_3, type: int16, endianness: little}
+    - uuid: "be34b890-fcf7-11e6-bb3b-fcaa142b0bea"
+      name: Clock
+      properties: [read, write]
+      fields:
+        - {offset: 0, length: 4, name: time, type: uint32, endianness: little, notes: Seconds since 1970.}
+    - uuid: "ea0b2b14-aafc-2890-e611-a6f3de55935b"
+      name: Stored sessions
+      properties: [read]
+      notes: Number of sessions. Layout not known.
+    - uuid: "ea0b2b14-aafc-b7b0-e611-a6f3be814c9b"
+      name: Session data
+      properties: [read, write]
+      notes: Block access. Layout not known.
+    - uuid: "f01d5b50-2b64-11e7-b85b-fcaa142b0bea"
+      name: Firmware loader
+      properties: [write]
+      notes: Do not write to it. It can stop the pump from working.
+    - uuid: "deb80002-3722-4b00-a2bb-34bf65be0de7"
+      name: 'Elvie Stride: control answers'
+      properties: [read, notify]
+      notes: Protobuf messages. Not decoded.
+    - uuid: "deb80001-3722-4b00-a2bb-34bf65be0de7"
+      name: 'Elvie Stride: control'
+      properties: [write]
+      notes: Protobuf messages. Not decoded.
+    - uuid: "77c50001-1c2c-409b-ad02-5ecb357d1804"
+      name: 'Elvie Stride: data write'
+      properties: [write, notify]
+      notes: Not decoded.
+    - uuid: "77c50002-1c2c-409b-ad02-5ecb357d1804"
+      name: 'Elvie Stride: data'
+      properties: [notify]
+      notes: Not decoded.
+  other_commands:
+    16 n 00: Read error n
+    "17": Delete the error
+    04 id length: Read a setting. Length has 16 bits, low byte first
+    19 id: Read a light setting
+    18 id 01 value: Set a light. id has 16 bits; value has 32 bits and is 10 or 1000
+evidence:
+  artifacts:
+    - {type: app_static_analysis, artifact: Elvie Pump 1.37.11, description: 'The vendor''s Android app,
+        read for interoperability.'}
+  open_questions:
+    - What are the service UUIDs?
+remaining_unknowns:
+  - The service UUIDs.
+  - The unit of the milk volume.
+  - The protobuf messages of the Elvie Stride.
+  - Elvie Trainer. It uses another app.

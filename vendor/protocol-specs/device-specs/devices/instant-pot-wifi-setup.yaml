@@ -1,0 +1,141 @@
+# Instant Pot Wi-Fi cookers (Bluetooth setup) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - Instant Brands Connect Android app (static analysis)
+
+device:
+  name: Instant Pot Wi-Fi cookers (Bluetooth setup)
+  manufacturer: Instant Brands
+  manufacturer_status: active
+  aliases:
+  - Instant Pot Pro Plus
+  - Instant Pot Pro Max Wi-Fi
+  - Instant Pot Solo Wi-Fi
+  testing:
+    status: untested
+    notes: Read in the vendor's Android app. Not tried on a cooker by this project.
+  companion_apps:
+  - name: Instant Brands Connect
+    package: com.instantbrands.app
+    role: primary
+    platform: android
+  protocol: ble
+  transport: ble-gatt
+  type: multicooker
+  category: appliance
+  integration: identify_only
+  notes: Cookers and coffee makers that get their Wi-Fi details over Bluetooth. This spec covers only that. Cooking
+    is controlled through the maker's cloud. The older Instant Pot Smart Bluetooth is a different product with its
+    own spec.
+  safety_advisory:
+    severity: caution
+    acknowledge_required: false
+    summary: A pressure cooker on the other end.
+    detail: This spec has no cooking commands on purpose. Do not try to start a cooker from afar without knowing
+      what is in it.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+    notes: No vendor protocol document was found.
+  identification:
+    service_uuids:
+    - fd39ffff-cf50-4c7c-b1c9-86bc3ecf271c
+    notes: After connecting. The app connects to this service on newer appliances and does not check that it is advertised. Older appliances use the number in their advertisement.
+  discovery:
+    methods:
+    - type: ble_scan
+      ble:
+        service_uuids:
+        - fd39ffff-cf50-4c7c-b1c9-86bc3ecf271c
+      verification: hypothesis
+      notes: The app scans for everything and compares the name with a pattern for the chosen model. The patterns come from its server, so they are not known. Whether the newer appliances advertise this service was not seen.
+    identity:
+      stable_keys:
+      - address
+      display: local_name
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: medium
+    notes: The cooker needs 2.4 GHz Wi-Fi and an account in the vendor app.
+    methods:
+    - type: ble_provisioning
+      name: Over Bluetooth
+      verified: false
+      basis: The vendor's Android app (static analysis).
+      description: Espressif-style setup with protobuf messages.
+      steps:
+      - action: Start Wi-Fi pairing on the cooker as the app shows.
+        actor: user
+      - action: Connect and find the endpoints by reading the user description of each characteristic.
+        actor: client
+      - action: Ask for a network scan and read the results.
+        actor: client
+      - action: Send the network name and password.
+        actor: client
+      - action: Ask for the state until it is connected.
+        actor: client
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: No reset steps were found.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Probably. Nothing in the sources says a reset is needed.
+    credentials:
+      wifi_passphrase_protection: plaintext
+      stored_on_device:
+      - Wi-Fi name and password
+      issued_to_client: []
+  pairing:
+    required: unknown
+    confidence: low
+    security_mode: unknown
+    bonding: unknown
+    enter_pairing_mode:
+      required: true
+      notes: The app shows the button for the model.
+    notes: The messages include a pair step with a user number from the account.
+cloud:
+  required: true
+protocol_details:
+  verification: reported
+  service: fd39ffff-cf50-4c7c-b1c9-86bc3ecf271c
+  endpoints: Read the user description (2901) of each characteristic. One of them is prov-scan.
+  messages: Protobuf. Write a message to the characteristic of the endpoint and read the answer from the same one. The app sends no session message first, so the Wi-Fi password is in the clear unless the Bluetooth link is encrypted.
+  endpoint_names: prov-scan, prov-config, prov-session, prov-device, cloud-pair and cloud-prov are in the app.
+  newer_network_message:
+    fields: '1 type, 2 status, 3 fail reason, then one of: 10 scan start, 11 its answer, 12 scan state, 13 its answer, 14 scan results, 15 their answer, 16 connection state, 17 its answer, 18 connect, 19 its answer'
+    types: '1 scan start, 3 scan state, 5 scan results, 7 connection state, 9 connect. An answer is one higher'
+    scan_state_answer: '1 finished, 2 number of results'
+    scan_results: 'Ask with 1 start index, 2 count. The answer has 1 entries, each with 1 ssid, 2 rssi, 3 bssid, 4 security'
+    connect: '1 ssid, 2 passphrase, 3 bssid'
+    security: '1 open, 2 WEP, 3 WPA, 4 WPA2, 5 WPA and WPA2, 6 WPA2 enterprise'
+  newer_device_message: '1 type (1 information, 3 end of setup), 10 and 11 information, 12 and 13 end of setup. Information has 1 protocol version, 2 appliance number, 3 device number'
+  newer_pair_message: '1 type (1 state, 3 pair), 10 and 11 state, 12 and 13 pair. Pair sends 1 user number'
+  older_messages: The older appliances use the scan and config messages of the public Espressif Wi-Fi setup scheme.
+  newer_connection_states:
+    '0': not given
+    '1': connected
+    '2': connecting
+    '3': disconnected
+    '4': failed
+remaining_unknowns:
+- Which endpoint takes the newer network message.
+- Whether the Bluetooth link is encrypted.
+- The name pattern of each model.
+- Which models use the newer service.
+- Any local control.
+helpful_urls:
+- title: Instant Pot Smart WiFi manual
+  url: https://instantpot.com/wp-content/uploads/2020/05/Smart-Wifi-6-Quart-English-Full-Manual-2020-05-12-INTERACTIVE.pdf
+  kind: manual
+  description: Pairing in the app, for the 2020 model.
+evidence:
+  artifacts:
+  - type: static_analysis
+    artifact: Instant Brands Connect for Android, com.instantbrands.app
+    description: Service number, endpoints and message kinds.

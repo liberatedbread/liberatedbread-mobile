@@ -1,0 +1,233 @@
+# Tesla vehicle — local BLE command interface — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no vendor app code reproduced):
+#   - Tesla's own open-source protocol: teslamotors/vehicle-command (the BLE
+#     transport, the protobuf message set, and the signing handshake) and the
+#     published protobuf definitions.
+#   - Community documentation of the GATT layout (the TeslaBLE projects).
+#   - No vehicle was contacted; no key was enrolled and no command was sent.
+
+device:
+  name: "Tesla vehicle (local BLE command interface)"
+  manufacturer: "Tesla, Inc."
+  manufacturer_status: "active"
+  aliases:
+    - "Tesla Model 3"
+    - "Tesla Model Y"
+    - "Tesla Model S (later software)"
+    - "Tesla Model X (later software)"
+  testing:
+    status: untested
+    notes: >
+      Not run against a car by this project. The GATT service/characteristics,
+      the length-prefixed transport, and the signed-command handshake are taken
+      from Tesla's own open-source vehicle-command library and its protobuf
+      definitions; no entity is bound because every command is a signed protobuf
+      RoutableMessage the command schema cannot express. This is the VEHICLE BLE
+      interface and is distinct from the Tesla Wall Connector spec and from the
+      Tesla ENERGY Wi-Fi provisioning characteristics (11110001/2/3-877a-…),
+      which are a different device and NOT part of this spec.
+  companion_apps:
+    - name: "Tesla"
+      role: "primary"
+      platform: "android"
+      notes: "The official app is one client; Tesla also ships the open vehicle-command tooling as a reference client."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "vehicle"
+  type: "car"
+  notes: >
+    A Tesla car exposes a local Bluetooth Low Energy command interface used when
+    the phone has no cell or Wi-Fi path to Tesla's cloud. The phone is the
+    central; the car is the peripheral. The phone WRITES length-prefixed chunks
+    to the write characteristic (…0212) and the car answers on the notify/
+    indicate characteristic (…0213); a version characteristic (…0214) reports
+    the protocol version.
+
+    Every actionable command is a signed protobuf message (the Vehicle Command
+    Protocol's RoutableMessage), so control cannot be expressed as a plain GATT
+    write and no entity is bound here. Control requires a keypair enrolled on
+    the car (a public key added by tapping an NFC key-card or an already-paired
+    phone), after which the client runs a per-domain session handshake and signs
+    each command locally; the cloud is not required for the BLE path once a key
+    is enrolled. protocol_details documents the transport and handshake and
+    points at Tesla's reference implementation.
+  safety_advisory:
+    severity: "warning"
+    summary: "This controls a car: unlock, climate, charging, trunk/frunk, and (on supported commands) remote start."
+    detail: >
+      No command is specified for direct execution here; all are signed protobuf
+      messages built with Tesla's library against an enrolled key. Treat every
+      actuation as advanced, require an explicit deliberate user action, and
+      never send door, drive-enable or charging commands without the owner
+      present and the car in a safe state. Enrolling a key grants standing
+      control of the vehicle; guard the private key accordingly.
+    acknowledge_required: true
+
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    notes: "Tesla publishes the BLE protocol and a reference client (teslamotors/vehicle-command) under a permissive licence."
+
+  identification:
+    service_uuids:
+      - "00000211-b2d1-43f0-9b88-960cebf8b91e"
+    notes: >
+      The car advertises a local name derived from its VIN (an 'S' followed by a
+      hex digest of the VIN, with a trailing 'C') and the vehicle service
+      00000211-b2d1-43f0-9b88-960cebf8b91e, which carries the command
+      characteristics. Match a specific car by computing the VIN-derived name
+      for a known VIN; the service UUID alone identifies "a Tesla vehicle".
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids:
+            - "00000211-b2d1-43f0-9b88-960cebf8b91e"
+        verification: "reported"
+        notes: >
+          Tesla's library scans for the local name it derives from the target
+          VIN; the advertised service UUID is the connectable vehicle service.
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+      notes: "The VIN-derived advertised name is stable per car; do not publish a real VIN or its digest."
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: >
+      Control requires enrolling the client's public key on the car. A key is
+      added by presenting an existing authenticator (an NFC key-card tapped on
+      the console, or an already-paired phone) and confirming in the car. After
+      enrolment the client performs a per-domain session handshake (it reads the
+      car's SessionInfo, which carries the car's public key, an epoch and a
+      clock, then derives a shared key by ECDH) and signs each command.
+    methods:
+      - type: "button_pairing"
+        name: "Enrol a key, then sign commands"
+        role: "primary"
+        verified: false
+        basis: "teslamotors/vehicle-command."
+        description: "Add the client public key to the car, then handshake per domain and sign commands locally."
+        steps:
+          - action: "Generate a NIST P-256 (secp256r1) keypair on the client."
+            actor: "client"
+          - action: "Send an add-key request over BLE, then present an enrolled authenticator (tap an NFC key-card on the console or confirm on a paired phone) to authorise it."
+            actor: "user"
+          - action: "For each domain (vehicle security, infotainment), read SessionInfo and derive the session key by ECDH; then sign each command (AES-GCM with the derived key, an anti-replay counter and the car's clock)."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: >
+        Key enrolment is managed from the car UI and the Tesla app (keys can be
+        listed and removed there), not by a reset procedure specified here.
+        Removing a client's key revokes its BLE control.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "An enrolled key keeps working; reconnect and re-handshake. No re-enrolment is needed unless the key was removed."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Enrolled client public keys (the access list)"]
+      issued_to_client: []
+      notes: >
+        The client holds a private key whose public half is enrolled on the car.
+        Never publish a real key, VIN or VIN digest. There is no shared secret
+        on the wire; commands are signed per the Vehicle Command Protocol.
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: true
+      method: "nfc_card_or_paired_phone"
+      notes: "Key enrolment is authorised in the car by tapping an NFC key-card or confirming on an already-paired phone; it is not BLE link-layer pairing."
+    notes: >
+      Access is an application-layer, public-key access list on the car, not
+      Bluetooth bonding. Commands are individually signed; an unsigned or
+      unauthorised command is rejected by the car.
+
+services:
+  - uuid: "00000211-b2d1-43f0-9b88-960cebf8b91e"
+    name: "Tesla vehicle service"
+    characteristics:
+      - uuid: "00000212-b2d1-43f0-9b88-960cebf8b91e"
+        name: "To vehicle (write)"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        notes: "The client writes length-prefixed protobuf chunks here. See protocol_details.transport."
+      - uuid: "00000213-b2d1-43f0-9b88-960cebf8b91e"
+        name: "From vehicle (notify/indicate)"
+        properties: ["notify", "indicate"]
+        role: "notify"
+        notes: "The vehicle answers here, length-prefixed and reassembled."
+      - uuid: "00000214-b2d1-43f0-9b88-960cebf8b91e"
+        name: "Protocol version"
+        properties: ["read"]
+        notes: "Reports the BLE protocol version the car speaks."
+
+cloud:
+  required: false
+  notes: >
+    The BLE command interface is the LOCAL path and does not need Tesla's cloud
+    once a key is enrolled; it exists precisely for when the phone cannot reach
+    the cloud. Enrolling or removing keys is also done in the car UI / Tesla app.
+    Firmware updates are delivered by Tesla over the air to the car over its own
+    connectivity and are not a BLE operation.
+
+protocol_details:
+  transport:
+    verification: "reported"
+    note: >
+      A message is framed with a two-byte big-endian length prefix and then
+      split into characteristic-sized chunks written to …0212; replies on …0213
+      are reassembled by the same length prefix. The payload is a protobuf
+      RoutableMessage (the Universal Message envelope) carrying either session
+      setup or a signed command.
+  signing:
+    verification: "reported"
+    note: >
+      Commands are routed to a domain (vehicle security / infotainment). The
+      client reads SessionInfo for that domain (the car's public key, an epoch,
+      and a monotonic clock), derives a shared secret by ECDH over secp256r1,
+      and signs each command with AES-GCM, binding an anti-replay counter, the
+      epoch and the clock. The full scheme and message set are in Tesla's
+      vehicle-command repository and protobuf definitions; they are not
+      reproduced here.
+  command_catalogue:
+    verification: "reported"
+    note: >
+      Supported actions (all signed, all advanced) include lock/unlock, open
+      the charge port, start/stop charging, set the charge limit, climate
+      on/off and temperature, actuate the front/rear trunk, vent/close windows,
+      honk/flash, and remote drive-enable on supported cars. Exact field layouts
+      live in the protobuf definitions; capture or consult those rather than
+      hand-encoding.
+
+remaining_unknowns:
+  - "Exact advertised-name digest parameters across model years and software versions."
+  - "Per-software-version differences in the supported command set and any newer domains."
+  - "Whether any read-only status is available over BLE without an enrolled key."
+
+evidence:
+  artifacts:
+    - type: "source_code"
+      artifact: "teslamotors/vehicle-command"
+      url: "https://github.com/teslamotors/vehicle-command"
+      description: "Tesla's own BLE transport, protobuf message set, and signing handshake; the authoritative source."
+  open_questions:
+    - "A capture of the advertisement and the version characteristic across a Model 3 and a Model Y to confirm the name digest and protocol version bytes."
+
+helpful_urls:
+  - title: "teslamotors/vehicle-command"
+    url: "https://github.com/teslamotors/vehicle-command"
+    kind: "implementation"
+    description: "Tesla's open-source vehicle command library and CLI, including the BLE transport."

@@ -439,6 +439,11 @@ scheduling:
       soffset: 0
       eoffset: 0
       notes: "No id for a new rule. An edit needs the complete rule and its existing ID."
+    rule_values:
+      sact: "0 off, 1 on, -1 nothing"
+      stime_opt: "0 clock, 1 sunrise, 2 sunset, -1 none"
+      bulb_module: "On bulbs the module is smartlife.iot.common.schedule, not schedule."
+    countdown_off_5_minutes: {enable: 1, delay: 300, act: 0, name: "off later"}
     bulb_actions: "s_light can carry light state, color, brightness and transition on capable bulbs; s_dimmer on capable switches. Do not apply either to a plain relay plug."
   transfer:
     steps:

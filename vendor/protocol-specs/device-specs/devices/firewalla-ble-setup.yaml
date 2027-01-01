@@ -1,0 +1,202 @@
+# Firewalla setup over Bluetooth — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room, derived facts only):
+#   - Firewalla Android app 1.70
+
+device:
+  name: Firewalla setup over Bluetooth
+  manufacturer: Firewalla
+  manufacturer_status: active
+  protocol: ble
+  transport: ble-gatt
+  category: network
+  testing:
+    status: untested
+    notes: From the Firewalla app 1.70. This project used no device.
+  notes: |
+    The Bluetooth side of a Firewalla box, used for the first setup and when the network is down. For daily control on the home network see firewalla-local-runtime.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+  type: router
+  companion_apps:
+    - {name: Firewalla, platform: android, role: primary, package: com.firewalla.chancellor, notes: Version
+        1.70 was read.}
+  identification:
+    local_names: [Firewalla Gold, FirewallaXG, FirewallaGM, FirewallaP, FirewallaO, FirewallaAP]
+    service_uuids: ["ed4cc6a8-3fcf-4b2b-a15a-157fa8a70a6b", "ed4cc6a8-3fcf-4b2b-a15a-157fa8a70a8b"]
+    notes: We do not know which service is in the scan data.
+  discovery:
+    methods:
+      - type: ble_scan
+        ble:
+          local_name: {match: prefix, value: Firewalla}
+        notes: ''
+    identity:
+      stable_keys: [ble_address]
+      display: local_name
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: low
+    notes: One way of saving settings needs a signed licence. The signing key is not part of this spec.
+      Use the vendor app for setup.
+    methods:
+      - type: ble_provisioning
+        name: Over Bluetooth
+        role: primary
+        description: The vendor app sets up the box.
+        verified: false
+        steps:
+          - {action: Connect the box to power and to the modem., actor: user}
+          - {action: Connect over Bluetooth and turn on notifications., actor: client}
+          - {action: Read the settings with the message in protocol_details., actor: client}
+    factory_reset:
+      applicable: unknown
+      confidence: low
+      effect: Not known.
+      description: No reset steps were found.
+    rejoin:
+      requires_factory_reset: false
+      notes: Not checked. We expect that new Wi-Fi details can be given without a reset.
+    credentials:
+      wifi_passphrase_protection: unknown
+      stored_on_device: [Name and password of the home network]
+  pairing:
+    required: unknown
+    confidence: low
+    security_mode: "none"
+    bonding: unknown
+    notes: The messages carry a token. Where it comes from is not in our notes.
+    exclusivity:
+      single_connection: unknown
+      single_bond: unknown
+    enter_pairing_mode:
+      required: unknown
+services:
+  - uuid: "ed4cc6a8-3fcf-4b2b-a15a-157fa8a70a6b"
+    name: Pairing
+    characteristics:
+      - uuid: "ed4cc6a8-3fcf-4b2b-a15a-157fa8a70a6c"
+        name: Pairing
+        properties: [read, write, notify]
+        verification: reported
+  - uuid: "ed4cc6a8-3fcf-4b2b-a15a-157fa8a70a2b"
+    name: Mode
+    characteristics:
+      - uuid: "ed4cc6a8-3fcf-4b2b-a15a-157fa8a70a2c"
+        name: Router or bridge mode
+        properties: [read, write, notify]
+        notes: JSON with a time.
+        verification: reported
+  - uuid: "ed4cc6a8-3fcf-4b2b-a15a-157fa8a70a0b"
+    name: Internet side
+    characteristics:
+      - uuid: "ed4cc6a8-3fcf-4b2b-a15a-157fa8a70a0c"
+        name: Internet status
+        properties: [read, notify]
+        verification: reported
+  - uuid: "ed4cc6a8-3fcf-4b2b-a15a-157fa8a70a9b"
+    name: Restart
+    characteristics:
+      - uuid: "ed4cc6a8-3fcf-4b2b-a15a-157fa8a70a9c"
+        name: Restart
+        properties: [read, write, notify]
+        notes: Do not write to it. It can take the network down.
+        verification: reported
+  - uuid: "ed4cc6a8-3fcf-4b2b-a15a-157fa8a70a8b"
+    name: Network
+    characteristics:
+      - uuid: "ed4cc6a8-3fcf-4b2b-a15a-157fa8a70a8c"
+        name: Network status and settings
+        properties: [read, write, notify]
+        notes: See protocol_details.messages.
+        verification: reported
+  - uuid: "ed4cc6a8-3fcf-4b2b-a15a-157fa8a70a5b"
+    name: Reset
+    characteristics:
+      - uuid: "ed4cc6a8-3fcf-4b2b-a15a-157fa8a70a5c"
+        name: Reset
+        properties: [write]
+        notes: Do not write to it. It can erase the box.
+        verification: reported
+  - uuid: "ed4cc6a8-3fcf-4b2b-a15a-157fa8a70a7b"
+    name: Credentials
+    characteristics:
+      - uuid: "ed4cc6a8-3fcf-4b2b-a15a-157fa8a70a7c"
+        name: Credentials
+        properties: [read, write, notify]
+        verification: reported
+  - uuid: "ed4cc6a8-3fcf-4b2b-a15a-157fa8a70aab"
+    name: Debug
+    characteristics:
+      - uuid: "ed4cc6a8-3fcf-4b2b-a15a-157fa8a70aac"
+        name: Debug
+        properties: [read, write, notify]
+        verification: reported
+  - uuid: "ed4cc6a8-3fcf-4b2b-a15a-157fa8a70abb"
+    name: Wi-Fi
+    characteristics:
+      - uuid: "ed4cc6a8-3fcf-4b2b-a15a-157fa8a70abc"
+        name: Wi-Fi networks in range
+        properties: [read, notify]
+        verification: reported
+      - uuid: "ed5cc6a8-3fcf-4b2b-a15a-157fa8a70abd"
+        name: Choose a Wi-Fi network
+        properties: [write]
+        notes: This number starts with ed5, not ed4. The app has it that way.
+        verification: reported
+  - uuid: "ed4cc6a8-3fcf-4b2b-a15a-157fa8a70adb"
+    name: Internet check
+    characteristics:
+      - uuid: "ed4cc6a8-3fcf-4b2b-a15a-157fa8a70adc"
+        name: Is the internet there
+        properties: [read, notify]
+        verification: reported
+      - uuid: "ed4cc6a8-3fcf-4b2b-a15a-157fa8a70aec"
+        name: Network ports
+        properties: [read, notify]
+        verification: reported
+  - uuid: "ed4cc6a8-3fcf-4b2b-a15a-157fa8a70ae0"
+    name: Ports, short form
+    characteristics:
+      - uuid: "ed4cc6a8-3fcf-4b2b-a15a-157fa8a70ae1"
+        name: Ports, short form
+        properties: [read, notify]
+        verification: reported
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: Access point
+    characteristics:
+      - uuid: "ed4cc6a8-3fcf-4b2b-a15a-157fa8a70a2d"
+        name: Access point information
+        properties: [read]
+        verification: reported
+      - uuid: "ed4cc6a8-3fcf-4b2b-a15a-157fa8a70a2e"
+        name: Access point service
+        properties: [read, write, notify]
+        verification: reported
+protocol_details:
+  messages:
+    format: JSON text in UTF-8, written with response.
+    long_writes: >-
+      A text over 500 characters is cut in parts. Each part is JSON of its own with action, token and
+      payload. payload is the next piece of the text. A piece is 400 characters less the length of the
+      JSON of action and token. The first part has begin true, the last has end true.
+    long_reads: Read again and again. Each answer is JSON. Join the texts in field m until m is empty.
+    token: >-
+      Probably the licence code of the box, which is on its label. When the app saves settings it also
+      puts a signed text inside the payload, which this spec does not describe.
+    pairing_answer: 'JSON with bc (yes or no), mac, gid (the number of the box), v (version), name and cs (a check of the licence).'
+    set_mode: 'JSON with mode (router or dhcp, for example), token and ts, which is the time in seconds since 1970.'
+    mtu: The app asks for an MTU of 512, but not for the access point.
+    read_settings: '{"begin":true,"end":true,"token":"...","payload":"{\"action\":\"readConfig\"}"}. The
+      payload is JSON inside a text.'
+    save_settings: '{"action":"apply","token":"...","payload":"..."}. It can take the network down.'
+evidence:
+  artifacts:
+    - {type: app_static_analysis, artifact: Firewalla 1.70, description: 'The vendor''s Android app, read
+        for interoperability.'}
+  open_questions: ['Is the token always the licence code?']
+remaining_unknowns: [The signed text inside saved settings., The fields of most answers.]

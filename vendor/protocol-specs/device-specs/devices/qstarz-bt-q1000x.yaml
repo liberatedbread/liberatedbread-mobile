@@ -1,0 +1,293 @@
+# Qstarz BT-Q1000X GPS logger — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The Qstarz quick guide (V3), product page and FAQ.
+#   - GPSBabel's mtk_logger.cc and mtk_logger.h, for the logger commands.
+# Nothing here was run on a logger by this project.
+
+device:
+  name: "Qstarz BT-Q1000X GPS Travel Recorder"
+  aliases: ["BT-Q1000X", "Travel Recorder XT"]
+  manufacturer: "Qstarz International"
+  manufacturer_status: "unsupported"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Position output is standard NMEA text. The logger commands are the MediaTek PMTK182 set, worked out by GPSBabel and BT747."
+  testing:
+    status: untested
+    notes: >
+      Bluetooth name, pass code and lights come from the vendor guide. Logger commands come from
+      GPSBabel, which uses them over USB. Nobody here has tried them over Bluetooth.
+  protocol: "bluetooth_classic"
+  category: "tracker"
+  notes: >
+    A pocket GPS receiver and track logger from about 2008, with an MTK II chip. Over Bluetooth
+    it sends standard NMEA sentences on a serial port, once a second by default.
+
+    The mode switch has three positions. NAV sends positions and does not log. LOG does both.
+
+    Reading the stored track over Bluetooth is possible but Qstarz does not support it. USB is
+    the supported way.
+  identification:
+    local_names: ["Qstarz GPS"]
+    notes: "The guide gives this name. No Bluetooth address prefix is on record."
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name:
+            match: "exact"
+            value: "Qstarz GPS"
+          service_uuids: ["00001101-0000-1000-8000-00805f9b34fb"]
+          requires_discoverable_mode: false
+        verification: "reported"
+        notes: "From the quick guide."
+    identity:
+      stable_keys: ["mac"]
+      display: "name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Pairing only. Nothing else has to be set."
+    methods:
+      - type: "bt_classic_pairing"
+        verified: false
+        description: "Pair from the phone or computer, then open its serial port."
+        steps:
+          - action: "Slide the mode switch to NAV or LOG."
+            actor: "user"
+            expect: "The blue light stays on."
+          - action: "Search for Qstarz GPS and pair with the code 0000."
+            actor: "user"
+          - action: "Open the serial port service. NMEA text starts by itself."
+            actor: "client"
+            expect: "The blue light flashes every 2 seconds."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Returns the receiver to its default 1 Hz rate. The guide does not say whether the stored track or pairings are lost."
+      procedures:
+        - name: "Take the battery out"
+          verified: false
+          basis: "The Qstarz quick guide."
+          description: "Unplug the battery for 5 minutes."
+          steps:
+            - action: "Take the battery out, wait 5 minutes, and put it back."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Pair again with the same code."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "legacy_pin"
+    bonding: "required"
+    pin:
+      source: "fixed_default"
+      value: "0000"
+      notes: "From the quick guide."
+    enter_pairing_mode:
+      required: false
+    notes: "Bluetooth 1.2. Anyone close by who knows the default code can pair."
+  host_compatibility:
+    - stack: "corebluetooth"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      verification: "reported"
+      basis: "iOS gives apps no access to the Bluetooth serial port."
+      workaround: "none_known"
+
+bluetooth_classic:
+  dual_mode: false
+  profiles:
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      role: "control"
+      secure: true
+      verification: "reported"
+  serial:
+    profile_uuid: "00001101-0000-1000-8000-00805f9b34fb"
+    encoding: "ascii_lines"
+    line_terminator: "0D 0A"
+    notes: >
+      NMEA 0183 v3.01. Each line is a dollar sign, a body, a star and two hexadecimal digits.
+      The digits are the XOR of every byte of the body. Over USB the port runs at 115200 baud,
+      8N1. The speed setting has no meaning over Bluetooth.
+
+commands:
+  query_firmware:
+    transport: "rfcomm"
+    description: "Ask for the firmware name and version. Probably also works over Bluetooth."
+    verification: "hypothesis"
+    value: [0x24, 0x50, 0x4D, 0x54, 0x4B, 0x36, 0x30, 0x35, 0x2A, 0x33, 0x31, 0x0D, 0x0A]  # $PMTK605*31
+    response:
+      prefix: "24 50 4D 54 4B 37 30 35 2C"  # $PMTK705,
+      notes: "One text line with the version and model."
+  log_disable:
+    transport: "rfcomm"
+    description: "Stop logging. GPSBabel does this before it reads the track. Probably also works over Bluetooth."
+    verification: "hypothesis"
+    value: [0x24, 0x50, 0x4D, 0x54, 0x4B, 0x31, 0x38, 0x32, 0x2C, 0x35, 0x2A, 0x32, 0x30, 0x0D, 0x0A]  # $PMTK182,5*20
+    response:
+      prefix: "24 50 4D 54 4B 30 30 31 2C 31 38 32 2C 35 2C"  # $PMTK001,182,5,
+      notes: "3 at the end means done."
+  log_enable:
+    transport: "rfcomm"
+    description: "Start logging again. Probably also works over Bluetooth."
+    verification: "hypothesis"
+    value: [0x24, 0x50, 0x4D, 0x54, 0x4B, 0x31, 0x38, 0x32, 0x2C, 0x34, 0x2A, 0x32, 0x31, 0x0D, 0x0A]  # $PMTK182,4*21
+    response:
+      prefix: "24 50 4D 54 4B 30 30 31 2C 31 38 32 2C 34 2C"  # $PMTK001,182,4,
+      notes: "3 at the end means done."
+  query_log_format:
+    transport: "rfcomm"
+    description: "Ask which fields each track point holds. Probably also works over Bluetooth."
+    verification: "hypothesis"
+    value: [0x24, 0x50, 0x4D, 0x54, 0x4B, 0x31, 0x38, 0x32, 0x2C, 0x32, 0x2C, 0x32, 0x2A, 0x33, 0x39, 0x0D, 0x0A]  # $PMTK182,2,2*39
+    response:
+      prefix: "24 50 4D 54 4B 31 38 32 2C 33 2C 32 2C"  # $PMTK182,3,2,
+      notes: "A hexadecimal bit mask. See protocol_details.log_file."
+  query_log_status:
+    transport: "rfcomm"
+    description: "Ask for the logger's status bits. Probably also works over Bluetooth."
+    verification: "hypothesis"
+    value: [0x24, 0x50, 0x4D, 0x54, 0x4B, 0x31, 0x38, 0x32, 0x2C, 0x32, 0x2C, 0x37, 0x2A, 0x33, 0x43, 0x0D, 0x0A]  # $PMTK182,2,7*3C
+    response:
+      prefix: "24 50 4D 54 4B 31 38 32 2C 33 2C 37 2C"  # $PMTK182,3,7,
+  query_log_usage:
+    transport: "rfcomm"
+    description: "Ask how much flash the track uses. Probably also works over Bluetooth."
+    verification: "hypothesis"
+    value: [0x24, 0x50, 0x4D, 0x54, 0x4B, 0x31, 0x38, 0x32, 0x2C, 0x32, 0x2C, 0x38, 0x2A, 0x33, 0x33, 0x0D, 0x0A]  # $PMTK182,2,8*33
+    response:
+      prefix: "24 50 4D 54 4B 31 38 32 2C 33 2C 38 2C"  # $PMTK182,3,8,
+      notes: "A hexadecimal byte address."
+  erase_log:
+    transport: "rfcomm"
+    description: "Erase every stored track. Can take 30 seconds. Probably also works over Bluetooth."
+    verification: "hypothesis"
+    advanced: true
+    advanced_reason: "Erases all stored tracks for good."
+    value: [0x24, 0x50, 0x4D, 0x54, 0x4B, 0x31, 0x38, 0x32, 0x2C, 0x36, 0x2C, 0x31, 0x2A, 0x33, 0x45, 0x0D, 0x0A]  # $PMTK182,6,1*3E
+    response:
+      prefix: "24 50 4D 54 4B 30 30 31 2C 31 38 32 2C 36"  # $PMTK001,182,6
+
+entities:
+  - platform: "button"
+    name: "Start logging"
+    commands:
+      press: "log_enable"
+    notes: "Not confirmed over Bluetooth."
+  - platform: "button"
+    name: "Stop logging"
+    commands:
+      press: "log_disable"
+    notes: "Not confirmed over Bluetooth."
+
+protocol_details:
+  nmea:
+    sentences: ["GGA", "GSA", "GSV", "RMC"]
+    optional_sentences: ["VTG", "GLL"]
+    default_rate_hz: 1
+    notes: "The receiver can be set to 5 Hz with the maker's Windows tool. That does not change how often it logs."
+  track_download:
+    verification: "hypothesis"
+    description: >
+      Stop logging, then send $PMTK182,7,<address>,<length> with both numbers as eight
+      hexadecimal digits, a star and the checksum. The logger answers with one or more
+      $PMTK182,8,<address>,<data in hexadecimal> lines, then $PMTK001,182,7,3. Turn logging on
+      again afterwards. GPSBabel does this over USB. Over Bluetooth it is only reported as
+      possible.
+    example:
+      request: "$PMTK182,7,00000000,00000800*2A"
+      meaning: "Read 2048 bytes from address 0. The checksum was worked out here, not captured."
+  acknowledgement:
+    format: "$PMTK001,<command>,<subcommand>,<result>"
+    results: {0: "invalid", 1: "unsupported", 2: "failed", 3: "done"}
+  log_file:
+    verification: "reported"
+    byte_order: "little"
+    block_size: 65536
+    header:
+      size: 20
+      fields:
+        - {offset: 0, length: 2, name: "point_count", type: "uint16"}
+        - {offset: 2, length: 4, name: "field_mask", type: "uint32"}
+        - {offset: 6, length: 2, name: "policy", type: "uint16"}
+        - {offset: 8, length: 4, name: "log_period", type: "uint32", unit: "s", scale: 0.1}
+        - {offset: 12, length: 4, name: "log_distance", type: "uint32", unit: "m", scale: 0.1}
+        - {offset: 16, length: 4, name: "log_speed", type: "uint32", unit: "km/h", scale: 0.1}
+    points_start: 512
+    point_fields_in_order:
+      - {name: "utc", type: "uint32", unit: "s", meaning: "Seconds since 1970."}
+      - {name: "valid", type: "uint16"}
+      - {name: "latitude", type: "float64", unit: "degrees"}
+      - {name: "longitude", type: "float64", unit: "degrees"}
+      - {name: "height", type: "float32", unit: "m"}
+      - {name: "speed", type: "float32", unit: "km/h"}
+      - {name: "heading", type: "float32", unit: "degrees"}
+      - {name: "dgps_station", type: "uint16"}
+      - {name: "dgps_age", type: "float32", unit: "s"}
+      - {name: "pdop", type: "uint16", scale: 0.01}
+      - {name: "hdop", type: "uint16", scale: 0.01}
+      - {name: "vdop", type: "uint16", scale: 0.01}
+      - {name: "satellites", type: "2 x uint8", meaning: "In view and in use."}
+      - {name: "satellite_details", type: "variable"}
+      - {name: "record_reason", type: "uint16", meaning: "Time, speed, distance or button."}
+      - {name: "milliseconds", type: "uint16", unit: "ms"}
+      - {name: "distance", type: "float64", unit: "m"}
+    notes: >
+      Only the fields whose bit is set in field_mask are present, in this order. Each point ends
+      with a star and an XOR byte. Settings changes appear between points as 16-byte records
+      that start with seven AA bytes and end with four BB bytes. Byte 7 says what changed: 2 field
+      mask, 3 period, 4 distance, 5 speed, 6 policy (1 overwrite, 2 stop), 7 logger on (0x0106) or
+      off (0x0104). The new value starts at byte 8, low byte first.
+  lights:
+    bluetooth_blue: "On: waiting for a connection. Flash every 2 seconds: connected. Flash every 5 seconds: saving power."
+    gps_orange: "On: searching. Flashing: position found."
+    log_red: "Flash every 2 seconds: 20 percent of memory left. On: full."
+    power: "Green: charging. Red: low battery."
+
+evidence:
+  vendor: "The quick guide gives the name, the pass code, the lights and the battery reset."
+  community: "GPSBabel mtk_logger.cc and mtk_logger.h give the logger commands and the file layout."
+  open_questions:
+    - "Whether the logger commands work over the Bluetooth serial port."
+
+remaining_unknowns:
+  - "The RFCOMM channel number. Look it up by service."
+  - "Whether taking the battery out clears the pairing list."
+
+helpful_urls:
+  - title: "BT-Q1000X quick guide V3"
+    url: "https://www.qstarz.com/download/BT-Q1000X-Quick%20Guide-V3.pdf"
+    kind: "manual"
+    description: "The maker's guide for the BT-Q1000X."
+  - title: "BT-Q1000X product page"
+    url: "https://www.qstarz.com/Products/GPS%20Products/BT-Q1000X-S.htm"
+    kind: "vendor_support"
+    description: "The maker's page for the BT-Q1000X."
+  - title: "BT-Q1000X FAQ"
+    url: "https://www.qstarz.com/FAQ/FAQ_BT-Q1000X.htm"
+    kind: "vendor_support"
+    description: "The maker's questions and answers for the BT-Q1000X."
+  - title: "GPSBabel: MTK logger formats"
+    url: "https://www.gpsbabel.org/htmldoc-development/fmt_mtk.html"
+    kind: "protocol_writeup"
+  - title: "GPSBabel"
+    url: "https://github.com/GPSBabel/gpsbabel"
+    kind: "implementation"
+  - title: "BT747"
+    url: "https://www.bt747.org/"
+    kind: "implementation"

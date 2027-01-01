@@ -1,0 +1,286 @@
+# Google Wifi and Google OnHub — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only, no vendor code):
+#   - Static analysis of the Google Wifi Android app, build jetstream-BV10180
+#   - olssonm/google-wifi-api (community endpoint list, 2017-2018)
+#   - Google Nest Help pages
+#
+# NEVER COMMIT a real local authorization token, device id or MAC.
+
+device:
+  name: "Google Wifi and OnHub"
+  manufacturer: "Google"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not driven against hardware by this project. Requests and the status
+      fields come from the vendor's app. Extra addresses come from one
+      community list made in 2017 and 2018. Newer firmware may have dropped
+      them.
+  protocol: "wifi"
+  transport: "http"
+  category: "network"
+  type: "mesh-router"
+  pictogram: "router"
+  aliases: ["Google Wifi NLS-1304-25", "Google Wifi AC-1304", "Google Wifi GJ2CQ", "TP-Link OnHub TGR1900", "ASUS OnHub SRT-AC1900"]
+  companion_apps:
+    - name: "Google Home"
+      package: "com.google.android.apps.chromecast.app"
+      role: "primary"
+      platform: "android"
+    - name: "Google Wifi"
+      package: "com.google.android.apps.access.wifi.consumer"
+      role: "historical"
+      platform: "android"
+  notes: >
+    These routers answer a small web API on the LAN. It reads the internet
+    state and the update state. That is nearly all. The client list, Wi-Fi
+    names, lights, restart and speed tests go through Google's cloud.
+    Nest Wifi and Nest Wifi Pro are not covered.
+
+    A unit that is off or offline for 6 months erases itself the next time it
+    connects, Google says.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+
+  identification:
+    default_port: 80
+    default_scheme: "http"
+    tls:
+      self_signed: false
+      verification: "vendor_ca"
+      notes: "HTTPS is on port 8443 under a private Google root named Vorlon Root CA. It is not in public trust stores. The app does not check the host name."
+    notes: >
+      From the router's own Wi-Fi, GET http://onhub.here/api/v1/status. Only
+      this router's DNS knows the name onhub.here. The usual address is
+      192.168.86.1. When you dial the address, send Host: onhub.here, because
+      some paths refuse other names. A router that is not set up has a Wi-Fi named setup and 4 or 5 hex
+      digits. Its name and password are in the code on the router.
+  discovery:
+    none: "The app has no mDNS, SSDP or UDP discovery. It uses the name onhub.here, or use the gateway address."
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Setup needs the Google Home app and a Google account. It was not studied. Old local setup calls are listed in protocol_details, and no working use of them is known."
+    methods:
+      - type: "cloud_account"
+        name: "Google Home app"
+        role: "primary"
+        verified: false
+        description: "Add the device in Google Home and follow the app."
+        cloud:
+          provider: "Google"
+          local_alternative: "None known."
+        steps:
+          - action: "Plug the router into the modem and wait for the light to pulse blue."
+            actor: "user"
+          - action: "In Google Home, add a device and scan the code on the router."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Erases all settings on the unit. It stays listed in the app until you remove it there."
+      procedures:
+        - name: "Google Home app"
+          verified: false
+          basis: "Google Nest Help, answer 6246619"
+          indicator: "The light flashes blue, turns solid blue, then pulses blue slowly when ready. Up to 10 minutes."
+          steps:
+            - action: "Open the router's settings in Google Home and choose Factory reset network."
+              actor: "user"
+    rejoin:
+      requires_factory_reset: false
+      in_place_supported: true
+      notes: "This is the router. Internet settings change in the app, or with set_wan_dhcp when it works."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      issued_to_client: ["Local authorization token, given by Google's cloud"]
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    exclusivity: {single_connection: false, single_bond: false}
+    enter_pairing_mode: {required: false}
+    unpair: {supported: false}
+    notes: "Status needs no login. Changes probably need a token that only Google's cloud gives to its own apps."
+
+protocol_handler: "http"
+
+protocol_details:
+  request_rules:
+    required_header: "X-XSRF-Protection: 1. The app always sends it. Whether the router refuses a request without it is not known."
+    token_header: "cast-local-authorization-token: <token>. The app adds it after a 401 or 403, and uses https on port 8443 when it has one."
+    errors: "The router's own error body is not known."
+  setup_era_calls:
+    description: "POST unless marked GET. Defined in the app but never called by this build."
+    verification: "hypothesis"
+    calls:
+      register-device: "{ticketId, displayName}. Needs a cloud ticket. The community list spells it tickedId."
+      join-group: "{groupConfiguration, kek, mac}"
+      prove-identity: "A protobuf body, format not recorded"
+      prepare-for-setup: "{}. Probably clears mesh credentials. Do not try it."
+      vorlon-registration-info: "GET"
+      vorlon-registration-complete: "{standalone: true or false}"
+      weave-info: "GET"
+      get-attestation-information: "GET. Said to answer only that the device is registered."
+      get-endorsement-information: "GET. As above."
+  community_calls:
+    description: "Seen working in 2017 and 2018. The app does not use them."
+    verification: "hypothesis"
+    calls:
+      welcome-mat: "GET. OnHub only."
+      connected-devices: "GET. Returned only an empty list of Hue bridges, not the network's devices."
+      get-group-configuration: "GET"
+      set-led-state: "POST {name: setup_activity, timeoutSeconds: text}. No visible effect."
+      developer-configuration: "GET. Environment and update address."
+      station-mode: "Not described."
+  speed_test:
+    description: >
+      A throughput test on TCP 2001. Google's cloud must switch it on first.
+      Send a 4-byte big-endian length, then a protobuf with field 1 = 1 and
+      field 2 = 15 (seconds). The router sends bytes until it closes.
+    port: 2001
+    example_request: "000000040801100f"
+    verification: "reported"
+
+http_endpoints:
+  - method: "GET"
+    path: "/api/v1/status"
+    name: "Status"
+    description: "No login. Add ?type=software, system or wan for one part."
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "wan.online", type: "boolean"}
+        - {name: "wan.ethernetLink", type: "boolean", description: "Cable connected."}
+        - {name: "wan.invalidCredentials", type: "boolean", description: "PPPoE login refused."}
+        - {name: "wan.pppoeDetected", type: "boolean"}
+        - {name: "software.updateStatus", type: "string", description: "unknown, idle, checking, waiting, downloading, updating or updated"}
+        - {name: "software.updateProgress", type: "number", description: "Scale not known."}
+        - {name: "software.updateRequired", type: "boolean"}
+        - {name: "system.countryCode", type: "string"}
+        - {name: "system.deviceId", type: "string"}
+  - method: "GET"
+    path: "/api/v1/diagnostic-report"
+    name: "Diagnostic Report"
+    description: "A binary file over 1 MB. Format not known. It may hold private data. The app adds ?limit=6000000."
+
+commands:
+  get_status:
+    description: "Internet and update state."
+    transport: "http"
+    method: "GET"
+    path: "/api/v1/status"
+    headers: {X-XSRF-Protection: "1", Host: "onhub.here"}
+    verification: "reported"
+  get_station_id:
+    description: "The id Google's cloud uses for one client on the network."
+    transport: "http"
+    method: "GET"
+    path: "/api/v1/get-shmac?ip={ip}"
+    headers: {X-XSRF-Protection: "1", Host: "onhub.here"}
+    parameters: {ip: {type: "string", required: true, description: "The client's IPv4 address. The router's own does not work."}}
+    returns: [{name: "id", type: "string"}]
+    verification: "reported"
+  get_wan_config:
+    description: "How the router connects to the internet. The answer's shape is not recorded."
+    transport: "http"
+    method: "GET"
+    path: "/api/v1/wan-configuration"
+    headers: {X-XSRF-Protection: "1", Host: "onhub.here"}
+    verification: "reported"
+  set_wan_dhcp:
+    description: "Probably sets the internet side to automatic (DHCP). It is not known whether the router accepts this without a cloud token."
+    advanced: true
+    advanced_reason: "Changes the internet connection. If the provider needs PPPoE or a fixed address, the house goes offline. Recover by sending the old settings, or with a factory reset."
+    transport: "http"
+    method: "POST"
+    path: "/api/v1/wan-configuration"
+    headers: {X-XSRF-Protection: "1", Host: "onhub.here", Content-Type: "application/json"}
+    body: '{"type":"dhcp"}'
+    verification: "hypothesis"
+  set_wan_static:
+    description: "Probably sets a fixed internet address. Two sources disagree: the app sends ipAddress, the community list ipAddr. The app's form is used."
+    advanced: true
+    advanced_reason: "Wrong values take the house offline. Recover by sending the old settings, or with a factory reset."
+    transport: "http"
+    method: "POST"
+    path: "/api/v1/wan-configuration"
+    headers: {X-XSRF-Protection: "1", Host: "onhub.here", Content-Type: "application/json"}
+    body: '{"type":"static","ipAddress":"{ip}","netmask":"{netmask}","gateway":"{gateway}"}'
+    parameters:
+      ip: {type: "string", required: true}
+      netmask: {type: "string", required: true}
+      gateway: {type: "string", required: true}
+    notes: "PPPoE is {\"type\":\"pppoe\",\"username\":...,\"password\":...}."
+    verification: "hypothesis"
+
+entities:
+  - platform: "binary_sensor"
+    name: "Internet"
+    device_class: "connectivity"
+    state_command: "get_status"
+    state_mapping: {is_on: "wan.online"}
+  - platform: "binary_sensor"
+    name: "Internet Cable"
+    device_class: "plug"
+    state_command: "get_status"
+    state_mapping: {is_on: "wan.ethernetLink"}
+  - platform: "sensor"
+    name: "Update State"
+    icon: "mdi:update"
+    state_command: "get_status"
+    state_mapping: {value: "software.updateStatus"}
+
+cloud:
+  required: true
+  vendor_service: "Google account and Google Home"
+  failure_mode: "Routing probably keeps working. Setup, Wi-Fi changes, the client list, lights, restart and speed tests stop. Local status stays."
+
+local_access:
+  status: "native"
+  summary: "Read-only in practice: internet and update state."
+  covers: ["Internet status", "Update status"]
+  not_covered: ["Client list", "Wi-Fi settings", "Restart", "Lights", "Setup"]
+  software:
+    - name: "google-wifi-api"
+      url: "https://github.com/olssonm/google-wifi-api"
+      role: "reference_implementation"
+      notes: "A list of addresses, not a program."
+      verification: "reported"
+
+helpful_urls:
+  - title: "google-wifi-api endpoint list"
+    url: "https://github.com/olssonm/google-wifi-api"
+    kind: "protocol_writeup"
+  - title: "Google: factory reset a Wifi device"
+    url: "https://support.google.com/googlenest/answer/6246619?hl=en"
+    kind: "manual"
+    description: "Google Wifi, Nest Wifi and Nest Wifi Pro. OnHub is not named."
+  - title: "TP-Link OnHub TGR1900 user guide (PDF)"
+    url: "https://static.tp-link.com/2018/201805/20180516/1910011984_TGR1900%20SetupGuide_V1.pdf"
+    kind: "manual"
+    description: "TP-Link OnHub TGR1900 only."
+
+evidence:
+  sources:
+    - "Google Wifi Android app jetstream-BV10180, static analysis"
+    - "google-wifi-api README"
+  conflicts:
+    - "ipAddress (app) against ipAddr (community) in the fixed address call."
+    - "ticketId (app) against tickedId (community) in register-device."
+  open_questions:
+    - "Does wan-configuration accept a write on port 80 without a token?"
+    - "What does port 8443 present, and does current firmware still answer on port 80?"
+remaining_unknowns:
+  - "The full status reply."
+  - "OnHub reset button timing."
+  - "OpenWrt support. Leads exist for Google Wifi and both OnHubs, none checked."

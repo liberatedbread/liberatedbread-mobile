@@ -1,0 +1,406 @@
+# Microsoft Band and Microsoft Band 2 — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - libmsftband (MIT) at 0a0755c126e4051b114a173e75f637815f01f3b6. Its author
+#     used it with real Bands.
+#   - Our own static reading of the withdrawn Android app, 1.3.31002.2.
+# No Band was contacted.
+
+device:
+  name: "Microsoft Band and Band 2"
+  manufacturer: "Microsoft"
+  manufacturer_status: "unsupported"
+  type: "fitness-band"
+  category: "wearable"
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  integration: "identify_only"
+  aliases: ["Microsoft Band 1", "Microsoft Band 2"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/ksiazkowicz/libmsftband"
+  testing:
+    status: "untested"
+    notes: "Evidence is libmsftband and a static reading of the Android app. This project has not run either against a Band."
+  companion_apps:
+    - name: "Microsoft Health / Microsoft Band"
+      package: "com.microsoft.kapp"
+      role: "historical"
+      platform: "android"
+      notes: "Version 1.3.31002.2 was read. The services behind it closed on 2019-05-31."
+  notes: >
+    A wristband with a touch screen and many sensors. Microsoft closed its services
+    on 2019-05-31. A Band that is already set up still works, and a client can read
+    its version and sensors, set the clock and send messages to it.
+
+    Do not factory reset a Band. First-time setup needed the closed service. A
+    reset Band stays on its setup screen unless a client finishes setup for it; the
+    commands for that are listed here, but this project has not tried them.
+
+    Internal names: Band 1 is "Cargo" (FCC id C3K1619), Band 2 is "Envoy"
+    (C3K1721).
+  safety_advisory:
+    severity: "warning"
+    summary: "Do not factory reset a Band. It may never finish setup again."
+    detail: "Setup needed Microsoft's service, which closed in 2019."
+
+  variants:
+    - model: "Band 1"
+      notes: "Circuit board number 1 to 19 in the version answer. Top picture 310 x 102."
+    - model: "Band 2"
+      notes: "Circuit board number 20 or more. Top picture 310 x 128."
+
+  identification:
+    service_uuids: ["a502ca97-2ba5-413c-a4e0-13804e47b38f"]
+    notes: "Match the service record. The Bluetooth name was not recorded."
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          service_uuids: ["a502ca97-2ba5-413c-a4e0-13804e47b38f"]
+          requires_discoverable_mode: true
+        verification: "reported"
+        notes: "The app also looks for the same number with its bytes reversed: 8fb3474e-8013-e0a4-3c41-a52b97ca02a5. Some phones report it that way round."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Only a Band that is already set up is known to work."
+    methods:
+      - type: "bt_classic_pairing"
+        verified: false
+        basis: "libmsftband and static reading of the app."
+        description: "Pair a Band that has already been set up."
+        steps:
+          - action: "On the Band open Settings, then Bluetooth, and make it ready to pair."
+            actor: "user"
+          - action: "Pair from the computer or phone, and accept on the Band if it asks."
+            actor: "user"
+          - action: "Open the command service and send get_version. Open the push service to get sensor data."
+            actor: "client"
+    factory_reset:
+      applicable: true
+      confidence: "low"
+      effect: "Erases the Band and sends it back to first-time setup, which needed a service that is gone, so the unit is stranded with no known recovery."
+      description: "A factory-reset command exists and is documented in protocol_details.dangerous_commands (system-settings factory reset, reset type 3; exact command id not recovered). It is advanced and bound to no entity. Do not send it: a reset strands the unit."
+      procedures:
+        - name: "Factory reset (documented, do not use)"
+          verified: false
+          basis: "Microsoft's support page warns that a Band cannot be set up again after a reset; the command appears in the app's admin path."
+          steps:
+            - action: "The command is documented in protocol_details.dangerous_commands. Do not send it: setup afterwards needs the cloud service Microsoft shut down in 2019, so the Band cannot be re-enrolled. Have nothing depending on the Band before touching it."
+              actor: "user"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Assumed for a Band that is set up."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["The Bluetooth bond", "The owner's profile"]
+      issued_to_client: ["The Bluetooth bond"]
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "required"
+    exclusivity:
+      single_connection: "unknown"
+      single_bond: "unknown"
+    enter_pairing_mode:
+      required: true
+      procedures:
+        - name: "Bluetooth settings on the Band"
+          verified: false
+          basis: "Inferred; the vendor's own instructions were not recovered."
+          steps:
+            - action: "On the Band open Settings, then Bluetooth."
+              actor: "user"
+    unpair:
+      supported: "unknown"
+    notes: "How the Band confirms pairing was not recorded."
+
+  host_compatibility:
+    - stack: "bluez"
+      link: "br_edr"
+      status: "compatible"
+      verification: "reported"
+      basis: "libmsftband runs on Linux."
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause:
+        missing_api: "rfcomm"
+      workaround: "none_known"
+      verification: "hypothesis"
+      basis: "CoreBluetooth has no RFCOMM."
+
+bluetooth_classic:
+  dual_mode: true
+  ble_role: "unknown"
+  profiles:
+    - profile: "vendor"
+      uuid: "a502ca97-2ba5-413c-a4e0-13804e47b38f"
+      channel: 4
+      role: "control"
+      secure: true
+      verification: "reported"
+      notes: "Commands. Channel 4 comes only from libmsftband. Look the channel up instead of assuming it."
+    - profile: "vendor"
+      uuid: "c742e1a2-6320-5abc-9643-d206c677e580"
+      channel: 5
+      role: "undocumented"
+      verification: "reported"
+      notes: "Messages the Band sends by itself, such as sensor readings. Channel 5 comes only from libmsftband."
+  serial:
+    profile_uuid: "a502ca97-2ba5-413c-a4e0-13804e47b38f"
+    profile_channel: 4
+    encoding: "binary"
+    correlation: "in_order"
+    max_in_flight: 1
+    response_timeout_ms: 6000
+    framing:
+      length_prefix: true
+      length_offset: 0
+      length_size: 1
+      length_adjust: 1
+      checksum: "none"
+      resync: "reconnect"
+      notes: >
+        A request is: length of what follows (8 plus the argument length), F9 2E,
+        command uint16 LE, data size uint32 LE, arguments. Data to write is sent
+        after that, with no header. An answer has no length: read until the last six
+        bytes are FE A6 and a status (uint32 LE).
+    verification: "reported"
+  verification: "reported"
+
+commands:
+  get_version:
+    description: "Read the three firmware versions and the board number."
+    transport: "rfcomm"
+    value: [0x0C, 0xF9, 0x2E, 0x81, 0x76, 0x39, 0x00, 0x00, 0x00, 0x39, 0x00, 0x00, 0x00]
+    response:
+      length: 63
+      notes: "Three 19-byte entries, then FE A6 and the status. Entry: name (5 bytes: 1BL, 2UP or App), board uint8, major uint16, minor uint16, revision uint32, build uint32, debug uint8. All little-endian."
+      verification: "reported"
+    verification: "reported"
+  get_running_program:
+    description: "Ask which program is running."
+    transport: "rfcomm"
+    value: [0x0C, 0xF9, 0x2E, 0x83, 0x76, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00]
+    response:
+      length: 7
+      format:
+        - {offset: 0, length: 1, name: "running_program", type: "uint8", values: {1: "boot loader", 2: "updater", 3: "normal", 4: "updater, second kind"}}
+      verification: "reported"
+    verification: "reported"
+  get_setup_done:
+    description: "Ask whether first-time setup is finished."
+    transport: "rfcomm"
+    value: [0x0C, 0xF9, 0x2E, 0x93, 0xCA, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00]
+    response:
+      length: 10
+      format:
+        - {offset: 0, length: 4, name: "setup_done", type: "uint32", endianness: "little", notes: "Any value but 0 means finished."}
+      verification: "reported"
+    verification: "reported"
+  get_serial_number:
+    description: "Read the serial number, 12 characters. Do not log it."
+    transport: "rfcomm"
+    value: [0x0C, 0xF9, 0x2E, 0x88, 0x78, 0x0C, 0x00, 0x00, 0x00, 0x0C, 0x00, 0x00, 0x00]
+    response:
+      length: 18
+      format:
+        - {offset: 0, length: 12, name: "serial_number", type: "string", role: "identity"}
+      verification: "reported"
+    verification: "reported"
+  set_time_header:
+    description: "Announce the clock. Send the 8 bytes of set_time_data next."
+    transport: "rfcomm"
+    value: [0x08, 0xF9, 0x2E, 0x01, 0x75, 0x08, 0x00, 0x00, 0x00]
+    response:
+      expected: false
+    verification: "reported"
+  set_time_data:
+    description: "The time, after set_time_header."
+    transport: "rfcomm"
+    template: ["{file_time}"]
+    parameters:
+      file_time: {type: "bytes", min_length: 8, max_length: 8, description: "UTC as a Windows file time: 64 bits, little-endian, 100 ns steps since 1601."}
+    verification: "reported"
+  subscribe:
+    description: "Ask for readings from one sensor. They arrive on the push service."
+    transport: "rfcomm"
+    template: [0x0D, 0xF9, 0x2E, 0x00, 0x8F, 0x00, 0x00, 0x00, 0x00, "{sensor}", 0x00, 0x00, 0x00, 0x00]
+    parameters:
+      sensor: {type: "uint8", description: "See protocol_details.sensor_reading.sensors. Some exist only on Band 2."}
+    notes: "The app leaves the last four bytes at zero."
+    verification: "reported"
+  unsubscribe:
+    description: "Stop readings from one sensor."
+    transport: "rfcomm"
+    template: [0x09, 0xF9, 0x2E, 0x01, 0x8F, 0x00, 0x00, 0x00, 0x00, "{sensor}"]
+    parameters:
+      sensor: {type: "uint8"}
+    verification: "reported"
+  start_tile_changes:
+    description: "Begin changing tiles or colours."
+    transport: "rfcomm"
+    value: [0x08, 0xF9, 0x2E, 0x02, 0xD4, 0x00, 0x00, 0x00, 0x00]
+    verification: "reported"
+  end_tile_changes:
+    description: "Finish changing tiles or colours."
+    transport: "rfcomm"
+    value: [0x08, 0xF9, 0x2E, 0x03, 0xD4, 0x00, 0x00, 0x00, 0x00]
+    verification: "reported"
+  set_theme_header:
+    description: "Announce six colours. Send the 24 bytes of set_theme_data next."
+    transport: "rfcomm"
+    value: [0x08, 0xF9, 0x2E, 0x00, 0xD8, 0x18, 0x00, 0x00, 0x00]
+    response:
+      expected: false
+    verification: "reported"
+  set_theme_data:
+    description: "The six colours, after set_theme_header. Do this between start_tile_changes and end_tile_changes."
+    transport: "rfcomm"
+    template: ["{base}", "{highlight}", "{lowlight}", "{secondary_text}", "{high_contrast}", "{muted}"]
+    parameters:
+      base: {type: "uint32", endianness: "little", description: "Colour as 0xAARRGGBB."}
+      highlight: {type: "uint32", endianness: "little", description: "Colour as 0xAARRGGBB."}
+      lowlight: {type: "uint32", endianness: "little", description: "Colour as 0xAARRGGBB."}
+      secondary_text: {type: "uint32", endianness: "little", description: "Colour as 0xAARRGGBB."}
+      high_contrast: {type: "uint32", endianness: "little", description: "Colour as 0xAARRGGBB."}
+      muted: {type: "uint32", endianness: "little", description: "Colour as 0xAARRGGBB."}
+    verification: "reported"
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "A Band that is set up needs no internet. First-time setup used a service that is gone."
+  covers: ["versions", "sensor readings", "clock", "messages", "tiles", "colours"]
+  not_covered: ["first-time setup (commands known, not tried)", "workout history format"]
+
+protocol_details:
+  command_number: "part x 256, plus 128 when the client reads, plus the command's own number. Get version is part 118, read, number 1: 0x7681."
+  read_default: "When a read has no other argument, the argument is the answer size as uint32 LE."
+  status: "Bit 31 set means an error. Bits 16 to 26 name the part and bits 0 to 15 the code. 0 is success."
+  text: "Two bytes per character: Latin-1 and 00."
+  times: "Windows file time: uint64 LE, 100 ns steps since 1601."
+  commands:
+    clock: {0x7501: "set time", 0x7582: "read time"}
+    versions: {0x7607: "check app platform", 0x7681: "versions", 0x7682: "unique id", 0x7683: "running program", 0x7685: "log version", 0x7686: "interface version, uint32"}
+    screen: {0xC300: "go to a screen, uint16 (setup screens only, as far as is known)", 0xC304: "leave connected setup", 0xC311: "write the top picture, BGR565, argument picture id uint32", 0xC38E: "read the top picture"}
+    messages: {0xCC00: "show or clear a message"}
+    tiles: {0xD401: "write tiles, argument count uint32", 0xD402: "begin", 0xD403: "end", 0xD406: "write one tile", 0xD40E: "write tile settings", 0xD40F: "turn a setting on", 0xD410: "turn a setting off", 0xD480: "read tiles with icons", 0xD484: "read default tiles", 0xD487: "read one tile", 0xD48D: "read tile settings", 0xD492: "read tiles without icons", 0xD495: "most tiles allowed", 0xD496: "most tiles allocated"}
+    colours: {0xD800: "write six colours"}
+    sensors: {0x8F00: "subscribe", 0x8F01: "unsubscribe", 0x8F84: "what is subscribed", 0x8F07: "subscribe with an id", 0x8F08: "unsubscribe an id", 0x8F82: "waiting data length", 0x8F83: "read waiting data"}
+    profile: {0xC507: "write profile", 0xC509: "write firmware profile", 0xC586: "read profile", 0xC588: "read firmware profile"}
+    settings: {0xCA92: "top picture id", 0xCA93: "setup finished?"}
+    totals: {0xCE82: "last run", 0xCE83: "last workout", 0xCE84: "last sleep", 0xCE85: "last guided workout"}
+    log: {0x8C0D: "write the log out", 0x8C89: "log size", 0x8C8E: "range details", 0x8C8F: "read a range"}
+    serial: {0x7888: "serial number"}
+    setup: {0xAD00: "set setup step, uint16", 0xAD81: "read setup step, 2 bytes", 0xAD02: "finish setup"}
+  dangerous_commands:
+    0x8C10: "deletes part of the log"
+    0xCA01: "marks setup as finished or not"
+    0x9800: "sends firmware"
+    0x9801: "restarts into the updater"
+    0x9882: "checks sent firmware"
+    factory_reset: "A system-settings factory reset exists (the app's admin path; the push-connection uses reset type 3). Its exact command id was not recovered."
+    notes: "Listed so that a client can avoid them, not to run them. A wrong setup or firmware command, or the factory reset, can leave the Band unusable: a reset erases it and sends it back to a first-time setup that needs Microsoft's cloud service, shut down in 2019, so the unit is stranded. No recovery is known. Treat all of these as advanced, bind none of them to an entity, and have nothing depending on the Band before sending one."
+  tile_entry: "88 bytes: id (16, GUID with little-endian fields), order uint32, colour uint32, name length uint16, settings uint16, name (60 bytes of text). The list starts with a uint32 count."
+  message_payload:
+    start: "kind uint16 LE, tile id (16)"
+    kinds: {1: "SMS", 2: "email", 11: "incoming call", 12: "answered call", 13: "missed call", 14: "ended call", 15: "voicemail", 16: "add calendar event", 17: "clear calendar", 18: "message", 100: "dialog", 101: "update a page", 102: "clear a tile", 103: "clear a page"}
+    message: "For kind 18: title length uint16 and text length uint16 (in bytes), file time uint64, two zero bytes, title then text. libmsftband cuts both to 20 characters."
+  push:
+    types: {0: "wake app", 1: "sensor reading", 100: "SMS reply", 101: "call dismissed", 200: "voice begins", 201: "voice data", 202: "voice ends", 203: "voice cancelled", 204: "tile event", 205: "tile asks for a sync", 206: "Cortana", 220: "keyboard", 222: "keyboard text"}
+    type_field: "uint16 LE at byte 0"
+  sensor_reading:
+    header: "push type uint16 (1), length uint32, then one or more readings: sensor uint8, missed readings uint8, value size uint16, value. All little-endian."
+    value_offset: 10
+    notes: "The vendor app and libmsftband agree on the four-byte header in front of a value."
+    verification: "reported"
+    sensors:
+      0: "acceleration, 128 ms"
+      1: "acceleration, 32 ms"
+      4: "acceleration and rotation, 128 ms"
+      5: "acceleration and rotation, 32 ms"
+      13: "distance"
+      15: "skin resistance"
+      16: "heart rate"
+      19: "steps"
+      20: "skin temperature"
+      21: "UV"
+      25: "ambient light"
+      26: "time between heartbeats"
+      35: "worn or not"
+      38: "battery"
+      40: "UV, fast"
+      46: "calories"
+      48: "acceleration, 16 ms"
+      49: "acceleration and rotation, 16 ms"
+      58: "air pressure"
+      71: "height climbed"
+      107: "calories with today's total"
+      108: "distance with today's total"
+      109: "steps with today's total"
+      110: "height climbed with today's total"
+      111: "UV with today's total"
+      112: "ambient light with today's total"
+      113: "skin resistance, 200 ms"
+      124: "log entry"
+    values:
+      heart_rate: "beats per minute uint8, quality uint8 (6 or more is a good reading)"
+      battery: "percent uint8, voltage uint16 (raw), alerts uint16"
+      steps: "total uint32; sensor 109 adds today uint32"
+      skin_temperature: "int16, hundredths of a degree Celsius"
+      acceleration: "three int16, 1/4096 g"
+      rotation: "three int16 after the acceleration, 1/32.8 degree per second"
+      heartbeat_gap: "uint16 at byte 4 of the value, 0.016592 s steps"
+      worn: "three uint8: worn, worn by skin resistance, worn by the heart sensor. 0 no, 1 yes, 2 not known"
+      uv: "sensor 21: uint16 at byte 2 of the value. Sensor 111: uint8 at byte 0. 0 none to 4 very high"
+      skin_resistance: "status uint8, kiloohm uint32, uint16"
+      ambient_light: "lux uint16"
+      air_pressure: "uint32, 1/4096 hPa, then temperature int16: 42.5 + value / 480 degrees Celsius"
+      calories: "total uint32; sensor 107 adds today uint32"
+      distance: "sensor 13: total, by steps, by GPS, speed, pace, each uint32, then mode uint8 and GPS used uint8. Sensor 108: total, speed, pace, each uint32, mode uint8, today uint32"
+  first_time_setup:
+    steps: {0: "choose phone type", 1: "download message", 2: "waiting for a code on the phone", 3: "waiting for the phone to accept", 4: "paired", 5: "checking for an update", 6: "starting an update", 7: "updated", 8: "waiting for the phone to finish", 9: "press the action button", 10: "error", 11: "pair message"}
+    band_1: "Moves on with command 0xC300 and screens 20, 21 and 22."
+    band_2: "Moves on with command 0xAD00 and steps 5, 6 and 8, then 0xAD02."
+    notes: "The app also sent time zone and satellite files and a profile tied to an account. The Band checks for several of these. Nobody has shown setup working without them."
+    verification: "reported"
+
+evidence:
+  documentation_review: "Framing, command numbers and payloads were read from libmsftband."
+  static_analysis: "The service numbers and the command list were read from the app and agree with libmsftband."
+  artifacts:
+    - type: "static_analysis"
+      artifact: "com.microsoft.kapp 1.3.31002.2"
+      sha256: "6e7980a80027eebd5a5f19a25c692bb5f591e17d8d24b599debdb6132ed900dc"
+      description: "Read for facts only. Not in this repository."
+  open_questions:
+    - "Can a client finish setup on a Band that was reset?"
+
+remaining_unknowns:
+  - "The Bluetooth name."
+  - "The layout of the workout totals and the log."
+  - "How the Band confirms pairing, and the steps on its screen."
+  - "What the Bluetooth Low Energy side does."
+
+helpful_urls:
+  - title: "libmsftband"
+    url: "https://github.com/ksiazkowicz/libmsftband"
+    kind: "implementation"
+    description: "Python library for the Band over Bluetooth."
+  - title: "What you can still do with a Microsoft Band"
+    url: "https://support.microsoft.com/en-us/topic/what-can-i-still-do-with-my-microsoft-band-a2a59355-5be0-3441-9fff-4dc27bcbafb5"
+    kind: "manual"
+    description: "Microsoft's page on life after the service closed."

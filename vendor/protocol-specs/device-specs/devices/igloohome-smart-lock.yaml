@@ -1,0 +1,139 @@
+# igloohome smart locks — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - igloohome Android app 3.6.0, static reading
+
+device:
+  name: "igloohome smart locks"
+  manufacturer: "igloohome"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: "Read in the igloohome app. Nothing was sent to a device."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "lock"
+  type: "smart-lock"
+  integration: "identify_only"
+  notes: >-
+    Smart locks and key boxes such as the Deadbolt 2S and the OE1 retrofit lock. The app can unlock over
+    Bluetooth without the cloud if it already holds the owner's key. Pairing a lock for the first time
+    needs the igloohome account. The unlock messages were not worked out, so a client can only recognise
+    the lock.
+  openness: {status: "undocumented", reverse_engineered: true}
+  safety_advisory:
+    severity: "warning"
+    summary: "This is a door lock or key box. Keep a code that opens it without the phone."
+    detail: "Only test a lock you own, with the door open, and keep the key or code that opens it by hand. A lock left open gives no protection, and a lock that stops answering can shut you out."
+  identification:
+    service_uuids: ["5c3a1523-897e-45e1-b016-007107c96df6"]
+    notes: "The app also checks company ID 0x05BA (1466)."
+  companion_apps:
+    - {name: "igloohome", package: "com.igloo.home", platform: "android"}
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["5c3a1523-897e-45e1-b016-007107c96df6"]}
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "cloud_account"
+        cloud: {local_alternative: "None known for setup."}
+        name: "igloohome app"
+        verified: false
+        description: "The app needs the internet for the first pairing."
+        steps:
+          - {action: "Wake the lock with a key press.", actor: "user"}
+          - {action: "Pair it in the igloohome app.", actor: "user"}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded in our research. Follow the manual."
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Owner keys", "Guest keys"]
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    enter_pairing_mode: {required: true, notes: "Follow the steps in setup."}
+    notes: >-
+      Four steps, then a commit. The lock keeps an owner key of 16 or 32 bytes. Newer locks also need
+      a certificate from the cloud.
+
+services:
+  - uuid: "5c3a1523-897e-45e1-b016-007107c96df6"
+    name: "Lock"
+    notes: "Properties follow from the use. They were not read from a lock."
+    characteristics:
+      - uuid: "5c3a659e-897e-45e1-b016-007107c96df6"
+        name: "Pairing"
+        properties: ["write", "notify"]
+      - uuid: "5c3a659f-897e-45e1-b016-007107c96df6"
+        name: "Owner"
+        properties: ["write", "notify"]
+      - uuid: "5c3a65a0-897e-45e1-b016-007107c96df6"
+        name: "Guest"
+        properties: ["write", "notify"]
+      - uuid: "5c3a69a1-897e-45e1-b016-007107c96df6"
+        name: "Key fob"
+        properties: ["write", "notify"]
+  - uuid: "8d53dc1d-1db7-4cd3-868b-8a527460aa84"
+    name: "Firmware update (MCUmgr SMP)"
+    characteristics:
+      - uuid: "da2e7828-fbce-4e01-ae9e-261174997c48"
+        name: "Firmware messages"
+        properties: ["write_without_response", "notify"]
+        notes: "The standard characteristic of this service."
+
+local_access:
+  status: "none_known"
+  internet_block_safe: false
+  summary: >-
+    The lock itself works over Bluetooth, but this spec has no unlock message. PINs for guests come from
+    the cloud.
+
+protocol_details:
+  offline_unlock: >-
+    The app can unlock offline with the saved owner key, or with a guest key and the lock's Bluetooth
+    ID.
+  online_first: >-
+    When the phone is online, the app goes through the cloud, even if that cloud does not answer.
+
+evidence:
+  artifacts:
+    - type: "apk"
+      artifact: "com.igloo.home 3.6.0"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. Not redistributed."
+  open_questions: ["Do all models use this service?"]
+
+remaining_unknowns: ["Message format, session and unlock command."]
+
+helpful_urls:
+  - title: "igloohome developers"
+    url: "https://www.igloohome.co/developers"
+    kind: "vendor_support"
+    description: "Cloud API and device list."
+  - title: "keithle888/igloohome-api"
+    url: "https://github.com/keithle888/igloohome-api"
+    kind: "implementation"
+    description: "Client for the cloud API."
+  - title: "Home Assistant: igloohome"
+    url: "https://www.home-assistant.io/integrations/igloohome/"
+    kind: "implementation"
+    description: "Cloud integration."
+  - title: "Pair a Deadbolt 2S"
+    url: >-
+      https://support.igloohome.co/support/solutions/articles/35000079546-how-do-i-pair-deadbolt-2s-to-my-phone-
+    kind: "vendor_support"
+    description: "Pairing needs the internet."

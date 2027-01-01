@@ -1,0 +1,403 @@
+# Elegoo printers with SDCP — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - SDCP V3.0.0, the protocol document published by CBD-Tech (Chitu Systems).
+#   - Elegoo's wiki and the ELEGOO Matrix app.
+#   - Community clients for the Saturn 4 Ultra and the Centauri Carbon.
+
+device:
+  name: "Elegoo 3D Printer (SDCP)"
+  manufacturer: "Elegoo"
+  manufacturer_status: "active"
+  aliases: ["Elegoo Saturn 4 Ultra", "Elegoo Centauri Carbon", "SDCP", "Smart Device Control Protocol", "ChituBox network printer"]
+  testing:
+    status: untested
+    notes: >
+      Not tried by this project. The protocol comes from the document published by the
+      maker of the control board. Community clients use it with a Saturn 4 Ultra and a
+      Centauri Carbon.
+  protocol: "wifi"
+  transport: "websocket"
+  type: "3d-printer"
+  category: "printer"
+  pictogram: "3d-printer"
+  companion_apps:
+    - {name: "ELEGOO Matrix", package: "com.elegoo.matrix", role: "primary", platform: "android", notes: "Version 1.2.7 reviewed."}
+  notes: >
+    3D printers with a Chitu control board that speak SDCP on the home network: a search
+    over UDP, a WebSocket for commands and state, and HTTP for uploads. The document was
+    written for resin printers. Elegoo's Neptune 4 printers do not use it. They run
+    Klipper, so use the spec moonraker-klipper-api for them.
+
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - {url: "https://github.com/cbd-tech/SDCP-Smart-Device-Control-Protocol-V3.0.0", title: "SDCP V3.0.0", covers: "Search, commands, status, errors, upload."}
+
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: true
+    summary: "This can start a printer that nobody is looking at."
+    detail: >
+      A print moves motors and turns on heaters or a UV lamp. Before you start one from
+      another room, make sure that the plate is empty, the tank or filament is in place
+      and someone can reach the printer.
+
+  security_advisory:
+    severity: "reported"
+    summary: "The protocol has no login."
+    detail: "Anyone on the same network can start and stop prints, delete files and turn the camera on."
+    mitigation: {summary: "Keep the printer on a network that only trusted devices can reach."}
+
+  identification:
+    lan_protocols: ["sdcp-udp"]
+    default_port: 3030
+    default_scheme: "http"
+    notes: "Other brands with a Chitu board answer too. Read BrandName and MachineName in the answer."
+
+  discovery:
+    methods:
+      - type: "udp_broadcast"
+        udp_broadcast:
+          port: 3000
+          probe_hex: "4d3939393939"
+          response_format: "json"
+          identity_mapping:
+            stable_keys:
+              - {source: "json:Data.MainboardID", key: "mainboard_id"}
+            display: {source: "json:Data.Name"}
+        verification: "reported"
+        notes: "The probe is the text M99999. The answer also has Id, MachineName, BrandName, MainboardIP, ProtocolVersion and FirmwareVersion."
+    identity:
+      stable_keys: ["mainboard_id"]
+      display: "Name"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Join the printer to the network on its own screen. No account is needed for local use."
+    methods:
+      - type: "device_ui"
+        name: "Printer screen"
+        verified: false
+        basis: "Elegoo's wiki, for the Saturn 4 Ultra."
+        description: "Choose the network on the touch screen."
+        steps:
+          - {action: "Open Settings, then WiFi, choose the network and enter the password.", actor: "user"}
+          - {action: "Open the device information page.", actor: "user", expect: "The printer's address."}
+          - {action: "Search, or connect to that address.", actor: "client"}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found in the material we have."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Choose the new network on the screen."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["Home Wi-Fi name and password"]
+      issued_to_client: ["MainboardID, from the search"]
+      notes: "The MainboardID is an address, not a secret."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    notes: "No login in the document."
+
+websocket:
+  connect:
+    port: 3030
+    scheme: "ws"
+    path: "/websocket"
+    heartbeat_seconds: 30
+  channels:
+    - name: "request"
+      default: true
+      direction: "send"
+      encoding: "json"
+      frame:
+        Id: "{connection_id}"
+        Data: {Cmd: "{cmd}", Data: "{data}", RequestID: "{request_id}", MainboardID: "{mainboard_id}", TimeStamp: "{timestamp}", From: 0}
+        Topic: "sdcp/request/{mainboard_id}"
+      description: "Commands. Each has its whole message in body."
+    - name: "messages"
+      direction: "receive"
+      encoding: "json"
+      description: "The Topic says what it is: sdcp/response, status, attributes, error or notice, then the MainboardID."
+  notes: "Send the text ping to keep the connection open. The printer answers pong. The interval is our choice; the document gives none."
+
+commands:
+  get_status:
+    description: "Ask for a status message."
+    channel: "request"
+    body_encoding: "json"
+    body: '{"Id":"{connection_id}","Data":{"Cmd":0,"Data":{},"RequestID":"{request_id}","MainboardID":"{mainboard_id}","TimeStamp":{timestamp},"From":0},"Topic":"sdcp/request/{mainboard_id}"}'
+    parameters: &frame
+      connection_id: {type: "string", description: "Id from the answer to the search."}
+      request_id: {type: "string", description: "New random id, 32 hex digits. The answer repeats it."}
+      mainboard_id: {type: "string", source: "credential:mainboard_id", description: "MainboardID from the answer to the search."}
+      timestamp: {type: "integer", description: "Unix time in seconds."}
+    verification: "reported"
+  get_attributes:
+    description: "Ask for the printer details."
+    channel: "request"
+    body_encoding: "json"
+    body: '{"Id":"{connection_id}","Data":{"Cmd":1,"Data":{},"RequestID":"{request_id}","MainboardID":"{mainboard_id}","TimeStamp":{timestamp},"From":0},"Topic":"sdcp/request/{mainboard_id}"}'
+    parameters: *frame
+    verification: "reported"
+  start_print:
+    description: "Print a file that is on the printer."
+    channel: "request"
+    advanced: true
+    advanced_reason: "Starts motors, heat or the UV lamp. Look at the printer first: the plate must be empty and the tank in place."
+    body_encoding: "json"
+    body: '{"Id":"{connection_id}","Data":{"Cmd":128,"Data":{"Filename":"{filename}","StartLayer":{start_layer}},"RequestID":"{request_id}","MainboardID":"{mainboard_id}","TimeStamp":{timestamp},"From":0},"Topic":"sdcp/request/{mainboard_id}"}'
+    parameters:
+      connection_id: {type: "string", description: "Id from the answer to the search."}
+      request_id: {type: "string", description: "New random id, 32 hex digits. The answer repeats it."}
+      mainboard_id: {type: "string", source: "credential:mainboard_id", description: "MainboardID from the answer to the search."}
+      timestamp: {type: "integer", description: "Unix time in seconds."}
+      filename: {type: "string", description: "Path from the file list."}
+      start_layer: {type: "integer", min: 0, description: "0 for the whole print."}
+    verification: "reported"
+  pause_print:
+    description: "Pause."
+    channel: "request"
+    body_encoding: "json"
+    body: '{"Id":"{connection_id}","Data":{"Cmd":129,"Data":{},"RequestID":"{request_id}","MainboardID":"{mainboard_id}","TimeStamp":{timestamp},"From":0},"Topic":"sdcp/request/{mainboard_id}"}'
+    parameters: *frame
+    verification: "reported"
+  stop_print:
+    description: "Stop the print. It cannot be continued."
+    channel: "request"
+    body_encoding: "json"
+    body: '{"Id":"{connection_id}","Data":{"Cmd":130,"Data":{},"RequestID":"{request_id}","MainboardID":"{mainboard_id}","TimeStamp":{timestamp},"From":0},"Topic":"sdcp/request/{mainboard_id}"}'
+    parameters: *frame
+    verification: "reported"
+  continue_print:
+    description: "Go on after a pause."
+    channel: "request"
+    advanced: true
+    advanced_reason: "Starts motors, heat or the UV lamp again. Look at the printer first."
+    body_encoding: "json"
+    body: '{"Id":"{connection_id}","Data":{"Cmd":131,"Data":{},"RequestID":"{request_id}","MainboardID":"{mainboard_id}","TimeStamp":{timestamp},"From":0},"Topic":"sdcp/request/{mainboard_id}"}'
+    parameters: *frame
+    verification: "reported"
+  stop_feeding:
+    description: "Stop filling the tank."
+    channel: "request"
+    body_encoding: "json"
+    body: '{"Id":"{connection_id}","Data":{"Cmd":132,"Data":{},"RequestID":"{request_id}","MainboardID":"{mainboard_id}","TimeStamp":{timestamp},"From":0},"Topic":"sdcp/request/{mainboard_id}"}'
+    parameters: *frame
+    verification: "reported"
+  skip_preheating:
+    description: "Start without waiting for the resin to warm up."
+    channel: "request"
+    advanced: true
+    advanced_reason: "The print starts at once, and cold resin can spoil it."
+    body_encoding: "json"
+    body: '{"Id":"{connection_id}","Data":{"Cmd":133,"Data":{},"RequestID":"{request_id}","MainboardID":"{mainboard_id}","TimeStamp":{timestamp},"From":0},"Topic":"sdcp/request/{mainboard_id}"}'
+    parameters: *frame
+    verification: "reported"
+  rename_printer:
+    description: "Give the printer another name."
+    channel: "request"
+    body_encoding: "json"
+    body: '{"Id":"{connection_id}","Data":{"Cmd":192,"Data":{"Name":"{name}"},"RequestID":"{request_id}","MainboardID":"{mainboard_id}","TimeStamp":{timestamp},"From":0},"Topic":"sdcp/request/{mainboard_id}"}'
+    parameters:
+      connection_id: {type: "string", description: "Id from the answer to the search."}
+      request_id: {type: "string", description: "New random id, 32 hex digits. The answer repeats it."}
+      mainboard_id: {type: "string", source: "credential:mainboard_id", description: "MainboardID from the answer to the search."}
+      timestamp: {type: "integer", description: "Unix time in seconds."}
+      name: {type: "string", description: "New name."}
+    verification: "reported"
+  list_files:
+    description: "List a folder."
+    channel: "request"
+    body_encoding: "json"
+    body: '{"Id":"{connection_id}","Data":{"Cmd":258,"Data":{"Url":"{folder}"},"RequestID":"{request_id}","MainboardID":"{mainboard_id}","TimeStamp":{timestamp},"From":0},"Topic":"sdcp/request/{mainboard_id}"}'
+    parameters:
+      connection_id: {type: "string", description: "Id from the answer to the search."}
+      request_id: {type: "string", description: "New random id, 32 hex digits. The answer repeats it."}
+      mainboard_id: {type: "string", source: "credential:mainboard_id", description: "MainboardID from the answer to the search."}
+      timestamp: {type: "integer", description: "Unix time in seconds."}
+      folder: {type: "string", description: "/local/ for the printer, /usb/ for the USB stick, or a folder below."}
+    verification: "reported"
+  delete_file:
+    description: "Delete a file from the printer."
+    channel: "request"
+    advanced: true
+    advanced_reason: "Deletes the file for good."
+    body_encoding: "json"
+    body: '{"Id":"{connection_id}","Data":{"Cmd":259,"Data":{"FileList":["{filename}"],"FolderList":[]},"RequestID":"{request_id}","MainboardID":"{mainboard_id}","TimeStamp":{timestamp},"From":0},"Topic":"sdcp/request/{mainboard_id}"}'
+    parameters:
+      connection_id: {type: "string", description: "Id from the answer to the search."}
+      request_id: {type: "string", description: "New random id, 32 hex digits. The answer repeats it."}
+      mainboard_id: {type: "string", source: "credential:mainboard_id", description: "MainboardID from the answer to the search."}
+      timestamp: {type: "integer", description: "Unix time in seconds."}
+      filename: {type: "string", description: "Full path."}
+    verification: "reported"
+  get_history:
+    description: "List the ids of earlier prints."
+    channel: "request"
+    body_encoding: "json"
+    body: '{"Id":"{connection_id}","Data":{"Cmd":320,"Data":{},"RequestID":"{request_id}","MainboardID":"{mainboard_id}","TimeStamp":{timestamp},"From":0},"Topic":"sdcp/request/{mainboard_id}"}'
+    parameters: *frame
+    verification: "reported"
+  video_on:
+    description: "Turn the camera stream on. The answer has its address."
+    channel: "request"
+    body_encoding: "json"
+    body: '{"Id":"{connection_id}","Data":{"Cmd":386,"Data":{"Enable":1},"RequestID":"{request_id}","MainboardID":"{mainboard_id}","TimeStamp":{timestamp},"From":0},"Topic":"sdcp/request/{mainboard_id}"}'
+    parameters: *frame
+    verification: "reported"
+  video_off:
+    description: "Turn the camera stream off."
+    channel: "request"
+    body_encoding: "json"
+    body: '{"Id":"{connection_id}","Data":{"Cmd":386,"Data":{"Enable":0},"RequestID":"{request_id}","MainboardID":"{mainboard_id}","TimeStamp":{timestamp},"From":0},"Topic":"sdcp/request/{mainboard_id}"}'
+    parameters: *frame
+    verification: "reported"
+  timelapse_on:
+    description: "Record a time-lapse."
+    channel: "request"
+    body_encoding: "json"
+    body: '{"Id":"{connection_id}","Data":{"Cmd":387,"Data":{"Enable":1},"RequestID":"{request_id}","MainboardID":"{mainboard_id}","TimeStamp":{timestamp},"From":0},"Topic":"sdcp/request/{mainboard_id}"}'
+    parameters: *frame
+    verification: "reported"
+  timelapse_off:
+    description: "Do not record a time-lapse."
+    channel: "request"
+    body_encoding: "json"
+    body: '{"Id":"{connection_id}","Data":{"Cmd":387,"Data":{"Enable":0},"RequestID":"{request_id}","MainboardID":"{mainboard_id}","TimeStamp":{timestamp},"From":0},"Topic":"sdcp/request/{mainboard_id}"}'
+    parameters: *frame
+    verification: "reported"
+
+http_endpoints:
+  - method: "POST"
+    path: "/uploadFile/upload"
+    name: "Upload a file"
+    description: "On port 3030. Send the file in pieces of at most 1 MB, one request each."
+    advanced: true
+    advanced_reason: "Writes to the printer's storage."
+    request_body:
+      content_type: "multipart/form-data"
+      fields:
+        - {name: "S-File-MD5", type: "string", description: "MD5 of the whole file."}
+        - {name: "Check", type: "integer", description: "1 to have the printer check it."}
+        - {name: "Offset", type: "integer", unit: "B", description: "Where this piece starts."}
+        - {name: "Uuid", type: "string", description: "The same for all pieces of one file."}
+        - {name: "TotalSize", type: "integer", unit: "B", description: "Size of the whole file."}
+        - {name: "File", type: "file", description: "The piece."}
+    response_body:
+      content_type: "application/json"
+      fields:
+        - {name: "code", type: "string", description: "000000 for success."}
+        - {name: "success", type: "boolean", description: "True for success."}
+
+entities:
+  - platform: "button"
+    name: "Pause Print"
+    commands: {press: "pause_print"}
+  - platform: "button"
+    name: "Stop Print"
+    commands: {press: "stop_print"}
+  - platform: "switch"
+    name: "Camera Stream"
+    commands: {turn_on: "video_on", turn_off: "video_off"}
+  - platform: "switch"
+    name: "Time-lapse"
+    commands: {turn_on: "timelapse_on", turn_off: "timelapse_off"}
+
+payload_formats:
+  search_answer:
+    description: "Answer to the UDP search."
+    fields:
+      - {name: "Id", description: "Connection id. Put it in every request."}
+      - {name: "Data.Name", description: "Name of the printer."}
+      - {name: "Data.MachineName", description: "Model."}
+      - {name: "Data.BrandName", description: "Brand."}
+      - {name: "Data.MainboardIP", description: "Address."}
+      - {name: "Data.MainboardID", role: "identity", description: "16 characters."}
+      - {name: "Data.ProtocolVersion", description: "For example V3.0.0."}
+      - {name: "Data.FirmwareVersion", description: "Firmware."}
+  status:
+    description: "Topic sdcp/status. Sent on request and when something changes."
+    fields:
+      - {name: "Status.CurrentStatus", description: "List: 0 idle, 1 printing, 2 file transfer, 3 exposure test, 4 self-check."}
+      - {name: "Status.PrintInfo.Status", description: "0 idle, 1 homing, 2 going down, 3 exposing, 4 lifting, 5 pausing, 6 paused, 7 stopping, 8 stopped, 9 complete, 10 checking the file."}
+      - {name: "Status.PrintInfo.CurrentLayer", description: "Layer now."}
+      - {name: "Status.PrintInfo.TotalLayer", description: "All layers."}
+      - {name: "Status.PrintInfo.CurrentTicks", description: "Time printed, ms."}
+      - {name: "Status.PrintInfo.TotalTicks", description: "Expected time, ms."}
+      - {name: "Status.PrintInfo.Filename", description: "File."}
+      - {name: "Status.PrintInfo.ErrorNumber", description: "0 none, 1 to 5 an error."}
+      - {name: "Status.PrintInfo.TaskId", description: "Id of this print."}
+      - {name: "Status.TempOfUVLED", description: "UV lamp temperature, °C."}
+      - {name: "Status.TempOfBox", description: "Chamber temperature, °C."}
+      - {name: "Status.TempTargetBox", description: "Chamber target, °C."}
+      - {name: "Status.PrintScreen", description: "Exposure screen use, seconds."}
+      - {name: "Status.ReleaseFilm", description: "Release film use, number of layers."}
+      - {name: "Status.TimeLapseStatus", description: "1 when time-lapse is on."}
+  attributes:
+    description: "Topic sdcp/attributes."
+    fields:
+      - {name: "Attributes.Resolution", description: "Screen resolution."}
+      - {name: "Attributes.XYZsize", description: "Build size, mm."}
+      - {name: "Attributes.NetworkStatus", description: "wlan or eth."}
+      - {name: "Attributes.CameraStatus", description: "Whether a camera is connected."}
+      - {name: "Attributes.Capabilities", description: "Any of FILE_TRANSFER, PRINT_CONTROL, VIDEO_STREAM."}
+      - {name: "Attributes.SupportFileType", description: "File types it prints."}
+      - {name: "Attributes.MaximumVideoStreamAllowed", description: "How many clients can watch."}
+      - {name: "Attributes.RemainingMemory", description: "Free space. The document says bits, which is probably a slip for bytes."}
+
+protocol_details:
+  verification: "reported"
+  answers:
+    all: "Data.Data.Ack is 0 for success."
+    start_print: {1: "busy", 2: "file not found", 3: "MD5 wrong", 4: "cannot read the file", 5: "wrong resolution", 6: "unknown file type", 7: "file is for another model"}
+    video: {1: "too many clients", 2: "no camera", 3: "unknown error"}
+    video_address: "VideoUrl, an RTSP address."
+  cancel_upload: {command: 255, data: "Uuid and FileName", answers: {1: "no transfer", 2: "already checking", 3: "file not found"}}
+  print_details: {command: 321, data: "Id, a list of ids from get_history"}
+  errors: {1: "MD5 of the upload is wrong", 2: "wrong file format"}
+  upload_errors: "In messages, field common_field: -1 wrong offset, -2 offset does not match the file, -3 cannot open the file, -4 unknown."
+  document_slip: "The example answer to the file list shows Cmd 192. The command is 258."
+  fdm_printers:
+    verification: "hypothesis"
+    notes: >
+      Community clients (elegoo-homeassistant, sdcp-centauri-carbon, pycentauri) use the
+      same search and WebSocket with the Centauri Carbon, which prints filament. It
+      probably sends more fields, such as nozzle and bed temperatures, and other status
+      numbers. We have no list of them, so do not read its status with the table for
+      resin printers.
+  neptune_4: "Uses Klipper and Moonraker. Elegoo asks for firmware 1.1.2.28 (Neptune 4 and 4 Pro) or 1.2.2.39 (4 Plus and 4 Max) or later for network printing."
+
+remaining_unknowns:
+  - "Which Elegoo models speak SDCP, and from which firmware."
+  - "The extra fields of the Centauri Carbon."
+  - "How often the printer wants a ping."
+
+helpful_urls:
+  - {title: "SDCP V3.0.0", url: "https://github.com/cbd-tech/SDCP-Smart-Device-Control-Protocol-V3.0.0", description: "The protocol document."}
+  - {title: "Saturn 4 Ultra: network printing", url: "https://wiki.elegoo.com/saturn/saturn-4-ultra-how-to-enable-remote-printing-via-network-connection", description: "How to put a Saturn 4 Ultra on the network."}
+  - {title: "elegoo-homeassistant", url: "https://github.com/danielcherubini/elegoo-homeassistant", description: "Home Assistant integration."}
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Search, control, uploads and video work on the home network."
+  covers: ["Print control", "State", "Uploads", "Camera"]
+
+evidence:
+  documentation_review: "Read from the SDCP document, Elegoo's wiki and the app."
+  open_questions:
+    - "No printer or capture of our own."

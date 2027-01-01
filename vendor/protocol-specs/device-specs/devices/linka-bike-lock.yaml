@@ -1,0 +1,151 @@
+# LINKA and LEO bike locks — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The maker's LINKA Android app (static analysis).
+#   - LINKA support pages.
+#   - niravtopsy/LinkaLockLib and Koloni-Share/linkalocklibs, public libraries for the same lock (listed in the research, not read line by line).
+# Nothing here was run on a device by this project.
+
+device:
+  name: "LINKA Smart Bike Lock"
+  aliases: ["LINKA Original", "LINKA LEO", "LINKA LEO 2", "LEO 2 Pro"]
+  manufacturer: "LINKA (Velasso)"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    upstream_docs:
+      - {url: "https://github.com/niravtopsy/LinkaLockLib", title: "LinkaLockLib", covers: "A library for the same lock."}
+      - {url: "https://github.com/Koloni-Share/linkalocklibs", title: "linkalocklibs", covers: "The same, kept by a bike share company."}
+  testing: {status: untested, notes: "Read from the vendor app. No lock was used."}
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "lock"
+  type: "bike-lock"
+  companion_apps:
+    - {name: "LINKA", package: "com.linka.lockapp.aos", role: "primary", platform: "android"}
+  notes: "A frame lock for the back wheel. It opens by phone, by key fob or with a code pressed on its button. Some models also have a mobile data link, which is not covered here."
+  safety_advisory:
+    severity: "warning"
+    summary: "The bolt goes through the wheel. Never lock while the bike can move."
+    detail: "Only test a lock you own, with the bike standing still, and keep another way to open it. A lock left open lets the bike be stolen."
+  identification:
+    service_uuids: ["d31e0470-416b-499b-95aa-5db239a0bfbe"]
+    notes: "The names LinkaFu and DfuTarg are a lock waiting for firmware. DfuTarg is used by many products."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["d31e0470-416b-499b-95aa-5db239a0bfbe"]}
+        verification: "hypothesis"
+        notes: "Probably advertised. The app scans without a filter. It knows a lock by its address, and reads the state from the manufacturer data: see protocol_details.advertisement."
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "The lock takes commands only from someone who holds its key."
+    methods:
+      - type: "cloud_account"
+        role: "primary"
+        name: "Add the lock in the maker's app"
+        verified: false
+        basis: "The vendor app and support pages."
+        description: "The maker's server gives the app an owner key and a guest key for the lock. A client needs one of them."
+        account: {vendor: "LINKA", required: true, purpose: "Gives the key for the lock."}
+        cloud: {local_alternative: "None known. A key that was fetched once keeps working without the server."}
+        steps: [{action: "Make an account in the maker's app and add the lock.", actor: "user"}, {action: "Keep the key that the server gives.", actor: "client"}]
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      required_for_rekey: false
+      effect: "Takes the keys off the lock and off the maker's server, so that another person can add the lock."
+      procedures:
+        - name: "Reset in the maker's app"
+          verified: false
+          basis: "The LINKA Original owner's manual, section 7.1."
+          steps: [{action: "Connect to the lock in the maker's app as its owner.", actor: "user"}, {action: "Open the lock's settings and choose to restore factory settings.", actor: "user"}, {action: "Leave the phone on and the lock near it until the app is done.", actor: "user"}]
+    rejoin: {requires_factory_reset: false, notes: "Use the stored key again."}
+    credentials: {wifi_passphrase_protection: "not_applicable", stored_on_device: ["Lock keys", "Button code"], issued_to_client: ["A 16-byte key"]}
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "Each command is encrypted with the key. The lock says in its context message whether it also wants a Bluetooth bond: odd version numbers mean yes."
+services:
+  - uuid: "d31e0470-416b-499b-95aa-5db239a0bfbe"
+    name: "Lock"
+    characteristics:
+      - {uuid: "d31e0003-416b-499b-95aa-5db239a0bfbe", name: "To the lock", properties: ["write"], role: "command", framing: {description: "20 bytes, encrypted. See protocol_details.message."}}
+      - uuid: "d31e0002-416b-499b-95aa-5db239a0bfbe"
+        name: "From the lock"
+        properties: ["notify"]
+        role: "notify"
+        framing: {description: "Byte 0 is the length, byte 1 the message: 2 status, 4 setting, 6 done, 7 refused. The last two bytes are the check, high byte first."}
+        format_match: {offset: 1, value: 2, notes: "Status."}
+        format:
+          - {offset: 0, length: 1, name: "packet_length", type: "uint8", role: "framing"}
+          - {offset: 1, length: 1, name: "message", type: "uint8", role: "framing"}
+          - {offset: 2, length: 1, name: "bolt", type: "uint8", values: {0: "starting", 1: "locking", 2: "unlocking", 3: "locked", 4: "unlocked", 5: "error", 6: "stalled", 7: "locked by code", 8: "unlocked by code"}}
+          - {offset: 3, length: 1, name: "battery_raw", type: "uint8", scale: 0.5, unit: "%", notes: "Before the lock's own correction."}
+          - {offset: 4, length: 2, name: "battery_voltage", type: "uint16", scale: 0.001, unit: "V"}
+          - {offset: 6, length: 1, name: "battery", type: "uint8", unit: "%"}
+          - {offset: 7, length: 1, name: "key_state", type: "uint8", values: {0: "no key", 1: "pairing", 2: "complete", 3: "error", 4: "paired"}}
+          - {offset: 8, length: 4, name: "test_failures", type: "uint32", notes: "Bits. 0 is good."}
+          - {offset: 12, length: 4, name: "state_flags", type: "uint32", notes: "Bits: 0 radio, 1 tethered, 2 charging, 3 charged, 4 battery low, 5 stalled, 6 bumped, 7 touched, 8 alert, 9 tipped, 10 connected, 12 cycle test. Higher bits are for the maker's tests."}
+          - {offset: 16, length: 1, name: "reason", type: "uint8", values: {0: "none", 1: "button", 2: "timeout", 3: "end switch", 4: "key needed", 5: "code", 6: "wrong code", 7: "start", 8: "test", 9: "hardware error", 10: "timeout while locking", 11: "timeout while unlocking", 12: "fault", 13: "stall", 14: "Bluetooth", 15: "idle", 16: "woken by button", 17: "woken by movement", 18: "woken by movement 2", 19: "woken by USB"}}
+          - {offset: 17, length: 1, name: "stall_current", type: "uint8", unit: "mA", notes: "As the app prints it. Large values may not fit one byte."}
+          - {offset: 18, length: 2, name: "check", type: "uint16", endianness: "big", role: "framing"}
+      - {uuid: "d31e0014-416b-499b-95aa-5db239a0bfbe", name: "Log", properties: ["notify"]}
+      - {uuid: "4424d2f5-9f9c-4e4a-a8a0-bf2d9bf545b8", name: "Battery voltage", properties: ["read"], format: [{offset: 0, length: 2, name: "battery_mv", type: "uint16", unit: "mV", notes: "Byte order is a guess. Which service holds it was not checked."}]}
+entities:
+  - {platform: "sensor", name: "Battery", unit: "%", device_class: "battery", state_characteristic: "d31e0002-416b-499b-95aa-5db239a0bfbe", state_mapping: {value: "battery"}}
+  - {platform: "sensor", name: "Bolt", state_characteristic: "d31e0002-416b-499b-95aa-5db239a0bfbe", state_mapping: {value: "bolt"}}
+protocol_details:
+  check: "CRC-16, polynomial 0x1021, start 0xffff, no reflection, over all bytes before it. Stored high byte first."
+  context:
+    verification: "reported"
+    notes: "A message from the lock right after connecting. Byte 2 is the encryption version, bytes 3 to 6 the counter, low byte first. Both are needed to send a command."
+  advertisement:
+    verification: "reported"
+    notes: "Manufacturer data (type ff). Offsets count from the first byte of the company number, which the app does not check. Byte 2 is the layout: c1, c2 or c3 (hex). This is c3, the newest one. Needs at least 23 bytes from byte 2 on."
+    layout_c3: {3: "battery, %", 4: "bolt, as in the status message", "5-8": "state flags, low byte first", 9: "key state", 10: "reason", "11-14": "counter, low byte first", "15-16": "test failures, low byte first", "17-22": "the lock's address, reversed", "23-24": "check over bytes 2 to 22, high byte first"}
+  broadcast_command:
+    verification: "reported"
+    notes: "The app can also lock or unlock without connecting. It takes the counter from the c3 advertisement and builds the same 20-byte message with encryption version 2. It then advertises service data for the 16-bit UUID 8c13: the last two bytes of the lock's address, then the message. The advertisement runs for up to 5 seconds."
+  message:
+    verification: "reported"
+    outer: "14 (hex, length 20), flags, 16 encrypted bytes, check"
+    flags: "80, plus 40 when the second key slot is used, plus 10 with a guest key. The app uses slot 2 for its newer keys."
+    inner: "10 (hex, length 16), the payload, zeros, check over the first 14 bytes"
+    cipher: "AES-128-CBC without padding, with the key from the maker's server"
+    iv: "the lock's Bluetooth address in reverse order (6 bytes), the counter low byte first (4), six zeros"
+  payload:
+    verification: "reported"
+    form: "command, argument. The app sends argument 0 for lock and for unlock: 01 00 and 00 00."
+    commands: {unlock: 0, lock: 1, status: 2, set_setting: 3, get_setting: 4, halt: 5}
+    warning: "Unlock and lock move the bolt. Settings 1 (button code) and 21 to 26 (keys) can lock an owner out: do not write them."
+    get_setting: "4, setting number, eight zeros. The answer has the number at byte 2 and the value at bytes 3 to 6, low byte first."
+  settings:
+    verification: "reported"
+    table: {2: "times used", 3: "errors", 4: "mode", 7: "alarm delay, s", 8: "alarm timeout, s", 10: "bump threshold, mg", 11: "weakest signal that unlocks, -dBm", 12: "sound", 17: "sleep when locked, s", 27: "battery reserve, %", 28: "roll alarm, degrees", 29: "pitch alarm, degrees", 30: "sleep when unlocked, s", 31: "wrong codes allowed", 37: "alarm length, s"}
+features:
+  - type: "firmware_update"
+    dfu:
+      mechanisms: ["nordic_legacy_dfu"]
+      transport: "ble"
+      image: {signing: "unknown", source: "unknown"}
+      enter: {how: "unknown"}
+      recovery: {interrupted: "stays_in_bootloader"}
+      verification: "reported"
+local_access: {status: "native", internet_block_safe: true, summary: "Bluetooth, once the key has been fetched from the maker's server."}
+evidence:
+  app_static_analysis: "UUIDs, layouts and encryption from the LINKA app."
+  open_questions: ["Does the lock send status to a phone without the key?"]
+remaining_unknowns: ["The company number in the advertisement.", "Which older locks do not send the c3 advertisement."]
+helpful_urls:
+  - {title: "How to lock and unlock LINKA", url: "https://support.linkalock.com/hc/en-us/articles/15917205589524-How-to-lock-and-unlock-LINKA", kind: "vendor_support", description: "Use with and without the phone."}
+  - {title: "Understanding LED colors", url: "https://support.linkalock.com/hc/en-us/articles/15917051288724-Understanding-LED-colors", kind: "vendor_support", description: "What the light means."}

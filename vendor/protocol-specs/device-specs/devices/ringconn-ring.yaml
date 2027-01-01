@@ -1,0 +1,146 @@
+# RingConn smart ring (BLE) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The open projects perezjuanj/OpenCircuit (docs/PROTOCOL.md, auth.py; Gen 2 and Gen 3) and
+#     Flexingg/SleepAsRingConn- (live and status decoders). Both were read.
+#   - The RingConn Gen 3 manual.
+# Nothing here was run on a ring by this project.
+
+device:
+  name: "RingConn smart ring"
+  manufacturer: "RingConn"
+  manufacturer_status: "active"
+  aliases: ["RingConn", "RingConn Gen 2"]
+  protocol: "ble"
+  integration: "identify_only"
+  category: "wearable"
+  type: "smart-ring"
+  companion_apps:
+    - name: "RingConn"
+      package: "com.gdjztech.ringconn"
+      role: "primary"
+      platform: "android"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: >
+      RingConn publishes no protocol. Two open clients read the ring locally over Bluetooth.
+  testing:
+    status: untested
+    notes: "From the code and notes of two open clients, which worked from captures. This project used no ring."
+  notes: >
+    Identifies a RingConn ring by its vendor Bluetooth service. Open clients can read it; the
+    login and the live messages are in protocol_details.
+  identification:
+    local_name_prefix: "RingConn"
+    service_uuids: ["8327ad99-2d87-4a22-a8ce-6dd7971c0437"]
+    notes: >
+      A Gen 2 is named "RingConn Gen2-" plus the last two bytes of its address in hex. Open clients
+      find the ring by name. The service is there after connecting. Whether it is also advertised
+      is not recorded, so do not scan for it alone.
+  discovery:
+    none: "Standard BLE scanning; match on the name. A ring stops advertising seconds after a disconnect; the charger or movement wakes it."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: "Added with the vendor app; this spec recognises the device and does not reimplement setup."
+    methods:
+      - type: "cloud_account"
+        name: "Vendor app"
+        role: "primary"
+        verified: false
+        basis: "The Gen 1 quick guide says activation goes through the charger. The exact steps were not transcribed."
+        description: "The device is added in the vendor app, which uses the vendor's cloud; the onboarding messages were not decoded."
+        cloud:
+          provider: "RingConn"
+          local_alternative: "The open project OpenCircuit reads Gen 2 and Gen 3 rings locally."
+        steps:
+          - action: "Put the ring in its charging case."
+            actor: "user"
+          - action: "Add the ring in the RingConn app."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded; see the product's own instructions."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Not recorded; reconnect or re-add with the app."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "just_works"
+    bonding: "required"
+    notes: >
+      The ring ignores every data command from a client that is not bonded; only the login messages
+      get an answer. On top of the bond each connection needs the login in protocol_details. The
+      messages themselves are plain. By the OpenCircuit project.
+    enter_pairing_mode:
+      required: false
+
+cloud:
+  required: false
+  vendor_service: "RingConn cloud"
+  failure_mode: "The vendor app keeps its data in RingConn's cloud. Open clients read the ring without it."
+
+protocol_details:
+  gatt:
+    verification: "reported"
+    service: "8327ad99-2d87-4a22-a8ce-6dd7971c0437"
+    notify: "8327ad97-2d87-4a22-a8ce-6dd7971c0437"
+    write: "8327ad98-2d87-4a22-a8ce-6dd7971c0437"
+    notes: "Write without response. Turn on notifications before the login."
+  framing:
+    verification: "reported"
+    notes: >
+      A command is the command byte, its arguments and a last byte 00. It has no checksum. An answer
+      starts with the command byte XOR 0x80 and ends with the XOR of all bytes before it.
+      The d0 answer that starts 50 has no checksum.
+  login:
+    verification: "reported"
+    notes: >
+      Send 01 00 00. The ring answers 81 00, one challenge byte and the checksum. XOR the last three
+      bytes of the ring's Bluetooth address into one byte V. Take the SM3 hash of the two bytes V and
+      challenge. Send 01 01, the last three bytes of the hash, then 00. The address can be read from
+      the System ID characteristic 2a23. Checked by that project against 24 captured logins.
+  live_heart_rate:
+    verification: "reported"
+    notes: >
+      After the login send 02 00 ff ff ff ff 00 01 00, d0 00 00, 06 01 00 and 07 00 00. Then send
+      95 00 00 about every 2 seconds; faster polling keeps the value at its start-up level. The
+      answer is 15 00, the heart rate in bpm, 0a b0 and the checksum. Values under 30 mean no reading yet.
+      With 06 02 00 instead, the answer starts 15 01 and byte 14 is the blood oxygen in percent.
+  status:
+    verification: "reported"
+    notes: >
+      A 19-byte message that starts 10 or 87. Byte 1 battery percent. Byte 2 state (04 on the
+      charger, 06 sport). Bytes 4-5 steps in this quarter hour. Bytes 6-7 and 8-9 skin temperature
+      in 0.1 C. Bytes 14-15 battery in mV. Byte 17 case battery: low 7 bits percent, 0x80 charging,
+      ff no case. Numbers are big-endian. Byte 18 is the checksum.
+  history:
+    verification: "reported"
+    notes: >
+      The ring hands stored data to one reader only. A client that reads the history takes it away
+      from the vendor app. The format is in the OpenCircuit notes.
+
+helpful_urls:
+  - title: "OpenCircuit"
+    url: "https://github.com/perezjuanj/OpenCircuit"
+    kind: "implementation"
+    description: "Local client for Gen 2 and Gen 3."
+  - title: "SleepAsRingConn"
+    url: "https://github.com/Flexingg/SleepAsRingConn-"
+    kind: "implementation"
+    description: "Reads a Gen 2 ring."

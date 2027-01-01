@@ -1,0 +1,258 @@
+# Plume Labs Flow air quality monitor — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - Flow Android app v2.0.08, read statically, with the message library inside it
+# Nothing here was run on hardware by this project.
+
+device:
+  name: "Plume Labs Flow air quality monitor"
+  aliases: ["Flow", "Flow 2", "Plume Flow"]
+  manufacturer: "Plume Labs"
+  manufacturer_status: "unsupported"
+  companion_apps:
+  - {name: "Flow by Plume Labs", package: "com.plumelabs.flow", platform: "android", role: "primary"}
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "The whole transfer was worked out from the vendor app and its native library. We have not\
+      \ run it on a Flow."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "sensor"
+  type: "air-quality-monitor"
+  notes: >-
+    A small wearable sensor for NO2, VOC, PM1, PM2.5 and PM10. It stores records and sends them over Bluetooth
+    in blocks, each with a checksum. The records already hold finished values, so no cloud is needed to
+    read them. Plume Labs closed its app side, so a local reader is the way to keep it useful.
+  identification:
+    service_uuids: ["30390100-4e55-4c10-9dce-b654f35fdf99"]
+  discovery:
+    methods:
+    - type: "ble_scan"
+      ble:
+        service_uuids: ["30390100-4e55-4c10-9dce-b654f35fdf99"]
+      verification: "reported"
+      notes: "The vendor app scans for this service."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Read from the vendor app or public notes. Not tried on a device."
+    methods:
+    - type: "ble_direct"
+      name: "Connect directly"
+      verified: false
+      description: "Connect over Bluetooth LE. No network or account step is known to be needed."
+      ble:
+        pairing_required: false
+      steps:
+      - action: "Wake the device and bring it close."
+        actor: "user"
+      - action: "Connect and discover services."
+        actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not found in our sources."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: >-
+      The sources show no bond request in the app. The device does have an install secret, which the app
+      sends to the cloud during first setup.
+
+services:
+- uuid: "30390100-4e55-4c10-9dce-b654f35fdf99"
+  name: "Measurements"
+  characteristics:
+  - uuid: "30390101-4e55-4c10-9dce-b654f35fdf99"
+    name: "Transfer control"
+    properties: ["write", "notify"]
+    commands:
+      get_size:
+        description: "Ask how many bytes are stored."
+        encoding: "bytes"
+        value: [0x02]
+        verification: "reported"
+      open:
+        description: "Start the transfer."
+        encoding: "bytes"
+        value: [0x03]
+        verification: "reported"
+      accept_block:
+        description: "Accept the next block."
+        encoding: "bytes"
+        value: [0x01, 0x05, 0x00]
+        verification: "reported"
+      block_checksum:
+        description: "Send the CRC-32 of the block."
+        encoding: "bytes"
+        template: [0x06, "{crc32}"]
+        parameters:
+          crc32: {type: "uint32", endianness: "little", description: "The usual CRC-32 (as in zip) of\
+              \ all block bytes."}
+        verification: "reported"
+    notes: "See protocol_details for the order of messages."
+  - uuid: "30390102-4e55-4c10-9dce-b654f35fdf99"
+    name: "Transfer data"
+    properties: ["notify"]
+- uuid: "30390200-4e55-4c10-9dce-b654f35fdf99"
+  name: "Clock"
+  notes: "The service number is a guess. Find the characteristic by its own number."
+  characteristics:
+  - uuid: "30390201-4e55-4c10-9dce-b654f35fdf99"
+    name: "Current time"
+    properties: ["write"]
+    notes: "8 bytes, little-endian: 32-bit Unix seconds, then 32-bit milliseconds since local midnight."
+- uuid: "30390300-4e55-4c10-9dce-b654f35fdf99"
+  name: "Calibration"
+  notes: "The service number is a guess."
+  characteristics:
+  - uuid: "30390303-4e55-4c10-9dce-b654f35fdf99"
+    name: "Temperature calibration"
+    properties: ["read"]
+    notes: "A list of little-endian 32-bit floats."
+  - uuid: "30390304-4e55-4c10-9dce-b654f35fdf99"
+    name: "PM calibration"
+    properties: ["read"]
+    notes: "A list of little-endian 32-bit floats."
+  - uuid: "30390311-4e55-4c10-9dce-b654f35fdf99"
+    name: "Calibration transfer control"
+    properties: ["write", "notify"]
+  - uuid: "30390313-4e55-4c10-9dce-b654f35fdf99"
+    name: "Calibration transfer data"
+    properties: ["write"]
+    notes: "Do not write here. Wrong data ruins the readings."
+- uuid: "30390400-4e55-4c10-9dce-b654f35fdf99"
+  name: "First setup"
+  notes: "The service number is a guess."
+  characteristics:
+  - uuid: "30390401-4e55-4c10-9dce-b654f35fdf99"
+    name: "Install state"
+    properties: ["read", "write"]
+    notes: "0 not installed, 1 installing, 2 installed."
+  - uuid: "30390402-4e55-4c10-9dce-b654f35fdf99"
+    name: "Install secret"
+    properties: ["read"]
+    notes: "A little-endian 64-bit number. The app shows it as 16 hex digits. Private to the owner."
+- uuid: "30390500-4e55-4c10-9dce-b654f35fdf99"
+  name: "Device state"
+  notes: "The service number is a guess."
+  characteristics:
+  - uuid: "30390501-4e55-4c10-9dce-b654f35fdf99"
+    name: "Warming up"
+    properties: ["read", "notify"]
+    notes: "Not zero while the sensor warms up."
+  - uuid: "30390502-4e55-4c10-9dce-b654f35fdf99"
+    name: "Warm-up time left"
+    properties: ["read"]
+    notes: "Little-endian 32-bit number. Probably seconds."
+  - uuid: "30390511-4e55-4c10-9dce-b654f35fdf99"
+    name: "Sleeping"
+    properties: ["read", "write", "notify"]
+    notes: "Not zero while asleep. Write the time first, then this."
+  - uuid: "30390512-4e55-4c10-9dce-b654f35fdf99"
+    name: "Sleep time left"
+    properties: ["read", "write"]
+    notes: "Little-endian 32-bit number. Probably seconds."
+- uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+  name: "Battery"
+  characteristics:
+  - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+    name: "Battery level"
+    properties: ["read"]
+    format:
+    - {offset: 0, length: 1, name: "battery", type: "uint8", unit: "%"}
+
+payload_formats:
+  Record:
+    description: "One measurement. A block holds many of these, back to back."
+    fields:
+    - {index: 0, length: 1, name: "kind", type: "uint8", description: "0 O3, 1 NO2, 2 VOC, 3 PM2.5, 4\
+        \ PM10, 5 temperature, 6 relative humidity, 7 fan speed, 8 battery level, 9 humidity, 10 movement,\
+        \ 11 present fan speed, 12 fan command, 13 PM1."}
+    - {index: 1, length: 4, name: "timestamp", type: "uint32", description: "Little-endian. Probably Unix\
+        \ seconds."}
+    - {index: 5, length: 4, name: "value", type: "float32", description: "Little-endian."}
+    - {index: 9, length: 1, name: "unit_prefix", type: "uint8", description: "0 none, 1 parts per billion,\
+        \ 2 parts per million, 3 micro, 4 milli, 5 percent, 6 centi, 7 deci, 8 deca, 9 hecto, 10 kilo, 11 mega."}
+    - {index: 10, length: 1, name: "unit", type: "uint8", description: "0 none, 1 degrees C, 2 partial pressure,\
+        \ 3 grams per cubic metre, 4 volume fraction, 5 rpm, 6 ampere hour, 7 Plume air index, 8 volt, 9 g."}
+    - {index: 11, length: 1, name: "raw_type", type: "uint8", description: "0 for 8-bit, 1 for 16-bit,\
+        \ 2 for 32-bit float."}
+    - {index: 12, length: 1, name: "raw_count", type: "uint8", description: "At most 41."}
+    - {index: 13, name: "raw", type: "bytes", description: "Raw sensor values, little-endian."}
+    parse_rules:
+    - "The next record starts after 13 bytes plus raw_count times 1, 2 or 4."
+    example: "03 80 b0 55 69 00 00 48 41 01 00 01 02 2c 01 f4 01"
+  ControlMessage:
+    description: "Transfer control, in both directions."
+    fields:
+    - {index: 0, length: 1, name: "op", type: "uint8", description: "1 answer, 2 size, 3 open, 4 close,\
+        \ 5 block, 6 checksum."}
+    parse_rules:
+    - "5 and 6 are followed by a little-endian 32-bit number: the block size or the CRC-32."
+    - >-
+      An answer is 01, the op it answers, and a result: 0 good, 1 not supported, 2 bad value, 3 error.
+      An answer to size adds a little-endian 32-bit size.
+
+entities:
+- platform: "sensor"
+  name: "Battery"
+  device_class: "battery"
+  unit: "%"
+  state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+  state_mapping: {value: "battery"}
+
+protocol_details:
+  sync:
+  - "Turn on notifications for both transfer characteristics. Set the clock."
+  - "Write 02. The answer holds the stored size."
+  - "Write 03. Wait for the answer 01 03 00."
+  - "The Flow writes 05 and a block size. Answer 01 05 00."
+  - "Collect data until the block is complete. Write 06 and the CRC-32."
+  - "The Flow answers 01 06 00 when the checksum is right. Only then use the records."
+  - "Write 02 again to see what is left. The next block comes by itself."
+  warning: "A block that was confirmed is probably removed from the Flow. Save the records before you\
+    \ send the checksum."
+
+evidence:
+  artifacts:
+  - type: "android_app"
+    artifact: "com.plumelabs.flow 2.0.08"
+    description: "Transfer steps, UUIDs and the record layout, including its native library."
+  open_questions:
+  - "Does the Flow delete a block once it is confirmed?"
+
+remaining_unknowns:
+- "What the status lights and buttons send."
+- "Whether a Flow that was never set up sends data."
+
+helpful_urls:
+- title: "ha-plume-labs-flow"
+  url: "https://github.com/Moohan/ha-plume-labs-flow"
+  kind: "implementation"
+  description: "Home Assistant client for the old cloud service."
+- title: "flow-plumelabs"
+  url: "https://github.com/nick-bailey/flow-plumelabs"
+  kind: "implementation"
+  description: "Older client for the cloud service."

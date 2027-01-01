@@ -1,0 +1,621 @@
+# Seplos BMS V2 BLE device spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Scope: the older 10E / 16E / V2.0 boards (advertised name BPxx). The newer
+# BMS 3.0 boards speak Modbus: see seplos-bms-v3.yaml.
+# Sources: patman15/aiobmsble and flip555/seplos-v2-esp32-ble.
+
+device:
+  name: "Seplos BMS V2"
+  manufacturer: "Seplos"
+  manufacturer_status: "active"
+  aliases: ["Seplos 10E", "Seplos 16E", "Seplos BMS 2.0", "Seplos PUSUNG", "PACE-type rack BMS"]
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/patman15/aiobmsble"
+    license: "Apache-2.0"
+    notes: "Seplos does not publish the Bluetooth protocol. Its app and manual downloads now need a login."
+  testing:
+    status: untested
+    notes: "Not run on our hardware. Two independent open clients read these packs. The sample reply in protocol_details comes from one client's tests and decodes to sensible values."
+  protocol: "ble"
+  category: "energy"
+  type: "battery-bms"
+  notes: "Requests and replies are raw bytes: 7E, version, address, 46 (requests) and message number, a big-endian length, data, CRC-16/XMODEM big-endian, then 0D. Requests use version 0x10 and replies 0x14. In a reply the message number is at byte 3 and a return code at byte 4. Some write-ups call this an ASCII protocol. Over Bluetooth it is not. The format below is fixed for 16 cells and 6 temperatures: for other counts, walk the block from the two count bytes. The Bluetooth module can insert AT text in the stream, so check the CRC and start again at the next 7E."
+  identification:
+    service_uuids:
+      - "0000ff00-0000-1000-8000-00805f9b34fb"
+    require_name_and_service: true
+    notes: "Advertised names start BP then two digits, the first 0 to 2. Service ff00 is also used by JBD boards, so match the name and the service together."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "regex", value: "^BP[0-2][0-9]"}
+          service_uuids: ["0000ff00-0000-1000-8000-00805f9b34fb"]
+          require_name_and_service: true
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to provision."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect without pairing, subscribe, then read."
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Connect and enable notifications on ff01.", actor: "client"}
+          - {action: "Write read_device_info, then read_live_data, to ff02. Wait for each whole reply.", actor: "client", expect: "7E 14 ... 0D with a good CRC."}
+        timing:
+          poll_interval_s: "10-30"
+          notes: "A cautious value. No tested limit is recorded. Assume one connection at a time."
+    factory_reset:
+      applicable: "unknown"
+      confidence: low
+      effect: "Not known."
+      description: "No reset command was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership. A new client just connects."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+      notes: "None are used by this interface."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: >
+      The open clients connect and read without bonding.
+
+services:
+  - uuid: "0000ff00-0000-1000-8000-00805f9b34fb"
+    name: "Seplos V2 UART"
+    notes: "A generic UUID. Not proof of a Seplos pack."
+    initialization:
+      - characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+        subscribe: true
+        notes: "Subscribe first."
+      - characteristic: "0000ff02-0000-1000-8000-00805f9b34fb"
+        write: [0x7e, 0x10, 0x00, 0x46, 0x51, 0x00, 0x00, 0x3a, 0x7f, 0x0d]
+        notes: "First read."
+    characteristics:
+      - uuid: "0000ff01-0000-1000-8000-00805f9b34fb"
+        name: "Replies"
+        properties: ["notify"]
+        role: "notify"
+        notes: "A frame spans several notifications. Messages 0xA2 and 0xA3 arrive unasked when something changes; 0x81 is an error."
+        format_match: {offset: 3, value: 97, notes: "Message 0x61. Other replies use payload_formats."}
+        format:
+          - {offset: 0, length: 1, name: "start", type: "uint8", role: "framing", notes: "0x7E."}
+          - {offset: 1, length: 1, name: "version", type: "uint8", role: "framing", notes: "0x14 in a reply."}
+          - {offset: 2, length: 1, name: "address", type: "uint8", role: "framing"}
+          - {offset: 3, length: 1, name: "message_id", type: "uint8", role: "framing", notes: "0x61 for live data."}
+          - {offset: 4, length: 1, name: "return_code", type: "uint8", role: "framing", notes: "0 = OK. Anything else is an error."}
+          - {offset: 5, length: 2, name: "data_length", type: "uint16", endianness: "big", role: "framing", notes: "Frame length is this plus 10."}
+          - {offset: 9, length: 1, name: "cell_count", type: "uint8"}
+          - {offset: 10, length: 2, name: "cell_1_voltage", type: "uint16", endianness: "big", scale: 0.001, unit: "V", device_class: "voltage"}
+          - {offset: 12, length: 2, name: "cell_2_voltage", type: "uint16", endianness: "big", scale: 0.001, unit: "V", device_class: "voltage"}
+          - {offset: 14, length: 2, name: "cell_3_voltage", type: "uint16", endianness: "big", scale: 0.001, unit: "V", device_class: "voltage"}
+          - {offset: 16, length: 2, name: "cell_4_voltage", type: "uint16", endianness: "big", scale: 0.001, unit: "V", device_class: "voltage"}
+          - {offset: 18, length: 2, name: "cell_5_voltage", type: "uint16", endianness: "big", scale: 0.001, unit: "V", device_class: "voltage"}
+          - {offset: 20, length: 2, name: "cell_6_voltage", type: "uint16", endianness: "big", scale: 0.001, unit: "V", device_class: "voltage"}
+          - {offset: 22, length: 2, name: "cell_7_voltage", type: "uint16", endianness: "big", scale: 0.001, unit: "V", device_class: "voltage"}
+          - {offset: 24, length: 2, name: "cell_8_voltage", type: "uint16", endianness: "big", scale: 0.001, unit: "V", device_class: "voltage"}
+          - {offset: 26, length: 2, name: "cell_9_voltage", type: "uint16", endianness: "big", scale: 0.001, unit: "V", device_class: "voltage"}
+          - {offset: 28, length: 2, name: "cell_10_voltage", type: "uint16", endianness: "big", scale: 0.001, unit: "V", device_class: "voltage"}
+          - {offset: 30, length: 2, name: "cell_11_voltage", type: "uint16", endianness: "big", scale: 0.001, unit: "V", device_class: "voltage"}
+          - {offset: 32, length: 2, name: "cell_12_voltage", type: "uint16", endianness: "big", scale: 0.001, unit: "V", device_class: "voltage"}
+          - {offset: 34, length: 2, name: "cell_13_voltage", type: "uint16", endianness: "big", scale: 0.001, unit: "V", device_class: "voltage"}
+          - {offset: 36, length: 2, name: "cell_14_voltage", type: "uint16", endianness: "big", scale: 0.001, unit: "V", device_class: "voltage"}
+          - {offset: 38, length: 2, name: "cell_15_voltage", type: "uint16", endianness: "big", scale: 0.001, unit: "V", device_class: "voltage"}
+          - {offset: 40, length: 2, name: "cell_16_voltage", type: "uint16", endianness: "big", scale: 0.001, unit: "V", device_class: "voltage"}
+          - {offset: 42, length: 1, name: "temperature_count", type: "uint8", notes: "Cell sensors, then ambient, then MOSFET."}
+          - {offset: 43, length: 2, name: "temperature_1", type: "uint16", endianness: "big", scale: 0.1, value_offset: -273.1, unit: "C", device_class: "temperature"}
+          - {offset: 45, length: 2, name: "temperature_2", type: "uint16", endianness: "big", scale: 0.1, value_offset: -273.1, unit: "C", device_class: "temperature"}
+          - {offset: 47, length: 2, name: "temperature_3", type: "uint16", endianness: "big", scale: 0.1, value_offset: -273.1, unit: "C", device_class: "temperature"}
+          - {offset: 49, length: 2, name: "temperature_4", type: "uint16", endianness: "big", scale: 0.1, value_offset: -273.1, unit: "C", device_class: "temperature"}
+          - {offset: 51, length: 2, name: "ambient_temperature", type: "uint16", endianness: "big", scale: 0.1, value_offset: -273.1, unit: "C", device_class: "temperature"}
+          - {offset: 53, length: 2, name: "mosfet_temperature", type: "uint16", endianness: "big", scale: 0.1, value_offset: -273.1, unit: "C", device_class: "temperature"}
+          - {offset: 55, length: 2, name: "current", type: "int16", endianness: "big", scale: 0.01, unit: "A", device_class: "current", notes: "Positive = charging."}
+          - {offset: 57, length: 2, name: "pack_voltage", type: "uint16", endianness: "big", scale: 0.01, unit: "V", device_class: "voltage"}
+          - {offset: 59, length: 2, name: "remaining_capacity", type: "uint16", endianness: "big", scale: 0.01, unit: "Ah"}
+          - {offset: 61, length: 1, name: "custom_count", type: "uint8", notes: "Meaning not known."}
+          - {offset: 62, length: 2, name: "full_capacity", type: "uint16", endianness: "big", scale: 0.01, unit: "Ah"}
+          - {offset: 64, length: 2, name: "state_of_charge", type: "uint16", endianness: "big", scale: 0.1, unit: "%", device_class: "battery"}
+          - {offset: 66, length: 2, name: "rated_capacity", type: "uint16", endianness: "big", scale: 0.01, unit: "Ah"}
+          - {offset: 68, length: 2, name: "cycle_count", type: "uint16", endianness: "big"}
+          - {offset: 70, length: 2, name: "state_of_health", type: "uint16", endianness: "big", scale: 0.1, unit: "%"}
+          - {offset: 72, length: 2, name: "port_voltage", type: "uint16", endianness: "big", scale: 0.01, unit: "V", device_class: "voltage"}
+          - {offset: 74, length: 16, name: "cell_warnings", type: "bytes", notes: "One byte per cell. 0 = normal."}
+          - {offset: 90, length: 4, name: "cell_temperature_warnings", type: "bytes"}
+          - {offset: 94, length: 1, name: "ambient_temperature_warning", type: "uint8"}
+          - {offset: 95, length: 1, name: "mosfet_temperature_warning", type: "uint8"}
+          - {offset: 96, length: 1, name: "charge_current_warning", type: "uint8"}
+          - {offset: 98, length: 1, name: "system_state", type: "uint8", values: {1: "discharging", 2: "charging", 4: "float charging", 8: "fully charged", 16: "standby", 32: "shut down"}, notes: "A bit mask. More than one bit may be set."}
+          - {offset: 99, length: 1, name: "switch_state", type: "uint8", notes: "Bit 0 discharge, bit 1 charge, bit 3 heater in one client. The other client has bits 0 and 1 the other way round. Both read 3 (both on) in the sample frames, so the order is not settled."}
+          - {offset: 100, length: 1, name: "event_byte_count", type: "uint8"}
+          - {offset: 101, length: 8, name: "events", type: "bytes", notes: "64 bits, lowest bit first in each byte. Names are in protocol_details.event_bits."}
+          - {offset: 109, length: 2, name: "balancing_cells", type: "bytes", notes: "One bit per cell. The order inside the two bytes is not confirmed."}
+          - {offset: 111, length: 2, name: "invalid_cells", type: "bytes"}
+          - {offset: 113, length: 2, name: "crc", type: "uint16", endianness: "big", role: "framing", notes: "CRC-16/XMODEM over bytes 1-112, high byte first."}
+          - {offset: 115, length: 1, name: "end", type: "uint8", role: "framing", notes: "0x0D."}
+      - uuid: "0000ff02-0000-1000-8000-00805f9b34fb"
+        name: "Requests"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        commands:
+          read_live_data:
+            description: "Read live data (0x61)."
+            verification: "reported"
+            value: [0x7e, 0x10, 0x00, 0x46, 0x61, 0x00, 0x01, 0x00, 0xf7, 0xc1, 0x0d]
+          read_device_info:
+            description: "Read model, firmware version and inverter protocol (0x51). Layout: payload_formats.DeviceInfo."
+            verification: "reported"
+            value: [0x7e, 0x10, 0x00, 0x46, 0x51, 0x00, 0x00, 0x3a, 0x7f, 0x0d]
+          read_settings:
+            description: "Read protection limits (0x47). Layout: payload_formats.Settings."
+            verification: "reported"
+            value: [0x7e, 0x10, 0x00, 0x46, 0x47, 0x00, 0x01, 0x00, 0xe7, 0x16, 0x0d]
+          read_group_data:
+            description: "Probably reads a shorter summary of a parallel group (0x62)."
+            verification: "hypothesis"
+            value: [0x7e, 0x10, 0x00, 0x46, 0x62, 0x00, 0x00, 0xa6, 0x8a, 0x0d]
+            notes: "One client lists it and notes that current and capacity are then in tenths, not hundredths."
+          read_alarms:
+            description: "Alarm block (0x44)."
+            verification: "hypothesis"
+            value: [0x7e, 0x10, 0x00, 0x46, 0x44, 0x00, 0x00, 0x92, 0xec, 0x0d]
+            notes: "One project sent it and got no answer over Bluetooth. Use the event bits in live data."
+          set_can_pylontech:
+            description: "Set the inverter CAN protocol to Pylontech (0x63, value 1)."
+            verification: "reported"
+            value: [0x7e, 0x10, 0x00, 0x46, 0x63, 0x00, 0x01, 0x01, 0x0a, 0x88, 0x0d]
+            advanced: true
+            advanced_reason: "The inverter loses contact with the battery if this does not match it. It may then stop, or charge by voltage alone. Read device info first and note the old value."
+            notes: "Two sources disagree on the numbers: the vendor app is said to use 2, 4, 6, 8, 10, 12. The values here match what the firmware reports back."
+          set_can_growatt:
+            description: "Set the inverter CAN protocol to Growatt (0x63, value 2)."
+            verification: "reported"
+            value: [0x7e, 0x10, 0x00, 0x46, 0x63, 0x00, 0x01, 0x02, 0x3a, 0xeb, 0x0d]
+            advanced: true
+            advanced_reason: "The inverter loses contact with the battery if this does not match it. It may then stop, or charge by voltage alone. Read device info first and note the old value."
+            notes: "Two sources disagree on the numbers: the vendor app is said to use 2, 4, 6, 8, 10, 12. The values here match what the firmware reports back."
+          set_can_victron:
+            description: "Set the inverter CAN protocol to Victron (0x63, value 3)."
+            verification: "reported"
+            value: [0x7e, 0x10, 0x00, 0x46, 0x63, 0x00, 0x01, 0x03, 0x2a, 0xca, 0x0d]
+            advanced: true
+            advanced_reason: "The inverter loses contact with the battery if this does not match it. It may then stop, or charge by voltage alone. Read device info first and note the old value."
+            notes: "Two sources disagree on the numbers: the vendor app is said to use 2, 4, 6, 8, 10, 12. The values here match what the firmware reports back."
+          set_can_sma:
+            description: "Set the inverter CAN protocol to SMA (0x63, value 4)."
+            verification: "reported"
+            value: [0x7e, 0x10, 0x00, 0x46, 0x63, 0x00, 0x01, 0x04, 0x5a, 0x2d, 0x0d]
+            advanced: true
+            advanced_reason: "The inverter loses contact with the battery if this does not match it. It may then stop, or charge by voltage alone. Read device info first and note the old value."
+            notes: "Two sources disagree on the numbers: the vendor app is said to use 2, 4, 6, 8, 10, 12. The values here match what the firmware reports back."
+          set_can_ginl:
+            description: "Set the inverter CAN protocol to GINL (0x63, value 5)."
+            verification: "reported"
+            value: [0x7e, 0x10, 0x00, 0x46, 0x63, 0x00, 0x01, 0x05, 0x4a, 0x0c, 0x0d]
+            advanced: true
+            advanced_reason: "The inverter loses contact with the battery if this does not match it. It may then stop, or charge by voltage alone. Read device info first and note the old value."
+            notes: "Two sources disagree on the numbers: the vendor app is said to use 2, 4, 6, 8, 10, 12. The values here match what the firmware reports back."
+          set_can_studer:
+            description: "Set the inverter CAN protocol to Studer (0x63, value 6)."
+            verification: "reported"
+            value: [0x7e, 0x10, 0x00, 0x46, 0x63, 0x00, 0x01, 0x06, 0x7a, 0x6f, 0x0d]
+            advanced: true
+            advanced_reason: "The inverter loses contact with the battery if this does not match it. It may then stop, or charge by voltage alone. Read device info first and note the old value."
+            notes: "Two sources disagree on the numbers: the vendor app is said to use 2, 4, 6, 8, 10, 12. The values here match what the firmware reports back."
+
+payload_formats:
+  DeviceInfo:
+    description: "Reply to read_device_info (0x51). Offsets count from the 7E."
+    fields:
+      - {name: "can_protocol", offset: 39, length: 1, type: "uint8", description: "1 Pylontech, 2 Growatt, 3 Victron, 4 SMA, 5 GINL, 6 Studer."}
+      - {name: "rs485_protocol", offset: 40, length: 1, type: "uint8", description: "The RS485 choice, 1 to 6. Only one open client reads it."}
+      - {name: "model", offset: 26, length: 10, type: "string", description: "Board name, for example 1101-SP76."}
+      - {name: "software_major", offset: 37, length: 1, type: "uint8"}
+      - {name: "software_minor", offset: 38, length: 1, type: "uint8"}
+      - {name: "pack_count", offset: 42, length: 1, type: "uint8", description: "Packs in parallel. Only the main unit gives a number."}
+
+  Settings:
+    description: "Reply to read_settings (0x47). Offsets count from the 7E. Limits are read only here: no write is documented."
+    fields:
+      - {name: "cell_overvoltage_warning", offset: 9, length: 2, type: "uint16", endianness: "big", scale: 0.001, unit: "V"}
+      - {name: "cell_overvoltage_warning_release", offset: 11, length: 2, type: "uint16", endianness: "big", scale: 0.001, unit: "V"}
+      - {name: "cell_undervoltage_warning", offset: 13, length: 2, type: "uint16", endianness: "big", scale: 0.001, unit: "V"}
+      - {name: "cell_undervoltage_warning_release", offset: 15, length: 2, type: "uint16", endianness: "big", scale: 0.001, unit: "V"}
+      - {name: "cell_overvoltage_protection", offset: 17, length: 2, type: "uint16", endianness: "big", scale: 0.001, unit: "V"}
+      - {name: "cell_overvoltage_release", offset: 19, length: 2, type: "uint16", endianness: "big", scale: 0.001, unit: "V"}
+      - {name: "cell_undervoltage_protection", offset: 21, length: 2, type: "uint16", endianness: "big", scale: 0.001, unit: "V"}
+      - {name: "cell_undervoltage_release", offset: 23, length: 2, type: "uint16", endianness: "big", scale: 0.001, unit: "V"}
+      - {name: "balance_start", offset: 25, length: 2, type: "uint16", endianness: "big", scale: 0.001, unit: "V"}
+      - {name: "charge_forbidden_below", offset: 27, length: 2, type: "uint16", endianness: "big", scale: 0.001, unit: "V"}
+      - {name: "pack_overvoltage_warning", offset: 29, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "V"}
+      - {name: "pack_overvoltage_warning_release", offset: 31, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "V"}
+      - {name: "pack_undervoltage_warning", offset: 33, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "V"}
+      - {name: "pack_undervoltage_warning_release", offset: 35, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "V"}
+      - {name: "pack_overvoltage_protection", offset: 37, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "V"}
+      - {name: "pack_overvoltage_release", offset: 39, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "V"}
+      - {name: "pack_undervoltage_protection", offset: 41, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "V"}
+      - {name: "pack_undervoltage_release", offset: 43, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "V"}
+      - {name: "charge_overvoltage_protection", offset: 45, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "V"}
+      - {name: "charge_overvoltage_release", offset: 47, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "V"}
+      - {name: "charge_overtemperature", offset: 57, length: 2, type: "uint16", endianness: "big", scale: 0.1, value_offset: -273.1, unit: "C"}
+      - {name: "charge_overtemperature_release", offset: 59, length: 2, type: "uint16", endianness: "big", scale: 0.1, value_offset: -273.1, unit: "C"}
+      - {name: "charge_undertemperature", offset: 61, length: 2, type: "uint16", endianness: "big", scale: 0.1, value_offset: -273.1, unit: "C"}
+      - {name: "charge_undertemperature_release", offset: 63, length: 2, type: "uint16", endianness: "big", scale: 0.1, value_offset: -273.1, unit: "C"}
+      - {name: "discharge_overtemperature", offset: 73, length: 2, type: "uint16", endianness: "big", scale: 0.1, value_offset: -273.1, unit: "C"}
+      - {name: "discharge_overtemperature_release", offset: 75, length: 2, type: "uint16", endianness: "big", scale: 0.1, value_offset: -273.1, unit: "C"}
+      - {name: "discharge_undertemperature", offset: 77, length: 2, type: "uint16", endianness: "big", scale: 0.1, value_offset: -273.1, unit: "C"}
+      - {name: "discharge_undertemperature_release", offset: 79, length: 2, type: "uint16", endianness: "big", scale: 0.1, value_offset: -273.1, unit: "C"}
+      - {name: "mosfet_overtemperature", offset: 105, length: 2, type: "uint16", endianness: "big", scale: 0.1, value_offset: -273.1, unit: "C"}
+      - {name: "mosfet_overtemperature_release", offset: 107, length: 2, type: "uint16", endianness: "big", scale: 0.1, value_offset: -273.1, unit: "C"}
+      - {name: "charge_overcurrent", offset: 117, length: 2, type: "uint16", endianness: "big", scale: 0.01, unit: "A"}
+      - {name: "discharge_overcurrent", offset: 119, length: 2, type: "int16", endianness: "big", scale: 0.01, unit: "A", description: "Negative."}
+      - {name: "charge_overcurrent_delay", offset: 136, length: 1, type: "uint8", unit: "s"}
+      - {name: "discharge_overcurrent_delay", offset: 137, length: 1, type: "uint8", unit: "s"}
+
+protocol_details:
+  event_bits:
+    verification: "reported"
+    notes: "Bit 0 is the lowest bit of the first event byte. From the vendor alarm table as used by one open project."
+    bits:
+      "0": "voltage sensor fault"
+      "1": "temperature sensor fault"
+      "2": "current sensor fault"
+      "3": "button fault"
+      "4": "cell voltage difference fault"
+      "5": "charge switch fault"
+      "6": "discharge switch fault"
+      "7": "current limit switch fault"
+      "8": "cell high voltage warning"
+      "9": "cell overvoltage protection"
+      "10": "cell low voltage warning"
+      "11": "cell undervoltage protection"
+      "12": "pack high voltage warning"
+      "13": "pack overvoltage protection"
+      "14": "pack low voltage warning"
+      "15": "pack undervoltage protection"
+      "16": "charge hot warning"
+      "17": "charge overtemperature protection"
+      "18": "charge cold warning"
+      "19": "charge undertemperature protection"
+      "20": "discharge hot warning"
+      "21": "discharge overtemperature protection"
+      "22": "discharge cold warning"
+      "23": "discharge undertemperature protection"
+      "24": "ambient hot warning"
+      "25": "ambient overtemperature protection"
+      "26": "ambient cold warning"
+      "27": "ambient undertemperature protection"
+      "28": "MOSFET overtemperature protection"
+      "29": "MOSFET hot warning"
+      "30": "cell heating on"
+      "31": "secondary trip protection"
+      "32": "charge overcurrent warning"
+      "33": "charge overcurrent protection"
+      "34": "discharge overcurrent warning"
+      "35": "discharge overcurrent protection"
+      "36": "transient current protection"
+      "37": "output short circuit protection"
+      "38": "transient overcurrent lockout"
+      "39": "output short circuit lockout"
+      "40": "charge high voltage protection"
+      "41": "intermittent charging"
+      "42": "low capacity warning"
+      "43": "low capacity protection"
+      "44": "charging barred, cell voltage too low"
+      "45": "output reversed"
+      "46": "aerosol fault"
+      "51": "charging started automatically"
+      "52": "charging started by hand"
+      "55": "EEPROM error"
+      "56": "clock error"
+      "57": "voltage not calibrated"
+      "58": "current not calibrated"
+      "59": "zero not calibrated"
+      "60": "clock not set"
+  test_vectors:
+    requests:
+      - {command: "read_live_data", hex: "7e 10 00 46 61 00 01 00 f7 c1 0d"}
+      - {command: "read_device_info", hex: "7e 10 00 46 51 00 00 3a 7f 0d"}
+    live_data:
+      source: "aiobmsble test data, 16 cells, charging"
+      hex: "7e 14 00 61 00 00 6a 00 00 10 0d 44 0d 47 0d 4c 0d 47 0d 45 0d 46 0d 46 0d 58 0d 58 0d 59 0d 48 0d 44 0d 48 0d 43 0d 48 0d 47 06 0b 93 0b 92 0b 90 0b 95 0b d0 0b a0 04 9c 15 43 74 9d 06 76 c0 03 d6 76 c0 00 d6 03 e8 15 46 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 02 03 08 00 00 00 00 00 00 00 00 00 02 00 00 d8 c3 0d"
+      decodes_to: {pack_voltage: 54.43, current: 11.8, state_of_charge: 98.2, cycle_count: 214, rated_capacity: 304.0, cell_1_voltage: 3.396, temperature_1: 23.2, ambient_temperature: 29.3, mosfet_temperature: 24.5}
+
+entities:
+  - platform: "sensor"
+    name: "Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.01
+    state_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "pack_voltage"
+    commands:
+      poll: "read_live_data"
+  - platform: "sensor"
+    name: "Current"
+    device_class: "current"
+    unit: "A"
+    precision: 0.01
+    state_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "current"
+    commands:
+      poll: "read_live_data"
+  - platform: "sensor"
+    name: "State of Charge"
+    device_class: "battery"
+    unit: "%"
+    precision: 0.1
+    state_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "state_of_charge"
+    commands:
+      poll: "read_live_data"
+  - platform: "sensor"
+    name: "State of Health"
+    unit: "%"
+    precision: 0.1
+    state_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "state_of_health"
+    commands:
+      poll: "read_live_data"
+  - platform: "sensor"
+    name: "Remaining Capacity"
+    unit: "Ah"
+    precision: 0.01
+    state_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "remaining_capacity"
+    commands:
+      poll: "read_live_data"
+  - platform: "sensor"
+    name: "Rated Capacity"
+    unit: "Ah"
+    state_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "rated_capacity"
+    commands:
+      poll: "read_live_data"
+  - platform: "sensor"
+    name: "Cycle Count"
+    state_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cycle_count"
+    commands:
+      poll: "read_live_data"
+  - platform: "sensor"
+    name: "Cell Temperature 1"
+    device_class: "temperature"
+    unit: "C"
+    precision: 0.1
+    state_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "temperature_1"
+    commands:
+      poll: "read_live_data"
+  - platform: "sensor"
+    name: "Ambient Temperature"
+    device_class: "temperature"
+    unit: "C"
+    precision: 0.1
+    state_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "ambient_temperature"
+    commands:
+      poll: "read_live_data"
+  - platform: "sensor"
+    name: "MOSFET Temperature"
+    device_class: "temperature"
+    unit: "C"
+    precision: 0.1
+    state_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "mosfet_temperature"
+    commands:
+      poll: "read_live_data"
+  - platform: "sensor"
+    name: "State"
+    state_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "system_state"
+    commands:
+      poll: "read_live_data"
+  - platform: "sensor"
+    name: "Cell 1 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_1_voltage"
+    commands:
+      poll: "read_live_data"
+  - platform: "sensor"
+    name: "Cell 2 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_2_voltage"
+    commands:
+      poll: "read_live_data"
+  - platform: "sensor"
+    name: "Cell 3 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_3_voltage"
+    commands:
+      poll: "read_live_data"
+  - platform: "sensor"
+    name: "Cell 4 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_4_voltage"
+    commands:
+      poll: "read_live_data"
+  - platform: "sensor"
+    name: "Cell 5 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_5_voltage"
+    commands:
+      poll: "read_live_data"
+  - platform: "sensor"
+    name: "Cell 6 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_6_voltage"
+    commands:
+      poll: "read_live_data"
+  - platform: "sensor"
+    name: "Cell 7 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_7_voltage"
+    commands:
+      poll: "read_live_data"
+  - platform: "sensor"
+    name: "Cell 8 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_8_voltage"
+    commands:
+      poll: "read_live_data"
+  - platform: "sensor"
+    name: "Cell 9 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_9_voltage"
+    commands:
+      poll: "read_live_data"
+  - platform: "sensor"
+    name: "Cell 10 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_10_voltage"
+    commands:
+      poll: "read_live_data"
+  - platform: "sensor"
+    name: "Cell 11 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_11_voltage"
+    commands:
+      poll: "read_live_data"
+  - platform: "sensor"
+    name: "Cell 12 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_12_voltage"
+    commands:
+      poll: "read_live_data"
+  - platform: "sensor"
+    name: "Cell 13 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_13_voltage"
+    commands:
+      poll: "read_live_data"
+  - platform: "sensor"
+    name: "Cell 14 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_14_voltage"
+    commands:
+      poll: "read_live_data"
+  - platform: "sensor"
+    name: "Cell 15 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_15_voltage"
+    commands:
+      poll: "read_live_data"
+  - platform: "sensor"
+    name: "Cell 16 Voltage"
+    device_class: "voltage"
+    unit: "V"
+    precision: 0.001
+    state_characteristic: "0000ff01-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "cell_16_voltage"
+    commands:
+      poll: "read_live_data"
+
+evidence:
+  open_questions:
+    - "Which of switch bits 0 and 1 is charge?"
+    - "Where exactly do the CAN and RS485 numbers sit in the 0x51 reply?"
+remaining_unknowns:
+  - "Protection-limit and MOSFET writes."
+  - "Which retail batteries use this board."
+
+helpful_urls:
+  - title: "patman15/aiobmsble"
+    url: "https://github.com/patman15/aiobmsble"
+    description: "Python client for both generations, with sample replies in its tests."
+  - title: "flip555/seplos-v2-esp32-ble"
+    url: "https://github.com/flip555/seplos-v2-esp32-ble"
+    description: "ESP32 bridge with a written protocol note, the event bits and the CAN switch."

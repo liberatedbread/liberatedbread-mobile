@@ -1,0 +1,300 @@
+# Unit 1 smart helmets and lights — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Unit 1 Gear for Android, static analysis.
+#   - Unit 1 help page and user manuals.
+
+device:
+  name: "Unit 1 smart helmets and lights"
+  manufacturer: "Unit 1"
+  manufacturer_status: "active"
+  aliases: ["Unit 1 FARO", "Unit 1 NEON", "Unit 1 AURA", "Unit 1 Smart Light", "Stromer Smart Helmet",
+    "VW AURA helmet"]
+  testing: {status: "untested", notes: "Read from the vendor's app. No capture and no second source.\
+      \ Nothing was tried."}
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "wearable"
+  type: "smart-helmet"
+  companion_apps:
+    - {name: "Unit 1 Gear", package: "com.u1app2", role: "primary", platform: "android"}
+  notes: >-
+    Bicycle helmets with lights in front and back, turn signals, a brake light and fall detection.
+    A small remote for the handlebar works the turn signals. Everything here was read from the vendor's
+    app. No capture exists.
+  safety_advisory: {severity: "warning", summary: "Other people in traffic rely on these lights. Do\
+      \ not change them while riding. Do not rely on fall detection."}
+  openness: {status: "undocumented", reverse_engineered: true}
+  identification:
+    local_name_prefixes:
+      - "UNIT1 FARO"
+      - "UNIT1 NEON"
+      - "UNIT1 AURA"
+      - "STROMER SMART"
+      - "VW-AURA"
+      - "U1REDBULL HELMET"
+      - "U1SMARTLIGHT"
+      - "U1MERCEDES HELMET"
+      - "NAVIGATION REMOTE"
+      - "NAV-REMOTE"
+    service_uuids: ["00004523-1212-efde-1523-785feabcd120"]
+    notes: >-
+      The last two names are the remote. The advertisement also has company number ffff, which is
+      not registered, so never match on it alone. Its first byte is the power state: 0 stand-by, 1
+      on, 2 pairing, 3 charging. The second says whether it takes a connection.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "prefix", value: "UNIT1 "}
+        verification: "reported"
+        notes: "Partner models have other names, see identification."
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    confidence: "medium"
+    notes: "No account is needed for the Bluetooth link as far as the app shows."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "Unit 1 Gear app, static analysis."
+        description: "Connect over Bluetooth while the helmet is on."
+        steps:
+          - {action: "Switch the helmet on.", actor: "user"}
+          - {action: "Connect and read the state.", actor: "client"}
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Settings and pairings are erased."
+      procedures:
+        - name: "NEON helmet"
+          verified: false
+          basis: "Unit 1 help page."
+          steps:
+            - {action: "With the helmet on, press the power button 8 times quickly. It flashes green.",
+              actor: "user"}
+        - name: "Remote"
+          verified: false
+          basis: "Unit 1 help page."
+          steps:
+            - {action: "Hold either button for 5 seconds.", actor: "user"}
+    required: false
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Nothing to rejoin: there\
+        \ is no network setup."}
+    credentials: {wifi_passphrase_protection: "not_applicable", stored_on_device: [], issued_to_client: []}
+  pairing:
+    enter_pairing_mode: {required: "unknown"}
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    notes: >-
+      The app was not seen asking for a code. Whether the helmet wants a bond is not known. The remote
+      can be paired in the first minute after power-on.
+
+services:
+  - uuid: "00004523-1212-efde-1523-785feabcd120"
+    name: "Helmet"
+    characteristics:
+      - uuid: "00004524-1212-efde-1523-785feabcd120"
+        name: "State"
+        properties: ["read"]
+        format:
+          - offset: 0
+            length: 1
+            name: "state"
+            type: "uint8"
+            values:
+              0: "off"
+              1: "on"
+              2: "fall detected"
+              3: "turning on"
+              4: "ending"
+              5: "turning off"
+              6: "battery check, on"
+              7: "battery check, off"
+              8: "charging"
+              9: "success, off"
+              10: "success, off, remote"
+              11: "temperature"
+              12: "success message"
+              13: "demo"
+              14: "light sensing"
+              15: "tilt sensing"
+              16: "on and tilt"
+              17: "dock battery check"
+              18: "dock charging"
+              19: "stand-by"
+              20: "out of dock"
+      - uuid: "00004525-1212-efde-1523-785feabcd120"
+        name: "Command"
+        properties: ["write"]
+        role: "command"
+        notes: "One byte."
+        commands:
+          show_running_lights: {description: "Show the normal lights.", value: [0x04], verification: "reported"}
+          show_left: {description: "Show the left turn signal.", value: [0x05], verification: "reported"}
+          show_right: {description: "Show the right turn signal.", value: [0x08], verification: "reported"}
+          show_brake: {description: "Show the brake light.", value: [0x06], verification: "reported"}
+          show_front: {description: "Show the front light.", value: [0x50], verification: "reported"}
+          show_rear: {description: "Show the rear light.", value: [0x5A], verification: "reported"}
+          preset_1: {description: "Use light preset 1.", value: [0x13], verification: "reported"}
+          preset_2: {description: "Use light preset 2.", value: [0x19], verification: "reported"}
+          preset_3: {description: "Use light preset 3.", value: [0x1B], verification: "reported"}
+          demo_30: {description: "Try out lights for 30 seconds.", value: [0x01], verification: "reported"}
+          demo_60: {description: "Try out lights for 60 seconds.", value: [0x2E], verification: "reported"}
+          demo_end: {description: "Leave the try-out.", value: [0x02], verification: "reported"}
+          weather_on: {description: "Bad weather mode for 5 minutes.", value: [0x07], verification: "reported"}
+          weather_off: {description: "Leave bad weather mode.", value: [0x17], verification: "reported"}
+          turn_off:
+            description: "Switch the helmet off."
+            value: [0xCB]
+            advanced: true
+            advanced_reason: "The lights go out. Dangerous while riding."
+            verification: "reported"
+          clear_fall:
+            description: "Clear the fall warning."
+            value: [0xCD]
+            advanced: true
+            advanced_reason: "This can stop a call for help after a crash."
+            verification: "reported"
+          find_remote: {description: "Look for a remote to pair.", value: [0x18], verification: "reported"}
+          forget_remote:
+            description: "Break the link with the remote."
+            value: [0x15]
+            advanced: true
+            advanced_reason: "The turn signal remote stops working until it is paired again."
+            verification: "reported"
+      - {uuid: "00004526-1212-efde-1523-785feabcd120", name: "Value", properties: ["read"], notes: "Meaning\
+          \ not worked out."}
+      - uuid: "00004527-1212-efde-1523-785feabcd120"
+        name: "Helmet battery"
+        properties: ["read"]
+        format:
+          - {offset: 0, length: 1, name: "battery_raw", type: "uint8", notes: "Probably percent. Not\
+              \ checked."}
+      - {uuid: "00004528-1212-efde-1523-785feabcd120", name: "Remote present", properties: ["read"]}
+      - {uuid: "00004529-1212-efde-1523-785feabcd120", name: "Remote battery", properties: ["read"],
+        notes: "Probably percent."}
+      - {uuid: "00004530-1212-efde-1523-785feabcd120", name: "Firmware version", properties: ["read"]}
+      - {uuid: "00004531-1212-efde-1523-785feabcd120", name: "Remote firmware version", properties: [
+          "read"]}
+      - {uuid: "00004532-1212-efde-1523-785feabcd120", name: "Remote address", properties: ["read"],
+        notes: "Private. Do not log it."}
+      - uuid: "00004533-1212-efde-1523-785feabcd120"
+        name: "Tilt mode"
+        properties: ["read"]
+        notes: "2 and 3 stand for the two ways a light can be mounted, front and rear."
+      - {uuid: "00004534-1212-efde-1523-785feabcd120", name: "Crash alert", properties: ["read"]}
+      - {uuid: "00008530-1212-efde-1523-785feabcd120", name: "Current mode", properties: ["read"],
+        notes: "Also tells partner brands apart."}
+      - uuid: "00008533-1212-efde-1523-785feabcd120"
+        name: "Long messages"
+        properties: ["read", "write"]
+        notes: "02, type, data, 03. See protocol_details."
+
+entities:
+  - platform: "button"
+    name: "Preset 1"
+    command_characteristic: "00004525-1212-efde-1523-785feabcd120"
+    commands: {press: "preset_1"}
+  - platform: "button"
+    name: "Preset 2"
+    command_characteristic: "00004525-1212-efde-1523-785feabcd120"
+    commands: {press: "preset_2"}
+  - platform: "button"
+    name: "Preset 3"
+    command_characteristic: "00004525-1212-efde-1523-785feabcd120"
+    commands: {press: "preset_3"}
+  - platform: "button"
+    name: "Bad Weather Mode"
+    command_characteristic: "00004525-1212-efde-1523-785feabcd120"
+    commands: {press: "weather_on"}
+
+local_access: {status: "native", internet_block_safe: true, summary: "The lights are controlled over\
+    \ Bluetooth."}
+
+protocol_details:
+  long_message:
+    verification: "reported"
+    layout: "02 | type | data | 03"
+    types: {"4": "lights", "5": "remote address", "6": "settings", "8": "checksum of the settings",
+      "7": "brake and turn signals"}
+    brake_and_turn:
+      - "brake light on"
+      - "brake pattern"
+      - "brake time"
+      - "brake sensitivity: 12 low, 10 medium, 8 high"
+      - "turn signals on"
+      - "turn pattern"
+      - "turn time: 10 is 20 s, 20 is 30 s, 255 until switched off, 5 is 10 s"
+    lights: >-
+      Probably three groups of on, brightness and pattern, nine bytes in all. Do not write this without
+      a capture.
+  patterns:
+    "0": "off"
+    "1": "solid"
+    "2": "strobe"
+    "3": "flash"
+    "4": "beacon"
+    "5": "wave"
+    "6": "sweep"
+    "7": "fireworks"
+    "8": "wave boost"
+    "9": "fireworks boost"
+    "10": "siren"
+    "11": "solid boost"
+    "12": "strobe boost"
+    "13": "flash boost"
+    "14": "beacon boost"
+    "15": "sweep boost"
+    "16": "quasar"
+  brake_patterns: {"0": "off", "1": "solid", "2": "strobe"}
+  turn_patterns: {"0": "off", "1": "blink", "2": "full sweep", "3": "half sweep"}
+  more_commands:
+    03, 11, 12: "end the try-out and keep it as preset 1, 2 or 3"
+    0f, 10, 1a: "store preset 1, 2 or 3"
+    "24": "ask for the checksum of the settings, answered on 8533 as 02, 08 and 4 bytes"
+    25 and 26: "read and set the partner code"
+    64 to 67: "synchronise"
+    d0: "another green message"
+    c9, cc, ce, cf: "white, red, cyan or green message"
+    ca: "turn off without a light show"
+  other_service: >-
+    Service 00008523-1212-efde-1523-785feabcd123 restarts older units for a firmware update. Leave
+    it alone.
+
+evidence:
+  artifacts:
+    - {type: "android_app", artifact: "com.u1app2", description: "Service, commands, states and names,\
+        \ from the app's script bundle."}
+    - type: "vendor_documentation"
+      artifact: "NEON factory reset help page"
+      url: >-
+        https://intercom.help/unit1gearcom/en-us/articles/15858195-how-do-i-perform-a-full-factory-reset-on-my-neon-helmet
+      description: "Reset of helmet and remote."
+  open_questions: ["Whether the battery values are percent.", "Whether the helmet needs a Bluetooth\
+      \ bond.", "The layout of the lights message."]
+
+helpful_urls:
+  - title: "NEON user manual"
+    url: >-
+      https://s3.us-east-1.amazonaws.com/assets.unit1gear.com/pdf/U1_NEON_Urban_Smart_Helmet_User_Manual_English_2025.pdf
+    kind: "manual"
+    description: "User manual of the NEON helmet."
+  - title: "AURA user manual"
+    url: >-
+      https://s3.amazonaws.com/assets.unit1gear.com/pdf/U1_AURA_Hybrid_Smart_Helmet_User_Manual_English_2024.pdf
+    kind: "manual"
+    description: "User manual of the AURA helmet."
+  - title: "Smart Light user manual"
+    url: "https://s3.amazonaws.com/assets.unit1gear.com/pdf/U1_Smart_Light_User_Manual_English_2024.pdf"
+    kind: "manual"
+    description: "User manual of the Smart Light."
+
+remaining_unknowns:
+  - "Whether the battery values are percent."
+  - "Whether the helmet needs a Bluetooth bond."
+  - "The layout of the lights message."
+  - "Which commands work on which model."

@@ -168,12 +168,21 @@ protocol_details:
     climate, 12 for dust and CO2). The full first bytes come from its
     examples, so another unit may differ in the outer digits.
   example_co2: "The example reads 10000 ppm, which may be the sensor's ceiling and not a room reading."
+  services_after_connecting:
+    verification: "reported"
+    description: >
+      An owner listed these on a SmartThings forum thread. The one that starts with
+      9e5d1e47 is a firmware update service of Broadcom Bluetooth chips, which many
+      other products have too. What the first one does is not known. Do not write to
+      either: a bad update can break the monitor.
+    vendor_services: ["2dd62dfe-b55c-4d82-ac85-212f500b512e", "9e5d1e47-5c13-43a0-8635-82ad38a1386f"]
+    standard_services: "Device Information and Battery. The battery level is probably easiest to read there."
 
 remaining_unknowns:
   - "The unit of the volatile compounds value and the range of the air quality index."
   - "The last two bytes of the dust and CO2 broadcast, and where the battery level is."
   - "The advertised name."
-  - "The vendor services the monitor offers after connecting, and whether they hold history or settings."
+  - "What the vendor service 2dd62dfe does, and whether they hold history or settings."
   - "Whether the first Air Mentor models use the same broadcast."
 
 evidence:

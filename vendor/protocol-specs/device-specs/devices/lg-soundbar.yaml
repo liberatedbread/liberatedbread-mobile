@@ -1,0 +1,692 @@
+# LG soundbars and speakers (Wi-Fi and Bluetooth-only) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: the open-source client google/python-temescal (which also gives the
+# shared key and IV), our own static reading of two vendor Android apps
+# (message names, UUIDs and layouts only; no code is copied), and LG's
+# manuals. No soundbar was used.
+
+device:
+  name: "LG soundbar or Wi-Fi speaker"
+  manufacturer: "LG Electronics"
+  manufacturer_status: "active"
+  aliases:
+    - "LG SK10Y / SN11RG / SP11RA / SP9YA / SP8YA / SP7Y"
+    - "LG S95QR / S90QY / S80QR / S80QY / S75Q"
+    - "LG WK7 / WKM7 / AL7 smart speaker"
+    - "LG S40T / S20T / S50T / S70T (Bluetooth only)"
+    - "LG Music Flow"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "LG publishes no protocol. Two apps and an open-source client agree on the Wi-Fi one."
+  testing:
+    status: untested
+    notes: >
+      The Wi-Fi protocol is well supported: the vendor's current app and an
+      independent open-source client use the same framing, key and messages.
+      The Bluetooth protocol comes from app code only and is partly traced.
+      Nothing was sent to a soundbar by this project.
+  protocol: "wifi"
+  transport: "tcp"
+  category: "speaker"
+  companion_apps:
+    - {platform: "android", name: "LG Soundbar", package: "com.lge.media.lgsoundbar"}
+    - {platform: "android", name: "LG Wi-Fi Speaker", package: "com.lge.media.lgsmartspeaker", role: "historical"}
+  notes: >
+    There are two kinds of product here. Wi-Fi models take encrypted JSON on
+    TCP port 9741. Bluetooth-only models take short binary frames over a
+    Bluetooth serial port. Wi-Fi models use Bluetooth LE for setup only.
+
+    The Wi-Fi encryption uses one key and one IV for every unit ever made, so
+    it protects nothing. Anything on the network can control the unit.
+
+    "LG SN series" is not one transport. Smaller SN and S models have no
+    Wi-Fi. That the SN4 and SN5 are in the Bluetooth group is a guess.
+
+    A unit also sends state on its own, for example after the remote changes
+    the volume, by the open-source client's notes.
+  identification:
+    mdns_service_type: "_lg-smart-device._tcp.local."
+    default_port: 9741
+    service_uuids: ["b02077d0-13be-11e5-ba08-0002a5d5c51b"]
+    manufacturer_data:
+      company_id: 196
+      company_id_hex: "0x00C4"
+      description: "LG. Many other LG products use the same company ID, so it cannot identify a soundbar alone. See protocol_details.ble_advert."
+    notes: "The mDNS instance name is LG_SMART_AUDIO- and then the unit's uuid. The BLE service is only there when a Wi-Fi unit waits for setup."
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_lg-smart-device._tcp.local."
+          txt_record_keys: ["ASSISTANT", "Model_Type", "device_id"]
+          identity_mapping:
+            stable_keys: [{source: "instance_name", key: "uuid"}]
+            display: {source: "instance_name"}
+        notes: "Use the host and port in the SRV record. After connecting, s_uuid in PRODUCT_INFO must match the uuid in the name."
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["b02077d0-13be-11e5-ba08-0002a5d5c51b"]
+    identity:
+      stable_keys: ["s_uuid"]
+      display: "s_user_name"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "These steps are for Wi-Fi models. A Bluetooth-only model just needs pairing. See bluetooth_classic.pairing."
+    methods:
+      - type: "ble_provisioning"
+        name: "Bluetooth LE setup"
+        role: "primary"
+        verified: false
+        description: "The current vendor app sends the network name and password over BLE. They are only masked with a fixed value, not encrypted."
+        steps:
+          - {action: "Put the unit in Wi-Fi setup by holding its Wi-Fi button until it beeps.", actor: "user"}
+          - {action: "Connect to service b02077d0-13be-11e5-ba08-0002a5d5c51b and turn on notifications on the status characteristic.", actor: "client"}
+          - {action: "Write the SSID, the password and the security index, then the command 0 (or 4 for an open network).", actor: "client", expect: "Status 2 means connected. See protocol_details.ble_setup."}
+      - type: "softap_http"
+        name: "Unit's own access point (older models)"
+        role: "historical"
+        verified: false
+        description: "The older app joins the unit's access point and sends the network over the normal port 9741 protocol. It is not HTTP. The type is the nearest one this format has."
+        softap: {ssid_prefix: "LG_Speaker_"}
+        steps:
+          - {action: "Join the access point whose name starts with LG_Speaker_.", actor: "user"}
+          - {action: "Send the set_wifi_network command to the unit on port 9741.", actor: "client", expect: "The unit leaves and joins the home network."}
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "The button hold deletes the saved network. The FACTORY_SET_REQ message probably clears every setting."
+      procedures:
+        - name: "Hold the Wi-Fi button (SP9YA)"
+          verified: false
+          applies_to: ["SP9YA"]
+          basis: "LG manual for the SP9YA. The SK10Y manual describes the same hold."
+          steps:
+            - {action: "Hold the Wi-Fi button on the bar until it beeps once.", actor: "user", expect: "The display shows RESET. The saved network is deleted."}
+        - name: "Hold RESET (WK7)"
+          verified: false
+          applies_to: ["WK7"]
+          hold_seconds: 5
+          basis: "LG manual for the WK7."
+          steps:
+            - {action: "Hold the RESET button for 5 seconds.", actor: "user"}
+    rejoin:
+      in_place_supported: false
+      requires_factory_reset: false
+      notes: "Hold the Wi-Fi button to delete the old network, then set up again."
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device: ["Wi-Fi credentials", "Alexa and streaming logins"]
+      issued_to_client: []
+      notes: "The BLE mask and the TCP key are fixed and public, so treat the password as sent in the clear."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    exclusivity: {single_connection: "unknown", single_bond: false}
+    notes: "For Wi-Fi control. There is no login."
+
+protocol_handler: "lg_soundbar_tcp"
+
+bluetooth_classic:
+  dual_mode: true
+  ble_role: "unknown"
+  profiles:
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      role: "control"
+      secure: false
+      verification: "reported"
+      notes: "Bluetooth-only models. The app opens an insecure socket. This UUID is the generic serial port, so it does not identify an LG bar."
+  serial:
+    profile_uuid: "00001101-0000-1000-8000-00805f9b34fb"
+    encoding: "binary"
+    correlation: "none"
+    framing:
+      length_prefix: true
+      length_offset: 4
+      length_size: 1
+      length_adjust: 6
+      checksum: "other"
+      tx_start_bytes: "41 54"
+      rx_start_bytes: ["41 54"]
+      resync: "scan_to_start_bytes"
+      notes: "ASCII AT, category, opcode, payload length, payload, checksum. The checksum makes the sum of length, payload and checksum zero modulo 256. It is 00 with no payload."
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "just_works"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: true
+      procedures:
+        - name: "Bluetooth pair button"
+          verified: false
+          basis: "LG manual for the S40T, which gives the bar a Bluetooth pair button."
+          steps: [{action: "Press the Bluetooth pair button and pick the bar in the phone's Bluetooth list.", actor: "user"}]
+    notes: "Pair as you would for music. Security mode is inferred from the app's insecure socket."
+  verification: "reported"
+
+commands:
+  get_product_info:
+    description: "Read the model and ids. Send this first."
+    transport: "tcp-json"
+    body: '{"cmd":"get","msg":"PRODUCT_INFO"}'
+    example_body: '{"cmd":"get","msg":"PRODUCT_INFO"}'
+    returns:
+      - {name: "data.s_uuid", type: "string"}
+      - {name: "data.s_model_name", type: "string"}
+      - {name: "data.i_model_no", type: "number"}
+      - {name: "data.i_model_type", type: "number"}
+      - {name: "data.s_dev_mac", type: "string"}
+      - {name: "data.i_network_type", type: "number"}
+    verification: "reported"
+  get_speaker_info:
+    description: "Read volume, mute, power and input."
+    transport: "tcp-json"
+    body: '{"cmd":"get","msg":"SPK_LIST_VIEW_INFO"}'
+    example_body: '{"cmd":"get","msg":"SPK_LIST_VIEW_INFO"}'
+    returns:
+      - {name: "data.i_vol", type: "number", description: "Between i_vol_min and i_vol_max."}
+      - {name: "data.i_vol_min", type: "number"}
+      - {name: "data.i_vol_max", type: "number"}
+      - {name: "data.b_mute", type: "boolean"}
+      - {name: "data.b_powerstatus", type: "boolean"}
+      - {name: "data.i_curr_func", type: "number", description: "Input. See protocol_details.inputs."}
+      - {name: "data.s_user_name", type: "string"}
+    verification: "reported"
+  get_function:
+    description: "Read the input and the list of inputs the unit has."
+    transport: "tcp-json"
+    body: '{"cmd":"get","msg":"FUNC_VIEW_INFO"}'
+    example_body: '{"cmd":"get","msg":"FUNC_VIEW_INFO"}'
+    returns:
+      - {name: "data.i_curr_func", type: "number"}
+      - {name: "data.ai_func_list", type: "array", description: "Inputs this unit has."}
+      - {name: "data.s_bt_name", type: "string"}
+      - {name: "data.b_connect", type: "boolean"}
+    verification: "reported"
+  get_eq:
+    description: "Read the sound mode and tone levels."
+    transport: "tcp-json"
+    body: '{"cmd":"get","msg":"EQ_VIEW_INFO"}'
+    example_body: '{"cmd":"get","msg":"EQ_VIEW_INFO"}'
+    returns:
+      - {name: "data.i_curr_eq", type: "number", description: "Sound mode. See protocol_details.sound_modes."}
+      - {name: "data.ai_eq_list", type: "array", description: "Sound modes this unit has."}
+      - {name: "data.i_bass", type: "number"}
+      - {name: "data.i_treble", type: "number"}
+    verification: "reported"
+  get_settings:
+    description: "Read the settings. Each level also has a _min and a _max."
+    transport: "tcp-json"
+    body: '{"cmd":"get","msg":"SETTING_VIEW_INFO"}'
+    example_body: '{"cmd":"get","msg":"SETTING_VIEW_INFO"}'
+    returns:
+      - {name: "data.b_night_mode", type: "boolean"}
+      - {name: "data.b_drc", type: "boolean"}
+      - {name: "data.b_auto_vol", type: "boolean"}
+      - {name: "data.b_neuralx", type: "boolean"}
+      - {name: "data.b_tv_remote", type: "boolean"}
+      - {name: "data.b_auto_power", type: "boolean"}
+      - {name: "data.i_av_sync", type: "number"}
+      - {name: "data.i_woofer_level", type: "number"}
+      - {name: "data.i_rear_level", type: "number"}
+      - {name: "data.i_center_level", type: "number"}
+      - {name: "data.i_top_level", type: "number"}
+    verification: "reported"
+  get_play_info:
+    description: "Read the track that is playing."
+    transport: "tcp-json"
+    body: '{"cmd":"get","msg":"PLAY_INFO"}'
+    example_body: '{"cmd":"get","msg":"PLAY_INFO"}'
+    returns:
+      - {name: "data.s_title", type: "string"}
+      - {name: "data.s_artist", type: "string"}
+      - {name: "data.s_album_name", type: "string"}
+      - {name: "data.s_albumart", type: "string"}
+      - {name: "data.i_duration", type: "number"}
+      - {name: "data.i_position", type: "number"}
+      - {name: "data.i_stream_type", type: "number", description: "0 other, 1 Chromecast, 2 Alexa, 3 AirPlay 2, 4 Spotify, 5 Tidal."}
+    verification: "reported"
+  get_update_info:
+    description: "Read firmware versions and update progress."
+    transport: "tcp-json"
+    body: '{"cmd":"get","msg":"UPDATE_VIEW_INFO"}'
+    example_body: '{"cmd":"get","msg":"UPDATE_VIEW_INFO"}'
+    verification: "reported"
+  get_radio_info:
+    description: "Read the FM station and presets."
+    transport: "tcp-json"
+    body: '{"cmd":"get","msg":"RADIO_VIEW_INFO"}'
+    example_body: '{"cmd":"get","msg":"RADIO_VIEW_INFO"}'
+    verification: "reported"
+  set_volume:
+    description: "Set the volume. Use the range from get_speaker_info."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"i_vol":{volume}},"msg":"SPK_LIST_VIEW_INFO"}'
+    parameters:
+      volume: {type: "integer", required: true, min: 0, description: "Raw level. The top is i_vol_max and differs by model."}
+    example_body: '{"cmd":"set","data":{"i_vol":20},"msg":"SPK_LIST_VIEW_INFO"}'
+    verification: "reported"
+  mute_on:
+    description: "Mute."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"b_mute":true},"msg":"SPK_LIST_VIEW_INFO"}'
+    example_body: '{"cmd":"set","data":{"b_mute":true},"msg":"SPK_LIST_VIEW_INFO"}'
+    verification: "reported"
+  mute_off:
+    description: "Unmute."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"b_mute":false},"msg":"SPK_LIST_VIEW_INFO"}'
+    example_body: '{"cmd":"set","data":{"b_mute":false},"msg":"SPK_LIST_VIEW_INFO"}'
+    verification: "reported"
+  power_on:
+    description: "Turn on. Needs network standby to be on."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"b_powerkey":true},"msg":"SPK_LIST_VIEW_INFO"}'
+    example_body: '{"cmd":"set","data":{"b_powerkey":true},"msg":"SPK_LIST_VIEW_INFO"}'
+    verification: "reported"
+  power_off:
+    description: "Turn off."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"b_powerkey":false},"msg":"SPK_LIST_VIEW_INFO"}'
+    example_body: '{"cmd":"set","data":{"b_powerkey":false},"msg":"SPK_LIST_VIEW_INFO"}'
+    verification: "reported"
+  set_input:
+    description: "Choose the input by code."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"i_curr_func":{input}},"msg":"FUNC_VIEW_INFO"}'
+    parameters:
+      input: {type: "integer", required: true, min: 0, max: 21, description: "See protocol_details.inputs. Use only codes in ai_func_list."}
+    example_body: '{"cmd":"set","data":{"i_curr_func":6},"msg":"FUNC_VIEW_INFO"}'
+    verification: "reported"
+  set_sound_mode:
+    description: "Choose the sound mode by code."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"i_curr_eq":{mode}},"msg":"EQ_VIEW_INFO"}'
+    parameters:
+      mode: {type: "integer", required: true, min: 0, max: 26, description: "See protocol_details.sound_modes. Use only codes in ai_eq_list."}
+    example_body: '{"cmd":"set","data":{"i_curr_eq":0},"msg":"EQ_VIEW_INFO"}'
+    verification: "reported"
+  night_mode_on:
+    description: "Turn on night mode."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"b_night_mode":true},"msg":"SETTING_VIEW_INFO"}'
+    example_body: '{"cmd":"set","data":{"b_night_mode":true},"msg":"SETTING_VIEW_INFO"}'
+    verification: "reported"
+  night_mode_off:
+    description: "Turn off night mode."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"b_night_mode":false},"msg":"SETTING_VIEW_INFO"}'
+    example_body: '{"cmd":"set","data":{"b_night_mode":false},"msg":"SETTING_VIEW_INFO"}'
+    verification: "reported"
+  drc_on:
+    description: "Turn on dynamic range control."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"b_drc":true},"msg":"SETTING_VIEW_INFO"}'
+    example_body: '{"cmd":"set","data":{"b_drc":true},"msg":"SETTING_VIEW_INFO"}'
+    verification: "reported"
+  drc_off:
+    description: "Turn off dynamic range control."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"b_drc":false},"msg":"SETTING_VIEW_INFO"}'
+    example_body: '{"cmd":"set","data":{"b_drc":false},"msg":"SETTING_VIEW_INFO"}'
+    verification: "reported"
+  auto_volume_on:
+    description: "Turn on automatic volume."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"b_auto_vol":true},"msg":"SETTING_VIEW_INFO"}'
+    example_body: '{"cmd":"set","data":{"b_auto_vol":true},"msg":"SETTING_VIEW_INFO"}'
+    verification: "reported"
+  auto_volume_off:
+    description: "Turn off automatic volume."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"b_auto_vol":false},"msg":"SETTING_VIEW_INFO"}'
+    example_body: '{"cmd":"set","data":{"b_auto_vol":false},"msg":"SETTING_VIEW_INFO"}'
+    verification: "reported"
+  neural_x_on:
+    description: "Turn on Neural:X upmixing."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"b_neuralx":true},"msg":"SETTING_VIEW_INFO"}'
+    example_body: '{"cmd":"set","data":{"b_neuralx":true},"msg":"SETTING_VIEW_INFO"}'
+    verification: "reported"
+  neural_x_off:
+    description: "Turn off Neural:X upmixing."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"b_neuralx":false},"msg":"SETTING_VIEW_INFO"}'
+    example_body: '{"cmd":"set","data":{"b_neuralx":false},"msg":"SETTING_VIEW_INFO"}'
+    verification: "reported"
+  tv_remote_on:
+    description: "Turn on control by the TV remote."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"b_tv_remote":true},"msg":"SETTING_VIEW_INFO"}'
+    example_body: '{"cmd":"set","data":{"b_tv_remote":true},"msg":"SETTING_VIEW_INFO"}'
+    verification: "reported"
+  tv_remote_off:
+    description: "Turn off control by the TV remote."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"b_tv_remote":false},"msg":"SETTING_VIEW_INFO"}'
+    example_body: '{"cmd":"set","data":{"b_tv_remote":false},"msg":"SETTING_VIEW_INFO"}'
+    verification: "reported"
+  auto_power_on:
+    description: "Turn on automatic power on."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"b_auto_power":true},"msg":"SETTING_VIEW_INFO"}'
+    example_body: '{"cmd":"set","data":{"b_auto_power":true},"msg":"SETTING_VIEW_INFO"}'
+    verification: "reported"
+  auto_power_off:
+    description: "Turn off automatic power on."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"b_auto_power":false},"msg":"SETTING_VIEW_INFO"}'
+    example_body: '{"cmd":"set","data":{"b_auto_power":false},"msg":"SETTING_VIEW_INFO"}'
+    verification: "reported"
+  set_woofer_level:
+    description: "Set the subwoofer level. Raw steps; read the range with get_settings."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"i_woofer_level":{level}},"msg":"SETTING_VIEW_INFO"}'
+    parameters:
+      level: {type: "integer", required: true, description: "Raw step between the _min and _max in get_settings. How steps map to dB is not known."}
+    example_body: '{"cmd":"set","data":{"i_woofer_level":6},"msg":"SETTING_VIEW_INFO"}'
+    verification: "reported"
+  set_rear_level:
+    description: "Set the rear speaker level. Raw steps; read the range with get_settings."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"i_rear_level":{level}},"msg":"SETTING_VIEW_INFO"}'
+    parameters:
+      level: {type: "integer", required: true, description: "Raw step between the _min and _max in get_settings. How steps map to dB is not known."}
+    example_body: '{"cmd":"set","data":{"i_rear_level":6},"msg":"SETTING_VIEW_INFO"}'
+    verification: "reported"
+  set_center_level:
+    description: "Set the centre channel level. Raw steps; read the range with get_settings."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"i_center_level":{level}},"msg":"SETTING_VIEW_INFO"}'
+    parameters:
+      level: {type: "integer", required: true, description: "Raw step between the _min and _max in get_settings. How steps map to dB is not known."}
+    example_body: '{"cmd":"set","data":{"i_center_level":6},"msg":"SETTING_VIEW_INFO"}'
+    verification: "reported"
+  set_top_level:
+    description: "Set the height channel level. Raw steps; read the range with get_settings."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"i_top_level":{level}},"msg":"SETTING_VIEW_INFO"}'
+    parameters:
+      level: {type: "integer", required: true, description: "Raw step between the _min and _max in get_settings. How steps map to dB is not known."}
+    example_body: '{"cmd":"set","data":{"i_top_level":6},"msg":"SETTING_VIEW_INFO"}'
+    verification: "reported"
+  set_av_sync:
+    description: "Set the sound delay. The unit is probably milliseconds, which no source states."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"i_av_sync":{delay}},"msg":"SETTING_VIEW_INFO"}'
+    parameters:
+      delay: {type: "integer", required: true, min: 0}
+    example_body: '{"cmd":"set","data":{"i_av_sync":0},"msg":"SETTING_VIEW_INFO"}'
+    verification: "reported"
+  play:
+    description: "Play."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"i_play_ctrl":0},"msg":"PLAY_INFO"}'
+    example_body: '{"cmd":"set","data":{"i_play_ctrl":0},"msg":"PLAY_INFO"}'
+    verification: "reported"
+  pause:
+    description: "Pause."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"i_play_ctrl":1},"msg":"PLAY_INFO"}'
+    example_body: '{"cmd":"set","data":{"i_play_ctrl":1},"msg":"PLAY_INFO"}'
+    verification: "reported"
+  previous_track:
+    description: "Previous track."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"i_play_ctrl":3},"msg":"PLAY_INFO"}'
+    example_body: '{"cmd":"set","data":{"i_play_ctrl":3},"msg":"PLAY_INFO"}'
+    verification: "reported"
+  next_track:
+    description: "Next track."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"i_play_ctrl":5},"msg":"PLAY_INFO"}'
+    example_body: '{"cmd":"set","data":{"i_play_ctrl":5},"msg":"PLAY_INFO"}'
+    verification: "reported"
+  set_name:
+    description: "Rename the unit."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"s_user_name":"{name}"},"msg":"SETTING_VIEW_INFO"}'
+    parameters:
+      name: {type: "string", required: true}
+    example_body: '{"cmd":"set","data":{"s_user_name":"Living Room"},"msg":"SETTING_VIEW_INFO"}'
+    verification: "reported"
+  get_wifi_network:
+    description: "Probably reads the saved network name and password. The unit may send the password back. Nobody has checked."
+    transport: "tcp-json"
+    body: '{"cmd":"get","msg":"SHARE_AP_INFO"}'
+    example_body: '{"cmd":"get","msg":"SHARE_AP_INFO"}'
+    advanced: true
+    advanced_reason: "The reply may contain your Wi-Fi password."
+    verification: "hypothesis"
+  set_wifi_network:
+    description: "Send Wi-Fi details. Used while joined to an older unit access point."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"s_ssid":"{ssid}","s_pwd":"{password}"},"msg":"SHARE_AP_INFO"}'
+    parameters:
+      ssid: {type: "string", required: true}
+      password: {type: "string", required: true}
+    example_body: '{"cmd":"set","data":{"s_ssid":"ExampleNetwork","s_pwd":"example-password"},"msg":"SHARE_AP_INFO"}'
+    advanced: true
+    advanced_reason: "Moves the unit to another network. A wrong password takes it offline."
+    verification: "reported"
+  test_tone:
+    description: "Play a test tone."
+    transport: "tcp-json"
+    body: '{"cmd":"set","msg":"TEST_TONE_REQ"}'
+    example_body: '{"cmd":"set","msg":"TEST_TONE_REQ"}'
+    verification: "reported"
+  start_firmware_update:
+    description: "Install an update."
+    transport: "tcp-json"
+    body: '{"cmd":"set","data":{"b_update":true},"msg":"UPDATE_VIEW_INFO"}'
+    example_body: '{"cmd":"set","data":{"b_update":true},"msg":"UPDATE_VIEW_INFO"}'
+    advanced: true
+    advanced_reason: "Writes firmware. Do not cut the power."
+    verification: "reported"
+  factory_reset:
+    description: "Reset the unit."
+    transport: "tcp-json"
+    body: '{"cmd":"set","msg":"FACTORY_SET_REQ"}'
+    example_body: '{"cmd":"set","msg":"FACTORY_SET_REQ"}'
+    advanced: true
+    advanced_reason: "Clears the settings. You must set the unit up again."
+    verification: "reported"
+  bt_power_off:
+    description: "Bluetooth-only models: turn off."
+    transport: "rfcomm"
+    value: [0x41, 0x54, 0x00, 0x0A, 0x01, 0x00, 0xFF]
+    response: {expected: "unknown", notes: "No capture. Replies use the same frame."}
+    verification: "reported"
+  bt_set_input:
+    description: "Bluetooth-only models: choose the input by category."
+    transport: "rfcomm"
+    template: [0x41, 0x54, 0x00, 0x01, 0x01, "{category}", "{checksum}"]
+    parameters:
+      category: {type: "uint8", required: true, allowed: [7, 9, 64, 80, 96, 192, 193, 194, 195, 196, 208, 209], labels: ["Bluetooth", "LG TV", "USB", "AUX", "Portable", "HDMI 1", "HDMI 2", "HDMI 3", "ARC", "eARC", "Optical 1", "Optical 2"]}
+      checksum: {type: "uint8", auto: "subtract_checksum", checksum_start: 4, checksum_xor: 0}
+    response: {expected: "unknown", notes: "No capture. Replies use the same frame."}
+    verification: "reported"
+  bt_set_mute:
+    description: "Bluetooth-only models: mute or unmute. The category is the input in use."
+    transport: "rfcomm"
+    template: [0x41, 0x54, "{category}", 0x1D, 0x01, "{muted}", "{checksum}"]
+    parameters:
+      category: {type: "uint8", required: true, description: "The input in use. See bt_set_input."}
+      muted: {type: "uint8", required: true, min: 0, max: 1}
+      checksum: {type: "uint8", auto: "subtract_checksum", checksum_start: 4, checksum_xor: 0}
+    response: {expected: "unknown", notes: "No capture. Replies use the same frame."}
+    verification: "reported"
+  bt_set_volume:
+    description: "Probably sets the volume on Bluetooth-only models. The first payload byte looks like the top volume the bar reported."
+    transport: "rfcomm"
+    template: [0x41, 0x54, "{category}", 0x02, 0x02, "{max_volume}", "{volume}", "{checksum}"]
+    parameters:
+      category: {type: "uint8", required: true, description: "The input in use. See bt_set_input."}
+      max_volume: {type: "uint8", required: true, default: 40, description: "The top volume the bar reported. The app starts from 40."}
+      volume: {type: "uint8", required: true, min: 0}
+      checksum: {type: "uint8", auto: "subtract_checksum", checksum_start: 4, checksum_xor: 0}
+    response: {expected: "unknown", notes: "No capture. Replies use the same frame."}
+    verification: "hypothesis"
+
+entities:
+  - platform: "switch"
+    name: "Power"
+    key: "power"
+    icon: "mdi:power"
+    commands: {turn_on: "power_on", turn_off: "power_off"}
+    state_command: "get_speaker_info"
+    state_mapping: {is_on: "data.b_powerstatus", on_value: true}
+  - platform: "number"
+    name: "Volume"
+    icon: "mdi:volume-high"
+    min: 0
+    max: 40
+    step: 1
+    commands: {set_value: "set_volume"}
+    state_command: "get_speaker_info"
+    state_mapping: {value: "data.i_vol"}
+    notes: "Raw steps. Read i_vol_max and use that as the top. 40 is the vendor app's own starting value for Bluetooth models."
+  - platform: "switch"
+    name: "Mute"
+    key: "mute"
+    icon: "mdi:volume-off"
+    commands: {turn_on: "mute_on", turn_off: "mute_off"}
+    state_command: "get_speaker_info"
+    state_mapping: {is_on: "data.b_mute", on_value: true}
+  - platform: "switch"
+    name: "Night Mode"
+    icon: "mdi:weather-night"
+    commands: {turn_on: "night_mode_on", turn_off: "night_mode_off"}
+    state_command: "get_settings"
+    state_mapping: {is_on: "data.b_night_mode", on_value: true}
+  - platform: "switch"
+    name: "Dynamic Range Control"
+    icon: "mdi:equalizer"
+    commands: {turn_on: "drc_on", turn_off: "drc_off"}
+    state_command: "get_settings"
+    state_mapping: {is_on: "data.b_drc", on_value: true}
+  - platform: "switch"
+    name: "Automatic Volume"
+    icon: "mdi:volume-equal"
+    commands: {turn_on: "auto_volume_on", turn_off: "auto_volume_off"}
+    state_command: "get_settings"
+    state_mapping: {is_on: "data.b_auto_vol", on_value: true}
+  - platform: "switch"
+    name: "Neural:X"
+    icon: "mdi:surround-sound"
+    commands: {turn_on: "neural_x_on", turn_off: "neural_x_off"}
+    state_command: "get_settings"
+    state_mapping: {is_on: "data.b_neuralx", on_value: true}
+  - platform: "sensor"
+    name: "Track Title"
+    icon: "mdi:music"
+    state_command: "get_play_info"
+    state_mapping: {value: "data.s_title"}
+  - {platform: "button", name: "Play", key: "play", icon: "mdi:play", commands: {press: "play"}}
+  - {platform: "button", name: "Pause", key: "pause", icon: "mdi:pause", commands: {press: "pause"}}
+  - {platform: "button", name: "Next Track", key: "next", icon: "mdi:skip-next", commands: {press: "next_track"}}
+  - {platform: "button", name: "Previous Track", key: "previous", icon: "mdi:skip-previous", commands: {press: "previous_track"}}
+
+protocol_details:
+  tcp_9741:
+    verification: "reported"
+    frame:
+      0: "type. 10 (hex) is an encrypted JSON message. The app skips 11 without reading it; its meaning is unknown."
+      1-4: "length of the encrypted part, uint32 big-endian"
+      5+: "encrypted JSON, UTF-8"
+    encryption:
+      cipher: "AES-256-CBC with PKCS#7 padding. Each message starts again from the same IV. Both directions use the same key."
+      key_ascii: "T^&*J%^7tr~4^%^&I(o%^!jIJ__+a0 k"
+      iv_ascii: "'%^Ur7gy$~t+f)%@"
+      source: "google/python-temescal. The vendor's apps hold the same bytes."
+    message: "An object with cmd (get or set), msg, and data for a set. Send only the keys you want to change. A reply has the same shape."
+    example:
+      plaintext: '{"cmd":"get","msg":"PRODUCT_INFO"}'
+      frame: "10 00 00 00 30 6b 47 24 f3 be 85 a4 b2 67 fb f4 1d 29 9c 4f 99 1d 3c f2 27 80 76 94 28 61 50 35 6b 44 d6 50 f8 9e 9d 8f 5f ef f3 23 e8 40 38 7a a5 c1 c7 30 ba"
+      origin: "Worked out from the rules, not captured."
+    session: "No login. Send get_product_info first, then read what you need. Keep the connection open for updates."
+    plaintext: "If encryption fails, the app sends the JSON in the clear in the same frame. Whether a unit accepts that is unknown."
+    client_warning: "python-temescal writes only the last length byte, so its messages over 255 encrypted bytes fail. Write all four. Read until a whole frame is there."
+    unmapped_messages:
+      - "DIAG_INFO: woofer and rear link state, i_rssi, s_ssid, sound checks"
+      - "CALIBRATION_VIEW_INFO: room calibration"
+      - "C4A_SETTING_INFO: Chromecast terms"
+      - "AVS_META_DATA and AVS_AUTH_DATA: Alexa login"
+      - "BUILD_INFO_DEV, OPTION_INFO_DEV, MAC_INFO_DEV, MEM_MON_DEV, TEST_DEV: in python-temescal only"
+      - "MSG_PARSING_ERROR: probably sent by the unit when it cannot read a message"
+    more_settings: ["b_night_time", "i_side_level", "i_rear_top_level", "i_rear_side_level", "i_dialog_level", "b_enable_imax", "b_auto_display", "i_back_light", "b_bt_standby", "b_conn_bt_limit", "i_sleep_time", "b_voice_feedback", "b_boot_snd", "b_smart_mixer", "b_rear", "b_rear_channel_change", "i_c4a_sharing", "i_wow_mode"]
+    more_eq: ["i_bass", "i_middle", "i_treble", "i_lrbal", "b_clear_vocal", "b_enhanced_bass"]
+    radio_keys: ["i_fm_mode", "i_add_to_preset", "i_rem_from_preset", "i_move_preset", "b_seek_up", "b_tune_up"]
+  inputs:
+    verification: "reported"
+    notes: "5, 8, 13 and 14 are in python-temescal only. 20 and 21 are in the vendor app only."
+    codes: {0: "Wi-Fi", 1: "Bluetooth", 2: "Portable", 3: "AUX", 4: "Optical", 5: "CP (meaning unknown)", 6: "HDMI 1", 7: "ARC", 8: "Spotify", 9: "Optical 2", 10: "HDMI 2", 11: "HDMI 3", 12: "LG TV", 13: "Microphone", 14: "Chromecast", 15: "Optical or HDMI ARC", 16: "LG Optical", 17: "FM", 18: "USB", 19: "USB 2", 20: "eARC", 21: "WOW Cast"}
+  sound_modes:
+    verification: "reported"
+    notes: "0 to 18 agree in both sources. 19 and up are in the vendor app only."
+    codes: {0: "Standard", 1: "Bass", 2: "Flat", 3: "Boost", 4: "Treble and Bass", 5: "User", 6: "Music", 7: "Cinema", 8: "Night", 9: "News", 10: "Voice", 11: "ia_sound", 12: "Adaptive Sound Control", 13: "Movie", 14: "Bass Blast", 15: "Dolby Atmos", 16: "DTS Virtual:X", 17: "Bass Boost Plus", 18: "DTS:X", 19: "AI Sound Pro", 20: "Clear Voice", 21: "Sports", 22: "Game", 23: "TV sound mode share", 24: "IMAX DTS", 25: "IMAX DTS:X", 26: "Clear Voice Pro"}
+  ble_advert:
+    verification: "reported"
+    setup_service: "b02077d0-13be-11e5-ba08-0002a5d5c51b means a Wi-Fi unit that waits for setup."
+    music_flow: "b02077e0-13be-11e5-ba08-0002a5d5c51b is classed as a multiroom speaker. Probably the Music Flow line."
+    manufacturer_bytes: "After company ID 00C4: byte 0 is 0 for Wi-Fi or 1 for Bluetooth. Byte 1 has flags (bit 3 ThinQ, bit 4 identify, bit 5 soundbar country, bit 6 WOW). Byte 2 is a model type, and its bit 6 means it is on a network."
+  ble_setup:
+    verification: "reported"
+    service: "b02077d0-13be-11e5-ba08-0002a5d5c51b"
+    characteristics:
+      b02077e1-13be-11e5-ba08-0002a5d5c51b: "write the SSID"
+      b02077e2-13be-11e5-ba08-0002a5d5c51b: "write the password"
+      b02077e5-13be-11e5-ba08-0002a5d5c51b: "write a command: 0 connect, 4 connect to an open network, 9 report the network, 6 or 7 finish"
+      b02077e6-13be-11e5-ba08-0002a5d5c51b: "status notifications"
+      b02077e7-13be-11e5-ba08-0002a5d5c51b: "read the first half of the uuid"
+      b02077e8-13be-11e5-ba08-0002a5d5c51b: "read the second half of the uuid"
+      b02077e9-13be-11e5-ba08-0002a5d5c51b: "the app writes the text C400 on connect; why is unknown"
+      b02077ea-13be-11e5-ba08-0002a5d5c51b: "write a number, probably the security type"
+    masking:
+      how: "Split the UTF-8 text in pieces of 18 bytes. Put one byte before each: chunk count in the high 4 bits, chunk index in the low 4. XOR the whole chunk with the mask, which repeats every 10 bytes and restarts for each chunk."
+      mask_hex: "6d 75 73 69 43 20 66 6c 6f 57"
+      example:
+        text: "ExampleNetworkName1234"
+        chunks: ["4d 30 0b 08 2e 50 0a 09 21 32 19 02 1c 1b 28 6e 07 01 0a", "4c 44 41 5a 77"]
+    status: {"0": "not connected", "1": "connecting", "2": "connected", "3": "wrong password", "4": "searching", "5": "network found", "6": "network not found", "7": "name or password error", "8": "connect failed", "9": "security type not supported", "A": "network has no internet", "B": "network has internet", "C": "connected, then dropped", "D": "signal strength", "E": "feature list", "F": "network name", "J": "Wi-Fi MAC, masked"}
+  bluetooth_serial:
+    verification: "reported"
+    categories: "0 general, 12 update, 13 utility, 6 usage log. Other numbers are inputs; see bt_set_input. Also 65 USB 2, 129 FM, 176 TV with rears, 177 TV with woofer, 223 optical or HDMI ARC."
+    opcodes:
+      general: {1: "set input", 10: "power, payload 0 is off"}
+      input: {2: "volume", 29: "mute", 31: "sound mode: current index, new index", 74: "night mode, 0 or 1"}
+      utility: {9: "DRC", 26: "sound delay", 27: "woofer level", 28: "automatic volume", 29: "automatic power", 33: "rear level", 38: "centre level", 42: "Neural:X", 43: "dialog level"}
+    session: "The app first asks for the platform, any emergency state and the chip type, then the mode and the feature lists, and then sends a watchdog. Those payloads are not traced."
+    update_warning: "Category 12 streams firmware. Do not send it."
+
+evidence:
+  app: "The vendor apps 1.6.32 and 1.2.34 give the messages, BLE setup and Bluetooth frame."
+  cross_check: "google/python-temescal agrees on the port, frame, key, IV and messages."
+  open_questions:
+    - "No exchange was captured on either transport."
+  artifacts:
+    - {type: "android_app", artifact: "com.lge.media.lgsoundbar 1.6.32", description: "Current app."}
+    - {type: "android_app", artifact: "com.lge.media.lgsmartspeaker 1.2.34", description: "Older app. Same Wi-Fi protocol, and the access point setup."}
+
+remaining_unknowns:
+  - "What a type 11 (hex) frame carries."
+  - "Whether a unit returns its Wi-Fi password to get_wifi_network."
+  - "The steps and units of the level and delay settings."
+  - "Most Bluetooth payloads, and which SN models are Bluetooth only."
+  - "How many clients can be connected at once."
+
+helpful_urls:
+  - {title: "google/python-temescal", url: "https://github.com/google/python-temescal", kind: "implementation", description: "Archived open-source client for the Wi-Fi protocol."}
+  - {title: "SP9YA manual", url: "https://gscs-b2c.lge.com/downloadFile?fileId=xSj4RoY00okfS3PRPPVhBg", kind: "manual", description: "LG SP9YA: Wi-Fi setup, reset and standby."}
+  - {title: "SK10Y manual", url: "https://gscs-b2c.lge.com/downloadFile?fileId=LQlEZbPM996Lg549y8MA", kind: "manual", description: "LG SK10Y, the 2018 line set up with the older app."}
+  - {title: "WK7 manual", url: "https://gscs-b2c.lge.com/downloadFile?fileId=YOmvaGNrsIkqYkZL0toNg", kind: "manual", description: "LG WK7 smart speaker: setup and reset."}
+  - {title: "S40T manual", url: "https://gscs-b2c.lge.com/downloadFile?fileId=wfOEgQoFMokiC96aVor1UQ", kind: "manual", description: "LG S40T, a Bluetooth-only bar: pairing and standby."}

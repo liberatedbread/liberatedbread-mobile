@@ -1,0 +1,285 @@
+# Mitsubishi MA Touch Thermostat (PAR-CT01MAU) — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - cyaneous/hass-mitsubishi_matouch, an open-source client run on real controllers
+#   - Mitsubishi MELRemo app (names only)
+
+device:
+  name: "Mitsubishi MA Touch Thermostat (PAR-CT01MAU)"
+  manufacturer: "Mitsubishi Electric"
+  manufacturer_status: "active"
+  aliases: ["PAR-CT01MAU", "PAR-CT01MA"]
+  protocol: "ble"
+  type: "thermostat"
+  category: "climate"
+  notes: >-
+    A wired wall controller for Mitsubishi air conditioners with Bluetooth. A client can read the room temperature
+    and set mode, temperature, fan and vanes.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "From an open client run on real controllers. Not tried by this project."
+  identification:
+    local_name_prefix: "M/R_"
+    mac_prefixes: ["58:52:8a"]
+    notes: "Factory names contain CT01MA. The service UUID is not advertised."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            value: "M/R_"
+        verification: "reported"
+        notes: "A factory name looks like M/R_CT01MAU_ and hex digits. The owner can rename it."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: >-
+          cyaneous/hass-mitsubishi_matouch, an open-source client run on real controllers; Mitsubishi MELRemo app
+          (names only)
+        description: "Connect and turn on notifications."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "On the controller open Settings, Bluetooth and read the PIN."
+            actor: "user"
+          - action: "Connect, turn on notifications and sign in: types 0001, 0003 and 0401, each with the PIN."
+            actor: "client"
+            expect: "Result 00 on each."
+          - action: "Read the status every 10 seconds. The controller drops a quiet link after about 16 seconds."
+            actor: "client"
+          - action: "Before leaving send types 0403, 0101 and 0103."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["PIN"]
+      issued_to_client: []
+      notes: "The PIN is on the controller screen and can be changed there."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    notes: >-
+      No Bluetooth pairing. The PIN goes in the sign-in messages. Only one client can connect at a time.
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing button was found in the sources."
+
+services:
+  - uuid: "0277df18-e796-11e6-bf01-fe55135034f3"
+    name: "MA Touch control"
+    characteristics:
+      - uuid: "e48c1528-e795-11e6-bf01-fe55135034f3"
+        name: "Requests"
+        properties: ["write_without_response"]
+        notes: >-
+          Write each frame in pieces of at most 20 bytes. These frames carry message number 0; a client should count
+          0 to 7 and recompute the sum. Only the part named by the change flags takes effect, so the other values
+          here are fillers.
+        commands:
+          get_status:
+            description: "Ask for the status."
+            value: [0x06, 0x00, 0x00, 0x05, 0x02, 0x00, 0x0D, 0x00]
+            verification: "reported"
+          turn_off:
+            description: "Turn the unit off."
+            value: [0x17, 0x00, 0x00, 0x05, 0x01, 0x01, 0x01, 0x00, 0x00, 0x10, 0x45, 0x02, 0x10, 0x02, 0x90, 0x01,
+              0x40, 0x02, 0x90, 0x01, 0x64, 0x00, 0x00, 0x50, 0x02]
+            verification: "reported"
+          turn_on:
+            description: "Turn the unit on."
+            value: [0x17, 0x00, 0x00, 0x05, 0x01, 0x01, 0x01, 0x00, 0x00, 0x11, 0x45, 0x02, 0x10, 0x02, 0x90, 0x01,
+              0x40, 0x02, 0x90, 0x01, 0x64, 0x00, 0x00, 0x51, 0x02]
+            verification: "reported"
+          mode_auto:
+            description: "Auto mode."
+            value: [0x17, 0x00, 0x00, 0x05, 0x01, 0x01, 0x02, 0x00, 0x00, 0x79, 0x45, 0x02, 0x10, 0x02, 0x90, 0x01,
+              0x40, 0x02, 0x90, 0x01, 0x64, 0x00, 0x00, 0xBA, 0x02]
+            verification: "reported"
+          mode_cool:
+            description: "Cool mode."
+            value: [0x17, 0x00, 0x00, 0x05, 0x01, 0x01, 0x02, 0x00, 0x00, 0x09, 0x45, 0x02, 0x10, 0x02, 0x90, 0x01,
+              0x40, 0x02, 0x90, 0x01, 0x64, 0x00, 0x00, 0x4A, 0x02]
+            verification: "reported"
+          mode_heat:
+            description: "Heat mode."
+            value: [0x17, 0x00, 0x00, 0x05, 0x01, 0x01, 0x02, 0x00, 0x00, 0x11, 0x45, 0x02, 0x10, 0x02, 0x90, 0x01,
+              0x40, 0x02, 0x90, 0x01, 0x64, 0x00, 0x00, 0x52, 0x02]
+            verification: "reported"
+          mode_dry:
+            description: "Dry mode."
+            value: [0x17, 0x00, 0x00, 0x05, 0x01, 0x01, 0x02, 0x00, 0x00, 0x31, 0x45, 0x02, 0x10, 0x02, 0x90, 0x01,
+              0x40, 0x02, 0x90, 0x01, 0x64, 0x00, 0x00, 0x72, 0x02]
+            verification: "reported"
+          mode_fan:
+            description: "Fan mode."
+            value: [0x17, 0x00, 0x00, 0x05, 0x01, 0x01, 0x02, 0x00, 0x00, 0x03, 0x45, 0x02, 0x10, 0x02, 0x90, 0x01,
+              0x40, 0x02, 0x90, 0x01, 0x64, 0x00, 0x00, 0x44, 0x02]
+            verification: "hypothesis"
+            notes: "Two sources disagree: the client code sends 03, its comments show 01."
+          fan_auto:
+            description: "Automatic fan speed."
+            value: [0x17, 0x00, 0x00, 0x05, 0x01, 0x01, 0x00, 0x00, 0x01, 0x11, 0x45, 0x02, 0x10, 0x02, 0x90, 0x01,
+              0x40, 0x02, 0x90, 0x01, 0x64, 0x00, 0x00, 0x51, 0x02]
+            verification: "reported"
+          fan_high:
+            description: "High fan speed."
+            value: [0x17, 0x00, 0x00, 0x05, 0x01, 0x01, 0x00, 0x00, 0x01, 0x11, 0x45, 0x02, 0x10, 0x02, 0x90, 0x01,
+              0x40, 0x02, 0x90, 0x01, 0x63, 0x00, 0x00, 0x50, 0x02]
+            verification: "reported"
+          fan_medium:
+            description: "Medium fan speed."
+            value: [0x17, 0x00, 0x00, 0x05, 0x01, 0x01, 0x00, 0x00, 0x01, 0x11, 0x45, 0x02, 0x10, 0x02, 0x90, 0x01,
+              0x40, 0x02, 0x90, 0x01, 0x62, 0x00, 0x00, 0x4F, 0x02]
+            verification: "reported"
+          fan_low:
+            description: "Lowest fan speed on a three-speed unit."
+            value: [0x17, 0x00, 0x00, 0x05, 0x01, 0x01, 0x00, 0x00, 0x01, 0x11, 0x45, 0x02, 0x10, 0x02, 0x90, 0x01,
+              0x40, 0x02, 0x90, 0x01, 0x60, 0x00, 0x00, 0x4D, 0x02]
+            verification: "reported"
+          vane_auto:
+            description: "Automatic vane."
+            value: [0x17, 0x00, 0x00, 0x05, 0x01, 0x01, 0x00, 0x00, 0x02, 0x11, 0x45, 0x02, 0x10, 0x02, 0x90, 0x01,
+              0x40, 0x02, 0x90, 0x01, 0x64, 0x00, 0x00, 0x52, 0x02]
+            verification: "reported"
+          vane_swing:
+            description: "Swinging vane."
+            value: [0x17, 0x00, 0x00, 0x05, 0x01, 0x01, 0x00, 0x00, 0x02, 0x11, 0x45, 0x02, 0x10, 0x02, 0x90, 0x01,
+              0x40, 0x02, 0x90, 0x01, 0x74, 0x00, 0x00, 0x62, 0x02]
+            verification: "reported"
+      - uuid: "ea1ea690-e795-11e6-bf01-fe55135034f3"
+        name: "Replies"
+        properties: ["notify"]
+        notes: "Join pieces until the length is reached. This layout is the status reply."
+        format_match:
+          offset: 3
+          value: 0x05
+        format:
+          - {offset: 4, length: 1, name: "result", type: "uint8", notes: "00 good, 02 restart the session, 08 retry,\
+              \ 09 someone is in the menus, 0a wrong PIN."}
+          - {offset: 9, length: 1, name: "mode_flags", type: "uint8", notes: "Not quite the request bits. 02 set means running: with 40 auto,\
+              \ 30 dry, 10 heat, 08 cool, or alone fan only. 02 clear means off. Test in that order."}
+          - {offset: 10, length: 2, name: "max_cool", type: "bytes", notes: "Binary-coded decimal, tenths of a °C,\
+              \ low byte first: 45 02 is 24.5. ff ff is none."}
+          - {offset: 12, length: 2, name: "min_cool", type: "bytes", notes: "Binary-coded decimal, tenths of a °C,\
+              \ low byte first: 45 02 is 24.5. ff ff is none."}
+          - {offset: 14, length: 2, name: "max_heat", type: "bytes", notes: "Binary-coded decimal, tenths of a °C,\
+              \ low byte first: 45 02 is 24.5. ff ff is none."}
+          - {offset: 16, length: 2, name: "min_heat", type: "bytes", notes: "Binary-coded decimal, tenths of a °C,\
+              \ low byte first: 45 02 is 24.5. ff ff is none."}
+          - {offset: 18, length: 2, name: "max_auto", type: "bytes", notes: "Binary-coded decimal, tenths of a °C,\
+              \ low byte first: 45 02 is 24.5. ff ff is none."}
+          - {offset: 20, length: 2, name: "min_auto", type: "bytes", notes: "Binary-coded decimal, tenths of a °C,\
+              \ low byte first: 45 02 is 24.5. ff ff is none."}
+          - {offset: 30, length: 2, name: "cool_setpoint", type: "bytes", notes: "Binary-coded decimal, tenths of\
+              \ a °C, low byte first: 45 02 is 24.5. ff ff is none."}
+          - {offset: 32, length: 2, name: "heat_setpoint", type: "bytes", notes: "Binary-coded decimal, tenths of\
+              \ a °C, low byte first: 45 02 is 24.5. ff ff is none."}
+          - {offset: 40, length: 1, name: "fan", type: "uint8", notes: "High half: 0 quiet, 1 low, 2 medium, 3 high,\
+              \ 4 auto."}
+          - {offset: 41, length: 1, name: "vane", type: "uint8", notes: "6 auto, 7 swing, 3 5 2 1 0 are fixed steps."}
+          - {offset: 45, length: 1, name: "running_state", type: "uint8", notes: "Low half: 0 normal, 1 warming up,\
+              \ 2 defrosting, 4 waiting for another indoor unit, 5 cool, 6 heat, 7 compressor off. Bits 4-6:\
+              \ left-right vane, see control_body."}
+          - {offset: 46, length: 1, name: "hold", type: "uint8", notes: "1 when hold is on."}
+          - {offset: 47, length: 2, name: "room_temperature", type: "bytes", notes: "Binary-coded decimal, tenths\
+              \ of a °C, low byte first: 45 02 is 24.5. ff ff is none."}
+          - {offset: 52, length: 1, name: "other_flags", type: "uint8", notes: "Bit 2 limited temperature range,\
+              \ bit 4 power. Less sure."}
+      - uuid: "799e3b22-e797-11e6-bf01-fe55135034f3"
+        name: "Firmware version"
+        properties: ["read"]
+      - uuid: "def9382a-e795-11e6-bf01-fe55135034f3"
+        name: "Software version"
+        properties: ["read"]
+
+entities:
+  - platform: "switch"
+    name: "Power"
+    key: "power"
+    command_characteristic: "e48c1528-e795-11e6-bf01-fe55135034f3"
+    commands:
+      turn_on: "turn_on"
+      turn_off: "turn_off"
+
+protocol_details:
+  frame:
+    layout: >-
+      Length (2, low byte first), message number 0-7, body, sum (2, low byte first). Length counts everything after
+      itself. The sum adds every byte before it.
+    test_vectors:
+      get_status: "0600000502000d00"
+      status_reply: >-
+        35000c0500020000000a00039001800270018002900100039001800270012502250225022502250240030000000001250201001005b705
+  sign_in:
+    body: "Type (2), 01, PIN (2), 00 00 00."
+    pin_coding: "Read the four PIN digits as hex, low byte first: PIN 1234 is 34 12."
+    types:
+      "0001": "login"
+      "0003": "begin"
+      "0401": "begin operation"
+      "0403": "end operation"
+      "0101": "log out"
+      "0103": "end"
+    type_order: "Types are written here as numbers. On the wire the low byte comes first."
+  control_body:
+    layout: >-
+      05 01, 01, change flags A, B, C, mode, cool, heat and three more temperatures (2 each), vane and fan, vent
+      and louver, move-eye with left-right and hold.
+    flags_a: "1 power, 2 mode"
+    flags_b: "1 cool setpoint, 2 heat setpoint"
+    flags_c: "1 fan, 2 vane, 4 louver, 8 vent, 10 hold, 20 left-right vane, 40 move-eye"
+    mode_bits: "1 power, 2 fan, 8 cool, 10 heat, 20 dry, 40 auto"
+    vane_fan: "Vane in the high half, fan in the low half."
+    louver_vent: "Vent (0 off, 1 low, 2 high) in the high half, louver in the low half."
+    last_byte: "Move-eye times 16, left-right times 2, hold 1."
+    left_right_values: "0 center, 1 swing, 2 auto, 3 left, 4 left center, 5 right center, 6 right"
+    move_eye_values: "0 off, 1 direct, 2 indirect, 3 area, 4 auto"
+    reply: "05, result, 01 01 when the change was taken."
+    temperature: >-
+      16 to 31 °C in steps of 0.5, binary-coded decimal tenths, low byte first. To change one, set its flag and
+      its value.
+    examples:
+      cool_24_0: "0501 01 000100 09 4002 1002 9001 4002 9001 6400 00"
+      heat_22_0: "0501 01 000200 11 4502 2002 9001 4002 9001 6400 00"
+  capabilities: >-
+    Types 0301 (with PIN), 0005 and 0303 in that order return what the unit supports. Its layout is only partly
+    known.
+
+helpful_urls:
+  - title: "cyaneous/hass-mitsubishi_matouch"
+    url: "https://github.com/cyaneous/hass-mitsubishi_matouch"
+    description: "Open client for these controllers."
+
+evidence:
+  documentation_review: >-
+    cyaneous/hass-mitsubishi_matouch, an open-source client run on real controllers; Mitsubishi MELRemo app (names
+    only)
+  open_questions: ["Fan-only mode byte (01 or 03).", "What the unknown status bytes mean.", "Whether message number\
+      \ 0 may be repeated."]
+
+remaining_unknowns: ["Fan-only mode byte (01 or 03).", "What the unknown status bytes mean.", "Whether message number\
+    \ 0 may be repeated."]

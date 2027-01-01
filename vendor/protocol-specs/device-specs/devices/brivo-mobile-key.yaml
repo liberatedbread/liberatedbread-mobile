@@ -1,0 +1,167 @@
+# Brivo Mobile Pass / access-control BLE readers — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: static analysis of the Brivo Mobile Pass Android app. No hardware, no captures.
+# Clean-room: roles described, no vendor class name reproduced. Identify-only: these are the
+# third-party reader services the app scans for to present a cloud-issued credential; the
+# credential exchange is proprietary and per-vendor, and nothing here unlocks a door.
+
+device:
+  name: "Brivo Mobile Pass (access-control BLE readers)"
+  manufacturer: "Brivo"
+  manufacturer_status: "active"
+  aliases: ["Brivo Mobile Pass", "Brivo Mobile Key", "Brivo onair", "Brivo Access"]
+  companion_apps:
+    - {name: "Brivo Mobile Pass", package: "com.brivo.brivomobilepass", role: "primary", platform: "android", notes: "Package id approximate; not re-verified against a current listing."}
+  openness:
+    status: "hostile"
+    reverse_engineered: true
+    source_code: ""
+    notes: >
+      Commercial access control. The app holds a cloud-issued mobile credential and presents it
+      to a reader over BLE; the reader-side protocols are each vendor's proprietary secure
+      channel. This spec records only which reader services the app recognises.
+  testing:
+    status: untested
+    notes: >
+      Not run against hardware by this project. The reader service UUIDs and transfer limit are
+      read from the vendor app. No credential exchange is framed and no door-unlock is possible
+      from this spec.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "lock"
+  type: "access-control-mobile-credential"
+  integration: "identify_only"
+  notes: >
+    Brivo Mobile Pass turns a phone into an access-control credential. It does not own the
+    readers: it speaks to third-party BLE readers from Wavelynx, HID (Origo/Seos), SALTO and
+    Allegion (Schlage/ENGAGE), each over that vendor's proprietary, encrypted credential
+    exchange. The door-opening secret is minted in the Brivo cloud and is not on the wire in
+    any form this spec could use. This entry is identify-only: it lists the reader service
+    UUIDs the app scans for, so a reader can be recognised, nothing more.
+  safety_advisory:
+    severity: "warning"
+    summary: "These identify physical access-control readers. Presenting a credential unlocks a door."
+    detail: >
+      Nothing here unlocks anything — the credential exchanges are proprietary and cloud-bound.
+      Work against these readers on premises you control, and coordinate with the building's
+      access-control operator; unauthorised probing of a door reader is not acceptable use.
+
+  identification:
+    service_uuids:
+      - "3420d81a-af2c-11e5-bf7f-feff819cdc9f"
+      - "00009800-0000-1000-8000-00177a000002"
+      - "b6e60001-e2e3-bc82-4c72-929d0d29ca17"
+    notes: >
+      The app scans for several reader families by service UUID: Wavelynx
+      (3420d81a-af2c-11e5-bf7f-feff819cdc9f), HID Origo/Seos
+      (00009800-0000-1000-8000-00177a000002), SALTO (b6e60001-e2e3-bc82-4c72-929d0d29ca17),
+      and Allegion/Schlage, which advertise short 16-bit-style service ids 0x3b01020011,
+      0x3b01020022, 0x3b01020023 and 0x3b0102003b (the last is not expandable to a full 128-bit
+      UUID by the usual Bluetooth base; treat it as a vendor-literal 5-byte identifier). A reader
+      may advertise as a beacon; the phone connects and runs the vendor exchange. There is no
+      single name prefix across vendors, so match on the per-vendor service UUID.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids:
+            - "3420d81a-af2c-11e5-bf7f-feff819cdc9f"
+            - "00009800-0000-1000-8000-00177a000002"
+            - "b6e60001-e2e3-bc82-4c72-929d0d29ca17"
+        notes: >
+          Each UUID is a distinct reader family; the Allegion short ids are handled separately by
+          the app. These are full vendor-specific 128-bit service UUIDs, specific enough to match
+          on alone.
+    identity:
+      stable_keys: ["mac"]
+      display: "mac"
+      notes: "Readers are identified by their advertised address and which vendor service they carry."
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: >
+      A user receives a mobile pass from a Brivo administrator (email/account invite); the app
+      downloads the credential from the Brivo cloud. There is no local enrolment of the reader by
+      the phone — the reader is commissioned by the building's access-control system.
+    methods:
+      - type: "cloud_account"
+        name: "Receive a mobile pass"
+        role: "primary"
+        verified: false
+        description: "An administrator issues a pass to the user's account; the app fetches the credential from the Brivo cloud."
+        cloud:
+          provider: "Brivo"
+          local_alternative: "None: the credential is cloud-issued."
+        steps:
+          - action: "Administrator grants the user a mobile pass."
+            actor: "user"
+          - action: "App downloads the credential from the Brivo cloud."
+            actor: "client"
+    factory_reset:
+      applicable: false
+      confidence: "low"
+      effect: "Not applicable to the phone side. Readers are reset by their own vendor tools, out of scope."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "BLE presentation; no network join."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Cloud-issued mobile credential"]
+      issued_to_client: ["Mobile pass (per user, from Brivo cloud)"]
+
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: >
+      No OS bond. Each reader vendor runs its own encrypted credential exchange at the
+      application layer (HID Seos, SALTO, Wavelynx LEAF, Allegion). The exchanges are proprietary
+      and not framed here; the phone holds a cloud-issued key.
+
+protocol_details:
+  reader_families:
+    summary: "Reader services the app recognises, by vendor. Each uses its own proprietary secure credential exchange."
+    wavelynx: {service: "3420d81a-af2c-11e5-bf7f-feff819cdc9f", notes: "Wavelynx Ethos/LEAF readers."}
+    hid: {service: "00009800-0000-1000-8000-00177a000002", notes: "HID Origo / Seos."}
+    salto: {service: "b6e60001-e2e3-bc82-4c72-929d0d29ca17", notes: "SALTO BLE readers."}
+    allegion: {services: ["3b01020011", "3b01020022", "3b01020023", "3b0102003b"], notes: "Allegion/Schlage ENGAGE. Short vendor identifiers; 3b0102003b is NOT expandable to a 128-bit UUID via the Bluetooth base."}
+    transfer: "The app caps a credential transfer at 200 bytes per operation."
+    verification: "reported"
+
+local_access:
+  status: "none_known"
+  internet_block_safe: false
+  summary: >
+    The credential is minted in the Brivo cloud and presented over a proprietary per-vendor BLE
+    exchange. Nothing here opens a door, and there is no local-only path: the pass must be issued
+    by the cloud first.
+  covers: []
+  not_covered: ["Presenting or minting a credential", "Any reader-side exchange", "Door unlock"]
+
+cloud:
+  required: true
+  vendor_service: "Brivo cloud (Brivo Access / onair): account, pass issuance, credential minting."
+  failure_mode: "A cached pass may keep working until it expires; issuing or revoking a pass needs the cloud."
+
+evidence:
+  artifacts:
+    - {type: "app_analysis", artifact: "Brivo Mobile Pass Android app", description: "Reader service UUIDs per vendor, the Allegion short ids, and the 200-byte transfer cap."}
+  open_questions: >
+    The per-vendor credential exchanges (HID Seos, SALTO, Wavelynx LEAF, Allegion) are proprietary
+    and were not framed; the exact app package id; whether newer app versions add reader families.
+
+remaining_unknowns:
+  - "Every reader-side credential exchange (proprietary per vendor)."
+  - "How the cloud credential maps onto each vendor's channel."
+  - "The exact app package id and current reader-family list."
+
+helpful_urls: []

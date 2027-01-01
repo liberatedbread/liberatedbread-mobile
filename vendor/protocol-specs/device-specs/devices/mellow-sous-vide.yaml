@@ -1,0 +1,154 @@
+# Mellow sous-vide cooker (vendor shut down) — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: static analysis of the last Android app, 2.1.0, and name lookups on 2026-09-28.
+
+device:
+  name: "Mellow Sous Vide Cooker"
+  manufacturer: "Mellow Inc"
+  manufacturer_status: "shutdown"
+  aliases: ["Mellow", "Mellow Duo"]
+  type: "sous-vide-cooker"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No other project on this cooker was found."
+  testing:
+    status: "untested"
+    notes: >-
+      Nothing here was run on hardware by this project. All of it was read from the last Android app, 2.1.0, and
+      the servers were looked up on 2026-09-28.
+  protocol: "wifi"
+  category: "appliance"
+  integration: "identify_only"
+  pictogram: "sous-vide"
+  notes: |-
+    A sous-vide cooker that could only be used through Mellow's servers. They are gone, so the app stops at its start screen.
+
+    The phone never talks to the cooker by Bluetooth or over the network. It only flashes its screen at the cooker once, to give it the Wi-Fi password.
+  identification:
+    notes: "Nothing to scan for. The cooker holds an Electric Imp Wi-Fi module."
+  discovery:
+    none: "The cooker offers nothing on the network that the app knows of."
+    identity:
+      stable_keys: ["SerialNumber"]
+      display: "model"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "The flash itself is known. Registering the cooker with Mellow is no longer possible."
+    methods:
+      - type: "cloud_account"
+        name: "Screen flash and Mellow account"
+        cloud:
+          provider: "Mellow, with Electric Imp"
+          local_alternative: "None known."
+        verified: false
+        description: "The phone's screen flashes the Wi-Fi name and password at a light sensor."
+        steps:
+          - action: "Fetch a plan id from Mellow's server and a token from Electric Imp."
+            actor: "client"
+            expect: "Fails today: Mellow's server is gone."
+          - action: "Hold the phone's screen against the cooker while it flashes the packet."
+            actor: "user"
+          - action: "Ask Electric Imp once a second whether the cooker has called in."
+            actor: "client"
+            expect: "claimed, within 60 seconds."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded. A flashed packet of type 7 makes the module forget its Wi-Fi."
+    rejoin:
+      requires_factory_reset: false
+      notes: >-
+        The module forgets its Wi-Fi with a flashed packet, and a new flash should then set it. Not possible today,
+        because the flash needs a token from Mellow's account.
+    credentials:
+      wifi_passphrase_protection: "plaintext"
+      stored_on_device:
+        - "Wi-Fi password"
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "No radio link between phone and cooker."
+  companion_apps:
+    - name: "Mellow"
+      role: "primary"
+      platform: "android"
+      package: "com.mellowinc.mellowapp"
+      notes: "No longer in the store. It hangs at its start screen."
+
+local_access:
+  status: "none_known"
+  summary: "No local control is known. Every command went through Mellow's server and Electric Imp's cloud."
+
+protocol_details:
+  screen_flash:
+    verification: "reported"
+    basis: "The Electric Imp setup code inside the app. Called BlinkUp."
+    packet:
+      - "8 bytes 55"
+      - "1 byte 2A"
+      - "1 byte: length of the fields"
+      - "fields, each: type, length, value"
+      - "2 bytes: checksum, high byte first"
+    fields:
+      - {type: 1, value: "Wi-Fi name"}
+      - {type: 6, value: "Wi-Fi password, left out if empty"}
+      - {type: 3, value: "WPS PIN"}
+      - {type: 11, value: "fixed address"}
+      - {type: 13, value: "proxy"}
+      - {type: 5, value: "enrolment: plan id then token id, 8 bytes each, each with the last byte first"}
+      - {type: 7, value: "empty: forget the Wi-Fi"}
+      - {type: 4, value: "empty: force a module firmware update"}
+    checksum: >-
+      From the length byte to the last field, start 0. It is an unusual mix: the table of the reflected polynomial
+      A001, used high byte first. For each byte: crc = table[(byte xor (crc >> 8)) and FF] xor (crc << 8), kept
+      to 16 bits. Ready-made CRC-16 functions give other results.
+    light: >-
+      Highest bit first. With two levels, white is 1 and black is 0. With three levels every bit starts with black,
+      then grey is 0 and white is 1. Only the first 8 bytes differ there: black is 0 and grey is 1, with nothing in
+      front. The screen shows one level per frame, so about 60 a second. On a 90 Hz screen the app slows down to
+      two thirds.
+    examples:
+      - {meaning: "Wi-Fi name ExampleNet, password example-pass", made_up: true, packet: "55555555555555552a1a010a4578616d706c654e6574060c6578616d706c652d706173733f80"}
+      - {meaning: "Forget the Wi-Fi", made_up: true, packet: "55555555555555552a0207001d41"}
+  cloud:
+    state: >-
+      Dead. dev.cookmellow.com, where the app reads its server's address, no longer exists (2026-09-28). Electric
+      Imp's own servers still answered.
+    why_it_matters: >-
+      A new server could satisfy the app, because it reads that address over plain HTTP. It still could not reach
+      the cooker: that path runs through code in Mellow's Electric Imp account.
+    bootstrap: {path: "/point2/prod.json", fields: ["URL", "PORT", "PORT_SSL", "ENDPOINT"]}
+    calls:
+      - {call: "POST init", purpose: "state, every 5 seconds"}
+      - {call: "POST manualmode/basic", purpose: "cook at Temperature. Force 1 repeats it after a warning"}
+      - {call: "POST manualmode/advanced", purpose: "Steps, each with Temperature and Minutes"}
+      - {call: "POST cooking/stop", purpose: "stop cooking"}
+      - {call: "POST cooling/stop", purpose: "stop cooling"}
+      - {call: "POST precooling", purpose: "PreCooling 0 or 1"}
+    states: ["MELLOW_OK", "MELLOW_OFF", "MELLOW_DISCONNECTED", "MELLOW_TANK_OFF", "MELLOW_COOKING", "MELLOW_COOLING"]
+    answers: {403 or 418: "no cooker chosen, or already cooking", '412': "vat missing", '415': "warning, may be\
+        \ repeated with Force 1", 416 or 417: "blocked by the hot-water check"}
+
+evidence:
+  app_static_analysis: "App 2.1.0 has no Bluetooth permission and no local network code."
+
+remaining_unknowns:
+  - "Control is not known. The messages between the cooker and its cloud are not in the app."
+  - "Which Electric Imp module is inside."
+  - "Whether the later Mellow Duo differs. A survey says it has Bluetooth, but the app has none."
+
+helpful_urls:
+  - title: "Mellow starts to charge a subscription (2020)"
+    url: "https://www.slashgear.com/mellow-sous-vide-owners-get-unwelcome-subscription-surprise-27630842/"
+    kind: "other"
+    description: "Background on the service."

@@ -1,0 +1,152 @@
+# Hive heating receivers and sensors — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - Zigbee2MQTT pages for SLR2 and SLT3, and its open device list for Hive
+
+device:
+  name: "Hive heating receivers and sensors"
+  manufacturer: "Hive (Centrica)"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: "From the open Zigbee2MQTT project. We have not tried a device."
+  protocol: "zigbee"
+  category: "climate"
+  type: "heating-receiver"
+  integration: "identify_only"
+  notes: >-
+    Hive heating receivers, sensors, plugs and bulbs use Zigbee. The Hive app reaches them through the
+    Hive hub and cloud. Any Zigbee coordinator can take the place of the hub. No local way through the
+    hub itself was found.
+  openness: {status: "undocumented", reverse_engineered: true}
+  variants:
+    - model: "SLR1"
+      name: "Hive SLR1 heating receiver, one channel"
+      identification: {zigbee_model_id: "SLR1"}
+      verification: "reported"
+    - model: "SLR1b"
+      name: "Hive SLR1b heating receiver, one channel"
+      identification: {zigbee_model_id: "SLR1b"}
+      verification: "reported"
+    - model: "SLR1c"
+      name: "Hive SLR1c heating receiver, one channel"
+      identification: {zigbee_model_id: "SLR1c"}
+      verification: "reported"
+    - model: "SLR1d"
+      name: "Hive SLR1d heating receiver, one channel"
+      identification: {zigbee_model_id: "SLR1d"}
+      verification: "reported"
+    - model: "OTR1"
+      name: "Hive OTR1 heating receiver, one channel"
+      identification: {zigbee_model_id: "OTR1"}
+      verification: "reported"
+    - model: "SLR2"
+      name: "Hive SLR2 heating and hot water receiver"
+      identification: {zigbee_model_id: "SLR2"}
+      verification: "reported"
+    - model: "SLR2b"
+      name: "Hive SLR2b heating and hot water receiver"
+      identification: {zigbee_model_id: "SLR2b"}
+      verification: "reported"
+    - model: "SLR2c"
+      name: "Hive SLR2c heating and hot water receiver"
+      identification: {zigbee_model_id: "SLR2c"}
+      verification: "reported"
+    - model: "SLR2d"
+      name: "Hive SLR2d heating and hot water receiver"
+      identification: {zigbee_model_id: "SLR2d"}
+      verification: "reported"
+  identification: {notes: "Use the Zigbee model names in variants. The maker name was not recorded."}
+  companion_apps:
+    - {name: "Hive", package: "uk.co.centrica.hive", platform: "android"}
+  discovery:
+    none: "The Zigbee coordinator reads the model name when a device joins."
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "hub_pairing"
+        name: "Join your own Zigbee coordinator"
+        verified: false
+        description: >-
+          From the Zigbee2MQTT page of the SLR2. Heating control stops until this is done.
+        steps:
+          - action: >-
+              Take the batteries out of the wall thermostat and turn the receiver off and on.
+            actor: "user"
+          - action: >-
+              Hold the Central Heating button until the light is white or pink. Let go and hold it again
+              until it flashes amber.
+            actor: "user"
+          - {action: "Allow new devices on the coordinator.", actor: "client"}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded in our research. Follow the manual."
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Zigbee network key"]
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "network_join"
+    bonding: "required"
+    enter_pairing_mode: {required: true, notes: "Follow the steps in setup."}
+    notes: "Normal Zigbee joining."
+
+local_access:
+  status: "none_known"
+  internet_block_safe: false
+  summary: "Works with your own Zigbee coordinator in place of the Hive hub."
+
+protocol_details:
+  heating:
+    cluster: "Thermostat, 0201"
+    endpoints: "5 for heating. 6 for hot water on the SLR2 kinds."
+    target: >-
+      5 to 32 C in steps of 0.5. Hot water has the fixed value 22 C and works as on and off.
+    modes: "off, auto and heat. Hot water also has emergency heating."
+    boost: >-
+      Send mode, target, hold and hold time (0 to 360 minutes) in one message. Single writes do not start
+      a boost.
+    hold: >-
+      Off when the mode is off. On when the mode is heat. 65535 minutes means no limit.
+  other_models:
+    wall_thermostats: ["WPT1", "SLT2", "SLT3", "SLT3B", "SLT3C", "SLT3d", "SLT6", "SLT6b"]
+    plugs: ["SLP2", "SLP2b", "SLP2c", "SLP3"]
+    booster: ["SLB2"]
+    sensors:
+      MOT003: "motion, endpoint 6"
+      DWS003: "door or window, endpoint 6"
+      KEYPAD001: "alarm keypad, endpoint 1"
+    bulbs: ["FWBulb01", "FWBulb02UK", "FWCLBulb01UK", "FWGU10Bulb02UK", "FWGU10Bulb03UK", "TWBulb01UK",
+      "TWBulb02UK", "TWBulb01US", "TWCLBulb01UK", "TWGU10Bulb01UK"]
+
+evidence:
+  artifacts:
+    - type: "other"
+      artifact: "Zigbee2MQTT device pages and device list for Hive, open source"
+      description: "Model names, endpoints and heating settings."
+  open_questions: ["Does the Hive hub have any local interface?"]
+
+remaining_unknowns: ["Zigbee maker name.", "Any local interface of the hub."]
+
+helpful_urls:
+  - title: "Zigbee2MQTT: Hive SLR2"
+    url: "https://www.zigbee2mqtt.io/devices/SLR2.html"
+    kind: "implementation"
+    description: "Settings and pairing of the SLR2."
+  - title: "Zigbee2MQTT: Hive SLT3"
+    url: "https://www.zigbee2mqtt.io/devices/SLT3.html"
+    kind: "implementation"
+    description: "The wall thermostat."
+  - title: "Hive Home Local"
+    url: "https://github.com/gashwell/Hive-Home-Local"
+    kind: "implementation"
+    description: "Home Assistant integration without the Hive hub."

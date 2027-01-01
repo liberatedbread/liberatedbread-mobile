@@ -1,0 +1,112 @@
+# Sengled Zigbee gateway E39-G8C (community-converted EZSP over TCP) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Community projects that reflash the Sengled E39-G8C gateway to expose its Zigbee radio:
+#     jnilo1/rtl8196e-gateway and ckmoore15/sengled-g4-em357-zigbee.
+# Nothing here was run on a gateway by this project. The local TCP interface exists only after a
+# community firmware conversion; stock firmware does not expose it.
+
+device:
+  name: "Sengled Zigbee gateway (E39-G8C)"
+  manufacturer: "Sengled"
+  manufacturer_status: "unsupported"
+  aliases: ["Sengled G4", "E39-G8C", "Sengled Smart Hub"]
+  protocol: "lan"
+  integration: "identify_only"
+  category: "hub"
+  type: "zigbee-gateway"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/ckmoore15/sengled-g4-em357-zigbee"
+    notes: >
+      Stock firmware talks only to Sengled's cloud. Community projects reflash the gateway so its
+      Zigbee radio is reachable as a raw EZSP serial-over-TCP bridge, after which it works with
+      standard Zigbee stacks (e.g. Home Assistant ZHA via socket://<hub-ip>:8888). The conversion
+      replaces the stock radio firmware.
+  testing:
+    status: untested
+    notes: "From two community conversion projects. No gateway used here."
+  notes: >
+    Two board revisions exist: a 16 MiB board (EFR32MG13) and an 8 MiB board (EM357). After
+    conversion the host CPU bridges the Zigbee radio UART to TCP port 8888 with no authentication.
+    The EM357 board uses 57600 baud with software flow control. A 3.3 V serial console is present
+    at 38400 8N1.
+  identification:
+    notes: "A converted gateway is addressed by its LAN IP on TCP 8888; give it a fixed address."
+  discovery:
+    none: >
+      No discovery: after conversion the gateway listens on TCP 8888 at its LAN IP. There is no
+      mDNS or broadcast advertisement. Assign a static IP and connect a Zigbee stack to
+      socket://<hub-ip>:8888.
+    identity:
+      stable_keys: ["mac"]
+      display: "ip"
+    static_ip_required: true
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: "The gateway is reflashed with community firmware, after which it exposes its Zigbee radio on TCP 8888."
+    methods:
+      - type: "wired"
+        name: "Replace the firmware over the serial console"
+        role: "primary"
+        verified: false
+        basis: "The two conversion projects. On the EM357 board the original radio firmware is lost for good."
+        description: "The gateway is reflashed with community firmware, after which it exposes its Zigbee radio on TCP 8888."
+        steps:
+          - action: "Open the hub and check the flash size and the radio chip. The two board types need different firmware."
+            actor: "user"
+          - action: "Connect a 3.3 V serial adapter at 38400 8N1. Leave its power pin unconnected."
+            actor: "user"
+          - action: "Power on while pressing Esc to stop in the boot loader, and back up the whole flash."
+            actor: "user"
+          - action: "Write the Linux system and the radio firmware for that board, following its project."
+            actor: "user"
+          - action: "Connect the Zigbee software to TCP port 8888 on the hub."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded; see the product's own instructions."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Not recorded; reconnect or re-add with the app."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    notes: "This spec only recognises the device; the pairing/handshake details were not decoded."
+    enter_pairing_mode:
+      required: false
+
+protocol_details:
+  ezsp_over_tcp:
+    verification: "reported"
+    port: 8888
+    transport: "raw TCP, no authentication"
+    payload: "Silicon Labs EZSP (EmberZNet) serial protocol, bridged from the radio UART."
+    notes: >
+      Usable as a ZHA/zigpy radio at socket://<hub-ip>:8888. The conversion is irreversible in
+      practice (it overwrites the stock radio firmware).
+
+remaining_unknowns:
+  - "Which radio speed a given 16 MiB (EFR32MG13) image uses. Both conversions use TCP port 8888."
+
+helpful_urls:
+  - title: "sengled-g4-em357-zigbee (conversion project)"
+    url: "https://github.com/ckmoore15/sengled-g4-em357-zigbee"
+    kind: "implementation"
+  - title: "rtl8196e-gateway"
+    url: "https://github.com/jnilo1/rtl8196e-gateway"
+    kind: "implementation"
+    description: "Firmware for the 16 MiB board, and the base of the 8 MiB one."

@@ -317,6 +317,14 @@ device:
       number of seconds.
 
 protocol_details:
+  firmware_feed:
+    verification: "reported"
+    basis: "The feed and its 47 images were downloaded and read on 2026-09-28. Nothing was flashed."
+    url: "http://fw.ota.homesmart.ikea.net/feed/version_info.json"
+    description: "The gateway polls this list itself. No login. fw_binary_url is where each image is."
+    fw_type: {0: "gateway", 1: "the gateway's Zigbee radio", 2: "a light, plug, remote or other Zigbee device"}
+    container: "Starts with NGIS. Then 32-bit little-endian numbers: at byte 16 where the payload starts, at 20 its length, at 24 where it ends. 512 bytes follow the payload, probably the signature. So the file is longer than fw_filesize."
+    payload: "Types 1 and 2 hold a standard Zigbee OTA image (0x0BEEF11E) with maker code 0x117C. Type 0 is an ARM program, signed but not encrypted."
   tradfri_coap:
     transport: >
       CoAP (RFC 7252) over DTLS in PSK mode, UDP port 5684, URI scheme

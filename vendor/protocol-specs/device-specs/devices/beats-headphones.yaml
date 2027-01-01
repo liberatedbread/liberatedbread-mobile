@@ -1,0 +1,362 @@
+# Beats headphones and speakers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static analysis of the maker's Android app and its native library.
+
+device:
+  name: "Beats headphones and speakers"
+  manufacturer: "Beats (Apple)"
+  manufacturer_status: "active"
+  aliases: ["Beats Studio Buds", "Beats Studio Buds +", "Beats Fit Pro", "Beats Studio Pro", "Beats Solo 4", "Beats\
+      \ Solo Buds", "Beats Pill", "Powerbeats Pro", "Powerbeats Pro 2", "Powerbeats Fit"]
+  testing:
+    status: "untested"
+    notes: "Read in the maker's Android app. Nothing was tried on a product by this project."
+  protocol: "ble"
+  type: "headphones"
+  category: "earbuds"
+  notes: "Headphones, earbuds and the Pill speaker. The newer models take settings over Bluetooth, such as noise\
+    \ cancelling and the name. Android can use a serial channel or a GATT service. Older models with the W1 chip\
+    \ use other messages that are not mapped here."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The maker publishes no protocol."
+  identification:
+    service_uuids: ["78dfa50a-fca4-98b8-c24a-9d5e0b651547", "4715650b-5e9d-4ac2-b898-a4fc0aa5df78"]
+    notes: "Look for the service after connecting. Whether the products advertise it is not known. The product\
+      \ number comes from the command get_product."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["78dfa50a-fca4-98b8-c24a-9d5e0b651547"]
+        notes: "Probably. The app has this number, but it mostly starts from products already paired with the\
+          \ phone."
+        verification: "hypothesis"
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          name: {"match": "contains", "value": "Beats"}
+        notes: "Owners can rename the product, and Powerbeats names may not match in every client. The usual way:\
+          \ pick the product from the paired devices of the phone."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No account is needed."
+    methods:
+      - type: "ble_direct"
+        name: "Pair as headphones, then open the control link"
+        verified: false
+        basis: "Static analysis of the maker's app."
+        description: "No account is needed."
+        steps:
+          - action: "Put the product in pairing mode and pair it with the phone."
+            actor: "user"
+          - action: "Open the serial channel, or connect over GATT and turn on indications."
+            actor: "client"
+          - action: "Ask for the product number."
+            actor: "client"
+            expect: "A two byte number. See protocol_details.products."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "just_works"
+    bonding: "required"
+    enter_pairing_mode:
+      required: true
+      notes: "Hold the button on the product or case until the light flashes."
+
+services:
+  - uuid: "78dfa50a-fca4-98b8-c24a-9d5e0b651547"
+    name: "Beats control"
+    notes: "Some products, probably the Powerbeats Pro 2, use 4715650b-5e9d-4ac2-b898-a4fc0aa5df78 in its place."
+    characteristics:
+      - uuid: "94110001-6d9b-4225-a4f1-6a4a7f01b0de"
+        name: "Control"
+        properties: ["write", "indicate"]
+        notes: "Each write and each indication starts with 01, then one Frame. The app is only sure to use this\
+          \ path for firmware. We expect the same commands here as on the serial channel."
+        commands:
+          get_battery:
+            description: "Ask for the battery levels."
+            value: [0x01, 0xFF, 0xB2, 0x0B, 0x00, 0x01, 0x30, 0x04, 0x84, 0x28, 0xE5, 0x06]
+            verification: "hypothesis"
+          get_product:
+            description: "Ask for the product number."
+            value: [0x01, 0xFF, 0xB2, 0x0B, 0x00, 0x01, 0x3A, 0x01, 0xB2, 0x9E, 0x9A, 0x3B]
+            verification: "hypothesis"
+          get_firmware_version:
+            description: "Ask for the firmware version."
+            value: [0x01, 0xFF, 0xB2, 0x0B, 0x00, 0x01, 0x04, 0x01, 0x73, 0xCF, 0xF6, 0x64]
+            verification: "hypothesis"
+
+bluetooth_classic:
+  dual_mode: true
+  ble_role: "secondary_control"
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "just_works"
+    bonding: "required"
+    enter_pairing_mode:
+      required: true
+      notes: "The normal headphone pairing."
+  profiles:
+    - profile: "spp"
+      uuid: "00001101-0000-1000-8000-00805f9b34fb"
+      role: "control"
+      secure: false
+      notes: "Frames as in payload_formats.Frame, without the leading 01."
+    - profile: "a2dp"
+      role: "audio"
+
+commands:
+  read_battery:
+    description: "Ask for the battery levels."
+    value: [0xFF, 0xB2, 0x0B, 0x00, 0x01, 0x30, 0x04, 0x84, 0x28, 0xE5, 0x06]
+    transport: "rfcomm"
+    verification: "reported"
+  read_product:
+    description: "Ask for the product number."
+    value: [0xFF, 0xB2, 0x0B, 0x00, 0x01, 0x3A, 0x01, 0xB2, 0x9E, 0x9A, 0x3B]
+    transport: "rfcomm"
+    verification: "reported"
+  read_firmware_version:
+    description: "Ask for the firmware version."
+    value: [0xFF, 0xB2, 0x0B, 0x00, 0x01, 0x04, 0x01, 0x73, 0xCF, 0xF6, 0x64]
+    transport: "rfcomm"
+    verification: "reported"
+  read_serial:
+    description: "Ask for the serial number. The data byte says which one: 05 the product, 81 left, 82 right, 83 the\
+      \ whole set on products that have it (Powerbeats Pro 2). If 05 is refused, the app tries 01 on some products."
+    value: [0xFF, 0xB2, 0x0C, 0x00, 0x01, 0x14, 0x01, 0x05, 0x73, 0x02, 0x0E, 0xB3]
+    transport: "rfcomm"
+    verification: "reported"
+  read_name:
+    description: "Ask for the name."
+    value: [0xFF, 0xB2, 0x0B, 0x00, 0x01, 0x2C, 0x01, 0x07, 0xBA, 0x1D, 0xCE]
+    transport: "rfcomm"
+    verification: "reported"
+  read_bud_location:
+    description: "Ask where the earbuds are."
+    value: [0xFF, 0xB2, 0x0B, 0x00, 0x01, 0x78, 0x04, 0x9A, 0x07, 0xEB, 0xCD]
+    transport: "rfcomm"
+    verification: "reported"
+  read_noise_cancelling:
+    description: "Ask for the noise cancelling level."
+    value: [0xFF, 0xB2, 0x0C, 0x00, 0x01, 0x58, 0x01, 0x01, 0x4B, 0x83, 0x86, 0xDF]
+    transport: "rfcomm"
+    verification: "reported"
+  read_transparency:
+    description: "Ask for the transparency level."
+    value: [0xFF, 0xB2, 0x0C, 0x00, 0x01, 0x58, 0x01, 0x02, 0x92, 0xA5, 0xC5, 0xD2]
+    transport: "rfcomm"
+    verification: "reported"
+  noise_cancelling_on:
+    description: "Turn noise cancelling on."
+    value: [0xFF, 0xB2, 0x0D, 0x00, 0x01, 0x5A, 0x01, 0x01, 0x64, 0x9C, 0x0D, 0x4C, 0x52]
+    transport: "rfcomm"
+    verification: "reported"
+  transparency_on:
+    description: "Turn transparency on."
+    value: [0xFF, 0xB2, 0x0D, 0x00, 0x01, 0x5A, 0x01, 0x02, 0x64, 0x4F, 0x52, 0xA7, 0x20]
+    transport: "rfcomm"
+    verification: "reported"
+  listening_mode_off:
+    description: "Turn noise cancelling and transparency off."
+    value: [0xFF, 0xB2, 0x0D, 0x00, 0x01, 0x5A, 0x01, 0x00, 0x64, 0x40, 0xCC, 0x55, 0x80]
+    transport: "rfcomm"
+    verification: "reported"
+  ear_detection_on:
+    description: "Pause when an earbud comes out."
+    value: [0xFF, 0xB2, 0x0C, 0x00, 0x01, 0x4A, 0x01, 0x02, 0xEC, 0x34, 0xFE, 0xCC]
+    transport: "rfcomm"
+    verification: "reported"
+  ear_detection_off:
+    description: "Keep playing when an earbud comes out."
+    value: [0xFF, 0xB2, 0x0C, 0x00, 0x01, 0x4A, 0x01, 0x01, 0x35, 0x12, 0xBD, 0xC1]
+    transport: "rfcomm"
+    verification: "reported"
+  start_fit_test:
+    description: "Start the ear tip fit test. It plays sound."
+    value: [0xFF, 0xB2, 0x0C, 0x00, 0x01, 0x6E, 0x04, 0x01, 0xBC, 0xD0, 0xF7, 0x6A]
+    transport: "rfcomm"
+    verification: "reported"
+  stop_fit_test:
+    description: "Stop the fit test."
+    value: [0xFF, 0xB2, 0x0C, 0x00, 0x01, 0x6E, 0x04, 0x03, 0xD2, 0xEB, 0x75, 0x63]
+    transport: "rfcomm"
+    verification: "reported"
+
+payload_formats:
+  Frame:
+    description: "Used in both directions. The example asks for the battery level."
+    fields:
+      - {"index": 0, "length": 2, "name": "start", "type": "bytes", "role": "framing", "description": "ff b2."}
+      - {"index": 2, "length": 2, "name": "length", "type": "uint16", "endianness": "little", "role": "framing",
+        description: "The whole frame: 11 plus the data."}
+      - {"index": 4, "length": 1, "name": "sequence", "type": "uint8", "role": "framing", "description": "Counts\
+          \ 1 to 255 and skips 0."}
+      - {"index": 5, "length": 2, "name": "code", "type": "uint16", "endianness": "little", "role": "framing", "description": "An\
+          \ answer has the code of the request plus 1."}
+      - {"index": 7, "length": 1, "name": "data", "type": "bytes", "description": "May be empty. In an answer byte 7 is a status\
+          \ and the data starts at byte 8."}
+    parse_rules:
+      - "An answer has one status byte between the code and the data, so its length is 12 plus the data. Events from\
+        \ the product have no status byte."
+      - "The last 4 bytes are a CRC-32, low byte first, over everything before. Polynomial 04C11DB7, high bit first,\
+        \ start 0, all bits flipped at the end."
+      - "Another header ends in bc. It has a big-endian length, a one byte code at byte 5 and a CRC-8 at the end.\
+        \ It belongs to an older generation."
+    example: "ff b2 0b 00 01 30 04 84 28 e5 06"
+  BatteryInfo:
+    description: "The five data bytes of answers 0431 and 056f, after the status byte. Event 0162 has the same bytes\
+      \ at 2 and 3. The app reads no other byte, so the rest is not known."
+    fields:
+      - {"index": 2, "length": 1, "name": "battery", "type": "uint8", "unit": "%", "description": "Percent."}
+      - {"index": 3, "length": 1, "name": "charging", "type": "uint8", "description": "1 when charging. The app also\
+          \ shows charging for 0 when the battery is at 100."}
+
+entities:
+  - platform: "button"
+    name: "Noise Cancelling On"
+    commands:
+      press: "noise_cancelling_on"
+  - platform: "button"
+    name: "Transparency On"
+    commands:
+      press: "transparency_on"
+  - platform: "button"
+    name: "Listening Mode Off"
+    commands:
+      press: "listening_mode_off"
+  - platform: "button"
+    name: "Ear Detection On"
+    commands:
+      press: "ear_detection_on"
+  - platform: "button"
+    name: "Ear Detection Off"
+    commands:
+      press: "ear_detection_off"
+  - platform: "sensor"
+    name: "Battery"
+    device_class: "battery"
+    unit: "%"
+    notes: "payload_formats.BatteryInfo."
+
+protocol_details:
+  verification: "reported"
+  codes:
+    "0002": "identification"
+    "0116": "color"
+    "0128": "build"
+    "0112": "hardware version"
+    "0134": "set name"
+    "0136": "volume"
+    "0144": "what the product can do"
+    "014c": "get ear detection"
+    "014e": "set microphone side"
+    "0150": "get microphone side"
+    "0152": "battery, older form"
+    "0162": "battery event"
+    "015e": "listening mode event"
+    "018a": "get listening mode rotation"
+    "018c": "set listening mode rotation"
+    "01ac": "set call controls"
+    "01ae": "get call controls"
+    "01b8": "get active source"
+    "01c4": "mute event"
+    "01c6": "set call controls, newer form"
+    "01c8": "get call controls, newer form"
+    "031c": "get local volume"
+    "031e": "set local volume"
+    "0364": "get heart rate sensor state"
+    "0368": "heart rate event"
+    "036a": "heart rate action"
+    "03e6": "sharing mode"
+    "0468": "set button action, 4 bytes"
+    "046a": "get button action"
+    "046c": "fit test result"
+    "0474": "pairing state"
+    "047a": "earbud location event"
+    "047c": "get one-bud noise cancelling"
+    "047e": "set one-bud noise cancelling"
+    "050a": "set case tones"
+    "050c": "get case tones"
+    "056e": "battery, newer form"
+    "0570": "set case tone volume"
+    "0572": "get case tone volume"
+  listening_mode:
+    verification: "reported"
+    description: >-
+      Code 015a has two bytes of data: the mode (0 off, 1 noise cancelling, 2 transparency) and the
+      level. The app always sends level 64 (hex), also for off. Code 0158 asks for the level of one
+      mode, 1 or 2.
+  bud_location: "Two bytes, first the main earbud, then the other. 0 in the ear, 1 out, 2 in the case."
+  products:
+    "200b": "Powerbeats Pro"
+    "200c": "Solo Pro"
+    "200d": "Powerbeats"
+    "2011": "Studio Buds"
+    "2012": "Fit Pro"
+    "2016": "Studio Buds +"
+    "2017": "Studio Pro"
+    "201a": "Pill (2024)"
+    "201d": "Powerbeats Pro 2"
+    "2025": "Solo 4"
+    "2026": "Solo Buds"
+    "202f": "Powerbeats Fit"
+  older_products:
+    "2003": "Powerbeats3"
+    "2005": "BeatsX"
+    "2006": "Solo3"
+    "2009": "Studio3"
+    "2010": "Flex"
+    "2600": "Pill+"
+  left_out: "Code 0154 resets the product to factory state and 013e to 0142 write the firmware. Code 0160 returns\
+    \ a secret key. None of them is offered."
+
+remaining_unknowns:
+  - "Three of the five bytes in the battery answer, and whether they hold the other earbud or the case."
+  - "The messages of the W1 models and the Pill+."
+  - "Whether all commands work over GATT."
+
+helpful_urls:
+  - title: "CAPod"
+    url: "https://github.com/d4rken-org/capod"
+    kind: "implementation"
+    description: "Reads battery levels from the adverts of AirPods and Beats."
+  - title: "OpenPods"
+    url: "https://github.com/adolfintel/OpenPods"
+    kind: "implementation"
+    description: "Older client for the same adverts."
+  - title: "LibrePods"
+    url: "https://github.com/librepods-org/librepods"
+    kind: "implementation"
+    description: "Control of AirPods over their own protocol, which is a different one."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Beats for Android, com.apple.bnd"
+      sha256: "1364a041018f6aa170199477205624e3f8f14fbb0f71fee53263aaaa07b2caad"
+      description: "Service numbers, product numbers, frame, CRC and command codes."

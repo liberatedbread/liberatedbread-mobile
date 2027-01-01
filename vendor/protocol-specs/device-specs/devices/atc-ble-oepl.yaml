@@ -1,0 +1,181 @@
+# ATC_BLE_OEPL e-paper firmware — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - OpenDisplay-org/py-atc-ble-oepl, an open-source client (Apache-2.0).
+#   - OpenEPaperLink.
+
+device:
+  name: "ATC_BLE_OEPL E-Paper Tag Firmware"
+  manufacturer: "OpenEPaperLink community (atc1441)"
+  manufacturer_status: "active"
+  aliases: ["ATC BLE OEPL", "OEPL BLE tag", "OpenEPaperLink Bluetooth tag"]
+  testing:
+    status: untested
+    notes: "Not tried by this project. The protocol comes from the community's own Python client."
+  protocol: "ble"
+  transport: "ble-gatt"
+  type: "electronic-shelf-label"
+  category: "display"
+  category_hierarchy: ["display", "screen"]
+  notes: >
+    Free firmware for Bluetooth e-paper tags of several makes. It replaces the maker's
+    firmware. A client reads the size from the tag and sends a picture.
+
+  openness:
+    status: "open_by_design"
+    reverse_engineered: false
+    source_code: "https://github.com/OpenDisplay-org/py-atc-ble-oepl"
+    upstream_docs:
+      - {url: "https://github.com/OpenDisplay-org/py-atc-ble-oepl", title: "py-atc-ble-oepl", covers: "Advertisement, commands, picture transfer."}
+      - {url: "https://github.com/OpenEPaperLink/OpenEPaperLink", title: "OpenEPaperLink", covers: "The project these tags belong to."}
+
+  identification:
+    service_uuids: ["00001337-0000-1000-8000-00805f9b34fb"]
+    manufacturer_data:
+      company_id: 4919
+      company_id_hex: "0x1337"
+      description: "Version, hardware type, firmware, abilities and battery. See protocol_details.advertisement."
+    notes: >
+      The name is ATC_ and six hex digits, or RTL_ and six digits on tags with a Realtek chip. Thermometers with firmware by the same author
+      also use names like ATC_123456, so match on the company id and not on the name. The service is not in the advertisement. The
+      company id is not a registered one.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          manufacturer_data: {company_id: 4919}
+        verification: "reported"
+        notes: "Tags advertise rarely. Scan for up to 60 seconds."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Put the batteries in. There is nothing to join and no account."
+    methods:
+      - type: "ble_direct"
+        name: "Connect and send a picture"
+        verified: false
+        basis: "py-atc-ble-oepl."
+        description: "Scan, read the model from the advertisement, connect, send the picture."
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Insert the batteries and keep the tag close.", actor: "user"}
+          - {action: "Read the model from the advertisement and look up the size and colours.", actor: "client"}
+          - {action: "Connect, subscribe, ask for the screen details and send the picture.", actor: "client", expect: "The screen flickers for some seconds and shows the picture."}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset is documented. The tag keeps no owner, so none is needed to change hands."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Any client can connect at any time."
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: ["The last picture"]
+      issued_to_client: []
+      notes: "None."
+
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    notes: "None. Anyone in range can change the picture."
+
+services:
+  - uuid: "00001337-0000-1000-8000-00805f9b34fb"
+    name: "Tag control"
+    characteristics:
+      - uuid: "00001337-0000-1000-8000-00805f9b34fb"
+        name: "Commands and replies"
+        properties: ["write", "notify"]
+        role: "command"
+        verification: "reported"
+        notes: "The service and the characteristic have the same number. Commands start with two bytes. Replies are notifications that start the same way."
+        commands:
+          get_display_info:
+            description: "Ask for the size and colours. Reply: 00 05 and 31 bytes or more."
+            value: [0x00, 0x05]
+            verification: "reported"
+          get_config:
+            description: "Ask for the full settings. Reply: 00 cd and 43 bytes or more. Not every version of the firmware knows it."
+            value: [0x00, 0x11]
+            verification: "reported"
+          led_on:
+            description: "Turn the light on, to find the tag. It also goes off when the client disconnects."
+            value: [0x00, 0x01, 0x03]
+            verification: "reported"
+          led_off:
+            description: "Turn the light off."
+            value: [0x00, 0x01, 0x00]
+            verification: "reported"
+          show_picture:
+            description: "Send this after the picture. The client calls it the show command. In the firmware source it only sets a slow connection, and the tag draws by itself."
+            value: [0x00, 0x03]
+            verification: "reported"
+
+entities:
+  - platform: "button"
+    name: "Light On"
+    command_characteristic: "00001337-0000-1000-8000-00805f9b34fb"
+    commands: {press: "led_on"}
+  - platform: "button"
+    name: "Light Off"
+    command_characteristic: "00001337-0000-1000-8000-00805f9b34fb"
+    commands: {press: "led_off"}
+
+protocol_details:
+  verification: "reported"
+  advertisement:
+    layout: "Bytes after the company id. Numbers have the low byte first."
+    bytes:
+      0: "Layout version, 1 or 2"
+      1: "Hardware type (uint16)"
+      3: "Firmware version (uint16)"
+      5: "Abilities (uint16). Bits: 01 light, 02 takes compressed pictures, 10 external power, 20 wake button, 40 NFC, 80 wakes on NFC, 0100 Bluetooth"
+      7: "Battery voltage in mV (uint16)"
+      9: "Version 2 only: temperature in °C, signed"
+      10: "Version 2: a counter. Version 1 has it at byte 9."
+    battery: "The client guesses a percentage as a straight line from 2.6 V to 3.2 V."
+  display_info_reply:
+    notes: "Byte positions after the two-byte 00 05."
+    bytes: {19: "1: width and height as they stand. 0: swap them.", 22: "Height (uint16)", 24: "Width (uint16)", 30: "Number of colours"}
+  settings_reply:
+    notes: "Byte positions after the two-byte 00 cd. Numbers have the low byte first."
+    bytes: {0: "Screen type (uint16)", 2: "Hardware type (uint16)", 4: "Screen functions (uint16)", 6: "Swap width and height for Bluetooth (uint8)", 7: "Swap width and height (uint16)", 9: "Height (uint16)", 11: "Width (uint16)", 13: "Height offset (uint16)", 15: "Width offset (uint16)", 17: "Number of colours (uint16)", 19: "Invert black (uint16)", 21: "Invert the second colour (uint16)", 23: "Has screen, light, NFC and flash pins (uint32 each)", 39: "Battery pin (uint16)", 41: "Serial pin (uint16)"}
+  picture_formats:
+    planes: "One bit a pixel. First plane: 1 is black or yellow. Second plane: 1 is red or yellow."
+    compressed: "Length of the planes (uint32), then zlib data with a 4096-byte window. Inside: 06, width, height (uint16 each), number of planes, then the planes."
+  transfer:
+    announce: "00 64, ff, CRC-32 of the data (uint64), length (uint32), type, 00, 0000. The tag answers 00 63."
+    types: {0x20: "black and white", 0x21: "with a colour", 0x30: "compressed"}
+    steps:
+      - "The tag asks for a block with 00 c6. Send 00 02, which asks for a fast connection. The block number is byte 11 of the reply."
+      - "Wait 50 ms, then send the parts."
+      - "A part is 00 65, low byte of the sum of the rest, block number, part number and 230 bytes. Fill the last part with zeros. They count in the sum."
+      - "00 c4: send that part again. 00 c5: send the next part."
+      - "00 c7: the tag has everything. Send 00 03. 00 c8: the tag already shows this picture. Send 00 03 too."
+    block: "4096 bytes of data. In front of them go the length and the low 16 bits of the sum (uint16 each)."
+  vectors:
+    announce_abc: {data: "the three letters abc, sent as black and white", bytes: "00 64 ff c2 41 24 35 00 00 00 00 03 00 00 00 20 00 00 00"}
+
+remaining_unknowns:
+  - "The values of the screen type and of the screen functions."
+
+helpful_urls:
+  - {title: "py-atc-ble-oepl", url: "https://github.com/OpenDisplay-org/py-atc-ble-oepl", description: "Python client for this firmware."}
+  - {title: "OpenEPaperLink wiki", url: "https://github.com/OpenEPaperLink/OpenEPaperLink/wiki", description: "Supported tags and how to install the firmware."}
+
+evidence:
+  documentation_review: "Read from py-atc-ble-oepl at commit 1218334 and OpenEPaperLink at commit 3f58904."
+  open_questions:
+    - "No capture or tag of our own."

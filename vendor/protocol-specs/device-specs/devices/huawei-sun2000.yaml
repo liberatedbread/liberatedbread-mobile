@@ -1,0 +1,668 @@
+# Huawei SUN2000 inverters and LUNA2000 batteries, Modbus TCP — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: Huawei Solar Inverter Modbus Interface Definitions (Issue 02, 2021, and the
+# SUN2000LB edition, 2025), Huawei's SDongleA-05 Modbus TCP guide, and the open library
+# wlcrs/huawei-solar-lib at 19dfcfb for the sign-in.
+
+device:
+  name: "Huawei SUN2000 Inverter and LUNA2000 Battery"
+  manufacturer: "Huawei"
+  manufacturer_status: "active"
+  aliases: ["Huawei FusionSolar", "SUN2000", "LUNA2000", "SDongleA-05", "Smart Dongle-WLAN-FE", "EMMA"]
+  type: "solar-inverter"
+  openness:
+    status: "documented_api"
+    reverse_engineered: true
+    source_code: "https://github.com/wlcrs/huawei-solar-lib"
+    notes: >-
+      The registers come from Huawei's Solar Inverter Modbus Interface Definitions (Issue 02, 2021, and the SUN2000LB
+      edition, 2025). The sign-in is not in those documents and comes from the open library huawei-solar-lib.
+  testing:
+    status: "untested"
+    notes: >-
+      Nothing here was run on hardware by this project. Registers are from vendor PDFs and agree with huawei-solar-lib,
+      which many Home Assistant users run.
+  protocol: "wifi"
+  transport: "tcp"
+  category: "energy"
+  pictogram: "power-station"
+  notes: |-
+    Solar inverters of the SUN2000 family, with or without a LUNA2000 battery. They speak Modbus TCP, either through the Smart Dongle or EMMA on the home network, or over the inverter's own hotspot. No cloud account is needed for it.
+
+    Register numbers here are the numbers on the wire. Nothing is added or taken off.
+  safety_advisory:
+    severity: "warning"
+    summary: "Writes can stop the inverter, drain the battery or break a grid limit."
+    detail: "Reading is harmless. A feed-in limit may be a condition of the grid connection."
+  security_advisory:
+    severity: "reported"
+    summary: >-
+      Modbus TCP has no password once it is switched on, and the hotspot and installer account have printed defaults.
+    detail: "Choose the restricted setting, which allows one named address, and change the default passwords."
+  identification:
+    default_port: 502
+    ssid_prefix: "SUN2000-"
+    notes: >-
+      The hotspot is named SUN2000- and the serial number. On the network, read_identity returns a model name that
+      starts with SUN2000.
+  discovery:
+    none: >-
+      No announcement is recorded. Look for the dongle in the router's device list, open TCP port 502 and send read_identity.
+    identity:
+      stable_keys: ["serial"]
+      display: "model"
+      notes: "Registers 30015 and 30000."
+    static_ip_required: true
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "From Huawei's SDongleA-05 Modbus TCP guide of 2021. Menus in the current FusionSolar app may differ."
+    methods:
+      - type: "device_ui"
+        name: "Switch on Modbus TCP"
+        role: "primary"
+        verified: false
+        description: >-
+          Modbus TCP is off as shipped. The installer's app switches it on, for a dongle that is already on the
+          home network.
+        steps:
+          - action: "Join the inverter's Wi-Fi hotspot, SUN2000- and the serial number."
+            actor: "user"
+            expect: "The first password is Changeme, or the one on the label."
+          - action: "Open the vendor app and sign in as installer."
+            actor: "user"
+            expect: "The first password is 00000a unless the installer changed it."
+          - action: >-
+              Go to Settings, Communication configuration, Dongle parameter settings, Modbus-TCP, and choose restricted
+              with the client's address, or unrestricted.
+            actor: "user"
+          - action: >-
+              Connect to port 502 of the dongle, wait one second, and send read_identity with unit 1. If nothing
+              comes, try units 0, 2 and 100.
+            actor: "client"
+            expect: "A model name that starts with SUN2000."
+      - type: "softap_http"
+        name: "Directly over the inverter's hotspot"
+        role: "alternative"
+        verified: false
+        description: "No dongle needed. The client has to stay on the inverter's hotspot."
+        steps:
+          - action: "Join the inverter's Wi-Fi hotspot."
+            actor: "user"
+          - action: "Connect to the hotspot's gateway on port 6607, or 502 on older firmware, with unit 0, and send\
+              \ read_identity."
+            actor: "client"
+            expect: "Port 6607 may need TLS on newer firmware."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: >-
+        The setting survives a power cut. After a new inverter it must be made again; after a new dongle not (vendor
+        guide).
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+        - "Wi-Fi password"
+        - "User and installer passwords"
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    exclusivity:
+      single_connection: true
+      recovery: "Close the other Modbus client. The dongle serves one at a time."
+    notes: >-
+      Reading needs no sign-in. Some settings answer with exception 0x80 until the client signs in, see protocol_details.sign_in.
+  companion_apps:
+    - name: "FusionSolar"
+      role: "primary"
+      platform: "android"
+      package: "com.huawei.smartpvms"
+      notes: "Replaces the older SUN2000 app."
+
+protocol_handler: "modbus_tcp"
+
+services:
+  - uuid: "0000a001-0000-1000-8000-00805f9b34fb"
+    name: "Local link of the installer app"
+    notes: >-
+      From app disassembly only. The app has it in the Bluetooth part of its local access. Which products offer
+      it is not known.
+    characteristics:
+      - uuid: "0000a002-0000-1000-8000-00805f9b34fb"
+        name: "Data, both directions"
+        properties: ["write", "notify"]
+        verification: "hypothesis"
+        notes: "Probably carries the same Modbus frames. The framing was not read."
+
+payload_formats:
+  InverterBlock:
+    description: "Reply to read_inverter. Offsets count 16-bit registers from 32064. 32-bit values have the high\
+      \ word first."
+    fields:
+      - {name: "dc_power", offset: 0, type: "int32", endianness: "big", unit: "W"}
+      - {name: "voltage_a", offset: 5, type: "uint16", endianness: "big", unit: "V", scale: 0.1}
+      - {name: "voltage_b", offset: 6, type: "uint16", endianness: "big", unit: "V", scale: 0.1}
+      - {name: "voltage_c", offset: 7, type: "uint16", endianness: "big", unit: "V", scale: 0.1}
+      - {name: "current_a", offset: 8, type: "int32", endianness: "big", unit: "A", scale: 0.001}
+      - {name: "current_b", offset: 10, type: "int32", endianness: "big", unit: "A", scale: 0.001}
+      - {name: "current_c", offset: 12, type: "int32", endianness: "big", unit: "A", scale: 0.001}
+      - {name: "peak_power_today", offset: 14, type: "int32", endianness: "big", unit: "W"}
+      - {name: "active_power", offset: 16, type: "int32", endianness: "big", unit: "W"}
+      - {name: "reactive_power", offset: 18, type: "int32", endianness: "big", unit: "var"}
+      - {name: "power_factor", offset: 20, type: "int16", endianness: "big", scale: 0.001}
+      - {name: "frequency", offset: 21, type: "uint16", endianness: "big", unit: "Hz", scale: 0.01}
+      - {name: "efficiency", offset: 22, type: "uint16", endianness: "big", unit: "%", scale: 0.01}
+      - {name: "temperature", offset: 23, type: "int16", endianness: "big", unit: "C", scale: 0.1}
+      - {name: "insulation", offset: 24, type: "uint16", endianness: "big", unit: "Mohm", scale: 0.001}
+      - {name: "status", offset: 25, type: "uint16", endianness: "big", description: "See protocol_details.device_status."}
+      - {name: "fault_code", offset: 26, type: "uint16", endianness: "big"}
+  EnergyBlock:
+    description: "Reply to read_energy. Offsets count registers from 32106."
+    fields:
+      - {name: "energy_total", offset: 0, type: "uint32", endianness: "big", unit: "kWh", scale: 0.01}
+      - {name: "energy_today", offset: 8, type: "uint32", endianness: "big", unit: "kWh", scale: 0.01}
+  MeterBlock:
+    description: "Reply to read_meter. Offsets count registers from 37100."
+    fields:
+      - {name: "status", offset: 0, type: "uint16", endianness: "big", description: "0 offline, 1 normal."}
+      - {name: "power", offset: 13, type: "int32", endianness: "big", unit: "W", description: "Above 0 feeding the\
+          \ grid, below 0 taking from it."}
+      - {name: "frequency", offset: 18, type: "int16", endianness: "big", unit: "Hz", scale: 0.01}
+      - {name: "exported", offset: 19, type: "int32", endianness: "big", unit: "kWh", scale: 0.01}
+      - {name: "imported", offset: 21, type: "int32", endianness: "big", unit: "kWh", scale: 0.01}
+      - {name: "power_a", offset: 32, type: "int32", endianness: "big", unit: "W"}
+      - {name: "power_b", offset: 34, type: "int32", endianness: "big", unit: "W"}
+      - {name: "power_c", offset: 36, type: "int32", endianness: "big", unit: "W"}
+  BatteryBlock:
+    description: "Reply to read_battery. Offsets count registers from 37758."
+    fields:
+      - {name: "capacity", offset: 0, type: "uint32", endianness: "big", unit: "Wh"}
+      - {name: "level", offset: 2, type: "uint16", endianness: "big", unit: "%", scale: 0.1}
+      - {name: "status", offset: 4, type: "uint16", endianness: "big", description: "0 offline, 1 standby, 2 running,\
+          \ 3 fault, 4 sleep."}
+      - {name: "voltage", offset: 5, type: "uint16", endianness: "big", unit: "V", scale: 0.1}
+      - {name: "current", offset: 6, type: "int16", endianness: "big", unit: "A", scale: 0.1}
+      - {name: "power", offset: 7, type: "int32", endianness: "big", unit: "W", description: "Above 0 charging,\
+          \ below 0 discharging."}
+      - {name: "charged_total", offset: 22, type: "uint32", endianness: "big", unit: "kWh", scale: 0.01}
+      - {name: "discharged_total", offset: 24, type: "uint32", endianness: "big", unit: "kWh", scale: 0.01}
+      - {name: "charged_today", offset: 26, type: "uint32", endianness: "big", unit: "kWh", scale: 0.01}
+      - {name: "discharged_today", offset: 28, type: "uint32", endianness: "big", unit: "kWh", scale: 0.01}
+
+commands:
+  read_identity:
+    description: "Model, serial and part number: 35 registers from 30000."
+    body: "{transaction_id}0000{length}{unit_id}0375300023"
+    parameters:
+      transaction_id: {type: "uint16", auto: "sequence", description: "Chosen by the client and repeated in the\
+          \ reply."}
+      length: {type: "uint16", auto: "packet_length", description: "6: the bytes after this field."}
+      unit_id: {type: "uint8", default: 1, min: 0, max: 247, description: "Modbus unit id."}
+    example_body: "000100000006010375300023"
+    verification: "reported"
+  read_inverter:
+    description: "Live values of the inverter: 27 registers from 32064."
+    body: "{transaction_id}0000{length}{unit_id}037D40001B"
+    parameters:
+      transaction_id: {type: "uint16", auto: "sequence", description: "Chosen by the client and repeated in the\
+          \ reply."}
+      length: {type: "uint16", auto: "packet_length", description: "6: the bytes after this field."}
+      unit_id: {type: "uint8", default: 1, min: 0, max: 247, description: "Modbus unit id."}
+    returns:
+      - {name: "InverterBlock", type: "payload_format"}
+    example_body: "00010000000601037D40001B"
+    verification: "reported"
+  read_energy:
+    description: "Energy counters: 10 registers from 32106."
+    body: "{transaction_id}0000{length}{unit_id}037D6A000A"
+    parameters:
+      transaction_id: {type: "uint16", auto: "sequence", description: "Chosen by the client and repeated in the\
+          \ reply."}
+      length: {type: "uint16", auto: "packet_length", description: "6: the bytes after this field."}
+      unit_id: {type: "uint8", default: 1, min: 0, max: 247, description: "Modbus unit id."}
+    returns:
+      - {name: "EnergyBlock", type: "payload_format"}
+    example_body: "00010000000601037D6A000A"
+    verification: "reported"
+  read_meter:
+    description: "Grid meter: 38 registers from 37100. Only when a meter is connected."
+    body: "{transaction_id}0000{length}{unit_id}0390EC0026"
+    parameters:
+      transaction_id: {type: "uint16", auto: "sequence", description: "Chosen by the client and repeated in the\
+          \ reply."}
+      length: {type: "uint16", auto: "packet_length", description: "6: the bytes after this field."}
+      unit_id: {type: "uint8", default: 1, min: 0, max: 247, description: "Modbus unit id."}
+    returns:
+      - {name: "MeterBlock", type: "payload_format"}
+    example_body: "000100000006010390EC0026"
+    verification: "reported"
+    notes: >-
+      Read 37100 first. The open library reports that some inverters drop the connection when an offline meter is
+      read.
+  read_battery:
+    description: "All batteries together: 30 registers from 37758. Only with a battery."
+    body: "{transaction_id}0000{length}{unit_id}03937E001E"
+    parameters:
+      transaction_id: {type: "uint16", auto: "sequence", description: "Chosen by the client and repeated in the\
+          \ reply."}
+      length: {type: "uint16", auto: "packet_length", description: "6: the bytes after this field."}
+      unit_id: {type: "uint8", default: 1, min: 0, max: 247, description: "Modbus unit id."}
+    returns:
+      - {name: "BatteryBlock", type: "payload_format"}
+    example_body: "0001000000060103937E001E"
+    verification: "reported"
+  read_pv_strings:
+    description: "Voltage and current of PV strings 1 to 4: 8 registers from 32016."
+    body: "{transaction_id}0000{length}{unit_id}037D100008"
+    parameters:
+      transaction_id: {type: "uint16", auto: "sequence", description: "Chosen by the client and repeated in the\
+          \ reply."}
+      length: {type: "uint16", auto: "packet_length", description: "6: the bytes after this field."}
+      unit_id: {type: "uint8", default: 1, min: 0, max: 247, description: "Modbus unit id."}
+    example_body: "00010000000601037D100008"
+    verification: "reported"
+    notes: "Signed 16-bit pairs: volts times 10, amperes times 100."
+  keep_alive:
+    description: "Keep a signed-in session open: write 1 to 49999."
+    body: "{transaction_id}0000{length}{unit_id}06C34F0001"
+    parameters:
+      transaction_id: {type: "uint16", auto: "sequence", description: "Chosen by the client and repeated in the\
+          \ reply."}
+      length: {type: "uint16", auto: "packet_length", description: "6: the bytes after this field."}
+      unit_id: {type: "uint8", default: 1, min: 0, max: 247, description: "Modbus unit id."}
+    example_body: "0002000000060106C34F0001"
+    verification: "reported"
+  start:
+    description: "Start the inverter: register 40200."
+    advanced: true
+    advanced_reason: "Starts an inverter that somebody may have stopped for work on the wiring."
+    body: "{transaction_id}0000{length}{unit_id}069D080000"
+    parameters:
+      transaction_id: {type: "uint16", auto: "sequence", description: "Chosen by the client and repeated in the\
+          \ reply."}
+      length: {type: "uint16", auto: "packet_length", description: "6: the bytes after this field."}
+      unit_id: {type: "uint8", default: 1, min: 0, max: 247, description: "Modbus unit id."}
+    example_body: "00020000000601069D080000"
+    verification: "reported"
+  stop:
+    description: "Stop the inverter: register 40201."
+    advanced: true
+    advanced_reason: "Stops solar production and the battery until start is sent."
+    body: "{transaction_id}0000{length}{unit_id}069D090000"
+    parameters:
+      transaction_id: {type: "uint16", auto: "sequence", description: "Chosen by the client and repeated in the\
+          \ reply."}
+      length: {type: "uint16", auto: "packet_length", description: "6: the bytes after this field."}
+      unit_id: {type: "uint8", default: 1, min: 0, max: 247, description: "Modbus unit id."}
+    example_body: "00020000000601069D090000"
+    verification: "reported"
+  set_power_limit:
+    description: "Limit the output: register 40125, in tenths of a percent."
+    advanced: true
+    advanced_reason: "Cuts solar production until 1000 (100 %) is written back."
+    body: "{transaction_id}0000{length}{unit_id}069CBD{limit}"
+    parameters:
+      transaction_id: {type: "uint16", auto: "sequence", description: "Chosen by the client and repeated in the\
+          \ reply."}
+      length: {type: "uint16", auto: "packet_length", description: "6: the bytes after this field."}
+      unit_id: {type: "uint8", default: 1, min: 0, max: 247, description: "Modbus unit id."}
+      limit: {type: "uint16", min: 0, max: 1000, description: "500 is 50 %."}
+    example_body: "00020000000601069CBD03E8"
+    verification: "reported"
+  set_battery_mode:
+    description: "Battery mode: register 47086. See protocol_details.settings."
+    advanced: true
+    advanced_reason: "Changes when the battery charges and empties."
+    body: "{transaction_id}0000{length}{unit_id}06B7EE{mode}"
+    parameters:
+      transaction_id: {type: "uint16", auto: "sequence", description: "Chosen by the client and repeated in the\
+          \ reply."}
+      length: {type: "uint16", auto: "packet_length", description: "6: the bytes after this field."}
+      unit_id: {type: "uint8", default: 1, min: 0, max: 247, description: "Modbus unit id."}
+      mode: {type: "uint16", enum: [0, 1, 2, 3, 4, 5]}
+    example_body: "0002000000060106B7EE0002"
+    verification: "reported"
+  set_grid_charging:
+    description: "Allow charging from the grid (1) or not (0): register 47087."
+    advanced: true
+    advanced_reason: "The battery may then buy energy. Some grid rules forbid it."
+    body: "{transaction_id}0000{length}{unit_id}06B7EF{state}"
+    parameters:
+      transaction_id: {type: "uint16", auto: "sequence", description: "Chosen by the client and repeated in the\
+          \ reply."}
+      length: {type: "uint16", auto: "packet_length", description: "6: the bytes after this field."}
+      unit_id: {type: "uint8", default: 1, min: 0, max: 247, description: "Modbus unit id."}
+      state: {type: "uint16", enum: [0, 1]}
+    example_body: "0002000000060106B7EF0000"
+    verification: "reported"
+  forced_charge:
+    description: "Force the battery: register 47100. 0 stop, 1 charge, 2 discharge."
+    advanced: true
+    advanced_reason: "Charges or empties the battery whatever the house needs."
+    body: "{transaction_id}0000{length}{unit_id}06B7FC{action}"
+    parameters:
+      transaction_id: {type: "uint16", auto: "sequence", description: "Chosen by the client and repeated in the\
+          \ reply."}
+      length: {type: "uint16", auto: "packet_length", description: "6: the bytes after this field."}
+      unit_id: {type: "uint8", default: 1, min: 0, max: 247, description: "Modbus unit id."}
+      action: {type: "uint16", enum: [0, 1, 2]}
+    example_body: "0002000000060106B7FC0000"
+    verification: "reported"
+    notes: "Write the power, and a length (47083) or a target (47101), first."
+  forced_charge_power:
+    description: "Power of a forced charge: registers 47247 and 47248."
+    advanced: true
+    advanced_reason: "Sets how hard the battery is driven."
+    body: "{transaction_id}0000{length}{unit_id}10B88F000204{watts}"
+    parameters:
+      transaction_id: {type: "uint16", auto: "sequence", description: "Chosen by the client and repeated in the\
+          \ reply."}
+      length: {type: "uint16", auto: "packet_length", description: "11: the bytes after this field."}
+      unit_id: {type: "uint8", default: 1, min: 0, max: 247, description: "Modbus unit id."}
+      watts: {type: "uint32", unit: "W", min: 0, description: "High word first."}
+    example_body: "00020000000B0110B88F000204000003E8"
+    verification: "reported"
+  forced_discharge_power:
+    description: "Power of a forced discharge: registers 47249 and 47250."
+    advanced: true
+    advanced_reason: "Sets how hard the battery is driven."
+    body: "{transaction_id}0000{length}{unit_id}10B891000204{watts}"
+    parameters:
+      transaction_id: {type: "uint16", auto: "sequence", description: "Chosen by the client and repeated in the\
+          \ reply."}
+      length: {type: "uint16", auto: "packet_length", description: "11: the bytes after this field."}
+      unit_id: {type: "uint8", default: 1, min: 0, max: 247, description: "Modbus unit id."}
+      watts: {type: "uint32", unit: "W", min: 0, description: "High word first."}
+    example_body: "00020000000B0110B891000204000003E8"
+    verification: "reported"
+  set_grid_limit_mode:
+    description: "Feed-in limit mode: register 47415. 0 none, 5 no feed-in, 6 watts, 7 percent."
+    advanced: true
+    advanced_reason: "The grid operator may require this limit."
+    body: "{transaction_id}0000{length}{unit_id}06B937{mode}"
+    parameters:
+      transaction_id: {type: "uint16", auto: "sequence", description: "Chosen by the client and repeated in the\
+          \ reply."}
+      length: {type: "uint16", auto: "packet_length", description: "6: the bytes after this field."}
+      unit_id: {type: "uint8", default: 1, min: 0, max: 247, description: "Modbus unit id."}
+      mode: {type: "uint16", enum: [0, 1, 5, 6, 7]}
+    example_body: "0002000000060106B9370000"
+    verification: "reported"
+
+entities:
+  - platform: "sensor"
+    name: "PV Power"
+    device_class: "power"
+    unit: "W"
+    state_command: "read_inverter"
+    notes: "dc_power."
+  - platform: "sensor"
+    name: "Inverter Output"
+    device_class: "power"
+    unit: "W"
+    state_command: "read_inverter"
+    notes: "active_power."
+  - platform: "sensor"
+    name: "Inverter Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_command: "read_inverter"
+    notes: "temperature, tenths, signed."
+  - platform: "sensor"
+    name: "Grid Frequency"
+    device_class: "frequency"
+    unit: "Hz"
+    state_command: "read_inverter"
+    notes: "frequency, hundredths."
+  - platform: "sensor"
+    name: "Energy Today"
+    device_class: "energy"
+    unit: "kWh"
+    state_command: "read_energy"
+    notes: "energy_today, hundredths."
+  - platform: "sensor"
+    name: "Total Energy"
+    device_class: "energy"
+    unit: "kWh"
+    state_command: "read_energy"
+    notes: "energy_total, hundredths."
+  - platform: "sensor"
+    name: "Grid Power"
+    device_class: "power"
+    unit: "W"
+    state_command: "read_meter"
+    notes: "power. Above 0 feeding the grid."
+  - platform: "sensor"
+    name: "Exported Energy"
+    device_class: "energy"
+    unit: "kWh"
+    state_command: "read_meter"
+    notes: "exported, hundredths."
+  - platform: "sensor"
+    name: "Imported Energy"
+    device_class: "energy"
+    unit: "kWh"
+    state_command: "read_meter"
+    notes: "imported, hundredths."
+  - platform: "sensor"
+    name: "Battery Level"
+    device_class: "battery"
+    unit: "%"
+    state_command: "read_battery"
+    notes: "level, tenths."
+  - platform: "sensor"
+    name: "Battery Power"
+    device_class: "power"
+    unit: "W"
+    state_command: "read_battery"
+    notes: "power. Above 0 charging."
+
+local_access:
+  status: "native"
+  summary: "Modbus TCP on the home network, after an installer switches it on."
+  notes: "Whether blocking the dongle's internet access disturbs it is not recorded."
+
+protocol_details:
+  modbus:
+    functions: "0x03 reads, 0x06 writes one register, 0x10 writes several. At most 125 registers in one read."
+    byte_order: "Big-endian, high word first."
+    unit_id: >-
+      The documents say 0 is the directly connected device. Behind a dongle the inverter usually has 1. Open clients
+      try 1, 2 and 100, or 0.
+    pace: >-
+      Open clients wait 1 second after connecting and 0.05 seconds between requests, and allow 10 seconds for an
+      answer.
+    exceptions: {'0x01': "function not supported", '0x02': "address not available", '0x03': "value not allowed",
+      '0x04': "device failure", '0x06': "busy, ask again later", '0x80': "no permission, sign in first"}
+    port_6607: "Port 6607 is the app's own port, with TLS in newer builds. The 2025 SUN2000LB document names it\
+      \ for Modbus."
+  device_list: >-
+    Function 0x2B, type 0x0E, read code 3, object 0x87, lists the devices behind a dongle as text: 1 model, 2 software,
+    3 protocol version, 4 serial number, 5 unit number, 6 features, 8 product type, as number=value pairs split
+    by semicolons.
+  sign_in:
+    verification: "reported"
+    basis: "huawei-solar-lib, modbus_pdu.py. Not in the vendor documents."
+    purpose: >-
+      Needed for settings that answer with exception 0x80. The account is the one of the installer app, user name
+      installer or user.
+    steps:
+      - "Send 41 24 01 00. The answer is 41 24 11, then 16 random bytes and one more byte."
+      - "Work out HMAC-SHA256 with SHA-256(password) as the key and the 16 bytes as the message."
+      - >-
+        Send 41 25, one byte for the length of what follows, 16 random bytes of your own, the length of the user
+        name, the user name, 20 (hex), and the 32-byte result.
+      - >-
+        The answer is 41 25, a length, 00 for success, 20 (hex), and 32 bytes. They must equal the same HMAC over
+        your own 16 bytes. If not, something sits between you and the inverter.
+      - "Write 1 to register 49999 regularly to keep the session. Sign in again after a reconnect."
+    vector: {password: "example-password", challenge: "000102030405060708090a0b0c0d0e0f", digest: "c3bde92326d0005d7d7d09bb5fe4a07d9ef7e495b6ba39916f19bd980773e095"}
+  files: "Function 0x41 with 05, 06 and 0C reads files. Optimizer values are in files. See files.py in huawei-solar-lib."
+  registers_identity:
+    - {register: 30000, type: "string", name: "model name", notes: "15 registers. Starts with SUN2000 on most inverters"}
+    - {register: 30015, type: "string", name: "serial number", notes: "10 registers"}
+    - {register: 30025, type: "string", name: "part number", notes: "10 registers"}
+    - {register: 30035, type: "string", name: "firmware version", notes: "15 registers, from the open library"}
+    - {register: 30050, type: "string", name: "software version", notes: "15 registers, from the open library"}
+    - {register: 30070, type: "u16", name: "model number"}
+    - {register: 30071, type: "u16", name: "number of PV strings"}
+    - {register: 30072, type: "u16", name: "number of MPP trackers"}
+    - {register: 30073, type: "u32", name: "rated power", unit: "W", scale: 1, notes: "The open library reads W.\
+        \ The documents print kW with gain 1000"}
+    - {register: 30075, type: "u32", name: "highest active power", unit: "W", scale: 1}
+  registers_inverter:
+    - {register: 32000, type: "u16", name: "state bits 1"}
+    - {register: 32002, type: "u16", name: "state bits 2"}
+    - {register: 32003, type: "u32", name: "state bits 3"}
+    - {register: 32008, type: "u16", name: "alarm bits 1", notes: "32009 and 32010 continue"}
+    - {register: 32016, type: "s16", name: "PV string 1 voltage", unit: "V", scale: 0.1, notes: "Then current, in\
+        \ pairs, up to string 24"}
+    - {register: 32017, type: "s16", name: "PV string 1 current", unit: "A", scale: 0.01}
+    - {register: 32064, type: "s32", name: "DC input power", unit: "W", scale: 1}
+    - {register: 32066, type: "u16", name: "line voltage A-B", unit: "V", scale: 0.1, notes: "B-C and C-A follow"}
+    - {register: 32069, type: "u16", name: "phase A voltage", unit: "V", scale: 0.1, notes: "B and C follow"}
+    - {register: 32072, type: "s32", name: "phase A current", unit: "A", scale: 0.001, notes: "B at 32074, C at\
+        \ 32076"}
+    - {register: 32078, type: "s32", name: "highest power today", unit: "W", scale: 1}
+    - {register: 32080, type: "s32", name: "active power", unit: "W", scale: 1}
+    - {register: 32082, type: "s32", name: "reactive power", unit: "var", scale: 1}
+    - {register: 32084, type: "s16", name: "power factor", scale: 0.001}
+    - {register: 32085, type: "u16", name: "grid frequency", unit: "Hz", scale: 0.01}
+    - {register: 32086, type: "u16", name: "efficiency", unit: "%", scale: 0.01}
+    - {register: 32087, type: "s16", name: "inside temperature", unit: "C", scale: 0.1}
+    - {register: 32088, type: "u16", name: "insulation resistance", unit: "Mohm", scale: 0.001}
+    - {register: 32089, type: "u16", name: "device status", notes: "See device_status"}
+    - {register: 32090, type: "u16", name: "fault code"}
+    - {register: 32091, type: "u32", name: "start time", unit: "s", scale: 1, notes: "Local time as seconds since\
+        \ 1970"}
+    - {register: 32093, type: "u32", name: "stop time", unit: "s", scale: 1}
+    - {register: 32106, type: "u32", name: "energy, total", unit: "kWh", scale: 0.01}
+    - {register: 32114, type: "u32", name: "energy today", unit: "kWh", scale: 0.01}
+    - {register: 37200, type: "u16", name: "number of optimizers", notes: "37201 has the number online"}
+    - {register: 40000, type: "u32", name: "clock", unit: "s", scale: 1, notes: "Local time as seconds since 1970"}
+  registers_meter:
+    - {register: 37100, type: "u16", name: "meter status", notes: "0 offline, 1 normal"}
+    - {register: 37101, type: "s32", name: "phase A voltage", unit: "V", scale: 0.1, notes: "B at 37103, C at 37105"}
+    - {register: 37107, type: "s32", name: "phase A current", unit: "A", scale: 0.01, notes: "B at 37109, C at 37111"}
+    - {register: 37113, type: "s32", name: "meter power", unit: "W", scale: 1, notes: "Above 0 feeding the grid,\
+        \ below 0 taking from it"}
+    - {register: 37115, type: "s32", name: "reactive power", unit: "var", scale: 1}
+    - {register: 37117, type: "s16", name: "power factor", scale: 0.001}
+    - {register: 37118, type: "s16", name: "frequency", unit: "Hz", scale: 0.01}
+    - {register: 37119, type: "s32", name: "exported energy", unit: "kWh", scale: 0.01}
+    - {register: 37121, type: "s32", name: "imported energy", unit: "kWh", scale: 0.01}
+    - {register: 37123, type: "s32", name: "reactive energy", unit: "kvarh", scale: 0.01}
+    - {register: 37125, type: "u16", name: "meter type", notes: "0 single phase, 1 three phase"}
+    - {register: 37132, type: "s32", name: "phase A power", unit: "W", scale: 1, notes: "B at 37134, C at 37136"}
+  registers_battery:
+    - {register: 37000, type: "u16", name: "battery 1 status", notes: "Same values as 37762"}
+    - {register: 37001, type: "s32", name: "battery 1 power", unit: "W", scale: 1, notes: "Above 0 charging, below\
+        \ 0 discharging"}
+    - {register: 37004, type: "u16", name: "battery 1 charge", unit: "%", scale: 0.1}
+    - {register: 37022, type: "s16", name: "battery 1 temperature", unit: "C", scale: 0.1}
+    - {register: 37738, type: "u16", name: "battery 2 charge", unit: "%", scale: 0.1}
+    - {register: 37743, type: "s32", name: "battery 2 power", unit: "W", scale: 1, notes: "Above 0 charging, below\
+        \ 0 discharging"}
+    - {register: 37758, type: "u32", name: "rated capacity", unit: "Wh", scale: 1}
+    - {register: 37760, type: "u16", name: "charge", unit: "%", scale: 0.1, notes: "All batteries together"}
+    - {register: 37762, type: "u16", name: "battery status", notes: "0 offline, 1 standby, 2 running, 3 fault, 4\
+        \ sleep"}
+    - {register: 37763, type: "u16", name: "bus voltage", unit: "V", scale: 0.1}
+    - {register: 37764, type: "s16", name: "bus current", unit: "A", scale: 0.1}
+    - {register: 37765, type: "s32", name: "battery power", unit: "W", scale: 1, notes: "Above 0 charging, below\
+        \ 0 discharging"}
+    - {register: 37780, type: "u32", name: "charged, total", unit: "kWh", scale: 0.01}
+    - {register: 37782, type: "u32", name: "discharged, total", unit: "kWh", scale: 0.01}
+    - {register: 37784, type: "u32", name: "charged today", unit: "kWh", scale: 0.01}
+    - {register: 37786, type: "u32", name: "discharged today", unit: "kWh", scale: 0.01}
+  settings:
+    - {register: 40125, type: "u16", name: "active power limit", unit: "%", scale: 0.1, notes: "0 to 100 %"}
+    - {register: 40126, type: "u32", name: "active power limit", unit: "W", scale: 1, notes: "From the open library"}
+    - {register: 40200, type: "u16", name: "start", notes: "Write only"}
+    - {register: 40201, type: "u16", name: "stop", notes: "Write only"}
+    - {register: 47075, type: "u32", name: "highest charging power", unit: "W", scale: 1}
+    - {register: 47077, type: "u32", name: "highest discharging power", unit: "W", scale: 1}
+    - {register: 47081, type: "u16", name: "stop charging at", unit: "%", scale: 0.1, notes: "90 to 100 %"}
+    - {register: 47082, type: "u16", name: "stop discharging at", unit: "%", scale: 0.1, notes: "12 to 20 % in the\
+        \ document"}
+    - {register: 47083, type: "u16", name: "length of a forced charge", unit: "min", scale: 1, notes: "0 to 1440"}
+    - {register: 47086, type: "u16", name: "battery mode", notes: "0 adaptive, 1 fixed, 2 self-consumption, 3 time\
+        \ of use (LG), 4 all to the grid, 5 time of use (LUNA2000)"}
+    - {register: 47087, type: "u16", name: "charge from the grid", notes: "0 off, 1 on"}
+    - {register: 47088, type: "u16", name: "stop grid charging at", unit: "%", scale: 0.1}
+    - {register: 47100, type: "u16", name: "forced charge", notes: "0 stop, 1 charge, 2 discharge"}
+    - {register: 47101, type: "u16", name: "forced charge target", unit: "%", scale: 0.1}
+    - {register: 47102, type: "u16", name: "charge kept for backup", unit: "%", scale: 0.1}
+    - {register: 47246, type: "u16", name: "forced charge ends by", notes: "0 time, 1 charge level"}
+    - {register: 47247, type: "u32", name: "forced charge power", unit: "W", scale: 1}
+    - {register: 47249, type: "u32", name: "forced discharge power", unit: "W", scale: 1}
+    - {register: 47415, type: "u16", name: "grid limit mode", notes: "0 none, 1 dry contact, 5 no feed-in, 6 limit\
+        \ in watts, 7 limit in percent"}
+    - {register: 47416, type: "s32", name: "highest feed-in", unit: "W", scale: 1}
+    - {register: 47418, type: "s16", name: "highest feed-in", unit: "%", scale: 0.1}
+    - {register: 49999, type: "u16", name: "keep the session alive", notes: "Write 1"}
+  device_status:
+    '0x0000': "Standby, starting up"
+    '0x0001': "Standby, checking insulation"
+    '0x0002': "Standby, checking sunlight"
+    '0x0003': "Standby, checking the grid"
+    '0x0100': "Starting"
+    '0x0200': "On the grid"
+    '0x0201': "On the grid, power limited"
+    '0x0202': "On the grid, derated by itself"
+    '0x0203': "Running off grid"
+    '0x0300': "Stopped by a fault"
+    '0x0301': "Stopped by command"
+    '0x0302': "Stopped by earth overvoltage"
+    '0x0303': "Stopped, no communication"
+    '0x0304': "Stopped by a power limit"
+    '0x0305': "Stopped, needs a manual start"
+    '0x0306': "Stopped, DC switch off"
+    '0x0307': "Stopped by rapid cutoff"
+    '0x0308': "Stopped, too little input"
+    '0x030C': "Stopped, battery empty"
+    '0x0A00': "Charging off grid"
+    '0xA000': "Standby, no sunlight"
+  bluetooth:
+    verification: "hypothesis"
+    notes: >-
+      The installer app also has a classic Bluetooth serial link (00001101-0000-1000-8000-00805f9b34fb), for the
+      plug-in Bluetooth module of older inverters. Probably the same Modbus frames.
+
+evidence:
+  documentation_review: >-
+    Register numbers, gains and the signs of meter and battery power were compared between the 2021 document and
+    huawei-solar-lib.
+  open_questions:
+    - "Does port 6607 accept plain Modbus on current firmware?"
+
+remaining_unknowns:
+  - "Which settings need the sign-in. It differs by model and firmware."
+  - "The protocol of the Bluetooth link."
+  - "Whether EMMA answers the inverter's registers itself or only passes them on."
+  - "Command bodies are hexadecimal templates for whole Modbus TCP frames, as in the other Modbus specs here."
+
+helpful_urls:
+  - title: "huawei-solar-lib"
+    url: "https://github.com/wlcrs/huawei-solar-lib"
+    kind: "implementation"
+    description: "Python library with the register map and the sign-in."
+  - title: "huABus"
+    url: "https://github.com/arboeh/huABus"
+    kind: "implementation"
+    description: "Home Assistant add-on that sends the registers to MQTT."
+  - title: "SDongleA-05 Modbus TCP Guide"
+    url: "https://forum.iobroker.net/assets/uploads/files/1648205803725-sdonglea-05-modbus-tcp-guide.pdf"
+    kind: "manual"
+    description: "Huawei's guide to switching Modbus TCP on."

@@ -1,0 +1,375 @@
+# Hunter Douglas PowerView Hub and Gateway (local HTTP) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only):
+#   - PowerView Android app, static reading
+#   - Hunter Douglas PowerView Serial Hub API guide, 2016
+
+device:
+  name: "Hunter Douglas PowerView Hub and Gateway (local HTTP)"
+  manufacturer: "Hunter Douglas"
+  manufacturer_status: "active"
+  testing:
+    status: "untested"
+    notes: >-
+      The paths come from the PowerView app and match open clients that many people use. The serial port
+      comes from a Hunter Douglas document. Not tried by us.
+  protocol: "lan"
+  transport: "http"
+  category: "hub"
+  type: "shade-hub"
+  notes: >-
+    PowerView hubs (Generation 2) and gateways (Generation 3) answer plain HTTP on the home network with
+    no login. They list shades, rooms and scenes, and move shades. The two generations use different paths.
+    The Gen 2 hub also has a serial port with a documented text protocol.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/sander76/aio-powerview-api"
+  identification:
+    default_port: 80
+    default_scheme: "http"
+    mdns_service_type: "_powerview-g3._tcp.local."
+    notes: >-
+      The service type above is for Gen 3. Gen 2 uses _powerview._tcp.local. Gen 2 hubs also answer to
+      the NetBIOS names PDBU-Hub3.0 and PowerView-Hub.
+  companion_apps:
+    - {name: "PowerView", package: "com.hunterdouglas.powerview", platform: "android"}
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_powerview._tcp.local."
+          identity_mapping:
+            stable_keys:
+              - {source: "hostname", key: "hostname"}
+            display: {source: "name"}
+        notes: "Generation 2 hub."
+      - type: "mdns"
+        mdns:
+          service_type: "_powerview-g3._tcp.local."
+          identity_mapping:
+            stable_keys:
+              - {source: "hostname", key: "hostname"}
+            display: {source: "name"}
+        notes: "Generation 3 gateway."
+    identity: {stable_keys: ["mdns_name"], display: "mdns_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "We have not tried these steps."
+    methods:
+      - type: "none"
+        name: "Use a hub that is set up"
+        verified: false
+        description: "The hub answers anyone on the network."
+        steps:
+          - {action: "Set the hub up in the PowerView app.", actor: "user"}
+          - action: "Find it with mDNS and read /api/fwversion/ (Gen 2) or /gateway (Gen 3)."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded in our research. Follow the manual."
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Not checked."}
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Shade names", "Scenes", "Wi-Fi password"]
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    notes: "There is no login. Anyone on the network can move the shades."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "The hub answers on the home network with no login and no account."
+
+http_endpoints:
+  - method: "GET"
+    path: "/api/shades/"
+    name: "Get shades"
+    description: "List the shades of a Gen 2 hub."
+  - method: "GET"
+    path: "/api/shades/{id}"
+    name: "Get shade"
+    description: "Read one shade."
+  - method: "GET"
+    path: "/api/shades/{id}?refresh=true"
+    name: "Refresh shade"
+    description: "Ask the shade itself for its position."
+  - method: "GET"
+    path: "/api/shades/{id}?updateBatteryLevel=true"
+    name: "Refresh battery"
+    description: "Ask the shade for a new battery reading."
+  - method: "PUT"
+    path: "/api/shades/{id}"
+    name: "Set position"
+    description: "Move one shade."
+  - method: "PUT"
+    path: "/api/shades/{id}"
+    name: "Set tilt"
+    description: "Tilt the vanes of one shade."
+  - method: "PUT"
+    path: "/api/shades/{id}"
+    name: "Jog"
+    description: "Jog one shade to find it."
+  - method: "GET"
+    path: "/api/scenes/"
+    name: "Get scenes"
+    description: "List scenes."
+  - method: "GET"
+    path: "/api/scenes?sceneId={id}"
+    name: "Activate scene"
+    description: "Run a scene."
+  - method: "GET"
+    path: "/api/rooms/"
+    name: "Get rooms"
+    description: "List rooms."
+  - method: "GET"
+    path: "/api/userdata/"
+    name: "Get hub"
+    description: "Read hub details."
+  - method: "GET"
+    path: "/api/fwversion/"
+    name: "Get firmware"
+    description: "Read the hub firmware version."
+  - method: "GET"
+    path: "/gateway"
+    name: "Gen3 get gateway"
+    description: "Read the details of a Gen 3 gateway."
+  - method: "PUT"
+    path: "/gateway/identify"
+    name: "Gen3 identify"
+    description: "Blink the gateway light."
+  - method: "POST"
+    path: "/home/shades/exec?shades={names}"
+    name: "Gen3 shade command"
+    description: "Send a raw Bluetooth command to shades through a Gen 3 gateway."
+
+commands:
+  get_shades:
+    description: "List the shades of a Gen 2 hub."
+    transport: "http"
+    method: "GET"
+    path: "/api/shades/"
+    notes: "Names come as base64 text."
+    verification: "reported"
+  get_shade:
+    description: "Read one shade."
+    transport: "http"
+    method: "GET"
+    path: "/api/shades/{id}"
+    parameters:
+      id: {type: "integer", required: true, description: "Shade number from get_shades."}
+    verification: "reported"
+  refresh_shade:
+    description: "Ask the shade itself for its position."
+    transport: "http"
+    method: "GET"
+    path: "/api/shades/{id}?refresh=true"
+    parameters:
+      id: {type: "integer", required: true, description: "Shade number from get_shades."}
+    notes: "Uses the shade battery. Do not poll it."
+    verification: "reported"
+  refresh_battery:
+    description: "Ask the shade for a new battery reading."
+    transport: "http"
+    method: "GET"
+    path: "/api/shades/{id}?updateBatteryLevel=true"
+    parameters:
+      id: {type: "integer", required: true, description: "Shade number from get_shades."}
+    verification: "reported"
+  set_position:
+    description: "Move one shade."
+    transport: "http"
+    method: "PUT"
+    path: "/api/shades/{id}"
+    headers: {Content-Type: "application/json"}
+    body: "{\"shade\":{\"positions\":{\"posKind1\":1,\"position1\":{position}}}}"
+    parameters:
+      id: {type: "integer", required: true, description: "Shade number from get_shades."}
+      position:
+        type: "integer"
+        min: 0
+        max: 65535
+        required: true
+        description: "65535 is fully open."
+    example_body: "{\"shade\":{\"positions\":{\"posKind1\":1,\"position1\":32768}}}"
+    advanced: true
+    advanced_reason: "Moves the blind. Check that nothing is in the way."
+    verification: "reported"
+  set_tilt:
+    description: "Tilt the vanes of one shade."
+    transport: "http"
+    method: "PUT"
+    path: "/api/shades/{id}"
+    headers: {Content-Type: "application/json"}
+    body: "{\"shade\":{\"positions\":{\"posKind1\":3,\"position1\":{position}}}}"
+    parameters:
+      id: {type: "integer", required: true, description: "Shade number from get_shades."}
+      position:
+        type: "integer"
+        min: 0
+        max: 65535
+        required: true
+        description: "Vane position. Some shades stop at a lower number."
+    advanced: true
+    advanced_reason: "Moves the blind. Check that nothing is in the way."
+    verification: "reported"
+  jog:
+    description: "Jog one shade to find it."
+    transport: "http"
+    method: "PUT"
+    path: "/api/shades/{id}"
+    headers: {Content-Type: "application/json"}
+    body: "{\"shade\":{\"motion\":\"jog\"}}"
+    parameters:
+      id: {type: "integer", required: true, description: "Shade number from get_shades."}
+    advanced: true
+    advanced_reason: "Moves the blind. Check that nothing is in the way."
+    verification: "reported"
+  get_scenes:
+    description: "List scenes."
+    transport: "http"
+    method: "GET"
+    path: "/api/scenes/"
+    verification: "reported"
+  activate_scene:
+    description: "Run a scene."
+    transport: "http"
+    method: "GET"
+    path: "/api/scenes?sceneId={id}"
+    parameters:
+      id: {type: "integer", required: true, description: "Scene number from get_scenes."}
+    notes: "A GET that moves shades. Never prefetch it."
+    advanced: true
+    advanced_reason: "Moves the blind. Check that nothing is in the way."
+    verification: "reported"
+  get_rooms:
+    description: "List rooms."
+    transport: "http"
+    method: "GET"
+    path: "/api/rooms/"
+    verification: "reported"
+  get_hub:
+    description: "Read hub details."
+    transport: "http"
+    method: "GET"
+    path: "/api/userdata/"
+    notes: "Contains the hub serial number. Do not log it."
+    verification: "reported"
+  get_firmware:
+    description: "Read the hub firmware version."
+    transport: "http"
+    method: "GET"
+    path: "/api/fwversion/"
+    verification: "reported"
+  gen3_get_gateway:
+    description: "Read the details of a Gen 3 gateway."
+    transport: "http"
+    method: "GET"
+    path: "/gateway"
+    verification: "reported"
+  gen3_identify:
+    description: "Blink the gateway light."
+    transport: "http"
+    method: "PUT"
+    path: "/gateway/identify"
+    verification: "reported"
+  gen3_shade_command:
+    description: "Send a raw Bluetooth command to shades through a Gen 3 gateway."
+    transport: "http"
+    method: "POST"
+    path: "/home/shades/exec?shades={names}"
+    headers: {Content-Type: "application/json"}
+    body: "{\"hex\":\"{hex}\"}"
+    parameters:
+      names:
+        type: "string"
+        required: true
+        description: "Bluetooth names of the shades, with commas."
+      hex:
+        type: "string"
+        required: true
+        description: >-
+          A frame from hunter-douglas-powerview, in hex. The gateway adds the encryption.
+    notes: >-
+      The app sends the plain frame here. It encrypts a frame only when it talks to a shade over
+      Bluetooth itself. So the gateway must do the encryption.
+    advanced: true
+    advanced_reason: "Moves the blind. Check that nothing is in the way."
+    verification: "hypothesis"
+
+entities:
+  - platform: "button"
+    name: "Blink gateway light"
+    commands: {press: "gen3_identify"}
+    notes: "Generation 3 only."
+
+protocol_details:
+  position_kinds: {"1": "main", "2": "second", "3": "vane"}
+  two_positions: "Shades with two parts take posKind2 and position2 in the same message."
+  battery: >-
+    batteryStatus is 0 unknown, 1 low, 2 medium, 3 full, 4 wired. batteryKind is 1 for wired and 3 for
+    rechargeable. batteryStrength is a raw number with no known scale.
+  gen3_paths: ["GET /gateway", "PUT /gateway/led (red, green, blue, brightness)", "PUT /gateway/identify",
+    "POST /gateway/shades/discover", "PUT /gateway/wifi", "PUT /gateway/network/config"]
+  gen3_note: >-
+    Open clients read shades and scenes of a Gen 3 gateway under /home. The app we read only shows /home/shades/exec.
+  serial_port:
+    source: >-
+      Hunter Douglas serial API guide, 2016. PowerView Hub firmware 1.0.447 or newer.
+    settings: "RS-232, 9600 baud, no parity, 1 stop bit."
+    frame: >-
+      ? and two letters, arguments with spaces, carriage return. The reply starts with ! and the same
+      letters. !EE means an error.
+    commands:
+      "?SC": "number of scenes"
+      "?SO n": "scene at index n (from 1): scene ID, room ID, name"
+      "?SL": "all scenes"
+      "?SE id id ...": "run 1 to 28 scenes"
+      "?RC": "number of rooms"
+      "?RO n": "room at index n"
+      "?RL": "all rooms"
+
+evidence:
+  artifacts:
+    - type: "apk"
+      artifact: "com.hunterdouglas.powerview"
+      obtained_via: "public mirror"
+      description: "Read for interoperability. Not redistributed."
+  open_questions: ["Does a gateway accept /home/shades/exec as the app sends it?"]
+
+remaining_unknowns: ["Gen 3 shade and scene lists.", "Scale of batteryStrength."]
+
+helpful_urls:
+  - title: "sander76/aio-powerview-api"
+    url: "https://github.com/sander76/aio-powerview-api"
+    kind: "implementation"
+    description: "Python client for the hubs and gateways."
+  - title: "jlaur/hdpowerview-doc"
+    url: "https://github.com/jlaur/hdpowerview-doc"
+    kind: "protocol_writeup"
+    description: "Notes on the Generation 2 hub."
+  - title: "Home Assistant: Hunter Douglas PowerView"
+    url: "https://www.home-assistant.io/integrations/hunterdouglas_powerview/"
+    kind: "implementation"
+    description: "Integration for the hubs and gateways."
+  - title: "PowerView Gen 3 gateway guide"
+    url: >-
+      https://assets.hunterdouglas.com/content/dam/hd-catalog-product-docs/motorization/marketing-resources/MOTO_041322_PV%20Gen%203%20Automation%20Gateway%20Guide_Canada.pdf
+    kind: "manual"
+    description: "Guide for the Gen 3 Gateway and Gateway Pro."
+  - title: "PowerView Serial Hub API guide"
+    url: >-
+      https://cdn2.hunterdouglas.com/static/documents/PowerView-Serial-Hub-API-Guide.pdf
+    kind: "manual"
+    description: >-
+      Hunter Douglas document for the RS-232 port, PowerView Hub firmware 1.0.447 or newer.

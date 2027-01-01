@@ -1,0 +1,564 @@
+# SENEC.Home V2.1 and V3 home batteries — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: the open clients pysenec, pysenechome, ha-senec-v3 and ioBroker.senec, the last
+# with measurements of port 4424 on one V3 hybrid LFP (October 2026).
+
+device:
+  name: "SENEC.Home V2.1 / V3 Battery"
+  manufacturer: "SENEC"
+  manufacturer_status: "active"
+  aliases: ["SENEC.Home V3 hybrid", "SENEC.Home V3 hybrid duo", "SENEC.Home V2.1"]
+  type: "home-battery"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/marq24/ha-senec-v3"
+    notes: >-
+      No vendor document of the local interfaces is known. Everything is from community clients and one measured
+      report.
+  testing:
+    status: "untested"
+    notes: >-
+      Nothing here was run on hardware by this project. The facts come from four open clients and from measurements
+      that ioBroker.senec published for one V3 hybrid LFP in October 2026.
+  protocol: "wifi"
+  transport: "https"
+  category: "energy"
+  pictogram: "power-station"
+  notes: |-
+    Home batteries with an Ethernet socket. They have two local interfaces. The web server answers POST /lala.cgi without a login. A newer one on port 4424 needs a token that the owner approves once in the SENEC portal.
+
+    V4, P4 and E4 have neither. Use this only for V2.1 and V3.
+  safety_advisory:
+    severity: "warning"
+    summary: "Writes can force the battery to charge from the grid or hold its charge."
+    detail: >-
+      Reading is harmless. Do not ask for whole groups of fields at once: it loads the unit and can disturb its
+      cloud connection.
+  security_advisory:
+    severity: "reported"
+    summary: "/lala.cgi has no login, for reading and for writing."
+    detail: "Keep the unit off the internet and away from guest networks."
+  identification:
+    default_port: 443
+    default_scheme: "https"
+    tls:
+      self_signed: true
+      verification: "trust_on_first_use"
+      notes: >-
+        Port 443 and port 4424 have different certificates. The one on 4424 names the unit's serial number. Old
+        V2.1 firmware uses plain HTTP.
+    notes: >-
+      No announcement is known. Send read_live: a SENEC answers with the same field names and typed values such
+      as u8_0E.
+  discovery:
+    none: "No announcement is known. Read the address on the unit's display or in the router, and send read_live."
+    identity:
+      stable_keys: ["serialNumber"]
+      display: "model"
+      notes: "/v1/bess/nameplate on port 4424."
+    static_ip_required: true
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "For a unit that an installer has already connected. Reading over /lala.cgi needs nothing else."
+    methods:
+      - type: "none"
+        name: "/lala.cgi"
+        role: "primary"
+        verified: false
+        description: "Nothing to set up."
+        steps:
+          - action: "Send read_live to the unit over HTTPS. If that fails, try HTTP."
+            actor: "client"
+            expect: "The same fields, filled with typed values."
+      - type: "device_ui"
+        name: "Port 4424 with a token"
+        role: "alternative"
+        verified: false
+        issues_credentials:
+          token:
+            command: "register"
+            reply_path: "derived:the whole reply body, without quotes"
+            notes: "The whole answer is the token, a bare UUID. It works after the owner approved it in the portal."
+        description: "Firmware 4.4.0 or later. Measured on a V3."
+        steps:
+          - action: "POST /v1/register once, with a deviceName and a manufacturerName."
+            actor: "client"
+            expect: "202 and a bare UUID. That is the token. Store it."
+          - action: "In the portal at mein-senec.de, in the end customer view, approve the new entry under senec-open-api."
+            actor: "user"
+            expect: "It can take minutes."
+          - action: "Read /v1/battery with the header X-Auth-Token."
+            actor: "client"
+            expect: "200. Until the approval it is 511."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not recorded."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Wired. A new router needs nothing but the new address."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device:
+        - "Approved tokens"
+      issued_to_client:
+        - "Token for port 4424"
+      notes: "Do not register again on every 401. Each try adds an entry to the owner's portal."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+    notes: "Only port 4424 needs the token. /lala.cgi is open. If SENEC's portal goes away, no new token can be\
+      \ approved."
+
+auth_schemes:
+  openapi_token:
+    type: "header"
+    credential: "token"
+    headers: {X-Auth-Token: "{token}"}
+    description: "Token from POST /v1/register, approved by the owner in the portal."
+
+http_endpoints:
+  - method: "POST"
+    path: "/lala.cgi"
+    name: "Read and write fields"
+    description: >-
+      Send groups of fields with empty strings. The answer has the same shape with typed values. Keep a request
+      below about 600 characters. One V3 cut its answer off near 12 kB.
+  - method: "POST"
+    path: "/v1/register"
+    name: "Ask for a token"
+    description: "Port 4424. JSON deviceName and manufacturerName. 202 with a bare UUID."
+  - method: "GET"
+    path: "/v1/battery"
+    name: "Battery"
+    description: >-
+      Port 4424. state, stateOfCharge (%), power (W, below 0 when discharging), voltage (V), current (A). state
+      is not explained: a healthy unit gave 1.
+  - method: "GET"
+    path: "/v1/meter"
+    name: "Meter"
+    description: >-
+      Port 4424. gridPower, consumption, production, powerSurplus, fullRangePowerSurplus, in W. The sign of gridPower
+      is not settled.
+  - method: "GET"
+    path: "/v1/bess"
+    name: "Inverter side"
+    description: "Port 4424. apparentPower, activePower, reactivePower, voltage, current, acRelayConnected. Some\
+      \ can be null."
+  - method: "GET"
+    path: "/v1/bess/nameplate"
+    name: "Nameplate"
+    description: >-
+      Port 4424. manufacturer, model, serialNumber, designCapacity (Wh, of one module only on the measured unit),
+      ratedPower.
+  - method: "GET"
+    path: "/v1/evse"
+    name: "Wallboxes"
+    description: "Port 4424. Always four entries, also without a wallbox."
+  - method: "GET"
+    path: "/v1/battery/limits"
+    name: "Battery limits"
+    description: "Port 4424. 403 with a normal owner's token."
+  - method: "POST"
+    path: "/v1/bess/setpoint"
+    name: "Battery setpoint"
+    description: "Port 4424. 403 with a normal owner's token. The method is a guess."
+    status: "unverified"
+    advanced: true
+    advanced_reason: "Would drive the battery."
+
+commands:
+  read_live:
+    description: "State, power flows, battery and temperatures."
+    transport: "http"
+    method: "POST"
+    path: "/lala.cgi"
+    headers: {Content-Type: "application/json"}
+    body: >-
+      {"ENERGY":{"STAT_STATE":"","GUI_GRID_POW":"","GUI_HOUSE_POW":"","GUI_INVERTER_POWER":"","GUI_BAT_DATA_POWER":"","GUI_BAT_DATA_FUEL_CHARGE":"","GUI_BAT_DATA_VOLTAGE":"","GUI_BAT_DATA_CURRENT":""},"TEMPMEASURE":{"BATTERY_TEMP":"","CASE_TEMP":"","MCU_TEMP":""}}
+    verification: "reported"
+  read_grid:
+    description: "Voltage, current and power of each phase."
+    transport: "http"
+    method: "POST"
+    path: "/lala.cgi"
+    headers: {Content-Type: "application/json"}
+    body: "{\"PM1OBJ1\":{\"FREQ\":\"\",\"U_AC\":\"\",\"I_AC\":\"\",\"P_AC\":\"\",\"P_TOTAL\":\"\"}}"
+    verification: "reported"
+  read_strings:
+    description: "Solar strings."
+    transport: "http"
+    method: "POST"
+    path: "/lala.cgi"
+    headers: {Content-Type: "application/json"}
+    body: "{\"PV1\":{\"MPP_VOL\":\"\",\"MPP_CUR\":\"\",\"MPP_POWER\":\"\"}}"
+    verification: "reported"
+  read_energy:
+    description: "Energy counters. Missing on newer firmware."
+    transport: "http"
+    method: "POST"
+    path: "/lala.cgi"
+    headers: {Content-Type: "application/json"}
+    body: >-
+      {"STATISTIC":{"LIVE_BAT_CHARGE":"","LIVE_BAT_DISCHARGE":"","LIVE_GRID_EXPORT":"","LIVE_GRID_IMPORT":"","LIVE_HOUSE_CONS":"","LIVE_PV_GEN":""}}
+    verification: "reported"
+  safety_charge_on:
+    description: "Force a full charge, also from the grid."
+    transport: "http"
+    method: "POST"
+    path: "/lala.cgi"
+    headers: {Content-Type: "application/json"}
+    body: >-
+      {"ENERGY":{"SAFE_CHARGE_FORCE":"u8_01","SAFE_CHARGE_PROHIBIT":"","SAFE_CHARGE_RUNNING":"","LI_STORAGE_MODE_START":"","LI_STORAGE_MODE_STOP":"","LI_STORAGE_MODE_RUNNING":""}}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Buys energy until the battery is full or safety_charge_off is sent."
+    notes: "ha-senec-v3 sends this one as form data with an X-Requested-With header, like the unit's own page."
+  safety_charge_off:
+    description: "End the forced charge."
+    transport: "http"
+    method: "POST"
+    path: "/lala.cgi"
+    headers: {Content-Type: "application/json"}
+    body: >-
+      {"ENERGY":{"SAFE_CHARGE_FORCE":"","SAFE_CHARGE_PROHIBIT":"u8_01","SAFE_CHARGE_RUNNING":"","LI_STORAGE_MODE_START":"","LI_STORAGE_MODE_STOP":"","LI_STORAGE_MODE_RUNNING":""}}
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Changes what the battery does."
+  storage_mode_on:
+    description: "Probably long-term storage of the battery. The client's author does not know what it does."
+    transport: "http"
+    method: "POST"
+    path: "/lala.cgi"
+    headers: {Content-Type: "application/json"}
+    body: >-
+      {"ENERGY":{"SAFE_CHARGE_FORCE":"","SAFE_CHARGE_PROHIBIT":"","SAFE_CHARGE_RUNNING":"","LI_STORAGE_MODE_START":"u8_01","LI_STORAGE_MODE_STOP":"","LI_STORAGE_MODE_RUNNING":""}}
+    verification: "hypothesis"
+    advanced: true
+    advanced_reason: "Effect not known. The author suspects that it turns solar production off."
+  storage_mode_off:
+    description: "Probably ends storage mode. The unit then runs an insulation test for a while."
+    transport: "http"
+    method: "POST"
+    path: "/lala.cgi"
+    headers: {Content-Type: "application/json"}
+    body: >-
+      {"ENERGY":{"SAFE_CHARGE_FORCE":"","SAFE_CHARGE_PROHIBIT":"","SAFE_CHARGE_RUNNING":"","LI_STORAGE_MODE_START":"","LI_STORAGE_MODE_STOP":"u8_01","LI_STORAGE_MODE_RUNNING":""}}
+    verification: "hypothesis"
+    advanced: true
+    advanced_reason: "Changes what the battery does."
+  reboot:
+    description: "Restart the unit."
+    transport: "http"
+    method: "POST"
+    path: "/lala.cgi"
+    headers: {Content-Type: "application/json"}
+    body: "{\"SYS_UPDATE\":{\"BOOT_REPORT_SUCCESS\":\"\",\"USER_REBOOT_DEVICE\":\"u8_01\"}}"
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Restarts the battery controller."
+    notes: "ha-senec-v3 sends this only from NPU version 2408, and at most once in 5 minutes."
+  register:
+    description: "Ask for a token, once."
+    transport: "http"
+    method: "POST"
+    path: "/v1/register"
+    headers: {Content-Type: "application/json"}
+    body: "{\"deviceName\":\"{client_name}\",\"manufacturerName\":\"{maker}\"}"
+    parameters:
+      client_name: {type: "string", required: true, description: "Name shown in the portal."}
+      maker: {type: "string", required: true, description: "Maker shown in the portal."}
+    verification: "reported"
+    notes: "On port 4424 over HTTPS. Every call adds an entry in the portal."
+  read_battery:
+    description: "Battery, over port 4424."
+    transport: "http"
+    method: "GET"
+    path: "/v1/battery"
+    auth: ["openapi_token"]
+    verification: "reported"
+    notes: "On port 4424 over HTTPS, not port 443."
+  read_meter:
+    description: "Meter, over port 4424."
+    transport: "http"
+    method: "GET"
+    path: "/v1/meter"
+    auth: ["openapi_token"]
+    verification: "reported"
+    notes: "On port 4424 over HTTPS, not port 443."
+
+entities:
+  - platform: "sensor"
+    name: "House Power"
+    device_class: "power"
+    unit: "W"
+    state_command: "read_live"
+    notes: "Typed value: decode with protocol_details.value_encoding."
+    state_path: "ENERGY.GUI_HOUSE_POW"
+  - platform: "sensor"
+    name: "Solar Power"
+    device_class: "power"
+    unit: "W"
+    state_command: "read_live"
+    notes: "Typed value: decode with protocol_details.value_encoding."
+    state_path: "ENERGY.GUI_INVERTER_POWER"
+  - platform: "sensor"
+    name: "Grid Power"
+    device_class: "power"
+    unit: "W"
+    state_command: "read_live"
+    notes: "Typed value: decode with protocol_details.value_encoding. Above 0 buying."
+    state_path: "ENERGY.GUI_GRID_POW"
+  - platform: "sensor"
+    name: "Battery Power"
+    device_class: "power"
+    unit: "W"
+    state_command: "read_live"
+    notes: "Typed value: decode with protocol_details.value_encoding. Above 0 charging."
+    state_path: "ENERGY.GUI_BAT_DATA_POWER"
+  - platform: "sensor"
+    name: "Battery Level"
+    device_class: "battery"
+    unit: "%"
+    state_command: "read_live"
+    notes: "Typed value: decode with protocol_details.value_encoding."
+    state_path: "ENERGY.GUI_BAT_DATA_FUEL_CHARGE"
+  - platform: "sensor"
+    name: "Battery Voltage"
+    device_class: "voltage"
+    unit: "V"
+    state_command: "read_live"
+    notes: "Typed value: decode with protocol_details.value_encoding."
+    state_path: "ENERGY.GUI_BAT_DATA_VOLTAGE"
+  - platform: "sensor"
+    name: "Battery Current"
+    device_class: "current"
+    unit: "A"
+    state_command: "read_live"
+    notes: "Typed value: decode with protocol_details.value_encoding."
+    state_path: "ENERGY.GUI_BAT_DATA_CURRENT"
+  - platform: "sensor"
+    name: "Battery Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_command: "read_live"
+    notes: "Typed value: decode with protocol_details.value_encoding."
+    state_path: "TEMPMEASURE.BATTERY_TEMP"
+  - platform: "sensor"
+    name: "Case Temperature"
+    device_class: "temperature"
+    unit: "C"
+    state_command: "read_live"
+    notes: "Typed value: decode with protocol_details.value_encoding."
+    state_path: "TEMPMEASURE.CASE_TEMP"
+
+protocol_handler: "senec_lala"
+
+local_access:
+  status: "native"
+  summary: "Readings on the home network without the SENEC cloud."
+  notes: "The maker asks for an internet connection. Whether blocking it harms the warranty or the unit is not recorded."
+
+protocol_details:
+  value_encoding:
+    description: "Every value is text: a prefix, an underscore and the value."
+    types:
+      - {prefix: "fl", meaning: "32-bit float, 8 hexadecimal digits, big-endian"}
+      - {prefix: "u1, u3, u6, u8", meaning: "unsigned number, hexadecimal"}
+      - {prefix: "i1", meaning: "signed 16-bit number, hexadecimal"}
+      - {prefix: "i3", meaning: "signed 32-bit number, hexadecimal"}
+      - {prefix: "i8", meaning: "signed 8-bit number, hexadecimal"}
+      - {prefix: "st, ch", meaning: "text. Keep later underscores"}
+      - {prefix: "er", meaning: "error, no reading"}
+    no_reading: ["VARIABLE_NOT_FOUND", "OBJECT_NOT_FOUND", "FORBIDDEN", "MALFORMED_VALUE", "FILE_VARIABLE_NOT_READABLE"]
+    examples:
+      - {raw: "fl_43810000", value: 258.0}
+      - {raw: "u3_00000064", value: 100}
+      - {raw: "u8_0E", value: 14}
+      - {raw: "i1_FFFF", value: -1}
+      - {raw: "i3_FFFFFFFF", value: -1}
+      - {raw: "i8_FF", value: -1}
+    disagreement: >-
+      Two sources disagree on i3: the Python clients read it as unsigned, ioBroker.senec as signed. The signed reading
+      is used here, because the other makes -1 into 4294967295.
+  fields:
+    - {field: "ENERGY.STAT_STATE", meaning: "State number, see system_state"}
+    - {field: "ENERGY.GUI_HOUSE_POW", unit: "W", meaning: "Use of the house"}
+    - {field: "ENERGY.GUI_INVERTER_POWER", unit: "W", meaning: "Solar power. One client takes the absolute value"}
+    - {field: "ENERGY.GUI_GRID_POW", unit: "W", meaning: "Above 0 buying, below 0 selling"}
+    - {field: "ENERGY.GUI_BAT_DATA_POWER", unit: "W", meaning: "Above 0 charging, below 0 discharging"}
+    - {field: "ENERGY.GUI_BAT_DATA_FUEL_CHARGE", unit: "%", meaning: "Battery charge"}
+    - {field: "ENERGY.GUI_BAT_DATA_VOLTAGE", unit: "V", meaning: "Battery voltage"}
+    - {field: "ENERGY.GUI_BAT_DATA_CURRENT", unit: "A", meaning: "Battery current"}
+    - {field: "TEMPMEASURE.BATTERY_TEMP", unit: "C", meaning: "Battery temperature"}
+    - {field: "TEMPMEASURE.CASE_TEMP", unit: "C", meaning: "Case temperature"}
+    - {field: "TEMPMEASURE.MCU_TEMP", unit: "C", meaning: "Controller temperature"}
+    - {field: "PM1OBJ1.FREQ", unit: "Hz", meaning: "Grid frequency"}
+    - {field: "PM1OBJ1.U_AC", unit: "V", meaning: "Voltage of each phase"}
+    - {field: "PM1OBJ1.I_AC", unit: "A", meaning: "Current of each phase"}
+    - {field: "PM1OBJ1.P_AC", unit: "W", meaning: "Power of each phase"}
+    - {field: "PM1OBJ1.P_TOTAL", unit: "W", meaning: "Grid power, same sign as GUI_GRID_POW"}
+    - {field: "PV1.MPP_VOL", unit: "V", meaning: "Voltage of each solar string"}
+    - {field: "PV1.MPP_CUR", unit: "A", meaning: "Current of each solar string"}
+    - {field: "PV1.MPP_POWER", unit: "W", meaning: "Power of each solar string"}
+    - {field: "BMS.CURRENT", unit: "A", meaning: "Current of each battery module"}
+    - {field: "BMS.VOLTAGE", unit: "V", meaning: "Voltage of each battery module"}
+    - {field: "BMS.SOC", unit: "%", meaning: "Charge of each battery module"}
+    - {field: "BMS.SOH", unit: "%", meaning: "Health of each battery module"}
+    - {field: "BMS.CYCLES", meaning: "Cycles of each battery module. Sometimes implausible"}
+    - {field: "STATISTIC.LIVE_BAT_CHARGE", unit: "kWh", meaning: "Battery charge. Older firmware only, like all\
+        \ STATISTIC fields"}
+    - {field: "STATISTIC.LIVE_BAT_DISCHARGE", unit: "kWh", meaning: "Battery discharge"}
+    - {field: "STATISTIC.LIVE_GRID_IMPORT", unit: "kWh", meaning: "Bought"}
+    - {field: "STATISTIC.LIVE_GRID_EXPORT", unit: "kWh", meaning: "Sold"}
+    - {field: "STATISTIC.LIVE_HOUSE_CONS", unit: "kWh", meaning: "Used"}
+    - {field: "STATISTIC.LIVE_PV_GEN", unit: "kWh", meaning: "Solar"}
+  newer_firmware: "From system version (NPU) 2408 the home assistant client asks for fewer ENERGY fields and no\
+    \ STATISTIC."
+  other_writes: >-
+    Community clients also write sockets (SOCKETS) and wallboxes (WALLBOX): a list with one typed value per socket,
+    and empty strings for those left alone.
+  token_answers: {'200': "approved", '401': "Incorrect token: unknown or revoked", '511': "Token activation pending:\
+      \ not approved yet", '403': "not open to owners"}
+  system_state:
+    0: "Initialstate"
+    1: "Error inverter communication"
+    2: "Error electricity meter"
+    3: "Ripple control receiver"
+    4: "Initial charge"
+    5: "Maintenance charge"
+    6: "Maintenance ready"
+    7: "Maintenance required"
+    8: "Man. safety charge"
+    9: "Safety charge ready"
+    10: "Full charge"
+    11: "Equalization: charge"
+    12: "Desulfatation: charge"
+    13: "Battery full"
+    14: "Charge"
+    15: "Battery empty"
+    16: "Discharge"
+    17: "Pv + discharge"
+    18: "Grid + discharge"
+    19: "Passive"
+    20: "Off"
+    21: "Own consumption"
+    22: "Restart"
+    23: "Man. equalization: charge"
+    24: "Man. desulfatation: charge"
+    25: "Safety charge"
+    26: "Battery protection mode"
+    27: "Eg error"
+    28: "Eg charge"
+    29: "Eg discharge"
+    30: "Eg passive"
+    31: "Eg prohibit charge"
+    32: "Eg prohibit discharge"
+    33: "Emergency charge"
+    34: "Software update"
+    35: "Nsp error"
+    36: "Nsp error: grid"
+    37: "Nsp error: hardware"
+    38: "No server connection"
+    39: "Bms error"
+    40: "Maintenance: filter"
+    41: "Bms shutdown"  # pysenec, the older list, calls it sleeping mode
+    42: "Waiting excess"
+    43: "Capacity test: charge"
+    44: "Capacity test: discharge"
+    45: "Man. desulfatation: wait"
+    46: "Man. desulfatation: ready"
+    47: "Man. desulfatation: error"
+    48: "Equalization: wait"
+    49: "Emergency charge: error"
+    50: "Man. equalization: wait"
+    51: "Man. equalization: error"
+    52: "Man. equalization: ready"
+    53: "Auto. desulfatation: wait"
+    54: "Absorption phase"
+    55: "Dc-switch off"
+    56: "Peak-shaving: wait"
+    57: "Error battery inverter"
+    58: "Npu-error"
+    59: "Bms offline"
+    60: "Maintenance charge error"
+    61: "Man. safety charge error"
+    62: "Safety charge error"
+    63: "No connection to master"
+    64: "Lithium safe mode active"
+    65: "Lithium safe mode done"
+    66: "Battery voltage error"
+    67: "Bms dc switched off"
+    68: "Grid initialization"
+    69: "Grid stabilization"
+    70: "Remote shutdown"
+    71: "Offpeak-charge"
+    72: "Error halfbridge"
+    73: "Bms: error operating temperature"
+    74: "Factory settings not found"
+    75: "Backup power mode - active"
+    76: "Backup power mode - battery empty"
+    77: "Backup power mode error"
+    78: "Initialising"
+    79: "Installation mode"
+    80: "Grid offline"
+    81: "Bms update needed"
+    82: "Bms configuration needed"
+    83: "Insulation test"
+    84: "Selftest"
+    85: "External control"
+    86: "Error: temperature sensor"
+    87: "Grid operator: charge prohibited"
+    88: "Grid operator: discharge prohibited"
+    89: "Spare capacity"
+    90: "Selftest error"
+    91: "Earth fault"
+    92: "Pv-mode"
+    93: "Remote disconnection"
+    94: "Error drm0"
+    95: "Battery diagnosis"
+    96: "Balancing"
+    97: "Safety discharge"
+    98: "Bms error - module imbalance"
+    99: "Wake up charging"
+    100: "Sox calibration"
+
+evidence:
+  documentation_review: "The value decoder was run against the recorded values of pysenec and the test values of\
+    \ ioBroker.senec."
+  open_questions:
+    - "Is gridPower on port 4424 positive when buying?"
+    - "Does port 4424 exist on V2.1?"
+
+remaining_unknowns:
+  - "The sign of gridPower on port 4424."
+  - "The meaning of state in /v1/battery."
+  - "What storage mode does. The client marks it experimental."
+  - "Which fields each firmware still answers."
+  - "A cookie step that the Home Assistant client does on newer firmware."
+
+helpful_urls:
+  - title: "ha-senec-v3"
+    url: "https://github.com/marq24/ha-senec-v3"
+    kind: "implementation"
+    description: "Maintained Home Assistant integration, with the writes."
+  - title: "ioBroker.senec"
+    url: "https://github.com/nobl/ioBroker.senec"
+    kind: "implementation"
+    description: "Adapter with the value decoder and the port 4424 report."
+  - title: "pysenec"
+    url: "https://github.com/mchwalisz/pysenec"
+    kind: "implementation"
+    description: "V2.1 client with the state list."
+  - title: "Askoma guide"
+    url: "https://faq.askoma.com/index_html_files/SENEC_V2_V3.pdf"
+    kind: "manual"
+    description: "How to approve a token in the portal."

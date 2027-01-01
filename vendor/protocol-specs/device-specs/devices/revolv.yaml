@@ -1,0 +1,110 @@
+# Revolv smart home hub (shutdown) — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - A 2015 owner's port scan of a Revolv hub (firmware 1.4.17) recorded in the research notes,
+#     and the FCC grant for the hub.
+# Nothing here was run on a hub by this project. The hub's cloud shut down in 2016, so the device
+# is non-functional for its original app; the local ports are recorded for salvage/research.
+
+device:
+  name: "Revolv smart home hub"
+  manufacturer: "Revolv (acquired by Nest/Google)"
+  manufacturer_status: "shutdown"
+  aliases: ["Revolv", "Revolv Hub"]
+  protocol: "lan"
+  integration: "identify_only"
+  category: "hub"
+  type: "smart-home-hub"
+  companion_apps:
+    - name: "Revolv"
+      package: "com.revolv.android.app"
+      role: "primary"
+      platform: "android"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: >
+      Revolv was acquired and its cloud was shut down in 2016; the app always routed control
+      through that cloud, so the hub no longer works with its app. A 2015 owner documented the
+      hub's open TCP ports, which expose its internal radio UARTs over ser2net.
+  testing:
+    status: untested
+    notes: "From a single 2015 owner port scan (firmware 1.4.17) and the FCC grant. No hub used."
+  notes: >
+    The hub contained several radios reached as serial-over-TCP. The ports below are from one
+    owner's scan and may vary by firmware.
+  identification:
+    notes: "FCC ID 2AAITJARVIS1. Addressed by LAN IP; no local discovery was recorded."
+  discovery:
+    none: "No local discovery recorded. Find the hub's IP from the router and connect to the TCP ports below."
+    identity:
+      stable_keys: ["mac"]
+      display: "ip"
+    static_ip_required: true
+
+  setup:
+    required: false
+    confidence: "low"
+    notes: "The hub's cloud shut down in 2016, so there is no working setup path; the open ports are recorded for salvage only."
+    methods:
+      - type: "none"
+        name: "No working setup path"
+        role: "primary"
+        verified: false
+        description: "The hub's cloud shut down in 2016, so there is no working setup path; the open ports are recorded for salvage only."
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Erases devices, actions and phones from the hub. The hub then wanted new firmware from servers that are gone, so a reset hub probably cannot be set up again."
+      procedures:
+        - name: "Button under the hub"
+          verified: false
+          basis: "Revolv support article."
+          steps:
+            - action: "Unplug the hub. Hold the small button on its underside."
+              actor: "user"
+            - action: "Keep holding it and plug the hub in. Let go when the light flashes yellow and white."
+              actor: "user"
+            - action: "Wait for a steady yellow light."
+              actor: "device"
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "A hub that still has its Wi-Fi settings joins by itself. New Wi-Fi settings came from the app, by light from the phone or through a hub network named revolv..., and the messages are not known."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    notes: "This spec only recognises the device; the pairing/handshake details were not decoded."
+    enter_pairing_mode:
+      required: false
+
+protocol_details:
+  open_ports:
+    verification: "reported"
+    basis: "One owner's 2015 nmap scan of firmware 1.4.17; SSH asked for a key; no login was reported on the serial ports."
+    ports:
+      - "22 SSH, public key only"
+      - "12021 ser2net control port"
+      - "12001 -> radio UART at 19200 8N1"
+      - "12002 -> radio UART at 115200"
+      - "12003 -> radio UART at 115200"
+      - "2048, 4901, 12001-12003 and 45123 were also open"
+    notes: "Ports 12001 to 12003 are raw links to serial ports in the hub. That radios sit behind them is inferred: the hub's own software was using 12001 and 12003. The scan connected to 12002 without a login."
+
+remaining_unknowns:
+  - "Which radio sits on which UART port."
+  - "Whether later firmware changed the port layout."
+
+helpful_urls:
+  - title: "FCC grant (ID 2AAITJARVIS1)"
+    url: "https://fccid.io/2AAITJARVIS1"
+    kind: "other"
+    description: "FCC filing for the Revolv hub."

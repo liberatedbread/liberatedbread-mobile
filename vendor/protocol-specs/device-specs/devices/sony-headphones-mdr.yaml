@@ -1,0 +1,830 @@
+# Sony 1000X and LinkBuds headphones and earbuds — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: public captures that owners attached to open-source projects
+# (WH-1000XM2, WF-1000XM4, WF-1000XM5), our own static reading of Sony's app
+# 13.2.2 (codes and layouts only; no code is copied), Gadgetbridge, the two
+# SonyHeadphonesClient projects, and Sony's help guides. No Sony product was
+# paired or sent to by this project.
+
+device:
+  name: "Sony 1000X / LinkBuds headphones and earbuds"
+  manufacturer: "Sony"
+  manufacturer_status: "active"
+  aliases:
+    - "Sony WH-1000XM2 / XM3 / XM4 / XM5 / XM6"
+    - "Sony WF-1000XM3 / XM4 / XM5 / XM6"
+    - "Sony LinkBuds / LinkBuds S"
+    - "Sony WF-C500 / WF-C510 / WF-C700N / WF-C710N"
+    - "Sony WH-CH720N / WH-ULT900N / WI-C100 / WI-SP600N / WF-SP800N"
+    - "Sony Sound Connect / Headphones Connect devices"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "Sony publishes no protocol. Several open-source clients exist."
+  testing:
+    status: untested
+    notes: >
+      The framing is very well supported. Over 4,000 captured frames from
+      three models all have a correct checksum. Commands marked confirmed
+      were seen in those captures. The rest come from app code. This project
+      has not used any of the devices, and only three models were captured.
+  protocol: "bluetooth_classic"
+  transport: "rfcomm"
+  category: "earbuds"
+  companion_apps:
+    - {platform: "android", name: "Sony | Sound Connect", package: "com.sony.songpal.mdr", notes: "Was called Headphones Connect."}
+  variants:
+    - model: "WH-1000XM2"
+      name: "Over-ear headphones, V1 commands"
+    - model: "WF-1000XM4"
+      name: "Earbuds, V2 commands"
+    - model: "WF-1000XM5"
+      name: "Earbuds, V2 commands"
+  notes: >
+    One frame format and two sets of commands. Older models offer the V1
+    Bluetooth service and newer ones the V2 service. The same command number
+    can mean different things in each, so pick the set from the service UUID.
+    If a device offers both, use V2.
+
+    The three variants here are the captured models. The other models in the
+    alias list are supported by Gadgetbridge with the same protocol. Ask such
+    a device for its function list before you send settings, because details
+    such as the noise control type change from model to model.
+
+    There is no login. Bluetooth pairing is the only protection.
+  identification:
+    local_names: ["WH-1000XM2", "WH-1000XM3", "WH-1000XM4", "WH-1000XM5", "WH-1000XM6", "WF-1000XM3", "WF-1000XM4", "WF-1000XM5", "WF-1000XM6", "LE_WF-1000XM4", "LE_WF-1000XM5", "LE_WF-1000XM6"]
+    manufacturer_data:
+      company_id: 301
+      company_id_hex: "0x012D"
+      description: "Sony. Many other Sony products use it, so it cannot identify headphones alone. The data layout is not known."
+    notes: "Names starting LE_ are the Bluetooth LE adverts of the earbuds. Their LE address is random and is not the Classic address."
+  discovery:
+    methods:
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          service_uuids: ["956c7b26-d49a-4ba8-b03f-b17d393cb6e2"]
+          requires_discoverable_mode: true
+        verification: "confirmed"
+        notes: "V2 service. Seen on the WF-1000XM4 and WF-1000XM5. Some Android versions report the UUID with its bytes reversed. Accept both."
+      - type: "bt_classic_inquiry"
+        bt_classic:
+          service_uuids: ["96cc203e-5068-46ad-b32d-e316f5e069ba"]
+          requires_discoverable_mode: true
+        verification: "confirmed"
+        notes: "V1 service. Seen on the WH-1000XM2."
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "regex", value: "^LE_W[FH]-1000XM[3-9]$"}
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Pair as normal headphones. The app is not needed."
+    methods:
+      - type: "bt_classic_pairing"
+        name: "Pair as headphones"
+        verified: false
+        description: "Ordinary Bluetooth pairing, then the private serial service."
+        steps:
+          - {action: "Put the headphones in pairing mode. See pairing.enter_pairing_mode.", actor: "user"}
+          - {action: "Pick them in the phone's Bluetooth list.", actor: "user"}
+          - {action: "Look up the V2 service, then the V1 service, by SDP and open the first one found. The channel was 9 on V2 and 15 on V1. Do not assume it.", actor: "client"}
+          - {action: "Send get_protocol_info with sequence 0.", actor: "client", request: {command: "get_protocol_info"}, expect: "An acknowledgement and a reply that starts with 01 00."}
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Deletes all pairings and resets settings such as volume. Updated firmware stays."
+      procedures:
+        - name: "WH-1000XM2"
+          verified: false
+          applies_to: ["WH-1000XM2"]
+          basis: "Sony help guide for the WH-1000XM2."
+          hold_seconds: 7
+          steps: [{action: "Unplug and turn off. Hold power and NC/AMBIENT together for more than 7 seconds.", actor: "user", expect: "The blue light flashes 4 times."}]
+        - name: "WH-1000XM4"
+          verified: false
+          applies_to: ["WH-1000XM4"]
+          basis: "Sony help guide for the WH-1000XM4."
+          hold_seconds: 7
+          steps: [{action: "Unplug and turn off. Hold power and CUSTOM together for 7 seconds or more.", actor: "user", expect: "The blue light flashes 4 times."}]
+        - name: "WH-1000XM5"
+          verified: false
+          applies_to: ["WH-1000XM5"]
+          basis: "Sony help guide for the WH-1000XM5."
+          hold_seconds: 7
+          steps: [{action: "Turn off and unplug. Hold power and NC/AMB together for about 7 seconds.", actor: "user", expect: "The blue light flashes 4 times."}]
+        - name: "WF-1000XM4"
+          verified: false
+          applies_to: ["WF-1000XM4"]
+          basis: "Sony help guide for the WF-1000XM4."
+          hold_seconds: 10
+          steps: [{action: "Put both earbuds in the case with the lid open. Touch both sensors for about 10 seconds.", actor: "user"}]
+        - name: "WF-1000XM5"
+          verified: false
+          applies_to: ["WF-1000XM5"]
+          basis: "Sony help guide for the WF-1000XM5."
+          hold_seconds: 15
+          steps: [{action: "Hold the button on the back of the charging case for 15 seconds or more.", actor: "user"}]
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Pair another device at any time. After a reset, delete the old entry on the phone first."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Bluetooth link keys"]
+      issued_to_client: []
+      notes: "No account is needed for control."
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "just_works"
+    bonding: "required"
+    exclusivity: {single_connection: "unknown", single_bond: false, notes: "Up to 8 pairings on the WF-1000XM4. Newer models can be connected to two devices at once."}
+    enter_pairing_mode:
+      required: true
+      window_seconds: 300
+      notes: "A new or reset set enters pairing mode by itself. The 5-minute limit is from the WH-1000XM2 and WH-1000XM4 guides."
+      procedures:
+        - {name: "WH-1000XM4", verified: false, basis: "Sony help guide.", hold_seconds: 7, steps: [{action: "With the headset off, hold the power button for about 7 seconds.", actor: "user"}]}
+        - {name: "WH-1000XM5", verified: false, basis: "Sony help guide.", hold_seconds: 5, steps: [{action: "Hold the power button for about 5 seconds.", actor: "user"}]}
+        - {name: "WF-1000XM4", verified: false, basis: "Sony help guide.", hold_seconds: 5, steps: [{action: "Hold both touch sensors for about 5 seconds.", actor: "user"}]}
+        - {name: "WF-1000XM5", verified: false, basis: "Sony help guide.", hold_seconds: 5, steps: [{action: "Hold the button on the back of the case for about 5 seconds.", actor: "user"}]}
+  host_compatibility:
+    - stack: "android"
+      status: "compatible"
+      verification: "confirmed"
+      basis: "The captures are from Android phones."
+    - stack: "corebluetooth"
+      link: "br_edr"
+      status: "incompatible"
+      symptom: "no_transport"
+      cause: {missing_api: "rfcomm"}
+      workaround: "none_known"
+      verification: "reported"
+      basis: "CoreBluetooth has no RFCOMM."
+      notes: "Newer models may take the same frames over Bluetooth LE. See protocol_details.ble_transport."
+
+protocol_handler: "sony_mdr"
+
+bluetooth_classic:
+  dual_mode: true
+  ble_role: "unknown"
+  address_shared_with_ble: false
+  profiles:
+    - {profile: "vendor", uuid: "956c7b26-d49a-4ba8-b03f-b17d393cb6e2", channel: 9, role: "control", secure: true, variants: ["WF-1000XM4", "WF-1000XM5"], verification: "confirmed", notes: "V2 commands. Find the channel by SDP."}
+    - {profile: "vendor", uuid: "96cc203e-5068-46ad-b32d-e316f5e069ba", channel: 15, role: "control", secure: true, variants: ["WH-1000XM2"], verification: "confirmed", notes: "V1 commands. Find the channel by SDP."}
+    - {profile: "vendor", uuid: "df21fe2c-2515-4fdb-8886-f12c4d67927c", channel: 23, role: "undocumented", variants: ["WF-1000XM4"], verification: "confirmed", notes: "Google Fast Pair."}
+  serial:
+    profile_uuid: "956c7b26-d49a-4ba8-b03f-b17d393cb6e2"
+    encoding: "binary"
+    correlation: "none"
+    max_in_flight: 1
+    response_timeout_ms: 750
+    framing:
+      length_prefix: true
+      length_offset: 3
+      length_size: 4
+      length_endianness: "big"
+      length_adjust: 9
+      checksum: "sum8"
+      tx_start_bytes: "3e"
+      rx_start_bytes: ["3e"]
+      resync: "scan_to_start_bytes"
+      notes: "3e, type, sequence, payload length, payload, sum, 3c. The sum is the low byte of type through payload. After the sum is added, each 3c, 3d or 3e between the ends is sent as 3d 2c, 3d 2d or 3d 2e. Split on 3e and 3c, undo that, then use the length and the offsets in this spec. Do the escape on commands too. The templates here are before it."
+    unsolicited:
+      - {name: "acknowledgement", prefix: "3e 01", length: 9, verification: "confirmed", notes: "See protocol_details.session."}
+  verification: "confirmed"
+
+commands:
+  get_protocol_info:
+    description: "Ask which protocol version the device speaks. Send this first, on any model."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    response:
+      verification: "confirmed"
+      notes: "V1 answers 01 00 and a 2-byte version. V2 answers 01 00, a 4-byte version and two flags."
+    verification: "confirmed"
+  get_device_name:
+    description: "Read the model name."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x02, 0x04, 0x01, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    response:
+      verification: "confirmed"
+      notes: "05 01, a length byte, then ASCII."
+    verification: "confirmed"
+  get_firmware_version:
+    description: "Read the firmware version."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x02, 0x04, 0x02, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    response:
+      verification: "confirmed"
+      notes: "05 02, a length byte, then ASCII such as 2.0.1."
+    verification: "confirmed"
+  get_functions:
+    description: "List what the device supports. Use it to choose commands."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x02, 0x06, 0x00, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    response:
+      verification: "confirmed"
+      notes: "07 00, a count, then entries. V2 uses 2 bytes each: function and display order. V1 uses 1 byte each."
+    notes: "The V2 reply was captured. The V1 reply is from app code."
+    verification: "confirmed"
+  v2_get_battery:
+    description: "V2 earbuds: read the left and right battery."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x02, 0x22, 0x09, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    response:
+      verification: "confirmed"
+      length: 17
+      format:
+        - {offset: 9, length: 1, name: "left_level", type: "uint8", unit: "%", device_class: "battery"}
+        - {offset: 10, length: 1, name: "left_charging", type: "uint8"}
+        - {offset: 11, length: 1, name: "right_level", type: "uint8", unit: "%", device_class: "battery"}
+        - {offset: 12, length: 1, name: "right_charging", type: "uint8"}
+        - {offset: 13, length: 1, name: "left_threshold", type: "uint8", unit: "%"}
+        - {offset: 14, length: 1, name: "right_threshold", type: "uint8", unit: "%"}
+    notes: "Changes arrive by themselves as 25 09 with the same layout."
+    verification: "confirmed"
+  v2_get_case_battery:
+    description: "V2 earbuds: read the case battery."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x02, 0x22, 0x0A, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    response:
+      verification: "confirmed"
+      length: 14
+      format:
+        - {offset: 9, length: 1, name: "level", type: "uint8", unit: "%", device_class: "battery"}
+        - {offset: 10, length: 1, name: "charging", type: "uint8"}
+        - {offset: 11, length: 1, name: "threshold", type: "uint8", unit: "%"}
+    verification: "confirmed"
+  v2_get_codec:
+    description: "V2: read the audio codec in use."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x02, 0x12, 0x02, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    response:
+      verification: "confirmed"
+      length: 12
+      format:
+        - {offset: 9, length: 1, name: "codec", type: "uint8", values: {"1": "SBC", "2": "AAC", "16": "LDAC", "32": "aptX", "33": "aptX HD", "48": "LC3"}}
+    notes: "1, 2 and 16 were captured."
+    verification: "confirmed"
+  xm4_get_noise_control:
+    description: "WF-1000XM4: read noise cancelling and ambient sound."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x02, 0x66, 0x15, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    response:
+      verification: "confirmed"
+      length: 17
+      format:
+        - {offset: 9, length: 1, name: "status", type: "uint8"}
+        - {offset: 10, length: 1, name: "enabled", type: "uint8"}
+        - {offset: 11, length: 1, name: "mode", type: "uint8", values: {"0": "Noise cancelling", "1": "Ambient sound"}}
+        - {offset: 12, length: 1, name: "nc_type", type: "uint8"}
+        - {offset: 13, length: 1, name: "voice_focus", type: "uint8"}
+        - {offset: 14, length: 1, name: "ambient_level", type: "uint8"}
+    verification: "confirmed"
+  xm4_noise_cancelling:
+    description: "WF-1000XM4: turn on noise cancelling."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x08, 0x68, 0x15, 0x01, 0x01, 0x00, 0x02, 0x00, 0x14, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    verification: "confirmed"
+  xm4_ambient_sound:
+    description: "WF-1000XM4: turn on ambient sound."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x08, 0x68, 0x15, 0x01, 0x01, 0x01, 0x02, "{voice_focus}", "{level}", "{sum}", 0x3C]
+    parameters:
+      voice_focus: {type: "uint8", required: true, min: 0, max: 1, description: "1 lets voices through."}
+      level: {type: "uint8", required: true, min: 0, max: 20, description: "Ambient level."}
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    verification: "confirmed"
+  xm4_noise_control_off:
+    description: "WF-1000XM4: turn off noise cancelling and ambient sound."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x08, 0x68, 0x15, 0x01, 0x00, 0x00, 0x02, 0x00, 0x14, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    verification: "confirmed"
+  xm5_get_noise_control:
+    description: "WF-1000XM5: read noise cancelling and ambient sound."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x02, 0x66, 0x17, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    response:
+      verification: "confirmed"
+      length: 16
+      format:
+        - {offset: 9, length: 1, name: "status", type: "uint8"}
+        - {offset: 10, length: 1, name: "enabled", type: "uint8"}
+        - {offset: 11, length: 1, name: "mode", type: "uint8", values: {"0": "Noise cancelling", "1": "Ambient sound"}}
+        - {offset: 12, length: 1, name: "voice_focus", type: "uint8"}
+        - {offset: 13, length: 1, name: "ambient_level", type: "uint8"}
+    verification: "confirmed"
+  xm5_noise_cancelling:
+    description: "WF-1000XM5: turn on noise cancelling."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x07, 0x68, 0x17, 0x01, 0x01, 0x00, 0x00, 0x14, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    notes: "The same layout was captured from the earbuds. Sending it was not captured."
+    verification: "reported"
+  xm5_ambient_sound:
+    description: "WF-1000XM5: turn on ambient sound."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x07, 0x68, 0x17, 0x01, 0x01, 0x01, "{voice_focus}", "{level}", "{sum}", 0x3C]
+    parameters:
+      voice_focus: {type: "uint8", required: true, min: 0, max: 1, description: "1 lets voices through."}
+      level: {type: "uint8", required: true, min: 0, max: 20, description: "Ambient level."}
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    notes: "The same layout was captured from the earbuds. Sending it was not captured."
+    verification: "reported"
+  xm5_noise_control_off:
+    description: "WF-1000XM5: turn off noise cancelling and ambient sound."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x07, 0x68, 0x17, 0x01, 0x00, 0x00, 0x00, 0x14, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    notes: "The same layout was captured from the earbuds. Sending it was not captured."
+    verification: "reported"
+  v2_get_eq:
+    description: "V2: read the equaliser."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x02, 0x56, 0x00, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    response:
+      verification: "confirmed"
+      notes: "Band values are 0 to 20 with 10 as flat."
+      length: 19
+      format:
+        - {offset: 9, length: 1, name: "preset", type: "uint8", values: {"0": "Off", "16": "Bright", "17": "Excited", "18": "Mellow", "19": "Relaxed", "20": "Vocal", "21": "Treble boost", "22": "Bass boost", "23": "Speech", "160": "Manual", "161": "Custom 1", "162": "Custom 2"}}
+        - {offset: 10, length: 1, name: "band_count", type: "uint8", role: "framing"}
+        - {offset: 11, length: 1, name: "clear_bass", type: "uint8"}
+        - {offset: 12, length: 1, name: "band_400", type: "uint8"}
+        - {offset: 13, length: 1, name: "band_1000", type: "uint8"}
+        - {offset: 14, length: 1, name: "band_2500", type: "uint8"}
+        - {offset: 15, length: 1, name: "band_6300", type: "uint8"}
+        - {offset: 16, length: 1, name: "band_16000", type: "uint8"}
+    verification: "confirmed"
+  v2_set_eq_preset:
+    description: "V2: choose an equaliser preset."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x04, 0x58, 0x00, "{preset}", 0x00, "{sum}", 0x3C]
+    parameters:
+      preset: {type: "uint8", required: true, allowed: [0, 16, 17, 18, 19, 20, 21, 22, 23, 160, 161, 162], labels: ["Off", "Bright", "Excited", "Mellow", "Relaxed", "Vocal", "Treble boost", "Bass boost", "Speech", "Manual", "Custom 1", "Custom 2"]}
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    notes: "Off, Bright and Excited were captured. Other names are from Gadgetbridge."
+    verification: "confirmed"
+  v2_set_eq_bands:
+    description: "V2: set the bands of a custom preset."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x0A, 0x58, 0x00, "{preset}", 0x06, "{bass}", "{b400}", "{b1000}", "{b2500}", "{b6300}", "{b16000}", "{sum}", 0x3C]
+    parameters:
+      preset: {type: "uint8", required: true, allowed: [160, 161, 162], labels: ["Manual", "Custom 1", "Custom 2"]}
+      bass: {type: "uint8", required: true, min: 0, max: 20, description: "Clear Bass. 10 is flat."}
+      b400: {type: "uint8", required: true, min: 0, max: 20, description: "400 Hz. 10 is flat."}
+      b1000: {type: "uint8", required: true, min: 0, max: 20, description: "1 kHz. 10 is flat."}
+      b2500: {type: "uint8", required: true, min: 0, max: 20, description: "2.5 kHz. 10 is flat."}
+      b6300: {type: "uint8", required: true, min: 0, max: 20, description: "6.3 kHz. 10 is flat."}
+      b16000: {type: "uint8", required: true, min: 0, max: 20, description: "16 kHz. 10 is flat."}
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    verification: "confirmed"
+  v2_get_dsee:
+    description: "V2: read DSEE sound enhancement."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x02, 0xE6, 0x01, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    response:
+      verification: "confirmed"
+      length: 12
+      format:
+        - {offset: 9, length: 1, name: "enabled", type: "uint8"}
+    verification: "confirmed"
+  v2_set_dsee:
+    description: "V2: turn DSEE on or off."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x03, 0xE8, 0x01, "{enabled}", "{sum}", 0x3C]
+    parameters:
+      enabled: {type: "uint8", required: true, allowed: [0, 1], labels: ["Off", "Auto"]}
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    verification: "confirmed"
+  xm4_set_speak_to_chat:
+    description: "WF-1000XM4: speak-to-chat. The numbers are backwards: 0 is on and 1 is off."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x04, 0xF8, 0x02, "{state}", 0x01, "{sum}", 0x3C]
+    parameters:
+      state: {type: "uint8", required: true, allowed: [0, 1], labels: ["On", "Off"]}
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    notes: "The last byte is a second on or off value. Its meaning is not known. The captures mostly send 1."
+    verification: "confirmed"
+  xm5_set_speak_to_chat:
+    description: "WF-1000XM5: speak-to-chat. 0 is on and 1 is off."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x04, 0xF8, 0x0C, "{state}", 0x01, "{sum}", 0x3C]
+    parameters:
+      state: {type: "uint8", required: true, allowed: [0, 1], labels: ["On", "Off"]}
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    notes: "Firmware 6.1.0 reports type 0c. Sending it was not captured."
+    verification: "reported"
+  v2_get_touch_keys:
+    description: "V2 earbuds: read what each side's touch sensor does."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x02, 0xF6, 0x03, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    response:
+      verification: "confirmed"
+      length: 14
+      format:
+        - {offset: 9, length: 1, name: "count", type: "uint8", role: "framing"}
+        - {offset: 10, length: 1, name: "left", type: "uint8"}
+        - {offset: 11, length: 1, name: "right", type: "uint8"}
+    verification: "confirmed"
+  v2_set_touch_keys:
+    description: "V2 earbuds: set what each side's touch sensor does."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x05, 0xF8, 0x03, 0x02, "{left}", "{right}", "{sum}", 0x3C]
+    parameters:
+      left: {type: "uint8", required: true, allowed: [0, 16, 32, 53, 255], labels: ["Ambient sound control", "Volume", "Playback", "Ambient sound and quick access", "None"]}
+      right: {type: "uint8", required: true, allowed: [0, 16, 32, 53, 255], labels: ["Ambient sound control", "Volume", "Playback", "Ambient sound and quick access", "None"]}
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    verification: "confirmed"
+  v2_set_volume:
+    description: "V2: set the music volume."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x03, 0xA8, 0x20, "{volume}", "{sum}", 0x3C]
+    parameters:
+      volume: {type: "uint8", required: true, min: 0, max: 30, description: "0 to 30 was the range in the captures."}
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    verification: "confirmed"
+  v2_play:
+    description: "V2: play."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x04, 0xA4, 0x01, 0x00, 0x07, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    verification: "confirmed"
+  v2_pause:
+    description: "V2: pause."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x04, 0xA4, 0x01, 0x00, 0x01, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    verification: "confirmed"
+  v2_next_track:
+    description: "V2: next track."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x04, 0xA4, 0x01, 0x00, 0x02, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    verification: "confirmed"
+  v2_previous_track:
+    description: "V2: previous track."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x04, 0xA4, 0x01, 0x00, 0x03, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    verification: "confirmed"
+  v2_power_off:
+    description: "V2: turn the headphones off."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x03, 0x24, 0x03, 0x01, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    notes: "Two open clients send this. Check the function list first, as not every model offers it. Nothing can turn them back on but the button."
+    verification: "reported"
+  v1_get_battery:
+    description: "V1 headphones: read the battery."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x02, 0x10, 0x00, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    response:
+      verification: "confirmed"
+      length: 13
+      format:
+        - {offset: 9, length: 1, name: "level", type: "uint8", unit: "%", device_class: "battery"}
+        - {offset: 10, length: 1, name: "charging", type: "uint8"}
+    notes: "Use 1 for left and right, 2 for a case. Those replies are longer. Changes arrive as 13 00."
+    verification: "confirmed"
+  v1_get_codec:
+    description: "V1: read the audio codec in use."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x02, 0x18, 0x00, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    response:
+      verification: "confirmed"
+      length: 12
+      format:
+        - {offset: 9, length: 1, name: "codec", type: "uint8", values: {"1": "SBC", "2": "AAC", "16": "LDAC", "32": "aptX", "33": "aptX HD"}}
+    verification: "confirmed"
+  v1_get_noise_control:
+    description: "V1: read noise cancelling and ambient sound."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x02, 0x66, 0x02, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    response:
+      verification: "confirmed"
+      length: 17
+      format:
+        - {offset: 9, length: 1, name: "effect", type: "uint8", values: {"0": "Off", "1": "On", "16": "Changing", "17": "Done"}}
+        - {offset: 10, length: 1, name: "nc_setting_type", type: "uint8"}
+        - {offset: 11, length: 1, name: "nc_value", type: "uint8", values: {"0": "Off", "1": "Single", "2": "Dual"}}
+        - {offset: 12, length: 1, name: "ambient_setting_type", type: "uint8"}
+        - {offset: 13, length: 1, name: "voice_focus", type: "uint8"}
+        - {offset: 14, length: 1, name: "ambient_level", type: "uint8"}
+    verification: "confirmed"
+  v1_noise_cancelling:
+    description: "V1: turn on noise cancelling."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x08, 0x68, 0x02, 0x11, 0x02, 0x02, 0x01, 0x00, 0x00, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    verification: "confirmed"
+  v1_ambient_sound:
+    description: "V1: turn on ambient sound."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x08, 0x68, 0x02, 0x11, 0x02, 0x00, 0x01, "{voice_focus}", "{level}", "{sum}", 0x3C]
+    parameters:
+      voice_focus: {type: "uint8", required: true, min: 0, max: 1, description: "1 lets voices through."}
+      level: {type: "uint8", required: true, min: 0, max: 20, description: "Ambient level."}
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    notes: "The app sends effect 10 (hex) while a slider moves and 11 when it stops. Only 11 makes the headset report the change."
+    verification: "confirmed"
+  v1_noise_control_off:
+    description: "V1: turn off noise cancelling and ambient sound."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x08, 0x68, 0x02, 0x00, 0x02, 0x00, 0x01, 0x00, 0x00, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    notes: "The capture had level 10 in the last byte. With the effect off it should not matter."
+    verification: "confirmed"
+  v1_get_eq:
+    description: "V1: read the equaliser."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x02, 0x56, 0x01, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    response:
+      verification: "confirmed"
+      notes: "6 bands on the WH-1000XM2. 10 is flat."
+      length: 19
+      format:
+        - {offset: 9, length: 1, name: "preset", type: "uint8", values: {"0": "Off", "16": "Bright", "17": "Excited", "18": "Mellow", "19": "Relaxed", "20": "Vocal", "21": "Treble boost", "22": "Bass boost", "23": "Speech", "160": "Manual", "161": "Custom 1", "162": "Custom 2"}}
+        - {offset: 10, length: 1, name: "band_count", type: "uint8", role: "framing"}
+        - {offset: 11, length: 1, name: "clear_bass", type: "uint8"}
+        - {offset: 12, length: 1, name: "band_400", type: "uint8"}
+        - {offset: 13, length: 1, name: "band_1000", type: "uint8"}
+        - {offset: 14, length: 1, name: "band_2500", type: "uint8"}
+        - {offset: 15, length: 1, name: "band_6300", type: "uint8"}
+        - {offset: 16, length: 1, name: "band_16000", type: "uint8"}
+    verification: "confirmed"
+  v1_set_eq_preset:
+    description: "V1: choose an equaliser preset."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x04, 0x58, 0x01, "{preset}", 0x00, "{sum}", 0x3C]
+    parameters:
+      preset: {type: "uint8", required: true, allowed: [0, 16, 17, 18, 19, 20, 21, 22, 23, 160, 161, 162], labels: ["Off", "Bright", "Excited", "Mellow", "Relaxed", "Vocal", "Treble boost", "Bass boost", "Speech", "Manual", "Custom 1", "Custom 2"]}
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    verification: "reported"
+  v1_set_surround:
+    description: "V1: choose a surround effect."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x03, 0x48, 0x01, "{preset}", "{sum}", 0x3C]
+    parameters:
+      preset: {type: "uint8", required: true, allowed: [0, 1, 2, 3, 4], labels: ["Off", "Outdoor stage", "Arena", "Concert hall", "Club"]}
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    verification: "confirmed"
+  v1_power_off:
+    description: "V1: turn the headphones off."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x03, 0x22, 0x00, 0x01, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    notes: "On V2 the same command code reads power state, so never send this to a V2 device. Nothing can turn them back on but the button."
+    verification: "reported"
+  v1_play:
+    description: "V1: play."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x04, 0xA4, 0x01, 0x00, 0x07, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    verification: "reported"
+  v1_pause:
+    description: "V1: pause."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x04, 0xA4, 0x01, 0x00, 0x01, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    verification: "reported"
+  v1_next_track:
+    description: "V1: next track."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x04, 0xA4, 0x01, 0x00, 0x02, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    verification: "reported"
+  v1_previous_track:
+    description: "V1: previous track."
+    transport: "rfcomm"
+    template: [0x3E, 0x0C, "{seq}", 0x00, 0x00, 0x00, 0x04, 0xA4, 0x01, 0x00, 0x03, "{sum}", 0x3C]
+    parameters:
+      seq: {type: "uint8", auto: "sequence"}
+      sum: {type: "uint8", auto: "checksum", checksum_start: 1}
+    verification: "reported"
+
+entities:
+  - {platform: "sensor", name: "Left Earbud Battery", variants: ["WF-1000XM4", "WF-1000XM5"], device_class: "battery", unit: "%", state_command: "v2_get_battery", state_field: "v2_get_battery.left_level"}
+  - {platform: "sensor", name: "Right Earbud Battery", variants: ["WF-1000XM4", "WF-1000XM5"], device_class: "battery", unit: "%", state_command: "v2_get_battery", state_field: "v2_get_battery.right_level"}
+  - {platform: "sensor", name: "Case Battery", variants: ["WF-1000XM4", "WF-1000XM5"], device_class: "battery", unit: "%", state_command: "v2_get_case_battery", state_field: "v2_get_case_battery.level"}
+  - {platform: "sensor", name: "Battery", variants: ["WH-1000XM2"], device_class: "battery", unit: "%", state_command: "v1_get_battery", state_field: "v1_get_battery.level"}
+  - {platform: "sensor", name: "Ambient Level", variants: ["WF-1000XM4"], icon: "mdi:ear-hearing", state_command: "xm4_get_noise_control", state_field: "xm4_get_noise_control.ambient_level"}
+  - {platform: "button", name: "Noise Cancelling", variants: ["WF-1000XM4"], icon: "mdi:volume-off", commands: {press: "xm4_noise_cancelling"}}
+  - {platform: "number", name: "Ambient Sound", variants: ["WF-1000XM4"], icon: "mdi:ear-hearing", min: 0, max: 20, step: 1, commands: {set_value: {command: "xm4_ambient_sound", values: {voice_focus: 0}}}, notes: "Setting a level turns ambient sound on."}
+  - {platform: "button", name: "Noise Control Off", variants: ["WF-1000XM4"], icon: "mdi:ear-hearing-off", commands: {press: "xm4_noise_control_off"}}
+  - {platform: "sensor", name: "Ambient Level", variants: ["WF-1000XM5"], icon: "mdi:ear-hearing", state_command: "xm5_get_noise_control", state_field: "xm5_get_noise_control.ambient_level"}
+  - {platform: "button", name: "Noise Cancelling", variants: ["WF-1000XM5"], icon: "mdi:volume-off", commands: {press: "xm5_noise_cancelling"}}
+  - {platform: "number", name: "Ambient Sound", variants: ["WF-1000XM5"], icon: "mdi:ear-hearing", min: 0, max: 20, step: 1, commands: {set_value: {command: "xm5_ambient_sound", values: {voice_focus: 0}}}, notes: "Setting a level turns ambient sound on."}
+  - {platform: "button", name: "Noise Control Off", variants: ["WF-1000XM5"], icon: "mdi:ear-hearing-off", commands: {press: "xm5_noise_control_off"}}
+  - {platform: "sensor", name: "Ambient Level", variants: ["WH-1000XM2"], icon: "mdi:ear-hearing", state_command: "v1_get_noise_control", state_field: "v1_get_noise_control.ambient_level"}
+  - {platform: "button", name: "Noise Cancelling", variants: ["WH-1000XM2"], icon: "mdi:volume-off", commands: {press: "v1_noise_cancelling"}}
+  - {platform: "number", name: "Ambient Sound", variants: ["WH-1000XM2"], icon: "mdi:ear-hearing", min: 0, max: 20, step: 1, commands: {set_value: {command: "v1_ambient_sound", values: {voice_focus: 0}}}, notes: "Setting a level turns ambient sound on."}
+  - {platform: "button", name: "Noise Control Off", variants: ["WH-1000XM2"], icon: "mdi:ear-hearing-off", commands: {press: "v1_noise_control_off"}}
+  - {platform: "select", name: "Equaliser Preset", variants: ["WF-1000XM4", "WF-1000XM5"], icon: "mdi:equalizer", commands: {select_option: "v2_set_eq_preset"}, state_command: "v2_get_eq", state_field: "v2_get_eq.preset"}
+  - {platform: "button", name: "Play", variants: ["WF-1000XM4", "WF-1000XM5"], key: "play", icon: "mdi:play", commands: {press: "v2_play"}}
+  - {platform: "button", name: "Pause", variants: ["WF-1000XM4", "WF-1000XM5"], key: "pause", icon: "mdi:pause", commands: {press: "v2_pause"}}
+  - {platform: "button", name: "Next Track", variants: ["WF-1000XM4", "WF-1000XM5"], key: "next", icon: "mdi:skip-next", commands: {press: "v2_next_track"}}
+  - {platform: "button", name: "Previous Track", variants: ["WF-1000XM4", "WF-1000XM5"], key: "previous", icon: "mdi:skip-previous", commands: {press: "v2_previous_track"}}
+  - {platform: "select", name: "Equaliser Preset", variants: ["WH-1000XM2"], icon: "mdi:equalizer", commands: {select_option: "v1_set_eq_preset"}, state_command: "v1_get_eq", state_field: "v1_get_eq.preset"}
+  - {platform: "button", name: "Play", variants: ["WH-1000XM2"], key: "play", icon: "mdi:play", commands: {press: "v1_play"}}
+  - {platform: "button", name: "Pause", variants: ["WH-1000XM2"], key: "pause", icon: "mdi:pause", commands: {press: "v1_pause"}}
+  - {platform: "button", name: "Next Track", variants: ["WH-1000XM2"], key: "next", icon: "mdi:skip-next", commands: {press: "v1_next_track"}}
+  - {platform: "button", name: "Previous Track", variants: ["WH-1000XM2"], key: "previous", icon: "mdi:skip-previous", commands: {press: "v1_previous_track"}}
+  - {platform: "select", name: "DSEE", variants: ["WF-1000XM4", "WF-1000XM5"], icon: "mdi:music-note-plus", commands: {select_option: "v2_set_dsee"}, state_command: "v2_get_dsee", state_field: "v2_get_dsee.enabled"}
+  - {platform: "number", name: "Volume", variants: ["WF-1000XM4", "WF-1000XM5"], icon: "mdi:volume-high", min: 0, max: 30, step: 1, commands: {set_value: "v2_set_volume"}}
+  - {platform: "select", name: "Surround", variants: ["WH-1000XM2"], icon: "mdi:surround-sound", commands: {select_option: "v1_set_surround"}}
+
+protocol_details:
+  session:
+    verification: "confirmed"
+    types: {"01": "acknowledgement", "0c": "command set 1, used for nearly everything", "0e": "command set 2: paired devices, voice guidance, safe listening, LE Audio"}
+    acknowledge: "Answer every 0c and 0e frame with 3e 01 <1 minus its sequence> 00 00 00 00 <sum> 3c."
+    ack_for_sequence_0: "3e 01 01 00 00 00 00 02 3c"
+    ack_for_sequence_1: "3e 01 00 00 00 00 00 01 3c"
+    sequence: "0 or 1. Start at 0. The next one you send is the number in the last acknowledgement."
+    retry: "Send again after 750 ms, up to 10 times."
+    order: "Send one frame at a time. A reply can come before the acknowledgement and after your next request, so match replies by their first two payload bytes."
+    duplicates: "A frame with the same sequence as the one before is a repeat. Ignore its content."
+  payload: "The first byte is the command and the second is the kind of setting."
+  command_steps: "In most groups: +0 get ability, +1 its reply, +2 get status, +3 reply, +4 set, +5 status changed, +6 get value, +7 reply, +8 set, +9 value changed."
+  groups:
+    v1: {"00": "connection", "10": "battery, DSEE, codec, power off", "34": "update", "40": "surround", "50": "equaliser", "60": "noise control", "80": "noise optimiser", "90": "alerts", "a0": "playback", "d0": "general settings", "e0": "audio", "f0": "system"}
+    v2: {"00": "connection", "10": "common", "20": "power and battery", "30": "update", "40": "LE Audio", "50": "equaliser", "60": "noise control", "90": "alerts", "a0": "playback", "b0": "360 audio", "d0": "general settings", "e0": "audio", "f0": "system"}
+  examples:
+    get_protocol_info_sequence_0: "3e 0c 00 00 00 00 02 00 00 0e 3c"
+    v2_get_battery_sequence_1: "3e 0c 01 00 00 00 02 22 09 3a 3c"
+    v2_battery_reply_sequence_0: "3e 0c 00 00 00 00 08 23 09 64 00 64 00 64 64 d0 3c"
+    v1_ambient_level_6_done: "3e 0c 01 00 00 00 08 68 02 11 02 00 01 00 06 99 3c"
+    v1_noise_cancelling: "3e 0c 01 00 00 00 08 68 02 11 02 02 01 00 00 95 3c"
+    escape: {unescaped: "3e 0e 01 00 00 00 03 3e 3d 3c c9 3c", sent: "3e 0e 01 00 00 00 03 3d 2e 3d 2d 3d 2c c9 3c", origin: "Worked out from the rules. The others are from captures."}
+  noise_control_types:
+    verification: "reported"
+    notes: >
+      The second byte of 66, 68 and 69 depends on the model. Two were captured:
+      15 on the WF-1000XM4 and 17 on the WF-1000XM5. V1 uses 02. One open client
+      picks it from the function list. It uses 19 for models with an automatic
+      ambient level, such as the WH-1000XM6, 22 for models with ambient sound
+      only, and 17 for the rest, such as the WH-1000XM5. Type 19 has the same
+      layout as 17 with two more bytes at the end: automatic level on or off,
+      then its sensitivity. No V2 over-ear model was captured.
+    status_byte: "0 while a slider moves, 1 when done."
+    xm4_nc_type: "2 is dual and 3 is automatic. Captured frames also have 5, which is not explained."
+  over_ear_battery: "V2 over-ear models have one battery. Read it with 22 08. 22 00 is the older form with no threshold. From open client code, not captured."
+  reversed_flags: "Several V2 on and off values are backwards: 0 is on and 1 is off. Speak-to-chat is one."
+  v1_more:
+    dsee: "14 00 reads it. The reply is 15 00, the kind, and 0 off or 1 on."
+    volume: "a6 01 20 reads the volume. The reply is a7 01 20 and the level."
+    sound_position: "48 02 <position>. The positions were not recorded."
+    alert: "99 01 <message> <kind> asks a question. Answer with 98 01 <message> and 0 for no or 1 for yes."
+  ble_transport:
+    verification: "hypothesis"
+    notes: "The app can carry the same V2 frames over Bluetooth LE when LE Audio is in use. No capture shows it, and the WF-1000XM4 does not have the service."
+    service: "5b833e20-6bc7-4802-8e9a-723ceca4bd8f"
+    write: "5b833c60-6bc7-4802-8e9a-723ceca4bd8f"
+    notify: "5b833c61-6bc7-4802-8e9a-723ceca4bd8f"
+  le_identity_key: "On set 2, 66 03 reads the key that links the random LE addresses to the earbuds. Treat the reply as a secret. Never log it."
+  private_data: "The reply to 02 00 holds the Bluetooth address, and the update group holds the serial number. Keep them out of shared logs."
+  other_services: "The earbuds also offer Google, Amazon, Apple and chip maker services. None is needed for control. A firmware update rides one of them; see firmware_update."
+  firmware_update:
+    verification: "reported"
+    advanced: true
+    advanced_reason: "Flashes the earbuds. A wrong or interrupted image can leave them unusable, and no recovery is documented; keep them charged and do not disconnect. No command is built and no entity is bound."
+    notes: >
+      Message numbers from an open client, as layout only; the image framing was
+      not recovered. On the older protocol the update command is 0x30, with the
+      status/parameter exchange on 0x34 (set status), 0x35 (notify status), 0x36
+      (get parameter) and 0x37 (return parameter); 0x37 also carries the
+      firmware-update category and service id the earbuds report. On the newer
+      protocol the transfer mode is one of 0x30 tandem, 0x32 MTK transfer
+      without disconnection, 0x34 the same with auto-update, 0x35 with repair
+      mode, 0x36 with an AC-connection check, 0x37 tandem via a common table and
+      0x38 via the update app. The group byte is 30 for update on both. The
+      image bytes, their chunking and any integrity check were not recovered.
+  usage_log: "The app sends c4 00 00 to start a usage log. Do not send it."
+
+evidence:
+  captures: "WH-1000XM2 (342 frames), WF-1000XM4 (three logs) and WF-1000XM5 (138 frames), all from public issue reports. A replay set from an open-source client adds WF-1000XM5 firmware 6.1.0."
+  app: "The vendor app 13.2.2 gives the command names, value lists and session rules."
+  cross_check: "Gadgetbridge and SonyHeadphonesClient use the same services and frames."
+  open_questions:
+    - "No V2 over-ear model (WH-1000XM5 or XM6) was captured."
+  artifacts:
+    - {type: "android_app", artifact: "com.sony.songpal.mdr 13.2.2", description: "Codes, layouts and session rules."}
+    - {type: "capture", artifact: "HCI log from Gadgetbridge issue 2925", description: "WF-1000XM4."}
+    - {type: "capture", artifact: "HCI log from Gadgetbridge issue 2935", description: "WH-1000XM2."}
+    - {type: "capture", artifact: "HCI log from Gadgetbridge issue 3341", description: "WF-1000XM5."}
+
+remaining_unknowns:
+  - "No capture shows which noise control type the WH-1000XM5 and XM6 use. An open client uses 17 and 19."
+  - "Whether any model takes commands over Bluetooth LE."
+  - "What the two flags in the V2 version reply mean."
+  - "What the second speak-to-chat byte does."
+
+helpful_urls:
+  - {title: "Gadgetbridge", url: "https://codeberg.org/Freeyourgadget/Gadgetbridge", kind: "implementation", description: "Open-source Android app. Supports 19 Sony models."}
+  - {title: "mos9527/SonyHeadphonesClient", url: "https://github.com/mos9527/SonyHeadphonesClient", kind: "implementation", description: "Active open-source client, V2 first."}
+  - {title: "Plutoberth/SonyHeadphonesClient", url: "https://github.com/Plutoberth/SonyHeadphonesClient", kind: "implementation", description: "Archived desktop client with protocol notes."}
+  - {title: "WH-1000XM2 help guide", url: "https://helpguide.sony.net/mdr/wh1000xm2/v1/en/print.pdf", kind: "manual", description: "Sony WH-1000XM2: pairing and reset."}
+  - {title: "WH-1000XM4 help guide", url: "https://helpguide.sony.net/mdr/wh1000xm4/v1/en/print.pdf", kind: "manual", description: "Sony WH-1000XM4: pairing and reset."}
+  - {title: "WH-1000XM5 help guide", url: "https://helpguide.sony.net/mdr/wh1000xm5/v1/en/print.pdf", kind: "manual", description: "Sony WH-1000XM5: pairing and reset."}
+  - {title: "WF-1000XM4 help guide", url: "https://helpguide.sony.net/mdr/wf1000xm4/v1/en/print.pdf", kind: "manual", description: "Sony WF-1000XM4: pairing and reset."}
+  - {title: "WF-1000XM5 help guide", url: "https://helpguide.sony.net/mdr/2963/v1/en/print.pdf", kind: "manual", description: "Sony WF-1000XM5: pairing and reset."}

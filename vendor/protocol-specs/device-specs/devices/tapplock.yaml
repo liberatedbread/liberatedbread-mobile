@@ -1,0 +1,198 @@
+# Tapplock ONE / ONE+ fingerprint padlock (BLE) — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: static analysis of the vendor Tapplock Android app, cross-checked against the
+# public 2018 vulnerability disclosures (Pen Test Partners, VICE/Motherboard). No hardware,
+# no captures. Clean-room: roles described, no vendor class name reproduced. Identify-only:
+# the unlock payload format is not established and no unlock is bound to an entity.
+
+device:
+  name: "Tapplock ONE / ONE+ fingerprint padlock"
+  manufacturer: "Tapplock"
+  manufacturer_status: "unsupported"
+  aliases: ["Tapplock", "TappLock", "Tapplock ONE", "Tapplock ONE+", "Tapplock one plus"]
+  companion_apps:
+    - {name: "Tapplock", package: "com.tapplock.mobile", role: "primary", platform: "android", notes: "Package id not re-verified against a current listing; treat as approximate."}
+  openness:
+    status: "hostile"
+    reverse_engineered: true
+    source_code: ""
+    notes: >
+      Closed and undocumented. The 2018 disclosures showed the first-generation unlock key
+      was derived from the lock's BLE MAC (broadcast in the clear), so any nearby phone could
+      open it; Tapplock issued a firmware/app change. This spec does not publish an unlock path.
+  testing:
+    status: untested
+    notes: >
+      Not run against hardware by this project. GATT layout and the command opcode table are
+      read from the vendor app; the command envelope and cipher are NOT established, so no
+      unlock procedure is given.
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "lock"
+  type: "padlock"
+  integration: "identify_only"
+  notes: >
+    A battery BLE fingerprint padlock. The app pairs a lock to an account and mints a key in
+    the Tapplock cloud; the phone then unlocks over BLE (Nordic UART service). The primary
+    local unlock is the on-lock fingerprint reader, which needs no phone. BLE control is
+    account- and cloud-bound, and the wire format of the unlock command is not established
+    here, so this entry is identify-only.
+  safety_advisory:
+    severity: "warning"
+    summary: "This is a physical padlock. Opening it is what keeps people out or lets them in."
+    detail: >
+      No unlock is given here. Only test against a lock you own, and keep the
+      fingerprint or key route working: the app route depends on the vendor's
+      cloud, and the lock may not open from a phone without it.
+  security_advisory:
+    severity: "vulnerable"
+    summary: "First-generation Tapplock ONE unlock key was derivable from the lock's broadcast BLE MAC (2018)."
+    detail: >
+      Pen Test Partners showed in 2018 that the gen-1 unlock key was an MD5-style transform of
+      the BLE MAC address the lock advertises, so any passer-by could compute it and open the
+      lock in seconds; the API also leaked account data. Tapplock shipped fixes. Treat any
+      gen-1 unit as physically insecure. This spec documents identification only and no bypass.
+
+  identification:
+    local_names: ["Tapplock", "TappLock"]
+    notes: >
+      The lock advertises a name beginning "Tapplock"/"TappLock" and a Nordic UART Service
+      (NUS). Two NUS variants appear across generations: the standard Nordic base
+      (6e400001-b5a3-f393-e0a9-e50e24dcca9e) and a vendor base (6e400001-b080-...). NUS is a
+      generic serial transport shared with many incompatible devices, so it is NOT used as a
+      match signal: match on the name prefix only, and confirm by reading the device after
+      connecting. The NUS UUIDs are recorded in `services` as transport, not identity.
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "prefix"
+            values: ["Tapplock", "TappLock"]
+        notes: >
+          Match on the name only; the Nordic UART service is generic and not a match signal.
+          The broadcast BLE MAC was the gen-1 weakness; do not treat the advertised address as a
+          secret.
+    identity:
+      stable_keys: ["mac"]
+      display: "name"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "low"
+    notes: >
+      A lock must be claimed to a Tapplock account; the unlock key is minted in the cloud and
+      pushed to the phone. Fingerprints are enrolled on the lock itself. The enrolment exchange
+      was not fully recovered.
+    methods:
+      - type: "cloud_account"
+        name: "Claim / enrol a lock"
+        role: "primary"
+        verified: false
+        description: "Pair the lock to a Tapplock account in the app; the cloud issues the unlock key. Fingerprints are added on the lock."
+        cloud:
+          provider: "Tapplock cloud"
+          local_alternative: "The on-lock fingerprint reader unlocks without a phone once enrolled."
+        steps:
+          - action: "Wake the lock and claim it in the app (account required)."
+            actor: "user"
+          - action: "Enrol fingerprints on the lock."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "A reset/clear path exists in the app but was not established from the material examined."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "BLE; no network to rejoin."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Enrolled fingerprints", "Account key material"]
+      issued_to_client: ["Cloud-minted unlock key"]
+
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "optional"
+    enter_pairing_mode:
+      required: false
+      notes: "The lock advertises when woken; claiming happens at the app layer, not via a BLE passkey."
+    notes: >
+      Security is at the app layer (a cloud-issued key and a challenge-response), not the BLE
+      link. Gen-1 had no real secret (the key came from the public MAC); later firmware adds a
+      server-side key. The exact bonding behaviour was not confirmed.
+
+services:
+  - uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+    name: "Nordic UART Service (control)"
+    notes: >
+      Command bytes are written to the RX characteristic and replies arrive as notifications on
+      TX. The app negotiates an MTU of 247. The command ENVELOPE (how opcode, payload, session
+      and any MAC/cipher are laid out) is NOT established; only the opcode values below are known.
+    characteristics:
+      - uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "RX (phone -> lock)"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        notes: "Opcodes (from the app): RANDOM=2, UNLOCK=6, VERIFY=8, VERIFY_OFFLINE=41. The unlock payload format and cipher are unknown, so no unlock command is given here."
+      - uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+        name: "TX (lock -> phone)"
+        properties: ["notify"]
+        role: "notify"
+        notes: "Challenge (response to RANDOM) and command results arrive here."
+  - uuid: "00001530-1212-efde-1523-785feabcd123"
+    name: "Nordic legacy DFU"
+    notes: "Standard Nordic buttonless DFU (control 00001531-...). Firmware images are not public."
+
+protocol_details:
+  opcodes:
+    summary: "Known command opcodes read from the vendor app. The surrounding frame is not established."
+    values: {"2": "RANDOM (request challenge)", "6": "UNLOCK", "8": "VERIFY (online auth)", "41": "VERIFY_OFFLINE (cached-key auth)"}
+    verification: "reported"
+  generations:
+    summary: "The 2017 gen-1 scheme differs from the 2018+ units."
+    gen1_2017: "Two-byte identifiers in the frame; unlock key derived from the broadcast BLE MAC (the disclosed weakness)."
+    gen2_2018: "Server-issued key; VERIFY / VERIFY_OFFLINE challenge-response added."
+    verification: "hypothesis"
+    notes: "Probably correct per the disclosures and the app, but the envelope was not recovered, so generation boundaries are approximate."
+  envelope:
+    summary: "UNKNOWN. The byte layout of a command, whether/how it is encrypted (AES mode, IV), and how the RANDOM challenge binds the UNLOCK were not established from the material examined."
+    verification: "hypothesis"
+
+local_access:
+  status: "none_known"
+  internet_block_safe: false
+  summary: >
+    The on-lock fingerprint reader is fully local and needs no phone or cloud. BLE unlock is
+    cloud-key-bound and its wire format is not established, so no local BLE control is given.
+  covers: ["On-lock fingerprint unlock (no phone)"]
+  not_covered: ["BLE unlock (envelope unknown, cloud-key bound)", "Enrolment", "Firmware"]
+
+cloud:
+  required: true
+  vendor_service: "Tapplock cloud: account, lock claiming, unlock-key minting. Support has lapsed."
+  failure_mode: >
+    Fingerprint unlock survives offline. Claiming a new lock or re-issuing a phone key depends
+    on a service whose future is uncertain (manufacturer_status unsupported).
+
+evidence:
+  artifacts:
+    - {type: "app_analysis", artifact: "Tapplock Android app", description: "GATT/NUS layout, MTU, command opcode values."}
+    - {type: "vulnerability_disclosure", artifact: "Pen Test Partners 2018 Tapplock analysis", description: "Gen-1 unlock key derived from the broadcast BLE MAC; API data leak."}
+  open_questions: >
+    The command envelope and cipher; how RANDOM binds UNLOCK; the enrolment exchange; the exact
+    app package id and generation boundaries.
+
+remaining_unknowns:
+  - "The command frame layout and cipher (envelope unknown)."
+  - "The enrolment / key-issuance exchange."
+  - "Whether any gen-2 firmware closed the challenge-binding gap fully."
+
+helpful_urls:
+  - {title: "Pen Test Partners: Tapplock (2018)", url: "https://www.pentestpartners.com/security-blog/totally-pwning-the-tapplock-smart-lock/", kind: "teardown", description: "The gen-1 BLE-MAC key-derivation weakness and API data leak."}

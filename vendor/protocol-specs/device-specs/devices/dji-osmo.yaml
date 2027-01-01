@@ -1,0 +1,311 @@
+# DJI Osmo Action and Osmo 360 cameras — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - DJI's own Osmo-GPS-Controller-Demo, its documents and its Bluetooth code.
+#   - Text found in the DJI Mimo Android app 2.12.0, for the camera's own web addresses.
+# No camera was used by this project. All tables are in our own words.
+
+device:
+  name: "DJI Osmo Action / Osmo 360"
+  manufacturer: "DJI"
+  manufacturer_status: "active"
+  aliases: ["DJI Osmo Action 4", "DJI Osmo Action 5 Pro", "DJI Osmo Action 6", "DJI Osmo 360"]
+  companion_apps:
+    - {name: "DJI Mimo", package: "mimo.sz", role: "primary", platform: "android"}
+  type: "action-camera"
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "camera"
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - url: "https://github.com/dji-sdk/Osmo-GPS-Controller-Demo"
+        title: "Osmo GPS Controller Demo"
+        covers: "Bluetooth remote control: record, mode, state, GPS, sleep"
+    notes: "DJI calls it the R SDK protocol. The demo's code is MIT; its documents are under DJI's own licence, so read them there."
+  testing:
+    status: untested
+    notes: "From the maker's own documents and example code. We recomputed both checksums on DJI's example. This project used no camera."
+  notes: >
+    Action cameras that take a Bluetooth remote. DJI publishes the protocol, and this spec
+    follows it: pair once on the camera's screen, then record, change the mode, read the state
+    and send a GPS position.
+
+    Not covered by DJI's document: Osmo Nano, Osmo Pocket, Osmo Mobile gimbals and DJI Mic. The
+    Pocket and the older Action 3 use DJI's other protocol, which starts with 55. Open projects
+    for those are in helpful_urls. Live view and file downloads go over Wi-Fi and are mostly
+    unknown.
+
+  variants:
+    - model: "Osmo Action 4"
+      notes: "Device number ff33."
+    - model: "Osmo Action 5 Pro"
+      notes: "Device number ff44."
+    - model: "Osmo Action 6"
+      notes: "Device number ff55."
+    - model: "Osmo 360"
+      notes: "Device number ff66. Has more modes."
+
+  identification:
+    manufacturer_data:
+      company_id: 2218
+      company_id_hex: "0x08AA"
+      description: "DJI. Other DJI products use it too, so also check that the third byte after the id is fa, as DJI's example does."
+    notes: "The service 0000fff0-0000-1000-8000-00805f9b34fb is used by hundreds of products. Never match on it alone."
+
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          manufacturer_data:
+            company_id: 2218
+            match: "masked"
+            pattern: "0000fa"
+            mask: "0000ff"
+            description: "DJI camera: the third byte after the company id is fa."
+        verification: "reported"
+        notes: "DJI's example looks for exactly this. It may also match DJI cameras that don't take the remote protocol."
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to set up for Bluetooth; the one-time pairing is below. DJI cameras must be activated once with the Mimo app before first use; that is general knowledge and not in our sources."
+    methods:
+      - type: "ble_direct"
+        name: "Pair as a remote control"
+        role: "primary"
+        verified: false
+        basis: "DJI's document."
+        description: "Done once. The camera remembers the remote's address."
+        ble:
+          service_uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+          write_characteristic: "0000fff5-0000-1000-8000-00805f9b34fb"
+          read_characteristic: "0000fff4-0000-1000-8000-00805f9b34fb"
+          pairing_required: false
+          pin_source: "A random number that the client picks. The camera shows it."
+        steps:
+          - action: "Turn on the camera. Connect, and subscribe to 0000fff4-0000-1000-8000-00805f9b34fb."
+            actor: "client"
+          - action: "Send the connect request with check 1 and a random number."
+            actor: "client"
+            expect: "The camera answers at once and shows the number."
+          - action: "Accept on the camera's screen."
+            actor: "user"
+            expect: "The camera sends its own connect request with check 2. Number 0 means yes, 1 means no."
+          - action: "Answer that request with the same sequence number, result 0 and camera number 0."
+            actor: "client"
+            expect: "The camera takes commands."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not known. It would probably also forget paired remotes."
+      description: "Not in DJI's document. The camera's own menu probably has one."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Send the connect request with check 0. The camera asks again only if it forgot you."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Addresses of known remotes"]
+      issued_to_client: []
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    pin:
+      source: "derived"
+      notes: "The client picks a random number and the camera shows it. The user compares."
+    enter_pairing_mode:
+      required: false
+      notes: "The camera only has to be on."
+    notes: "If the camera says no, disconnect and don't ask again in this round. DJI asks for that."
+
+protocol_handler: "dji_r_sdk"
+
+services:
+  - uuid: "0000fff0-0000-1000-8000-00805f9b34fb"
+    name: "DJI remote control"
+    notes: "Generic number. Use it only after the manufacturer data matched."
+    characteristics:
+      - uuid: "0000fff4-0000-1000-8000-00805f9b34fb"
+        name: "From the camera"
+        properties: ["notify"]
+        role: "notify"
+        verification: "reported"
+      - uuid: "0000fff5-0000-1000-8000-00805f9b34fb"
+        name: "To the camera"
+        properties: ["write", "write_without_response"]
+        role: "command"
+        verification: "reported"
+        notes: "Every frame needs a new sequence number and two checksums, so there are no fixed bytes to list. See protocol_details."
+
+protocol_details:
+  frame:
+    verification: "reported"
+    endianness: "little"
+    fields:
+      - {offset: 0, length: 1, name: "start", description: "aa"}
+      - {offset: 1, length: 2, name: "length", description: "Whole frame in the low 10 bits. The high 6 bits are the version, 0."}
+      - {offset: 3, length: 1, name: "type", description: "Bits 0 to 4: 0 no answer wanted, 1 answer if you like, 2 and up answer needed. Bit 5: 1 in an answer."}
+      - {offset: 4, length: 1, name: "encryption", description: "0. DJI lists AES-256 as a choice and does not explain it."}
+      - {offset: 5, length: 3, name: "zero"}
+      - {offset: 8, length: 2, name: "sequence", description: "An answer has the number of its question."}
+      - {offset: 10, length: 2, name: "crc16", description: "Over bytes 0 to 9"}
+      - {offset: 12, length: 1, name: "set"}
+      - {offset: 13, length: 1, name: "command"}
+      - {offset: 14, name: "payload", description: "length minus 18 bytes"}
+      - {offset: "length-4", length: 4, name: "crc32", description: "Over everything before it"}
+    crc16: {polynomial: "0x8005, reflected (0xa001)", start: 0x3aa3, final_xor: 0}
+    crc32: {polynomial: "0x04c11db7, reflected (0xedb88320)", start: 0x3aa3, final_xor: 0}
+    device_number: "4 bytes. Action 4 is 00 00 33 ff on the air, and DJI writes it as 0xFF33."
+  results: {0: "good", 1: "could not read the command", 2: "failed", 255: "other error"}
+  commands:
+    verification: "reported"
+    connect:
+      set: 0x00
+      command: 0x19
+      payload: "device number of the sender (4), address length 6 (1), address of the sender (16, rest zero), firmware 0 (4), 0 (1), check (1), number (2), zero (4). 33 bytes."
+      check: "0 known remote, 1 ask the user, 2 result: number 0 yes, 1 no"
+      answer: "device number (4), result (1), camera number (4)"
+    version:
+      set: 0x00
+      command: 0x00
+      payload: "none"
+      answer: "result (2), product (16 characters), then text with SDK version, name and firmware"
+    record:
+      set: 0x1d
+      command: 0x03
+      payload: "device number (4), 0 start or 1 stop (1), zero (4)"
+      answer: "result (1), zero (4)"
+    mode:
+      set: 0x1d
+      command: 0x04
+      payload: "device number (4), mode (1), 4 bytes"
+      answer: "result (1), zero (4)"
+    key:
+      set: 0x00
+      command: 0x11
+      payload: "key (1), kind (1), value (2)"
+      keys: {1: "record", 2: "quick switch, goes to the next mode", 3: "snapshot: record from sleep, then sleep again"}
+      values: "Kind 1: 0 short, 1 long, 2 double, 3 triple, 4 four times. Kind 0: 0 down, 1 up."
+    state:
+      set: 0x1d
+      command: 0x05
+      payload: "0 off, 1 once, 2 regular, 3 regular and on change (1); 20 (1); zero (4). 20 means twice a second and is the only choice."
+      answer: "the state push below"
+    sleep:
+      set: 0x00
+      command: 0x1a
+      payload: "0 awake, 3 sleep (1)"
+    gps:
+      set: 0x00
+      command: 0x17
+      payload: "48 bytes, 12 numbers of 4 bytes: date as YYYYMMDD, time as (hour + 8) then MMSS, longitude and latitude times 10000000, height in mm, speed north, east and down in cm/s as floats, vertical and horizontal error in mm, speed error in cm/s, satellites"
+      notes: "The hour is in China's time zone if you start from UTC. DJI's example sends it 10 times a second."
+  dangerous_commands:
+    restart: {set: 0x00, command: 0x16, payload: "device number (4), zero (4)", effect: "Restarts the camera. A recording in progress may be lost."}
+  state_push:
+    verification: "reported"
+    set: 0x1d
+    command: 0x02
+    fields:
+      - {offset: 0, length: 1, name: "mode"}
+      - {offset: 1, length: 1, name: "state", description: "0 screen off, 1 ready, 2 playback, 3 photo or recording, 5 pre-recording"}
+      - {offset: 2, length: 1, name: "resolution", description: "10 1080p, 16 4K, 45 2.7K, 66 1080p upright, 67 2.7K upright, 95 2.7K 4:3, 103 4K 4:3, 109 4K upright. Other values for photos."}
+      - {offset: 3, length: 1, name: "frame_rate", description: "1 24, 2 25, 3 30, 4 48, 5 50, 6 60, 7 120, 8 240, 10 100, 19 200"}
+      - {offset: 4, length: 1, name: "stabiliser", description: "0 off, 1 RS, 2 HS, 3 RS+, 4 HB"}
+      - {offset: 5, length: 2, name: "record_time", unit: "s"}
+      - {offset: 8, length: 1, name: "photo_shape", description: "0 4:3, 1 16:9"}
+      - {offset: 9, length: 2, name: "countdown", unit: "s"}
+      - {offset: 11, length: 2, name: "timelapse_interval", unit: "0.1 s"}
+      - {offset: 13, length: 2, name: "timelapse_length", unit: "s"}
+      - {offset: 15, length: 4, name: "card_free", unit: "MB"}
+      - {offset: 19, length: 4, name: "photos_left"}
+      - {offset: 23, length: 4, name: "record_time_left", unit: "s"}
+      - {offset: 27, length: 1, name: "custom_mode", description: "0 none, 1 to 5"}
+      - {offset: 28, length: 1, name: "power", description: "0 awake, 3 asleep"}
+      - {offset: 29, length: 1, name: "next_mode"}
+      - {offset: 30, length: 1, name: "temperature", description: "0 normal, 1 warm, 2 too hot to record, 3 switching off"}
+      - {offset: 31, length: 4, name: "photo_countdown", unit: "ms"}
+      - {offset: 35, length: 2, name: "loop_length", unit: "s", description: "0 off, 65535 as long as it fits"}
+      - {offset: 37, length: 1, name: "battery", unit: "%"}
+    new_form: "Command 0x06 in the same set comes after it on newer cameras: 01, length, mode name (21), 02, length, settings (21), both as text."
+  modes:
+    0x00: "slow motion"
+    0x01: "video"
+    0x02: "timelapse"
+    0x05: "photo"
+    0x0a: "hyperlapse"
+    0x1a: "live stream"
+    0x23: "webcam stream"
+    0x28: "night video"
+    0x34: "follow a subject"
+    0x38: "360 video, Osmo 360"
+    0x3a: "360 hyperlapse, Osmo 360"
+    0x3c: "selfie, Osmo 360"
+    0x3f: "360 photo, Osmo 360"
+    0x41: "boost video, Osmo 360"
+    0x43: "vortex, Osmo 360"
+    0x44: "360 night video, Osmo 360"
+    0x4a: "single lens night video, Osmo 360"
+  wake:
+    verification: "reported"
+    text: "A sleeping camera wakes when you advertise this for 2 seconds: 0a ff 57 4b 50 and the camera's 6 address bytes, last byte first. It works for 30 minutes after it fell asleep, and only for a remote that was connected."
+  wifi:
+    verification: "hypothesis"
+    addresses:
+      - {gateway_ip: "192.168.0.1"}
+      - {gateway_ip: "192.168.2.1"}
+    text: "Probably the camera's own Wi-Fi offers files over the web. The Mimo app has the addresses http://192.168.0.1/data/emmc0/files_info.json, http://192.168.2.1/v1?file_index= and http://192.168.2.1/v2?storage=. Which camera answers which, and how to turn on its Wi-Fi, is not known."
+  other_uuids:
+    verification: "hypothesis"
+    text: "The Mimo app also has 0000fff3-0000-1000-8000-00805f9b34fb, e49a25e0-f69a-11e8-8eb2-f2801f1b9fd1, e49a25f8-f69a-11e8-8eb2-f2801f1b9fd1 and e49a28e1-f69a-11e8-8eb2-f2801f1b9fd1. Their use is not known."
+  test_vectors:
+    - name: "Action 4, hyperlapse, sequence 5"
+      bytes: "aa 1b 00 01 00 00 00 00 05 00 57 ee 1d 04 00 00 33 ff 0a 01 47 39 36 f4 fa e1 d0"
+      source: "DJI's document. Both checksums recomputed by this project. The last 4 payload bytes are not zero there, and DJI calls them reserved."
+
+cloud:
+  required: false
+  vendor_service: "DJI, for activation and firmware"
+  failure_mode: "The Bluetooth remote does not use the cloud. A new camera probably needs the app once to be activated."
+
+local_access:
+  status: "native"
+  internet_block_safe: true
+  summary: "Bluetooth remote control, documented by DJI."
+  covers: ["record", "mode", "state", "GPS", "sleep and wake"]
+  not_covered: ["live view", "file downloads", "picture settings"]
+  software:
+    - {name: "Osmo GPS Controller Demo", role: "reference_implementation", vendor: "DJI", url: "https://github.com/dji-sdk/Osmo-GPS-Controller-Demo", language: "C", license: "MIT for the code", covers: "Everything in this spec"}
+    - {name: "DJI-Remote", role: "controller", url: "https://github.com/rhoenschrat/DJI-Remote", covers: "Up to three cameras"}
+    - {name: "node-osmo", role: "reference_implementation", url: "https://github.com/datagutt/node-osmo", language: "TypeScript", covers: "Action 3 to 5 and Pocket 3, with the other protocol"}
+
+evidence:
+  artifacts:
+    - {type: "source", artifact: "dji-sdk/Osmo-GPS-Controller-Demo", obtained_via: "GitHub, main branch, 2027-01-01", url: "https://github.com/dji-sdk/Osmo-GPS-Controller-Demo"}
+    - {type: "app", artifact: "mimo.sz 2.12.0", obtained_via: "APK mirror", notes: "Packed. Only its texts could be read."}
+  open_questions:
+    - "Does the Osmo Nano take these commands by now?"
+    - "Which camera uses which Wi-Fi address?"
+
+remaining_unknowns:
+  - "Live view and file downloads."
+  - "Picture settings such as resolution: they can be read, not set."
+  - "What the encryption choice is for."
+
+helpful_urls:
+  - {title: "Osmo GPS Controller Demo", url: "https://github.com/dji-sdk/Osmo-GPS-Controller-Demo", kind: "implementation", description: "DJI's documents and example."}
+  - {title: "node-osmo", url: "https://github.com/datagutt/node-osmo", kind: "implementation", description: "Action 3 to 5 and Pocket 3."}
+  - {title: "lib-osmo-ble", url: "https://github.com/yigitkonur/lib-osmo-ble", kind: "implementation", description: "Pocket 3."}
+  - {title: "osmo-mobile-ble", url: "https://github.com/paichanut/osmo-mobile-ble", kind: "implementation", description: "Osmo Mobile 8P gimbal."}
+  - {title: "osmosis", url: "https://github.com/KonradIT/osmosis", kind: "implementation", description: "File downloads over Wi-Fi."}

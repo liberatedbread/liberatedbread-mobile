@@ -1,0 +1,462 @@
+# LaMetric TIME Wi-Fi pixel clock — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+
+device:
+  name: "LaMetric TIME Wi-Fi pixel clock"
+  manufacturer: "LaMetric (Smart Atoms)"
+  manufacturer_status: "active"
+  testing:
+    status: untested
+    notes: >
+      Not run against hardware by this project. Everything comes from the
+      vendor's public API documentation at commit 9bc15016. A small open-source
+      client was checked only against fake replies.
+  protocol: "wifi"
+  category: "display"
+  category_hierarchy: ["display", "led_matrix"]
+  transport: "http"
+  aliases: ["LaMetric Time", "LM 37X8", "SA8"]
+  notes: >
+    A desk clock with a 37 by 8 pixel display, a speaker and Bluetooth audio.
+    LaMetric documents a local API: show messages, set brightness and volume,
+    switch apps, and control the timer, radio and alarm. It runs over HTTP on
+    port 8080 and HTTPS on port 4343, with an API key as the password.
+    Clocks from 2022 on make that key in the phone app and keep it on the
+    clock. Older clocks get it from the LaMetric developer site, which needs an
+    account once.
+    The LaMetric SKY light panels use the same API and show up in the same
+    search. This spec covers only the TIME.
+  openness:
+    status: "documented_api"
+    reverse_engineered: false
+    upstream_docs:
+      - url: "https://github.com/lametric/Documentation"
+        title: "LaMetric documentation source"
+        covers: "Discovery, login, every endpoint, notification format and the streaming packet."
+  companion_apps:
+    - {name: "LaMetric Time", package: "com.smartatoms.lametric", role: "primary", platform: "android"}
+    - {name: "LaMetric Time", package: "987445829", role: "variant", platform: "ios", notes: "Listed for clocks made before 2022."}
+
+  identification:
+    default_port: 8080
+    default_scheme: "http"
+    mdns_service_type: "_lametric-api._tcp.local."
+    mdns_txt_match:
+      - {key: "md", match: "exact", value: "sa8", description: "TIME from 2022 on. sa5 is the SKY."}
+    ssdp_match:
+      - {field: "deviceType", match: "exact", value: "urn:schemas-upnp-org:device:LaMetric:1", description: "LaMetric device. Check the model with get_device."}
+      - {field: "manufacturer", match: "exact", value: "Smart Atoms Inc.", description: "Maker name in the description file."}
+    tls:
+      self_signed: true
+      verification: "trust_on_first_use"
+      notes: "The certificate cannot match a home address, so the vendor's examples skip the check. Remember the certificate on first use instead."
+  variants:
+    - model: "LM 37X8"
+      identification:
+        state_probe: {command: "get_device", value_contains: {model: "LM 37X8"}}
+      notes: "Made before 2022. Found by SSDP only."
+    - model: "sa8"
+      identification:
+        state_probe: {command: "get_device", value_contains: {model: "sa8"}}
+      notes: "Made in 2022 and later. Found by mDNS too."
+
+  discovery:
+    methods:
+      - type: "mdns"
+        mdns:
+          service_type: "_lametric-api._tcp.local."
+          txt_record_keys: ["id", "md", "nm", "ss"]
+          txt_match:
+            - {key: "md", match: "exact", value: "sa8", description: "TIME from 2022 on."}
+          identity_mapping:
+            stable_keys: [{source: "txt:id", key: "id"}]
+            display: {source: "txt:nm"}
+        notes: "Clocks from 2022 on. nm is the name. ss is 1 when streaming is available."
+      - type: "ssdp"
+        ssdp:
+          search_targets: ["upnp:rootdevice"]
+          response_mapping:
+            location:
+              url: "LOCATION"
+              action: "fetch_xml"
+              parse:
+                device_identity:
+                  stable_keys: [{source: "xml://root/device/UDN", key: "udn"}]
+                  display: {source: "xml://root/device/friendlyName"}
+        notes: "All models. Many devices answer upnp:rootdevice, so check deviceType in the description file. Its port changes. The API is still on 8080 and 4343."
+    identity:
+      stable_keys: ["udn", "id"]
+      display: "friendlyName"
+    static_ip_required: false
+
+  setup:
+    required: true
+    confidence: "medium"
+    notes: "Wi-Fi setup uses the phone app."
+    methods:
+      - type: "cloud_account"
+        name: "LaMetric app, then make an API key"
+        role: "primary"
+        verified: false
+        description: "For clocks from 2022 on the key is made on the clock and works offline."
+        cloud:
+          provider: "LaMetric"
+          local_alternative: "After setup, all control is local."
+        issues_credentials:
+          api_key:
+            user_entered: true
+            notes: "2022 and later: app, Device, Settings, Device API Key. Older clocks: developer.lametric.com, User, My Devices."
+        steps:
+          - {action: "Set the clock up with the LaMetric app.", actor: "user"}
+          - {action: "Copy the API key from the app (2022 and later) or from developer.lametric.com (older).", actor: "user"}
+          - {action: "Send get_api.", actor: "client", expect: "HTTP 200 with api_version."}
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "Erases the settings, so that another account can register the clock."
+      procedures:
+        - name: "Recovery menu"
+          verified: false
+          basis: "LaMetric TIME user guide."
+          power_state: "off"
+          steps:
+            - {action: "Switch the clock off.", actor: "user"}
+            - {action: "Hold the power button and volume up together until the recovery menu shows.", actor: "user"}
+            - {action: "Press left or right until RESET shows, then press the action button.", actor: "user"}
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Change the network in the app."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi credentials", "API key"]
+      issued_to_client: ["api_key"]
+      notes: "Port 8080 sends the key in the clear."
+
+  pairing:
+    required: true
+    confidence: "medium"
+    security_mode: "app_layer"
+    bonding: "none"
+    enter_pairing_mode: {required: false}
+    unpair: {supported: true, requires_factory_reset: false, notes: "Make a new key in the app. We have not checked that the old one stops working."}
+    notes: "HTTP Basic. The user name is always dev and the password is the API key."
+
+auth_schemes:
+  device_key:
+    type: "http_basic"
+    credential: "api_key"
+    username: "dev"
+    password: "{api_key}"
+    description: "User name dev, password is the clock's API key."
+
+commands:
+  get_api:
+    description: "API version and a list of addresses. Good as a key check."
+    transport: "http"
+    method: "GET"
+    path: "/api/v2"
+    auth: ["device_key"]
+    returns:
+      - {name: "api_version", type: "string", description: "2.0.0, 2.1.0, 2.3.0 and so on."}
+      - {name: "endpoints", type: "object"}
+    verification: "reported"
+  get_device:
+    description: "Name, model, firmware and the state of every part."
+    transport: "http"
+    method: "GET"
+    path: "/api/v2/device"
+    auth: ["device_key"]
+    returns:
+      - {name: "id", type: "string"}
+      - {name: "name", type: "string"}
+      - {name: "serial_number", type: "string"}
+      - {name: "os_version", type: "string"}
+      - {name: "model", type: "string", description: "LM 37X8 or sa8. sa5 is a SKY."}
+      - {name: "mode", type: "string", description: "auto, manual, schedule or kiosk."}
+      - {name: "audio.volume", type: "integer", unit: "%"}
+      - {name: "display.brightness", type: "integer", unit: "%"}
+      - {name: "wifi", type: "object"}
+      - {name: "bluetooth", type: "object"}
+    notes: "Add ?fields=name,wifi to get only some. In this reply Wi-Fi and Bluetooth fields can have other names than in their own endpoints (address or ip, essid, strength)."
+    verification: "reported"
+  show_message:
+    description: "Show a text with an icon."
+    transport: "http"
+    method: "POST"
+    path: "/api/v2/device/notifications"
+    headers: {Content-Type: "application/json"}
+    auth: ["device_key"]
+    body: '{"priority":"info","icon_type":"none","lifetime":120000,"model":{"cycles":1,"frames":[{"icon":"{icon}","text":"{text}"}]}}'
+    parameters:
+      text: {type: "string", required: true, description: "Text to show. Escape it for JSON."}
+      icon: {type: "string", default: "i298", description: "i<number> for a still icon, a<number> for a moving one."}
+    example_body: '{"priority":"info","icon_type":"none","lifetime":120000,"model":{"cycles":1,"frames":[{"icon":"i298","text":"Hello"}]}}'
+    returns: [{name: "success.id", type: "string", description: "Needed to remove the message."}]
+    notes: "More fields are in protocol_details.notification. priority critical wakes the clock at night, so do not make it the default."
+    verification: "reported"
+  list_messages:
+    description: "Messages waiting or on screen."
+    transport: "http"
+    method: "GET"
+    path: "/api/v2/device/notifications"
+    auth: ["device_key"]
+    verification: "reported"
+  dismiss_message:
+    description: "Remove a message."
+    transport: "http"
+    method: "DELETE"
+    path: "/api/v2/device/notifications/{message_id}"
+    auth: ["device_key"]
+    parameters:
+      message_id: {type: "string", required: true}
+    verification: "reported"
+  get_display:
+    description: "Read the display."
+    transport: "http"
+    method: "GET"
+    path: "/api/v2/device/display"
+    auth: ["device_key"]
+    returns:
+      - {name: "brightness", type: "integer", unit: "%"}
+      - {name: "brightness_mode", type: "string", description: "auto or manual."}
+      - {name: "brightness_limit", type: "object", description: "min and max right now. Lower when a computer powers the clock."}
+      - {name: "width", type: "integer", unit: "px", description: "37"}
+      - {name: "height", type: "integer", unit: "px", description: "8"}
+      - {name: "screensaver", type: "object", description: "API 2.1 and later. Times are GMT, with local copies."}
+    verification: "reported"
+  set_brightness:
+    description: "Set the brightness and turn automatic brightness off."
+    transport: "http"
+    method: "PUT"
+    path: "/api/v2/device/display"
+    headers: {Content-Type: "application/json"}
+    auth: ["device_key"]
+    body: '{"brightness":{brightness},"brightness_mode":"manual"}'
+    parameters:
+      brightness: {type: "integer", required: true, min: 0, max: 100, unit: "%"}
+    example_body: '{"brightness":50,"brightness_mode":"manual"}'
+    notes: "In auto mode the clock stores the number but does not use it."
+    verification: "reported"
+  set_brightness_auto:
+    description: "Let the light sensor set the brightness."
+    transport: "http"
+    method: "PUT"
+    path: "/api/v2/device/display"
+    headers: {Content-Type: "application/json"}
+    auth: ["device_key"]
+    body: '{"brightness_mode":"auto"}'
+    verification: "reported"
+  get_audio:
+    description: "Read the volume."
+    transport: "http"
+    method: "GET"
+    path: "/api/v2/device/audio"
+    auth: ["device_key"]
+    returns:
+      - {name: "volume", type: "integer", unit: "%"}
+      - {name: "volume_limit", type: "object", description: "min and max right now."}
+    verification: "reported"
+  set_volume:
+    description: "Set the volume. A value outside volume_limit is refused."
+    transport: "http"
+    method: "PUT"
+    path: "/api/v2/device/audio"
+    headers: {Content-Type: "application/json"}
+    auth: ["device_key"]
+    body: '{"volume":{volume}}'
+    parameters:
+      volume: {type: "integer", required: true, min: 0, max: 100, unit: "%"}
+    example_body: '{"volume":40}'
+    verification: "reported"
+  get_bluetooth:
+    description: "Read Bluetooth: available, active, discoverable, pairable, name and mac."
+    transport: "http"
+    method: "GET"
+    path: "/api/v2/device/bluetooth"
+    auth: ["device_key"]
+    returns: [{name: "active", type: "boolean"}, {name: "name", type: "string"}]
+    verification: "reported"
+  bluetooth_on:
+    description: "Turn Bluetooth on."
+    transport: "http"
+    method: "PUT"
+    path: "/api/v2/device/bluetooth"
+    headers: {Content-Type: "application/json"}
+    auth: ["device_key"]
+    body: '{"active":true}'
+    verification: "reported"
+  bluetooth_off:
+    description: "Turn Bluetooth off."
+    transport: "http"
+    method: "PUT"
+    path: "/api/v2/device/bluetooth"
+    headers: {Content-Type: "application/json"}
+    auth: ["device_key"]
+    body: '{"active":false}'
+    verification: "reported"
+  get_wifi:
+    description: "Read Wi-Fi: ssid, ipv4, mac, mode, netmask, encryption and signal_strength. Read only."
+    transport: "http"
+    method: "GET"
+    path: "/api/v2/device/wifi"
+    auth: ["device_key"]
+    returns: [{name: "signal_strength", type: "integer", unit: "%"}, {name: "ssid", type: "string"}]
+    verification: "reported"
+  list_apps:
+    description: "Installed apps, each with its widgets and actions. API 2.1 and later."
+    transport: "http"
+    method: "GET"
+    path: "/api/v2/device/apps"
+    auth: ["device_key"]
+    verification: "reported"
+  next_app:
+    description: "Show the next app."
+    transport: "http"
+    method: "PUT"
+    path: "/api/v2/device/apps/next"
+    auth: ["device_key"]
+    verification: "reported"
+  previous_app:
+    description: "Show the previous app."
+    transport: "http"
+    method: "PUT"
+    path: "/api/v2/device/apps/prev"
+    auth: ["device_key"]
+    verification: "reported"
+  show_widget:
+    description: "Show one widget."
+    transport: "http"
+    method: "PUT"
+    path: "/api/v2/device/apps/{package}/widgets/{widget_id}/activate"
+    auth: ["device_key"]
+    parameters:
+      package: {type: "string", required: true, description: "App name from list_apps, such as com.lametric.clock."}
+      widget_id: {type: "string", required: true, description: "Widget id from list_apps."}
+    verification: "reported"
+  widget_action:
+    description: "Run an action of an app that needs no parameters, such as radio.play."
+    transport: "http"
+    method: "POST"
+    path: "/api/v2/device/apps/{package}/widgets/{widget_id}/actions"
+    headers: {Content-Type: "application/json"}
+    auth: ["device_key"]
+    body: '{"id":"{action}","params":{},"activate":true}'
+    parameters:
+      package: {type: "string", required: true}
+      widget_id: {type: "string", required: true}
+      action: {type: "string", required: true, description: "Action name. See protocol_details.app_actions."}
+    example_body: '{"id":"radio.play","params":{},"activate":true}'
+    verification: "reported"
+
+entities:
+  - platform: "text"
+    name: "Message"
+    commands: {submit: "show_message"}
+  - platform: "number"
+    name: "Brightness"
+    unit: "%"
+    min: 0
+    max: 100
+    step: 1
+    state_command: "get_display"
+    state_mapping: {value: "brightness"}
+    commands: {set_value: "set_brightness"}
+  - platform: "number"
+    name: "Volume"
+    unit: "%"
+    min: 0
+    max: 100
+    step: 1
+    state_command: "get_audio"
+    state_mapping: {value: "volume"}
+    commands: {set_value: "set_volume"}
+  - platform: "switch"
+    name: "Bluetooth"
+    state_command: "get_bluetooth"
+    state_mapping: {is_on: "active"}
+    commands: {turn_on: "bluetooth_on", turn_off: "bluetooth_off"}
+  - {platform: "button", name: "Automatic Brightness", commands: {press: "set_brightness_auto"}}
+  - {platform: "button", name: "Next App", key: "next", commands: {press: "next_app"}}
+  - {platform: "button", name: "Previous App", key: "previous", commands: {press: "previous_app"}}
+  - platform: "sensor"
+    name: "Wi-Fi Signal"
+    unit: "%"
+    state_command: "get_wifi"
+    state_mapping: {value: "signal_strength"}
+
+protocol_details:
+  versions:
+    "2.0": "device, notifications, display, audio, bluetooth, wifi"
+    "2.1": "apps, widget actions, screensaver"
+    "2.3": "streaming, visible flag on widgets, sound from a URL"
+  notification:
+    priority: "info (default), warning, or critical. critical also shows while the screensaver is on."
+    icon_type: "none, info or alert"
+    lifetime: "Milliseconds to wait in the queue. Default 120000. The vendor's first example spells it lifeTime; the field table says lifetime."
+    cycles: "How often to repeat. 0 keeps the message until someone dismisses it."
+    frames:
+      text: '{"icon":"i298","text":"Hello"}. icon can also be a data:image/png;base64 or data:image/gif;base64 picture of 8 by 8 pixels.'
+      goal: '{"icon":"i120","goalData":{"start":0,"current":50,"end":100,"unit":"%"}}'
+      chart: '{"chartData":[1,2,3,4,5]}'
+    sound: '{"category":"notifications","id":"cat","repeat":1}. category is notifications or alarms. repeat 0 plays until dismissed.'
+    sound_url: '{"url":"http://.../a.mp3","type":"mp3","fallback":{"category":"notifications","id":"cat"}} on API 2.3 and later.'
+    sound_ids: >
+      bicycle, car, cash, cat, dog, dog2, energy, knock-knock, letter_email,
+      lose1, lose2, negative1 to negative5, notification, notification2 to
+      notification4, open_door, positive1 to positive6, statistic, thunder,
+      water1, water2, win, win2, wind, wind_short. Alarms: alarm1 to alarm13.
+  app_actions:
+    com.lametric.clock: ["clock.alarm (enabled, time HH:mm:ss, wake_with_radio)", "clock.clockface (icon, type: weather, page_a_day, custom or none)"]
+    com.lametric.radio: ["radio.play", "radio.stop", "radio.next", "radio.prev"]
+    com.lametric.countdown: ["countdown.configure (duration in seconds, start_now)", "countdown.start", "countdown.pause", "countdown.reset"]
+    com.lametric.stopwatch: ["stopwatch.start", "stopwatch.pause", "stopwatch.reset"]
+    com.lametric.weather: ["weather.forecast"]
+  streaming:
+    summary: >
+      Probably works on the TIME when the mDNS key ss is 1, but the vendor
+      describes it only for the SKY. PUT /api/v2/device/stream/start opens a UDP
+      port (usually 9999) and returns a session_id. Send up to 30 pictures per
+      second, then PUT /api/v2/device/stream/stop.
+    packet: >
+      Little-endian. lmsp (4 bytes), version uint16 = 1, session id 16 bytes,
+      encoding uint8 (0 raw, 1 PNG, 2 JPEG, 3 GIF), one zero byte, area count
+      uint8, one zero byte. Then for each area: x, y, width, height and data
+      length as uint16, then the data. Raw data is RGB, 3 bytes per pixel.
+    example_session_id: "00112233445566778899aabbccddeeff"
+    example_header_hex: "6c6d7370010000112233445566778899aabbccddeeff0000010000000000250008007803"
+    example_note: "Made up: one raw picture of 37 by 8 pixels, 888 bytes."
+    verification: "hypothesis"
+
+local_access:
+  status: "native"
+  summary: "All control is local once you have the API key."
+  covers: ["Messages", "Brightness, volume, Bluetooth", "Apps and timers"]
+  not_covered: ["Wi-Fi setup", "Installing apps", "Firmware"]
+cloud:
+  required: false
+  vendor_service: "LaMetric account, for setup, the app store and, on older clocks, the API key."
+  failure_mode: "A clock with a known key stays controllable. Apps that fetch data from the internet stop updating."
+
+evidence:
+  artifacts:
+    - type: "vendor_documentation"
+      artifact: "lametric/Documentation, commit 9bc15016f99fa9a69e02574db0a07292f5446c45"
+      url: "https://github.com/lametric/Documentation"
+      description: "Source of every command here."
+    - type: "vendor_documentation"
+      artifact: "LaMetric TIME user guide, 79 pages"
+      url: "https://lametric.com/user_guide.pdf"
+      description: "Reset steps."
+  open_questions: "Streaming on the TIME, getting a key for an older clock without the website, and the clock's certificate."
+
+helpful_urls:
+  - {title: "LaMetric documentation source", url: "https://github.com/lametric/Documentation", kind: "standard", description: "The vendor's API pages."}
+  - {title: "LaMetric TIME user guide", url: "https://lametric.com/user_guide.pdf", kind: "manual", description: "LaMetric TIME manual: buttons, setup and reset."}
+  - {title: "lametric-local", url: "https://github.com/j5lien/lametric-local", kind: "implementation", description: "Small Node client."}
+
+remaining_unknowns:
+  - "Whether the TIME accepts the streaming packets."
+  - "Whether an older clock can give its key without the developer site."
+  - "Whether a new key cancels the old one."

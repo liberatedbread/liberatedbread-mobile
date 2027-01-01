@@ -1,0 +1,93 @@
+# Level Bolt, Level Touch and Level Lock+ — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - The Level Home Android app (static analysis).
+#   - Level's quick start guide and Apple supplement.
+# Nothing here was run on a device by this project.
+
+device:
+  name: "Level Lock"
+  aliases: ["Level Bolt", "Level Touch", "Level Lock+"]
+  manufacturer: "Level Home"
+  manufacturer_status: "active"
+  openness: {status: "undocumented", reverse_engineered: true}
+  testing:
+    status: untested
+    notes: "The numbers were read from the vendor app. No lock was used."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "lock"
+  type: "smart-lock"
+  companion_apps:
+    - {name: "Level Home", package: "co.level.app", role: "primary", platform: "android"}
+  notes: >
+    A motor hidden in the door that moves the bolt. The vendor app uses its own Bluetooth service and an
+    account. The locks also support Apple Home over Bluetooth, and that is the practical local way.
+  safety_advisory:
+    severity: "warning"
+    summary: "This is a door lock. Keep the key, and never test on a door you cannot open by hand."
+    detail: "Only test a lock you own, with the door open, and keep the key or code that opens it by hand. A lock left open gives no protection, and a lock that stops answering can shut you out."
+  identification:
+    service_uuids: ["0000fdbf-0000-1000-8000-00805f9b34fb"]
+    notes: "A number the Bluetooth SIG gave to one company, so it is a good sign but it does not name the model."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuid: "0000fdbf-0000-1000-8000-00805f9b34fb"}
+        verification: "reported"
+        notes: "The app reads service data under this number in each advertisement. We have not seen it on the air."
+    identity: {stable_keys: ["address"], display: "local_name"}
+  setup:
+    required: false
+    confidence: "low"
+    notes: "Taken from the sources named below. We have not done it."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        basis: "Level's guides."
+        description: "Use the Level app, or add the lock to Apple Home or another HomeKit controller with its setup code."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      requires_factory_reset: false
+      notes: "Bluetooth only, as far as this spec goes. No network to rejoin."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "unknown"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: "unknown"
+    notes: "The vendor app needs an account and its own keys. HomeKit needs the setup code."
+services:
+  - uuid: "0000fdbf-0000-1000-8000-00805f9b34fb"
+    name: "Level"
+    characteristics:
+      - {uuid: "00000010-0000-1000-8000-00805f9b34fb", name: "Commands", properties: ["write"], notes: "The app pairs it with 0012. That it takes the writes is a guess from that."}
+      - {uuid: "00000011-0000-1000-8000-00805f9b34fb", name: "Status", properties: ["read", "notify"], notes: "The app calls it a status value. Properties are a guess."}
+      - {uuid: "00000012-0000-1000-8000-00805f9b34fb", name: "Responses", properties: ["notify"], notes: "Answers to 0010. Properties are a guess."}
+      - {uuid: "00000013-0000-1000-8000-00805f9b34fb", name: "Firmware update control", properties: ["write"], notes: "Do not write. Properties are a guess."}
+      - {uuid: "00000014-0000-1000-8000-00805f9b34fb", name: "Firmware update data", properties: ["write"], notes: "Do not write. Properties are a guess."}
+      - {uuid: "00000018-0000-1000-8000-00805f9b34fb", name: "Status 2", properties: ["read", "notify"], notes: "A second status value. Properties are a guess."}
+protocol_details:
+  service_data: >-
+    Under fdbf, in this order: firmware version (major, minor), one-bit flags for owned and paired with
+    HomeKit, the product number, one-bit flags for Amazon Sidewalk set up and registered, then the lock state
+    encrypted, and a nonce byte. The exact bit positions were not worked out. A first byte of 4 means another
+    form, which the app treats as a lock waiting for a firmware update.
+  bolt_command: "The app's bolt message is an operation (0 unlock, 1 lock) and a source. It travels inside an encrypted session, so it cannot be sent without the account's keys."
+  homekit: "Works as a HomeKit accessory over Bluetooth. Home Assistant can use it with its HomeKit Device integration. A lock can be paired with one HomeKit home at a time."
+local_access: {status: "native", internet_block_safe: true, summary: "HomeKit over Bluetooth works without the vendor's cloud. The vendor's own service needs keys from the account."}
+evidence:
+  app_static_analysis: "The UUIDs, their roles, and the order of the fields in the advertisement."
+  open_questions: ["How is the session key made, and at which bits do the advertisement fields sit?"]
+remaining_unknowns: ["Advertised name.", "The encryption and framing of the vendor service."]
+helpful_urls: []

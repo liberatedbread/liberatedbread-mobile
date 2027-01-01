@@ -1,0 +1,824 @@
+# Raymarine Wi-Fish and Dragonfly Pro sonars — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (derived facts only, no code):
+#   - Raymarine Wi-Fish Android app 0.6.25 (static analysis)
+#   - Raymarine manual 81358 rev 4: Wi-Fi label, buttons and reset
+
+device:
+  name: Raymarine Wi-Fish and Dragonfly Pro sonars
+  manufacturer: Raymarine
+  manufacturer_status: active
+  aliases:
+  - Raymarine Wi-Fish
+  - Dragonfly-4 Pro
+  - Dragonfly-5 Pro
+  testing:
+    status: untested
+    notes: Read in the vendor's Android app. Not tried on a sonar by this project.
+  companion_apps:
+  - name: Wi-Fish
+    package: com.raymarine.wi_fish
+    role: primary
+    platform: android
+  protocol: wifi
+  transport: udp
+  type: fish-finder
+  category: sensor
+  notes: CHIRP DownVision fish finders with their own Wi-Fi network. They send sonar data by multicast and take
+    settings by UDP. The Wi-Fish has no screen and needs an app. This is not a depth source to navigate by.
+  openness:
+    status: undocumented
+    reverse_engineered: true
+    notes: No vendor protocol document was found.
+  identification:
+    lan_protocols:
+    - raymarine-wifish-udp
+    default_port: 5800
+    notes: Join the network of the sonar. Its name and password are on a label under the unit. Then listen to multicast
+      224.0.0.1 port 5800. Device type 39 in the first beacon marks these sonars.
+  discovery:
+    none: The sonar announces itself. Join its Wi-Fi network, join multicast group 224.0.0.1 port 5800 and wait
+      for two beacons. Nothing has to be sent.
+    identity:
+      stable_keys:
+      - address
+      display: name
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: medium
+    notes: Join the sonar's own Wi-Fi network. There is no account and no login.
+    methods:
+    - type: none
+      name: Connect
+      verified: false
+      basis: The vendor's Android app and manual.
+      description: Nothing is stored on the sonar.
+      steps:
+      - action: Read the network name and password on the label under the unit. On a Dragonfly Pro they are also
+          under Tools and Settings, WiFi Settings.
+        actor: user
+      - action: Join that network.
+        actor: client
+      - action: Join multicast 224.0.0.1 port 5800 and wait for the two beacons.
+        actor: client
+        expect: They give the data group and port and the control address and port.
+      - action: Join the data group. Send a heartbeat with state 0 to the control address once a second.
+        actor: client
+      - action: When the identity, status, settings and all 32 ping settings have arrived, send heartbeats with
+          state 1.
+        actor: client
+        expect: Sonar data arrives.
+    factory_reset:
+      applicable: true
+      confidence: medium
+      effect: Erases settings and waypoints. Dragonfly models with a screen only.
+      procedures:
+      - name: Power on reset
+        verified: false
+        basis: The vendor manual.
+        steps:
+        - action: Turn the unit on and hold Power while the logo shows.
+          actor: user
+        - action: Press Power again to choose the reset to factory defaults.
+          actor: user
+          expect: A countdown of 7 seconds.
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: Probably. Nothing in the sources says a reset is needed.
+    credentials:
+      wifi_passphrase_protection: not_applicable
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: medium
+    security_mode: none
+    bonding: none
+    enter_pairing_mode:
+      required: false
+    notes: Anyone on the sonar's Wi-Fi network can read and set it.
+http_endpoints:
+- method: GET
+  path: /
+  status: placeholder
+  name: No HTTP
+  description: Placeholder only. No HTTP interface is known.
+commands:
+  heartbeat:
+    description: Keep-alive, once a second by unicast UDP to the control address from the beacon.
+    transport: udp
+    body: 00 01 27 00 25 00 00 00 74 00 00 00 EF BE AD DE {state} {time} FF FF FF FF FF FF FF FF 00 00 00 80
+    body_encoding: hex
+    parameters:
+      state:
+        type: uint8
+        allowed:
+        - 0
+        - 1
+        description: 0 while starting, 1 when ready.
+      time:
+        type: int64
+        endianness: little
+        description: Unix time in seconds.
+    verification: reported
+payload_formats:
+  NetworkBeacon:
+    description: First beacon. Tells where the data comes from and where to send.
+    fields:
+    - index: 0
+      length: 4
+      name: beacon_type
+      type: uint32
+      endianness: little
+      role: framing
+      description: '0.'
+    - index: 8
+      length: 4
+      name: device_type
+      type: uint32
+      endianness: little
+      description: '39.'
+    - index: 20
+      length: 4
+      name: data_group
+      type: bytes
+      description: IPv4 address, first number first.
+    - index: 24
+      length: 4
+      name: data_port
+      type: uint32
+      endianness: little
+    - index: 28
+      length: 4
+      name: control_address
+      type: bytes
+      description: IPv4 address, first number first.
+    - index: 32
+      length: 4
+      name: control_port
+      type: uint32
+      endianness: little
+  IdentityBeacon:
+    description: Second beacon.
+    fields:
+    - index: 0
+      length: 4
+      name: beacon_type
+      type: uint32
+      endianness: little
+      role: framing
+      description: '1.'
+    - index: 4
+      length: 4
+      name: product
+      type: uint32
+      endianness: little
+      description: 63 Wi-Fish, 66 Dragonfly-5 Pro, 67 Dragonfly-4 Pro.
+    - index: 8
+      length: 4
+      name: unit_code
+      type: uint32
+      endianness: little
+      description: The app shows it as hex. Version or serial number, not settled.
+    - index: 20
+      length: 32
+      name: name
+      type: string
+  Heartbeat:
+    description: 37 bytes, id 0x270100.
+    fields:
+    - index: 0
+      length: 4
+      name: message_id
+      type: uint32
+      endianness: little
+      role: framing
+      description: 0x00270100 plus a number.
+    - index: 4
+      length: 4
+      name: message_length
+      type: uint32
+      endianness: little
+      role: framing
+      description: Whole message.
+    - index: 8
+      length: 4
+      name: protocol_version
+      type: uint32
+      endianness: little
+      role: framing
+      description: 116. The app drops anything else.
+    - index: 12
+      length: 4
+      name: sender
+      type: uint32
+      endianness: little
+      role: framing
+      description: Meaning not known. Send back what you received.
+    - index: 16
+      length: 1
+      name: state
+      type: uint8
+      description: 0 starting, 1 running.
+    - index: 17
+      length: 8
+      name: time
+      type: int64
+      unit: s
+      endianness: little
+      description: Unix time.
+    - index: 25
+      length: 8
+      name: unused_1
+      type: int64
+      endianness: little
+      description: '-1.'
+    - index: 33
+      length: 4
+      name: unused_2
+      type: int32
+      endianness: little
+      description: '-2147483648.'
+    parse_rules:
+    - The client sends 0xDEADBEEF as sender.
+  PingData:
+    description: id 0x270101. Sonar samples, split over packets.
+    fields:
+    - index: 0
+      length: 4
+      name: message_id
+      type: uint32
+      endianness: little
+      role: framing
+      description: 0x00270100 plus a number.
+    - index: 4
+      length: 4
+      name: message_length
+      type: uint32
+      endianness: little
+      role: framing
+      description: Whole message.
+    - index: 8
+      length: 4
+      name: protocol_version
+      type: uint32
+      endianness: little
+      role: framing
+      description: 116. The app drops anything else.
+    - index: 12
+      length: 4
+      name: sender
+      type: uint32
+      endianness: little
+      role: framing
+      description: Meaning not known. Send back what you received.
+    - index: 16
+      length: 4
+      name: error
+      type: uint32
+      endianness: little
+      description: Drop the packet when it is not 0.
+    - index: 20
+      length: 4
+      name: sample_offset
+      type: uint32
+      endianness: little
+    - index: 24
+      length: 4
+      name: sample_total
+      type: uint32
+      endianness: little
+    - index: 32
+      length: 1
+      name: ping_type
+      type: uint8
+    - index: 33
+      length: 1
+      name: ping_sequence
+      type: uint8
+      role: sequence
+    - index: 34
+      length: 1
+      name: segment
+      type: uint8
+      role: framing
+      description: From 0.
+    - index: 35
+      length: 1
+      name: segment_count
+      type: uint8
+      role: framing
+    - index: 36
+      length: 1
+      name: config_index
+      type: uint8
+      description: Which of the 32 ping settings was used.
+    - index: 37
+      length: 1
+      name: samples
+      type: bytes
+      description: One byte per sample to the end, up to 1024 in all.
+  PingSettings:
+    description: id 0x270102, 94 bytes, both ways. There are 32.
+    fields:
+    - index: 0
+      length: 4
+      name: message_id
+      type: uint32
+      endianness: little
+      role: framing
+      description: 0x00270100 plus a number.
+    - index: 4
+      length: 4
+      name: message_length
+      type: uint32
+      endianness: little
+      role: framing
+      description: Whole message.
+    - index: 8
+      length: 4
+      name: protocol_version
+      type: uint32
+      endianness: little
+      role: framing
+      description: 116. The app drops anything else.
+    - index: 12
+      length: 4
+      name: sender
+      type: uint32
+      endianness: little
+      role: framing
+      description: Meaning not known. Send back what you received.
+    - index: 16
+      length: 4
+      name: change_number
+      type: uint32
+      endianness: little
+      role: sequence
+      description: Send the last one plus 1. A newer one from the sonar wins.
+    - index: 20
+      length: 1
+      name: config_index
+      type: uint8
+    - index: 21
+      length: 32
+      name: config_name
+      type: string
+    - index: 55
+      length: 1
+      name: config_active
+      type: uint8
+      description: Above 0 is active.
+    - index: 62
+      length: 1
+      name: auto_range
+      type: uint8
+    - index: 63
+      length: 4
+      name: shallow_limit
+      type: int32
+      unit: cm
+      endianness: little
+    - index: 67
+      length: 4
+      name: deep_limit
+      type: int32
+      unit: cm
+      endianness: little
+    - index: 76
+      length: 1
+      name: auto_contrast
+      type: uint8
+    - index: 77
+      length: 1
+      name: contrast
+      type: uint8
+      description: 0 to 100.
+    - index: 78
+      length: 1
+      name: auto_gain
+      type: uint8
+    - index: 79
+      length: 1
+      name: gain
+      type: uint8
+      description: 0 to 100.
+    - index: 80
+      length: 1
+      name: noise_filter_mode
+      type: uint8
+      description: 0 manual, 2 automatic.
+    - index: 81
+      length: 1
+      name: noise_filter
+      type: uint8
+      description: 0 to 100.
+    parse_rules:
+    - Change only the bytes you mean to change and send the rest back as received.
+    - Write a range change to both the DownVision and the Sonar setting.
+  SystemStatus:
+    description: id 0x270103, at least 1063 bytes. Dragonfly software 11.43 or later.
+    fields:
+    - index: 0
+      length: 4
+      name: message_id
+      type: uint32
+      endianness: little
+      role: framing
+      description: 0x00270100 plus a number.
+    - index: 4
+      length: 4
+      name: message_length
+      type: uint32
+      endianness: little
+      role: framing
+      description: Whole message.
+    - index: 8
+      length: 4
+      name: protocol_version
+      type: uint32
+      endianness: little
+      role: framing
+      description: 116. The app drops anything else.
+    - index: 12
+      length: 4
+      name: sender
+      type: uint32
+      endianness: little
+      role: framing
+      description: Meaning not known. Send back what you received.
+    - index: 18
+      length: 1
+      name: software_major
+      type: uint8
+    - index: 19
+      length: 1
+      name: software_minor
+      type: uint8
+  Environment:
+    description: id 0x270104, at least 68 bytes.
+    fields:
+    - index: 0
+      length: 4
+      name: message_id
+      type: uint32
+      endianness: little
+      role: framing
+      description: 0x00270100 plus a number.
+    - index: 4
+      length: 4
+      name: message_length
+      type: uint32
+      endianness: little
+      role: framing
+      description: Whole message.
+    - index: 8
+      length: 4
+      name: protocol_version
+      type: uint32
+      endianness: little
+      role: framing
+      description: 116. The app drops anything else.
+    - index: 12
+      length: 4
+      name: sender
+      type: uint32
+      endianness: little
+      role: framing
+      description: Meaning not known. Send back what you received.
+    - index: 28
+      length: 2
+      name: water_temperature
+      type: int16
+      unit: C
+      scale: 0.01
+      endianness: little
+      description: -32768 means none.
+  SystemSettings:
+    description: id 0x270106, 562 bytes, both ways.
+    fields:
+    - index: 0
+      length: 4
+      name: message_id
+      type: uint32
+      endianness: little
+      role: framing
+      description: 0x00270100 plus a number.
+    - index: 4
+      length: 4
+      name: message_length
+      type: uint32
+      endianness: little
+      role: framing
+      description: Whole message.
+    - index: 8
+      length: 4
+      name: protocol_version
+      type: uint32
+      endianness: little
+      role: framing
+      description: 116. The app drops anything else.
+    - index: 12
+      length: 4
+      name: sender
+      type: uint32
+      endianness: little
+      role: framing
+      description: Meaning not known. Send back what you received.
+    - index: 16
+      length: 4
+      name: change_number
+      type: uint32
+      endianness: little
+      role: sequence
+      description: Add 1 when you write.
+    - index: 20
+      length: 32
+      name: settings_name
+      type: string
+    - index: 60
+      length: 4
+      name: transducer_offset
+      type: int32
+      unit: cm
+      endianness: little
+      description: Up to 300 either way. Negative for the keel, positive for the waterline.
+    - index: 79
+      length: 1
+      name: depth_unit
+      type: uint8
+      description: 0 feet, 1 metres, 2 fathoms.
+    - index: 80
+      length: 1
+      name: simulator
+      type: uint8
+      description: 0 off, 2 on.
+    - index: 81
+      length: 160
+      name: ranges_feet
+      type: bytes
+      description: 40 int32 numbers in cm, low byte first, -1 when unused.
+    - index: 241
+      length: 160
+      name: ranges_metres
+      type: bytes
+      description: As above.
+    - index: 401
+      length: 160
+      name: ranges_fathoms
+      type: bytes
+      description: As above.
+  Bottom:
+    description: id 0x270108, at least 22 bytes.
+    fields:
+    - index: 0
+      length: 4
+      name: message_id
+      type: uint32
+      endianness: little
+      role: framing
+      description: 0x00270100 plus a number.
+    - index: 4
+      length: 4
+      name: message_length
+      type: uint32
+      endianness: little
+      role: framing
+      description: Whole message.
+    - index: 8
+      length: 4
+      name: protocol_version
+      type: uint32
+      endianness: little
+      role: framing
+      description: 116. The app drops anything else.
+    - index: 12
+      length: 4
+      name: sender
+      type: uint32
+      endianness: little
+      role: framing
+      description: Meaning not known. Send back what you received.
+    - index: 16
+      length: 1
+      name: bottom_state
+      type: uint8
+      description: 0 to 3, meaning not known.
+    - index: 17
+      length: 4
+      name: depth
+      type: int32
+      unit: cm
+      endianness: little
+      description: -2147483648 means no bottom. Probably includes the transducer offset.
+    - index: 21
+      length: 1
+      name: bottom_quality
+      type: uint8
+      description: 0 to 2, meaning not known.
+  PingResult:
+    description: id 0x27010B, at least 130 bytes.
+    fields:
+    - index: 0
+      length: 4
+      name: message_id
+      type: uint32
+      endianness: little
+      role: framing
+      description: 0x00270100 plus a number.
+    - index: 4
+      length: 4
+      name: message_length
+      type: uint32
+      endianness: little
+      role: framing
+      description: Whole message.
+    - index: 8
+      length: 4
+      name: protocol_version
+      type: uint32
+      endianness: little
+      role: framing
+      description: 116. The app drops anything else.
+    - index: 12
+      length: 4
+      name: sender
+      type: uint32
+      endianness: little
+      role: framing
+      description: Meaning not known. Send back what you received.
+    - index: 16
+      length: 1
+      name: ping_sequence
+      type: uint8
+      role: sequence
+    - index: 95
+      length: 1
+      name: channel
+      type: uint8
+      description: 0 Sonar, 1 DownVision.
+    - index: 104
+      length: 4
+      name: used_shallow_limit
+      type: int32
+      unit: cm
+      endianness: little
+      description: When the range is automatic.
+    - index: 108
+      length: 4
+      name: used_deep_limit
+      type: int32
+      unit: cm
+      endianness: little
+      description: When the range is automatic.
+  ErrorStatus:
+    description: id 0x27010D, at least 20 bytes.
+    fields:
+    - index: 0
+      length: 4
+      name: message_id
+      type: uint32
+      endianness: little
+      role: framing
+      description: 0x00270100 plus a number.
+    - index: 4
+      length: 4
+      name: message_length
+      type: uint32
+      endianness: little
+      role: framing
+      description: Whole message.
+    - index: 8
+      length: 4
+      name: protocol_version
+      type: uint32
+      endianness: little
+      role: framing
+      description: 116. The app drops anything else.
+    - index: 12
+      length: 4
+      name: sender
+      type: uint32
+      endianness: little
+      role: framing
+      description: Meaning not known. Send back what you received.
+    - index: 16
+      length: 4
+      name: error_bits
+      type: uint32
+      endianness: little
+      description: Bit 0x100 is low voltage.
+protocol_details:
+  verification: reported
+  byte_order: All numbers are low byte first.
+  timeouts:
+    receive_s: 3
+    connect_s: 15
+  range_steps:
+    feet:
+    - 0
+    - 5
+    - 6
+    - 8
+    - 10
+    - 12
+    - 15
+    - 18
+    - 20
+    - 24
+    - 30
+    - 35
+    - 40
+    - 50
+    - 60
+    - 80
+    - 100
+    - 120
+    - 150
+    - 180
+    - 240
+    - 300
+    - 350
+    - 400
+    - 500
+    - 600
+    - 800
+    - 1000
+    - 1200
+    metres:
+    - 0
+    - 2
+    - 3
+    - 4
+    - 5
+    - 6
+    - 8
+    - 10
+    - 12
+    - 15
+    - 18
+    - 20
+    - 24
+    - 30
+    - 35
+    - 40
+    - 50
+    - 60
+    - 80
+    - 100
+    - 120
+    - 150
+    - 180
+    - 240
+    - 300
+    - 360
+    fathoms:
+    - 0
+    - 1
+    - 2
+    - 3
+    - 4
+    - 5
+    - 6
+    - 8
+    - 10
+    - 12
+    - 15
+    - 18
+    - 20
+    - 24
+    - 30
+    - 35
+    - 40
+    - 50
+    - 60
+    - 80
+    - 100
+    - 125
+    - 150
+    - 180
+    - 200
+  centimetres: The app multiplies feet by 30.48 and fathoms by 182.88.
+  other_messages: 0x270109 and 0x27010A exist. The app ignores them.
+remaining_unknowns:
+- The sender number in the header.
+- Bytes not named in the layouts.
+- What the bottom state and quality values mean.
+helpful_urls:
+- title: Raymarine Wi-Fish manuals
+  url: https://www.raymarine.com/en-us/download/wi-fish-manuals
+  kind: manual
+  description: Wi-Fi label, buttons and reset.
+- title: WiFish-extender
+  url: https://github.com/tkrawczyk02/WiFish-extender
+  kind: implementation
+  description: Carries the multicast data to another network.
+evidence:
+  artifacts:
+  - type: static_analysis
+    artifact: Wi-Fish 0.6.25 for Android, com.raymarine.wi_fish
+    description: Groups, ports, messages and layouts.

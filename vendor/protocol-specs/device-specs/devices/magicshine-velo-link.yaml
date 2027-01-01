@@ -1,0 +1,193 @@
+# Magicshine Velo Link Bike Lights — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Magicshine app for Android (static analysis)
+
+device:
+  name: "Magicshine Velo Link Bike Lights"
+  manufacturer: "Magicshine"
+  manufacturer_status: "active"
+  protocol: "ble"
+  type: "bike-light"
+  category: "light"
+  notes: >-
+    Newer Magicshine bike lights that use the app's Velo Link messages: on and off, brightness, colour temperature,
+    battery and temperature.
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "No official protocol document was found."
+  testing:
+    status: untested
+    notes: "Written from the vendor's app. Not tried on hardware by this project."
+  safety_advisory:
+    severity: "caution"
+    acknowledge_required: false
+    summary: "Turning a bike light off while riding in the dark is dangerous."
+    detail: "Ask before switching it off, and check the light itself and not only the app."
+  identification:
+    service_uuids: ["00000008-50d8-a2dc-4723-16028b388895"]
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          service_uuids: ["00000008-50d8-a2dc-4723-16028b388895"]
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "From the sources listed at the top. Not tried by this project."
+    methods:
+      - type: "ble_direct"
+        name: "Connect"
+        verified: false
+        basis: "Magicshine app for Android (static analysis)"
+        description: "Connect and turn on notifications."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Connect, turn on notifications on 0000ff02 and ask for the battery."
+            actor: "client"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset steps were found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+      notes: "No key was found."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    enter_pairing_mode:
+      required: false
+      notes: "No pairing button was found in the sources."
+
+services:
+  - uuid: "00000008-50d8-a2dc-4723-16028b388895"
+    name: "Velo Link"
+    characteristics:
+      - uuid: "0000ff01-50d8-a2dc-4723-16028b388895"
+        name: "Requests"
+        properties: ["write", "write_without_response"]
+        notes: "Frames here carry message number 1. A client should count 1 to 255 and recompute the CRC."
+        commands:
+          light_on:
+            description: "Light on."
+            value: [0xAA, 0x02, 0x06, 0x01, 0x01, 0x01, 0x10, 0x20, 0x01, 0x01, 0x01, 0x01, 0x01, 0x49, 0xE7]
+            verification: "reported"
+          light_off:
+            description: "Light off."
+            value: [0xAA, 0x02, 0x06, 0x01, 0x01, 0x01, 0x10, 0x20, 0x01, 0x01, 0x01, 0x01, 0x00, 0x68, 0xF7]
+            verification: "reported"
+          brightness_25:
+            description: "Brightness 25%."
+            value: [0xAA, 0x02, 0x06, 0x01, 0x01, 0x01, 0x10, 0x20, 0x01, 0x01, 0x03, 0x01, 0x19, 0x10, 0x1A]
+            verification: "reported"
+          brightness_50:
+            description: "Brightness 50%."
+            value: [0xAA, 0x02, 0x06, 0x01, 0x01, 0x01, 0x10, 0x20, 0x01, 0x01, 0x03, 0x01, 0x32, 0x19, 0x8F]
+            verification: "reported"
+          brightness_75:
+            description: "Brightness 75%."
+            value: [0xAA, 0x02, 0x06, 0x01, 0x01, 0x01, 0x10, 0x20, 0x01, 0x01, 0x03, 0x01, 0x4B, 0xA7, 0x60]
+            verification: "reported"
+          brightness_100:
+            description: "Brightness 100%."
+            value: [0xAA, 0x02, 0x06, 0x01, 0x01, 0x01, 0x10, 0x20, 0x01, 0x01, 0x03, 0x01, 0x64, 0x2A, 0xB5]
+            verification: "reported"
+          get_light:
+            description: "Ask whether the light is on."
+            value: [0xAA, 0x02, 0x05, 0x01, 0x01, 0x01, 0x10, 0x10, 0x01, 0x01, 0x01, 0x00, 0x7A, 0xC3]
+            verification: "reported"
+          get_brightness:
+            description: "Ask for the brightness."
+            value: [0xAA, 0x02, 0x05, 0x01, 0x01, 0x01, 0x10, 0x10, 0x01, 0x01, 0x03, 0x00, 0x18, 0xA5]
+            verification: "reported"
+          get_color_temperature:
+            description: "Ask for the colour temperature."
+            value: [0xAA, 0x02, 0x05, 0x01, 0x01, 0x01, 0x10, 0x10, 0x01, 0x01, 0x02, 0x00, 0x29, 0x96]
+            verification: "reported"
+          get_battery:
+            description: "Ask for the battery level."
+            value: [0xAA, 0x02, 0x05, 0x01, 0x01, 0x01, 0x10, 0x10, 0x01, 0x02, 0x01, 0x00, 0x2A, 0x9A]
+            verification: "reported"
+          get_temperature:
+            description: "Ask for the lamp temperature."
+            value: [0xAA, 0x02, 0x05, 0x01, 0x01, 0x01, 0x10, 0x10, 0x01, 0x09, 0x01, 0x00, 0xDB, 0x6A]
+            verification: "reported"
+          get_firmware:
+            description: "Ask for the firmware version."
+            value: [0xAA, 0x02, 0x05, 0x01, 0x01, 0x01, 0x10, 0x10, 0x01, 0x00, 0x05, 0x00, 0x8E, 0x38]
+            verification: "reported"
+      - uuid: "0000ff02-50d8-a2dc-4723-16028b388895"
+        name: "Replies"
+        properties: ["notify"]
+        notes: "Same frame. The answer type is the request type plus 1 for accepted or plus 2 for refused: 11 or 12 after a get, 21 or 22 after a set, 31 or 32 after a do. 40 is a value that changed."
+
+entities:
+  - platform: "light"
+    name: "Light"
+    command_characteristic: "0000ff01-50d8-a2dc-4723-16028b388895"
+    commands:
+      turn_on: "light_on"
+      turn_off: "light_off"
+
+protocol_details:
+  frame: >-
+    aa 02, payload length, source 01 01, destination 01 10, payload, CRC (2, low byte first). CRC-16 with polynomial
+    1021, start 0, over everything before it.
+  payload: "Type, message number, group, item, value length, value."
+  types:
+    "10": "get"
+    "11": "get accepted, with the value"
+    "12": "get refused"
+    "20": "set"
+    "21": "set accepted"
+    "22": "set refused"
+    "30": "do"
+    "31": "do accepted"
+    "32": "do refused"
+    "40": "value changed"
+    "50": "event"
+    "70": "stream"
+  items:
+    "0.4": "hardware version"
+    "0.5": "firmware version"
+    "0.10": "bootloader"
+    "1.1": "on or off"
+    "1.2": "colour temperature in %: kelvin is 6500 minus 38 times the value"
+    "1.3": "brightness %"
+    "1.4": "mode 0-3"
+    "1.5": "number of steps"
+    "1.6": "number of groups"
+    "2.1": "battery %"
+    "6.1": "play sound: number (2, low byte first), repeat"
+    "9.1": "temperature, signed °C"
+  light_steps: >-
+    Group 1, type 30: 1 add, 2 change, 3 delete, 4 read, 5 apply, 6 clear. Add takes index, group, colour temperature,
+    brightness, mode.
+  test_vector:
+    light_on: "aa02060101011020010101010149e7"
+
+evidence:
+  documentation_review: "Magicshine app for Android (static analysis)"
+  open_questions:
+    - "Which retail lights use these messages."
+    - "Whether a client must sign in first. The app has such a step."
+
+remaining_unknowns:
+  - "Which retail lights use these messages."
+  - "Whether a client must sign in first. The app has such a step."

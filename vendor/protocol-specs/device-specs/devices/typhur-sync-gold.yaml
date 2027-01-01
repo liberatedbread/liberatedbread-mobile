@@ -1,0 +1,208 @@
+# Typhur Sync Gold Dual / Quad meat thermometer — Device Specification
+# Copyright 2027 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources: rtl_433 (src/devices/typhur_sync_gold.c, commit 324b9c97) for the probe radio,
+# static analysis of vendor app 5.0.5 for Bluetooth.
+
+device:
+  name: "Typhur Sync Gold Meat Thermometer"
+  manufacturer: "Typhur"
+  manufacturer_status: "active"
+  aliases: ["Typhur Sync Gold Dual", "Typhur Sync Gold Quad", "WT05", "WT04"]
+  type: "meat-thermometer"
+  model: "WT05"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/merbanan/rtl_433/blob/master/src/devices/typhur_sync_gold.c"
+    notes: "Only the radio link of the probes has an open decoder. The Bluetooth facts come from the vendor app."
+  testing:
+    status: "untested"
+    notes: >-
+      Nothing here was run on hardware by this project. The rtl_433 decoder was replayed on 23 public recordings
+      and read them all. Nobody has recorded the Bluetooth link.
+  protocol: "ble"
+  category: "sensor"
+  integration: "identify_only"
+  pictogram: "thermometer"
+  notes: |-
+    Wireless meat probes with a base. The probes send to the base at 915 MHz without encryption, so a software radio can read them. The base talks to the app over Bluetooth and Wi-Fi.
+
+    Nobody has read the base over Bluetooth yet. The app's code shows the whole message format, but the base answers only an account that it trusts.
+  safety_advisory:
+    severity: "caution"
+    summary: "Do not rely on a radio reading alone for food safety."
+    detail: "Check the meat with the base or another thermometer."
+  identification:
+    notes: >-
+      The base offers Bluetooth service 0000ffff-0000-1000-8000-00805f9b34fb, and the vendor app scans for it. Many
+      unrelated products use that number, so it is no match on its own. The advertised name is not known. FCC IDs:
+      2BEFM-WT1000R base, 2BEFM-WTP3000 probe.
+  discovery:
+    none: "No safe way is known. The Bluetooth service number is shared by many products, and the name was not recorded."
+    identity:
+      stable_keys: ["deviceSn"]
+      display: "model"
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "From the vendor help pages. Only the vendor app can do it."
+    methods:
+      - type: "ble_provisioning"
+        verified: false
+        description: "Done in the Typhur app."
+        steps:
+          - action: "Hold the O button on the base for 3 seconds."
+            actor: "user"
+            expect: "The base turns on."
+          - action: "Turn on Bluetooth on the phone, add the thermometer in the Typhur app, and choose a 2.4 GHz\
+              \ Wi-Fi."
+            actor: "user"
+    factory_reset:
+      applicable: true
+      confidence: "medium"
+      effect: "The base forgets its settings. What else is lost is not recorded."
+      procedures:
+        - name: "Two buttons"
+          verified: false
+          basis: "The vendor help pages."
+          steps:
+            - action: "Hold the < and > buttons together for 5 seconds."
+              actor: "user"
+              expect: "The screen shows the reset mode."
+            - action: "Follow the screen."
+              actor: "user"
+    rejoin:
+      requires_factory_reset: false
+      notes: "Probably set again in the vendor app. Not recorded."
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device:
+        - "Wi-Fi password"
+      issued_to_client: []
+  pairing:
+    required: "unknown"
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    enter_pairing_mode:
+      required: false
+    notes: "After connecting, the app sends its account number and waits to be trusted. See protocol_details.bluetooth.trust."
+  companion_apps:
+    - name: "Typhur"
+      role: "primary"
+      platform: "android"
+      package: "com.typhur.typhur.us"
+
+protocol_handler: "blufi_like"
+
+services:
+  - uuid: "0000ffff-0000-1000-8000-00805f9b34fb"
+    name: "Base"
+    notes: "From app disassembly. Looks like Espressif's BluFi."
+    characteristics:
+      - uuid: "0000ff01-0000-1000-8000-00805f9b34fb"
+        name: "To the base"
+        properties: ["write"]
+        verification: "hypothesis"
+        notes: "Probably the app's messages, in the envelope of protocol_details.bluetooth."
+      - uuid: "0000ff02-0000-1000-8000-00805f9b34fb"
+        name: "From the base"
+        properties: ["notify"]
+        verification: "hypothesis"
+        notes: "Probably the base's answers and status reports, same envelope."
+
+protocol_details:
+  probe_radio:
+    verification: "reported"
+    basis: "rtl_433 protocol 377, and 23 public recordings."
+    band: "915 MHz"
+    modulation: "FSK, 12.5 microseconds a bit (80 kbit/s)"
+    preamble: "many AA bytes, then 57 54"
+    frame_length: 24
+    fields:
+      - {offset: 0, length: 3, name: "probe id", encoding: "high byte first"}
+      - {offset: 3, length: 1, name: "unknown"}
+      - {offset: 4, length: 1, name: "status", encoding: "bit 08: in the base"}
+      - {offset: 5, length: 1, name: "variant", encoding: "57 for Typhur. 1D is a ThermoMaven probe with another\
+          \ scale: do not decode"}
+      - {offset: 6, length: 10, name: "five inside temperatures", encoding: "2 bytes each, low byte first, 0.01\
+          \ C"}
+      - {offset: 16, length: 2, name: "air temperature", encoding: "low byte first, 0.1 C"}
+      - {offset: 18, length: 2, name: "battery", encoding: "low byte first, 0.01 V"}
+      - {offset: 20, length: 2, name: "counter", encoding: "low byte first, one more each time"}
+      - {offset: 22, length: 2, name: "checksum", encoding: "high byte first"}
+    checksum: "CRC-16, polynomial 8005, not reflected, start 0, over the first 22 bytes."
+    example: {made_up: true, frame: "abcdef00085766080609ab091e0a8e0ae4000601e803b148", probe_id: "abcdef", in_base: true,
+      inside_c: [21.5, 23.1, 24.75, 25.9, 27.02], air_c: 22.8, battery_v: 2.62, counter: 1000}
+  bluetooth:
+    verification: "hypothesis"
+    basis: "Vendor app 5.0.5. No capture exists."
+    envelope:
+      - "type"
+      - "flags: 01 encrypted, 02 has a checksum, 08 wants an answer, 10 more parts follow"
+      - "sequence, from 0 for each connection"
+      - "length of the payload"
+      - "payload. With more parts to follow, it starts with the remaining length in 2 bytes, low byte first"
+      - "checksum, 2 bytes, low byte first, if flagged"
+    checksum: "CRC-16, polynomial 1021, start FFFF, result inverted, over sequence, length and the payload before\
+      \ encryption."
+    checksum_example: {made_up: true, covered: "000f7b22636d6454797065223a2278227d", crc: "7ed9"}
+    packet_size: "The app asks for an MTU of 251 and falls back to 20 bytes."
+    encryption: >-
+      Only during setup, as in Espressif's BluFi: a Diffie-Hellman exchange with a fixed 1024-bit prime and generator 2,
+      then AES-128-CFB. The key is the MD5 of the shared secret. The start value is 16 bytes: the sequence number, then
+      zeros. In normal use the app starts no key exchange and sends the messages below without encryption.
+    custom_type: "4D: data, subtype 13 hex. All JSON messages travel in this type."
+    json_wrapper: >-
+      For models starting with WT: AA AA, compressed length (2 bytes), JSON length (2), the JSON compressed with
+      Zstandard, a checksum (2) over the two lengths and the compressed data, and a checksum (2) over the plain JSON.
+      Numbers have the low byte first. The checksum is CRC-16, polynomial 1021, start 0. This goes inside the
+      envelope.
+    trust: >-
+      The first message is BT:apply:trust. Its cmdData has the account number (userId), the phone model, the mode
+      (pair or direct) and units. Probably only the account that owns the thermometer is accepted.
+    messages:
+      format: "JSON with cmdId, cmdSeqNo, cmdType, deviceId, deviceType, cmdData and protocol."
+      types:
+        - {cmdType: "BT:apply:trust", purpose: "first contact"}
+        - {cmdType: "BT:Config:WIFI", purpose: "SSID and password"}
+        - {cmdType: "BT:cooking:data", purpose: "cooking data"}
+        - {cmdType: "BT:cooking:data:request", purpose: "probably asks for cooking data"}
+        - {cmdType: "device:status:request", purpose: "probably asks for the status"}
+      also: "Probe pair, list and unpair, and a status report."
+      status_fields: ["batteryValue", "batteryStatus", "connectStatus", "wifiRssi", "lastSetTemperature", "probes[].deviceSn",
+        "probes[].curTemperature", "probes[].curAmbientTemperature", "probes[].batteryValue", "probes[].cookingState",
+        "probes[].curCookSec", "probes[].totalCookSec"]
+
+evidence:
+  app_static_analysis: "Service, characteristics, envelope and message names are from app 5.0.5."
+  open_questions:
+    - "What name does the base advertise?"
+    - "Does the base accept a made-up account number in the trust message?"
+    - "What is byte 3 of the radio frame?"
+
+remaining_unknowns:
+  - "Whether the base trusts anyone but the account that owns it."
+  - "The Sync One (WT01) and the plain Sync are other products and may differ."
+  - "The unit of the temperatures in the Bluetooth status report."
+
+helpful_urls:
+  - title: "rtl_433 decoder"
+    url: "https://github.com/merbanan/rtl_433/blob/master/src/devices/typhur_sync_gold.c"
+    kind: "implementation"
+    description: "Protocol 377: the probe's radio frame."
+  - title: "rtl_433 issue 3138"
+    url: "https://github.com/merbanan/rtl_433/issues/3138"
+    kind: "other"
+    description: "Where the frame was worked out, with recordings."
+  - title: "rtl_433 issue 3627"
+    url: "https://github.com/merbanan/rtl_433/issues/3627"
+    kind: "other"
+    description: "The ThermoMaven variant with another temperature scale."
+  - title: "Typhur help for Sync Gold"
+    url: "https://www.typhur.com/help-guide/typhur-sync-gold-series"
+    kind: "vendor_support"
+    description: "Buttons, setup and reset."

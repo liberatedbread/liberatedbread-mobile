@@ -1,0 +1,270 @@
+# AliveCor KardiaMobile 6L and Card — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Static analysis of the maker's Android app.
+
+device:
+  name: "AliveCor KardiaMobile 6L and KardiaMobile Card"
+  manufacturer: "AliveCor"
+  manufacturer_status: "active"
+  aliases: ["KardiaMobile 6L", "KardiaMobile 6L Max", "KardiaMobile Card", "Kardia6L", "KardiaCD"]
+  testing:
+    status: "untested"
+    notes: "Read in the maker's Android app. Nothing was tried on a recorder by this project."
+  protocol: "ble"
+  type: "ecg-monitor"
+  category: "health"
+  notes: "Pocket ECG recorders. You hold the electrodes and the samples stream over Bluetooth. The older one-lead\
+    \ KardiaMobile has no radio: it sends sound to the microphone of the phone, so this spec does not cover it."
+  safety_advisory:
+    severity: "warning"
+    acknowledge_required: false
+    summary: "Readings are not a diagnosis."
+    detail: "Do not use them to decide on treatment or dose. A client can lose samples or read them wrongly. Call\
+      \ emergency services for chest pain."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The maker publishes no protocol."
+  identification:
+    local_names: ["Kardia6L", "K6L", "K6LMax", "K6M", "K1000", "K1K", "KardiaCD", "KCD"]
+    service_uuids:
+      - "ac060001-328c-a28f-9846-5a8aa212661b"
+      - "ac010001-328c-a28f-9846-5a8aa212661b"
+    notes: "The app finds a recorder by the service number in the advertisement, then tells the models apart by the start of the name. K6LMax and K6M are the 6L Max, K1000 and K1K the K1000, KardiaCD and KCD the Card. More text can follow the model name."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {"match": "prefix", "value": "Kardia"}
+          service_uuids:
+            - "ac060001-328c-a28f-9846-5a8aa212661b"
+            - "ac010001-328c-a28f-9846-5a8aa212661b"
+        notes: "The service number is in the advertisement and is the better match. Short names such as K6L, K6M, K1K and KCD also occur."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "No account is needed on the Bluetooth side. The unlock code is made from the advertised name."
+    methods:
+      - type: "ble_direct"
+        name: "Connect and unlock"
+        verified: false
+        basis: "Static analysis of the maker's app."
+        description: "No account is needed on the Bluetooth side. The unlock code is made from the advertised\
+          \ name."
+        steps:
+          - action: "Put your fingers on the electrodes. The recorder wakes up."
+            actor: "user"
+          - action: "Connect and let the system pair."
+            actor: "client"
+          - action: "Turn on indications on the command characteristic."
+            actor: "client"
+          - action: "Write a start command with the unlock code."
+            actor: "client"
+            expect: "A one byte answer. 1 is success."
+          - action: "Turn on notifications on the ECG characteristic."
+            actor: "client"
+            expect: "A steady flow of samples."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No reset was found."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "just_works"
+    bonding: "required"
+    enter_pairing_mode:
+      required: false
+      notes: "The app asks the system to pair. The mode is a guess: no PIN was seen."
+
+services:
+  - uuid: "ac060001-328c-a28f-9846-5a8aa212661b"
+    name: "Recorder (6L, 6L Max, K1000)"
+    notes: "The 6L family."
+    characteristics:
+      - uuid: "ac060002-328c-a28f-9846-5a8aa212661b"
+        name: "Commands"
+        properties: ["write", "indicate"]
+        format:
+          - {"offset": 0, "length": 1, "name": "result", "type": "uint8", "notes": "1 success, 2 failed, 3 not supported,\
+              \ 4 wrong parameter, 5 wrong state."}
+        commands:
+          start_single_lead:
+            description: "Start a one-lead recording at 300 samples a second."
+            template: [0x4D, 0x31, 0x20, 0x4B, "{unlock_code}"]
+            parameters:
+              unlock_code: {"type": "string", "description": "16 ASCII characters: the first 16 hex digits, small\
+                  \ letters, of SHA-256 over the word Triangle followed by the advertised name."}
+            verification: "reported"
+          start_six_lead:
+            description: "Start a two-channel recording at 300 samples a second. The other leads are worked out\
+              \ from these two."
+            template: [0x4D, 0x32, 0x20, 0x4B, "{unlock_code}"]
+            parameters:
+              unlock_code: {"type": "string", "description": "16 ASCII characters: the first 16 hex digits, small\
+                  \ letters, of SHA-256 over the word Triangle followed by the advertised name."}
+            verification: "reported"
+          start_single_lead_fast:
+            description: "Start a one-lead recording at 600 samples a second."
+            template: [0x4D, 0x33, 0x20, 0x4B, "{unlock_code}"]
+            parameters:
+              unlock_code: {"type": "string", "description": "16 ASCII characters: the first 16 hex digits, small\
+                  \ letters, of SHA-256 over the word Triangle followed by the advertised name."}
+            verification: "reported"
+          start_six_lead_fast:
+            description: "Start a two-channel recording at 600 samples a second."
+            template: [0x4D, 0x34, 0x20, 0x4B, "{unlock_code}"]
+            parameters:
+              unlock_code: {"type": "string", "description": "16 ASCII characters: the first 16 hex digits, small\
+                  \ letters, of SHA-256 over the word Triangle followed by the advertised name."}
+            verification: "reported"
+          reset_mode:
+            description: "Go back to the plain one-lead mode."
+            value: [0x4D, 0x31]
+            verification: "reported"
+      - uuid: "ac060003-328c-a28f-9846-5a8aa212661b"
+        name: "ECG samples"
+        properties: ["notify"]
+        format:
+          - {"offset": 0, "length": 2, "name": "first_sample", "type": "uint16", "endianness": "little", "notes": "Low\
+              \ byte first. Low 2 bits: contact. See protocol_details.samples."}
+  - uuid: "ac010001-328c-a28f-9846-5a8aa212661b"
+    name: "Recorder (Card)"
+    notes: "The Card. It is probably one-lead only, so six-lead starts may be refused."
+    characteristics:
+      - uuid: "ac010002-328c-a28f-9846-5a8aa212661b"
+        name: "Commands"
+        properties: ["write", "indicate"]
+        format:
+          - {"offset": 0, "length": 1, "name": "result", "type": "uint8", "notes": "1 success, 2 failed, 3 not supported,\
+              \ 4 wrong parameter, 5 wrong state."}
+        commands:
+          start_single_lead:
+            description: "Start a one-lead recording at 300 samples a second."
+            template: [0x4D, 0x31, 0x20, 0x4B, "{unlock_code}"]
+            parameters:
+              unlock_code: {"type": "string", "description": "16 ASCII characters: the first 16 hex digits, small\
+                  \ letters, of SHA-256 over the word Triangle followed by the advertised name."}
+            verification: "reported"
+          start_six_lead:
+            description: "Start a two-channel recording at 300 samples a second. The other leads are worked out\
+              \ from these two."
+            template: [0x4D, 0x32, 0x20, 0x4B, "{unlock_code}"]
+            parameters:
+              unlock_code: {"type": "string", "description": "16 ASCII characters: the first 16 hex digits, small\
+                  \ letters, of SHA-256 over the word Triangle followed by the advertised name."}
+            verification: "reported"
+          start_single_lead_fast:
+            description: "Start a one-lead recording at 600 samples a second."
+            template: [0x4D, 0x33, 0x20, 0x4B, "{unlock_code}"]
+            parameters:
+              unlock_code: {"type": "string", "description": "16 ASCII characters: the first 16 hex digits, small\
+                  \ letters, of SHA-256 over the word Triangle followed by the advertised name."}
+            verification: "reported"
+          start_six_lead_fast:
+            description: "Start a two-channel recording at 600 samples a second."
+            template: [0x4D, 0x34, 0x20, 0x4B, "{unlock_code}"]
+            parameters:
+              unlock_code: {"type": "string", "description": "16 ASCII characters: the first 16 hex digits, small\
+                  \ letters, of SHA-256 over the word Triangle followed by the advertised name."}
+            verification: "reported"
+          reset_mode:
+            description: "Go back to the plain one-lead mode."
+            value: [0x4D, 0x31]
+            verification: "reported"
+      - uuid: "ac010003-328c-a28f-9846-5a8aa212661b"
+        name: "ECG samples"
+        properties: ["notify"]
+        format:
+          - {"offset": 0, "length": 2, "name": "first_sample", "type": "uint16", "endianness": "little", "notes": "Low\
+              \ byte first. Low 2 bits: contact. See protocol_details.samples."}
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery level"
+        properties: ["read", "notify"]
+        format:
+          - {"offset": 0, "length": 1, "name": "battery", "type": "uint8", "unit": "%"}
+  - uuid: "0000180a-0000-1000-8000-00805f9b34fb"
+    name: "Device Information"
+    characteristics:
+      - uuid: "00002a25-0000-1000-8000-00805f9b34fb"
+        name: "Serial number"
+        properties: ["read"]
+      - uuid: "00002a26-0000-1000-8000-00805f9b34fb"
+        name: "Firmware version"
+        properties: ["read"]
+      - uuid: "00002a27-0000-1000-8000-00805f9b34fb"
+        name: "Hardware version"
+        properties: ["read"]
+
+entities:
+  - platform: "sensor"
+    name: "Battery"
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "battery"
+    device_class: "battery"
+    unit: "%"
+  - platform: "sensor"
+    name: "Last Command Result"
+    state_characteristic: "ac060002-328c-a28f-9846-5a8aa212661b"
+    state_mapping:
+      value: "result"
+
+protocol_details:
+  verification: "reported"
+  unlock:
+    rule: "SHA-256 over the ASCII text Triangle plus the advertised name. Keep the first 16 hex digits. Write:\
+      \ mode, one space, the letter K, the 16 digits, all ASCII."
+    name_note: "Use the whole advertised name, with anything that follows the model part."
+    example_name: "Kardia6L"
+    example_text: "M2 Kd8a179a137775575"
+  samples:
+    verification: "hypothesis"
+    description: "Read from the native code of the app, but not checked on real data."
+    layout: "The notification is a row of 16 bit samples, low byte first."
+    contact: "Low 2 bits: 3 good contact, 0 electrode off, 2 signal saturated."
+    value: "Shift the sample right by one and clear bit 0. Read it as signed."
+    two_channels: "In the two-channel modes lead I and lead II take turns, lead I first."
+    scale: "Not known. Keep the value raw and do not label it as microvolts."
+
+remaining_unknowns:
+  - "How many microvolts one step is."
+  - "The order of the two channels."
+  - "What the Card answers to the two-channel modes."
+  - "Whether the recorder refuses to talk without pairing."
+
+helpful_urls:
+  - title: "kardiamobile-6l-bluetooth-reverse-engineer"
+    url: "https://github.com/joelparkerhenderson/kardiamobile-6l-bluetooth-reverse-engineer"
+    kind: "protocol_writeup"
+    description: "Early notes on the 6L over Bluetooth."
+  - title: "kardiadecode"
+    url: "https://github.com/joshuamcateer/kardiadecode"
+    kind: "implementation"
+    description: "Decodes the sound signal of the older one-lead KardiaMobile."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Kardia for Android 5.61.0, com.alivecor.aliveecg"
+      sha256: "ea164c3b17bfa029023aac50d1ac021b46e135a231341bb0b7e259d5966b51a1"
+      description: "Names, services, start commands, unlock code and sample handling."

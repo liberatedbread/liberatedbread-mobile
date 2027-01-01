@@ -22,13 +22,15 @@ advertisement, the pairing variants, the GATT initialization order, and the
 decoded MyRvLink command templates for lights, relays, HVAC zones and the
 generator. This project has not driven a gateway from the document.
 
-The spec is incomplete. It was first published truncated, and the blocks it
-relied on (the TEA unlock and step-2 key layouts, the COBS/CRC-8 framing,
-the event and device-table layouts, the advertisement TLVs and the X180T
-IDS-CAN tunnel) were never in the repository. Its `remaining_unknowns`
-lists each gap; the facts live in the community integration
-[phurth/ha-onecontrol](https://github.com/phurth/ha-onecontrol) and have to
-be re-derived from there. Awning commands are not declared at all.
+The spec also gives the COBS and CRC-8 framing, the layouts of the events, the
+device table and the advertisement records, the CAN tunnel of the X180T, and
+what is known of the older Wi-Fi gateway. All of it is in `protocol_details`.
+These blocks were missing when the spec was first published.
+
+Awning, slide-out and leveler commands are described for recognition only.
+There are no templates for them. The constants of the unlock cipher are left out
+on purpose; they are in
+[phurth/ha-onecontrol](https://github.com/phurth/ha-onecontrol).
 
 ## Setup and pairing
 
@@ -79,10 +81,30 @@ Authentication has three separate layers: SMP bonding, an application-layer
 TEA unlock on every connection, and on some gateways a second PIN-derived
 answer. A generic BLE client cannot skip the latter two. The YAML declares
 the initialization order, the relevant UUIDs, the seed sizes and byte order,
-the advertisement variants and its remaining unknowns, but not the TEA
-details or the step-2 key layout. Every MyRvLink frame is COBS-encoded with
+the advertisement variants, the shape of the cipher and the step-2 key layout,
+but not the cipher's constants. Every MyRvLink frame is COBS-encoded with
 a CRC-8, so its custom protocol handler is required for the command surface;
 no generic entity support is claimed.
+
+The COBS here is not the standard one. The low six bits of each code count the
+bytes that follow, and the high two bits count the zeros after them. The CRC-8
+uses the 1-Wire polynomial and starts at `55`.
+`tests/test_lippert_onecontrol_ble_spec.py` checks the spec's own frames.
+
+## How sure are we?
+
+**Fairly sure.** Framing, unlock order, device table, and the light, relay, tank
+and HVAC events. An open client uses them on real gateways.
+
+**Maybe.**
+
+- Outside temperature is Celsius in the vendor app and Fahrenheit in the open
+  client.
+- The X180T and its CAN tunnel work only in part in the open client.
+- The Wi-Fi gateway part comes from the vendor app alone.
+- The worked frames were computed from the rules, not captured.
+
+Nobody on this project has run this against a gateway.
 
 ## References
 

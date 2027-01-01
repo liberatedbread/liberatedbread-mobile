@@ -1,0 +1,127 @@
+# Blackstar BEAM amplifiers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - Blackstar BEAM app for Android, static analysis: MIDI service and kinds of message.
+#   - Blackstar manuals and help page: names and the two connections.
+
+device:
+  name: "Blackstar BEAM amplifiers"
+  manufacturer: "Blackstar Amplification"
+  manufacturer_status: "active"
+  aliases: ["BEAM MINI", "BEAM SOLO"]
+  testing:
+    status: "untested"
+    notes: "Written from the vendor's app and manuals. Not tried on an amplifier by this project."
+  protocol: "ble"
+  type: "guitar-amplifier"
+  category: "speaker"
+  integration: "identify_only"
+  notes: "Guitar amplifiers set up from the BEAM app: BEAM MINI and BEAM SOLO. The app controls the amp with standard\
+    \ Bluetooth MIDI. Music plays over a separate Bluetooth Classic connection."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    notes: "The maker publishes no protocol."
+  identification:
+    local_name_prefixes: ["BEAM MINI", "BEAM SOLO"]
+    service_uuids: ["03b80e5a-ede8-4b33-a751-6ce34ec4c700"]
+    require_name_and_service: true
+    notes: "The service is standard Bluetooth MIDI and is shared by keyboards and controllers. Match the name\
+      \ too."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {"match": "prefix", "value": "BEAM MINI"}
+          service_uuids: ["03b80e5a-ede8-4b33-a751-6ce34ec4c700"]
+          require_name_and_service: true
+        notes: "The control connection is BEAM MINI BLE. The music connection is BEAM MINI Audio."
+        verification: "reported"
+      - type: "ble_scan"
+        ble:
+          local_name: {"match": "prefix", "value": "BEAM SOLO"}
+          service_uuids: ["03b80e5a-ede8-4b33-a751-6ce34ec4c700"]
+          require_name_and_service: true
+        notes: "The control connection is BEAM SOLO BLE. The music connection is BEAM SOLO Audio."
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Two separate connections: one for control, one for music."
+    methods:
+      - type: "ble_direct"
+        name: "Connect in the BEAM app"
+        verified: false
+        basis: "The vendor's help page and app."
+        description: "Two separate connections: one for control, one for music."
+        steps:
+          - action: "Switch the amplifier on and turn on its Bluetooth."
+            actor: "user"
+          - action: "Connect to BEAM MINI BLE or BEAM SOLO BLE and accept the pairing request."
+            actor: "user"
+          - action: "For music, press the Bluetooth button once, then pair BEAM MINI Audio or BEAM SOLO Audio in the phone settings."
+            actor: "user"
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "No full reset was found. To clear the links, forget both names in the phone and switch the amp off and on."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Use the stored bond."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Bluetooth bond"]
+      issued_to_client: ["Bluetooth bond"]
+  pairing:
+    required: true
+    confidence: "low"
+    security_mode: "just_works"
+    bonding: "required"
+    enter_pairing_mode:
+      required: false
+      notes: "The help page says to accept the pairing request. No code is mentioned."
+
+services:
+  - uuid: "03b80e5a-ede8-4b33-a751-6ce34ec4c700"
+    name: "Bluetooth MIDI (standard)"
+    characteristics:
+      - uuid: "7772e5db-3868-4112-a1a9-f2669d106bf3"
+        name: "MIDI messages"
+        properties: ["read", "write_without_response", "notify"]
+        notes: "Standard Bluetooth MIDI packets. The vendor messages inside are not mapped."
+
+protocol_details:
+  verification: "reported"
+  messages: "The app uses vendor MIDI system messages for: device information, serial number, reading and writing a patch,\
+    \ audio settings, headset settings, loading an amp model, restarting into update mode and sending firmware.\
+    \ Their bytes are not known, and the last two can leave the amp unusable if they go wrong."
+  older_amps: "Older Blackstar ID amps are controlled over USB and are not covered here."
+
+remaining_unknowns:
+  - "The bytes of every vendor message, including the maker number."
+  - "Which standard MIDI controls the amp accepts."
+  - "The names of the other BEAM models."
+
+helpful_urls:
+  - title: "BEAM app connection help"
+    url: "https://blackstaramps.com/beam-app-connection-help/"
+    kind: "vendor_support"
+    description: "The two Bluetooth connections of a BEAM amp."
+  - title: "outsider, for older ID amps over USB"
+    url: "https://github.com/jonathanunderwood/outsider"
+    kind: "implementation"
+    description: "Not for BEAM amps."
+
+evidence:
+  artifacts:
+    - type: "static_analysis"
+      artifact: "Blackstar BEAM for Android, com.lewes 1.0.11"
+      sha256: "3b31c70e21a581737f8d6712c3be36eebe725c60b1d584d58514df762852a00b"
+      description: "MIDI service and the kinds of message."

@@ -1,0 +1,520 @@
+# De'Longhi Coffee Link coffee machines (BLE) device spec
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources:
+#   - longshot, cafy and two Home Assistant integrations (community projects)
+#   - Every frame was recomputed. Nothing was run on a machine.
+
+device:
+  name: "De'Longhi Coffee Link machines"
+  manufacturer: "De'Longhi"
+  manufacturer_status: "active"
+  aliases: ["PrimaDonna", "Dinamica Plus", "Maestosa", "Coffee Link"]
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "appliance"
+  type: "coffee-machine"
+  companion_apps:
+    - name: "Coffee Link"
+      package: "it.delonghi"
+      role: "primary"
+      platform: "android"
+      url: "https://play.google.com/store/apps/details?id=it.delonghi&hl=en_US&gl=US"
+      notes: "Version 4.9.6 was current during the research."
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+    source_code: "https://github.com/Arbuzov/home_assistant_delonghi_primadonna"
+    notes: "Four community projects decode the same protocol."
+  testing:
+    status: "untested"
+    notes: >-
+      From four community projects. Every frame here was recomputed and its checksum checked. Nothing was run on a machine by this project.
+  safety_advisory:
+    severity: "warning"
+    summary: "A Bluetooth client can make this machine pour hot coffee, water, milk or steam."
+    detail: >-
+      Start a drink only with someone at the machine, a cup in place and the milk jug fitted if the drink needs it. Waking the machine also
+      rinses hot water through the spout.
+    acknowledge_required: true
+  notes: >-
+    Covers bean-to-cup machines that use the Coffee Link app over Bluetooth. Machines that use the same app over Wi-Fi speak a cloud protocol
+    and are not covered. Drink recipes differ by model, so a fixed drink command may be refused.
+  variants:
+    - {model: "Dinamica Plus (ECAM370.95 and similar)", notes: "The standby command is reported not to work."}
+    - {model: "PrimaDonna Elite (ECAM650.75, ECAM656.55)"}
+  identification:
+    service_uuids: ["00035b03-58e6-07dd-021a-08123a000300"]
+    notes: >-
+      Low confidence. Service 00035b03 belongs to a serial-over-Bluetooth module, and Keis heated clothing uses it too. The advertised name
+      is not recorded. One community client guesses the model from names made of D, some digits from the end of the product code, and two more
+      characters. The app itself matches only the service. Confirm with a status reply that starts d0 12 75 and
+      has a good CRC before sending anything else.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble: {service_uuids: ["00035b03-58e6-07dd-021a-08123a000300"]}
+        verification: "reported"
+        notes: "Only a candidate: the service is shared with other makers. Check the status reply."
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Nothing to provision."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect without pairing."
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Close Coffee Link on every phone. The machine accepts one client.", actor: "user"}
+          - {action: "Connect, and enable indications on the single characteristic.", actor: "client"}
+          - {action: "Write read_status with response.", actor: "client", expect: "19 bytes starting d0 12 75."}
+          - {action: "Ask for the status about once a second while watching the machine.", actor: "client"}
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not established."
+      description: "No reset procedure is known."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "No network membership. A new client just connects."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: ["Profiles, recipes, settings and counters"]
+      issued_to_client: []
+      notes: "A PIN request exists in the protocol (0xB1 and 0xD2). No client uses it."
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "none"
+    notes: "The community clients neither pair nor send a PIN."
+    enter_pairing_mode: {required: false}
+    exclusivity: {single_connection: true, recovery: "Close Coffee Link, then connect."}
+
+initialization:
+  - {characteristic: "00035b03-58e6-07dd-021a-08123a000301", subscribe: true}
+
+services:
+  - uuid: "00035b03-58e6-07dd-021a-08123a000300"
+    name: "Serial service"
+    characteristics:
+      - uuid: "00035b03-58e6-07dd-021a-08123a000301"
+        name: "Command and reply"
+        properties: ["read", "write", "indicate"]
+        role: "command"
+        notes: >-
+          Write with response. Replies come as indications and may be split. Frame rules: protocol_details.frame.
+        format_match: {offset: 2, value: 117}
+        format:
+          - {offset: 0, length: 1, name: "reply_header", type: "uint8", role: "framing", notes: "0xd0."}
+          - {offset: 1, length: 1, name: "frame_length", type: "uint8", role: "framing"}
+          - {offset: 2, length: 1, name: "reply_opcode", type: "uint8", role: "framing", notes: "0x75."}
+          - {offset: 3, length: 1, name: "reply_flags", type: "uint8", role: "framing"}
+          - offset: 4
+            length: 1
+            name: "accessory"
+            type: "uint8"
+            notes: >-
+              Two sources disagree past 0: one says 1 water, 2 milk, 3 chocolate, 4 milk clean. The other says 1 steam, 2 milk, 3 milk cleaning,
+              4 milk needs cleaning, 6 and 7 chocolate.
+          - {offset: 5, length: 2, name: "switches", type: "uint16", endianness: "little", notes: "Bits: payload_formats.SwitchBits."}
+          - offset: 7
+            length: 2
+            name: "alarms"
+            type: "uint16"
+            endianness: "little"
+            notes: "Bits: payload_formats.AlarmBits, 0 to 15."
+          - offset: 9
+            length: 1
+            name: "machine_state"
+            type: "uint8"
+            values:
+              0: "standby"
+              1: "turning on"
+              2: "shutting down"
+              3: "heating"
+              4: "descaling"
+              5: "steam"
+              6: "recovery or brewing"
+              7: "ready or pouring"
+              8: "rinsing"
+              10: "preparing milk"
+              11: "hot water"
+              12: "cleaning milk"
+              14: "changing filter"
+              16: "chocolate"
+            notes: "3 and 14 come from one project. 6 is recovery in one project and brewing in another."
+          - offset: 10
+            length: 1
+            name: "progress_step"
+            type: "uint8"
+            notes: "Raw. 0 with state 7 means ready."
+          - {offset: 11, length: 1, name: "progress", type: "uint8", unit: "%"}
+          - offset: 12
+            length: 2
+            name: "alarms_high"
+            type: "uint16"
+            endianness: "little"
+            notes: "Probably alarm bits 16 to 31. Only one project reads them."
+          - {offset: 14, length: 3, name: "unknown_bytes", type: "bytes", role: "framing"}
+          - {offset: 17, length: 2, name: "crc", type: "uint16", role: "framing", endianness: "big"}
+        commands:
+          read_status:
+            description: "Ask for the machine status. The reply is 19 bytes starting d0 12 75."
+            verification: "reported"
+            value: [13, 5, 117, 15, 218, 37]
+          power_on:
+            description: "Wake the machine from standby. It heats and runs a rinse."
+            verification: "reported"
+            value: [13, 7, 132, 15, 2, 1, 85, 18]
+            advanced: true
+            advanced_reason: "Heats the boiler and rinses hot water through the spout."
+          standby:
+            description: "Probably puts the machine in standby. It works on some models only."
+            verification: "hypothesis"
+            value: [13, 7, 132, 15, 1, 1, 0, 65]
+            notes: >-
+              Reported to work on PrimaDonna Elite 656.55 and 650.85, PrimaDonna S 510.55 and Maestosa EPAM960.75. Reported not to work on
+              Dinamica Plus 370.95.
+            advanced: true
+            advanced_reason: "A rinse may run as it shuts down."
+          refresh_app_id:
+            description: "Tell the machine an app is connected."
+            verification: "reported"
+            value: [13, 7, 132, 15, 3, 2, 86, 64]
+          read_settings:
+            description: "Read the settings bits (parameter 0x3f)."
+            verification: "reported"
+            value: [13, 8, 149, 15, 0, 63, 1, 43, 131]
+          read_profile_names:
+            description: "Read the profile names."
+            verification: "reported"
+            value: [13, 7, 164, 240, 1, 6, 136, 139]
+          read_drink_counters:
+            description: "Read ten counters starting at 100."
+            verification: "reported"
+            value: [13, 8, 162, 15, 0, 100, 10, 35, 151]
+          read_descale_counters:
+            description: "Read ten counters starting at 111."
+            verification: "reported"
+            value: [13, 8, 162, 15, 0, 111, 10, 255, 109]
+          auto_off_15min:
+            description: "Turn off after 15 minutes without use."
+            verification: "reported"
+            value: [13, 11, 144, 15, 0, 62, 0, 0, 0, 0, 129, 227]
+          auto_off_30min:
+            description: "Turn off after 30 minutes without use."
+            verification: "reported"
+            value: [13, 11, 144, 15, 0, 62, 0, 0, 0, 1, 145, 194]
+          auto_off_1h:
+            description: "Turn off after 1 hour without use."
+            verification: "reported"
+            value: [13, 11, 144, 15, 0, 62, 0, 0, 0, 2, 161, 161]
+          auto_off_2h:
+            description: "Turn off after 2 hours without use."
+            verification: "reported"
+            value: [13, 11, 144, 15, 0, 62, 0, 0, 0, 3, 177, 128]
+          auto_off_3h:
+            description: "Turn off after 3 hours without use."
+            verification: "reported"
+            value: [13, 11, 144, 15, 0, 62, 0, 0, 0, 4, 193, 103]
+          water_hardness_soft:
+            description: "Set water hardness to soft."
+            verification: "reported"
+            value: [13, 11, 144, 15, 0, 50, 0, 0, 0, 0, 10, 200]
+          water_hardness_medium:
+            description: "Set water hardness to medium."
+            verification: "reported"
+            value: [13, 11, 144, 15, 0, 50, 0, 0, 0, 1, 26, 233]
+          water_hardness_hard:
+            description: "Set water hardness to hard."
+            verification: "reported"
+            value: [13, 11, 144, 15, 0, 50, 0, 0, 0, 2, 42, 138]
+          water_hardness_very_hard:
+            description: "Set water hardness to very hard."
+            verification: "reported"
+            value: [13, 11, 144, 15, 0, 50, 0, 0, 0, 3, 58, 171]
+          coffee_temperature_low:
+            description: "Set coffee temperature to low."
+            verification: "reported"
+            value: [13, 11, 144, 15, 0, 61, 0, 0, 0, 0, 111, 49]
+            notes: "A setting for the next drinks. It heats nothing by itself."
+          coffee_temperature_medium:
+            description: "Set coffee temperature to medium."
+            verification: "reported"
+            value: [13, 11, 144, 15, 0, 61, 0, 0, 0, 1, 127, 16]
+            notes: "A setting for the next drinks. It heats nothing by itself."
+          coffee_temperature_high:
+            description: "Set coffee temperature to high."
+            verification: "reported"
+            value: [13, 11, 144, 15, 0, 61, 0, 0, 0, 2, 79, 115]
+            notes: "A setting for the next drinks. It heats nothing by itself."
+          coffee_temperature_highest:
+            description: "Set coffee temperature to highest."
+            verification: "reported"
+            value: [13, 11, 144, 15, 0, 61, 0, 0, 0, 3, 95, 82]
+            notes: "A setting for the next drinks. It heats nothing by itself."
+          select_profile_1: {description: "Select user profile 1.", verification: "reported", value: [13, 6, 169, 240, 1, 215, 192]}
+          select_profile_2: {description: "Select user profile 2.", verification: "reported", value: [13, 6, 169, 240, 2, 231, 163]}
+          select_profile_3: {description: "Select user profile 3.", verification: "reported", value: [13, 6, 169, 240, 3, 247, 130]}
+          select_profile_4: {description: "Select user profile 4.", verification: "reported", value: [13, 6, 169, 240, 4, 135, 101]}
+          select_profile_5: {description: "Select user profile 5.", verification: "reported", value: [13, 6, 169, 240, 5, 151, 68]}
+          brew_espresso:
+            description: "Make espresso with the amounts a community client uses."
+            verification: "reported"
+            value: [13, 17, 131, 240, 1, 1, 1, 0, 40, 2, 3, 8, 0, 0, 0, 6, 143, 252]
+            advanced: true
+            advanced_reason: "Grinds and pours hot coffee at once. A cup must be in place and the machine ready."
+          stop_espresso: {description: "Stop espresso.", verification: "reported", value: [13, 8, 131, 240, 1, 2, 6, 157, 225]}
+          brew_coffee:
+            description: "Make coffee with the amounts a community client uses."
+            verification: "reported"
+            value: [13, 15, 131, 240, 2, 1, 1, 0, 103, 2, 2, 0, 0, 6, 119, 255]
+            advanced: true
+            advanced_reason: "Grinds and pours hot coffee at once. A cup must be in place and the machine ready."
+          stop_coffee: {description: "Stop coffee.", verification: "reported", value: [13, 8, 131, 240, 2, 2, 6, 196, 177]}
+          brew_long_coffee:
+            description: "Make long coffee with the amounts a community client uses."
+            verification: "reported"
+            value: [13, 15, 131, 240, 3, 1, 1, 0, 160, 2, 3, 0, 0, 6, 24, 127]
+            advanced: true
+            advanced_reason: "Grinds and pours hot coffee at once. A cup must be in place and the machine ready."
+          stop_long_coffee: {description: "Stop long coffee.", verification: "reported", value: [13, 8, 131, 240, 3, 2, 6, 243, 129]}
+          brew_double_espresso:
+            description: "Make double espresso with the amounts a community client uses."
+            verification: "reported"
+            value: [13, 15, 131, 240, 4, 1, 1, 0, 40, 2, 2, 0, 0, 6, 171, 83]
+            advanced: true
+            advanced_reason: "Grinds and pours hot coffee at once. A cup must be in place and the machine ready."
+          stop_double_espresso:
+            description: "Stop double espresso."
+            verification: "reported"
+            value: [13, 8, 131, 240, 4, 2, 6, 118, 17]
+          brew_doppio:
+            description: "Make doppio with the amounts a community client uses."
+            verification: "reported"
+            value: [13, 13, 131, 240, 5, 1, 1, 0, 120, 0, 0, 6, 196, 126]
+            advanced: true
+            advanced_reason: "Grinds and pours hot coffee at once. A cup must be in place and the machine ready."
+          stop_doppio: {description: "Stop doppio.", verification: "reported", value: [13, 8, 131, 240, 5, 2, 6, 65, 33]}
+          brew_americano:
+            description: "Make americano with the amounts a community client uses."
+            verification: "reported"
+            value: [13, 18, 131, 240, 6, 1, 1, 0, 40, 2, 3, 15, 0, 110, 0, 0, 6, 71, 139]
+            advanced: true
+            advanced_reason: "Grinds and pours hot coffee at once. A cup must be in place and the machine ready."
+          stop_americano: {description: "Stop americano.", verification: "reported", value: [13, 8, 131, 240, 6, 2, 6, 24, 113]}
+          brew_hot_water:
+            description: "Make hot water with the amounts a community client uses."
+            verification: "reported"
+            value: [13, 13, 131, 240, 16, 1, 15, 0, 250, 28, 1, 6, 4, 180]
+            advanced: true
+            advanced_reason: "Releases hot water or steam at once. Use only with a jug in place."
+          stop_hot_water: {description: "Stop hot water.", verification: "reported", value: [13, 8, 131, 240, 16, 2, 6, 233, 178]}
+          brew_steam:
+            description: "Make steam with the amounts a community client uses."
+            verification: "reported"
+            value: [13, 13, 131, 240, 17, 1, 9, 3, 132, 28, 1, 6, 192, 123]
+            advanced: true
+            advanced_reason: "Releases hot water or steam at once. Use only with a jug in place."
+          stop_steam: {description: "Stop steam.", verification: "reported", value: [13, 8, 131, 240, 17, 2, 6, 222, 130]}
+
+entities:
+  - platform: "sensor"
+    name: "Machine state"
+    state_characteristic: "00035b03-58e6-07dd-021a-08123a000301"
+    state_mapping: {value: "machine_state"}
+  - platform: "sensor"
+    name: "Drink progress"
+    state_characteristic: "00035b03-58e6-07dd-021a-08123a000301"
+    state_mapping: {value: "progress"}
+    unit: "%"
+  - platform: "button"
+    name: "Stop espresso"
+    command_characteristic: "00035b03-58e6-07dd-021a-08123a000301"
+    commands: {press: "stop_espresso"}
+  - platform: "button"
+    name: "Stop coffee"
+    command_characteristic: "00035b03-58e6-07dd-021a-08123a000301"
+    commands: {press: "stop_coffee"}
+  - platform: "button"
+    name: "Stop hot water"
+    command_characteristic: "00035b03-58e6-07dd-021a-08123a000301"
+    commands: {press: "stop_hot_water"}
+  - platform: "button"
+    name: "Stop steam"
+    command_characteristic: "00035b03-58e6-07dd-021a-08123a000301"
+    commands: {press: "stop_steam"}
+
+payload_formats:
+  SwitchBits:
+    description: "Bytes 5-6 of the status."
+    values:
+      '0': "water spout fitted"
+      '1': "motor up"
+      '2': "motor down"
+      '3': "grounds container out"
+      '4': "water tank out"
+      '5': "knob"
+      '6': "water low"
+      '7': "coffee jug"
+      '8': "milk carafe fitted"
+      '9': "chocolate tank fitted"
+      '10': "cleaning knob"
+      '13': "door open"
+      '14': "ground coffee door open"
+  AlarmBits:
+    description: "Bytes 7-8, then 12-13 for bits 16 and up."
+    values:
+      '0': "water tank empty"
+      '1': "grounds container full"
+      '2': "descale"
+      '3': "replace filter"
+      '4': "ground too fine"
+      '5': "beans empty"
+      '6': "service"
+      '7': "coffee heater probe"
+      '8': "too much coffee"
+      '9': "infuser motor"
+      '10': "steam heater probe"
+      '11': "drip tray full"
+      '12': "hydraulic circuit"
+      '13': "tank in position"
+      '14': "cleaning knob"
+      '15': "second bean hopper empty"
+      '16': "tank too full"
+      '17': "bean hopper missing"
+      '18': "grid missing"
+      '19': "infuser sense"
+      '20': "not enough coffee"
+      '21': "expansion board"
+      '22': "expansion boards"
+      '23': "grinder 1"
+      '24': "grinder 2"
+      '25': "condenser fan"
+      '26': "clock or Bluetooth link"
+      '27': "SPI link"
+  CounterReply:
+    description: "Reply d0 .. a2: records of 6 bytes."
+    parse_rules:
+      - "Each record is a big-endian 2-byte id and a big-endian 4-byte value."
+      - >-
+        105 descales. 108 filter changes. 111 milk cleanings. 3001 coffee with milk. 3017 cold milk. 3021 chocolate. 3025 tea.
+      - "106 is water. One client divides it by 2000 and calls the result litres. The machine has no id 10106; that client uses it for the worked-out value."
+      - >-
+        Total coffees is counter 3000 plus counter 3077. Total coffees with milk is 3001 plus 3003. The client adds them up; the machine has no such total.
+  ProfileReply:
+    description: "Reply to select_profile."
+    parse_rules: ["Byte 4 is the profile. Byte 5 is 0 when it worked."]
+
+helpful_urls:
+  - url: "https://github.com/mmastrac/longshot"
+    title: "longshot: command-line client"
+    kind: "implementation"
+  - url: "https://github.com/Arbuzov/home_assistant_delonghi_primadonna"
+    title: "Home Assistant integration"
+    kind: "implementation"
+  - url: "https://github.com/Kannix2005/ha-delonghi-primadonna"
+    title: "Home Assistant integration, fork with more commands"
+    kind: "implementation"
+  - {url: "https://github.com/manekinekko/cafy", title: "cafy: early browser client", kind: "implementation"}
+  - url: "https://www.manua.ls/delonghi/primadonna-elite-ecam-65655ms/manual"
+    title: "PrimaDonna Elite ECAM656.55.MS manual"
+    kind: "manual"
+    description: "Owner manual for one model. It does not describe the protocol."
+
+protocol_details:
+  frame: >-
+    0d, length, request id, flags (0f or f0), payload, CRC high, CRC low. Replies start d0. Length counts everything except the first byte.
+  crc: >-
+    CRC-16 with polynomial 0x1021 and start value 0x1d0f, over every byte before it, high byte first. Python: binascii.crc_hqx(data, 0x1d0f).
+  request_ids:
+    '0x11': "Bluetooth mode"
+    0x60 / 0x70: "older status"
+    '0x75': "status"
+    '0x83': "make a drink"
+    '0x84': "power"
+    '0x90': "write a setting"
+    '0x95': "read a setting"
+    '0xa1': "read an extended setting"
+    '0xa2': "counters"
+    '0xa3': "checksum of stored data"
+    0xa4 / 0xa5: "read / write profile names"
+    '0xa6': "read a recipe"
+    '0xa8': "recipe order"
+    '0xa9': "select a profile"
+    0xaa / 0xab: "read / write custom recipe names"
+    '0xad': "favourites"
+    '0xb0': "recipe limits"
+    0xb1 / 0xd2: "set / read PIN"
+    0xb9 to 0xbb: "bean system"
+    '0xe2': "set clock"
+  settings: >-
+    0x90 0f 00, parameter, 4-byte value. 0x3f is a bit field: 04 sounds, 08 cup light, 10 energy saving, with 0x81 always set. Read it with
+    read_settings and change one bit. Sending a fixed value would reset the others, so none is offered.
+  clock: "e2 f0, hour, minute."
+  read_recipe: "a6 f0, profile, drink."
+  drink:
+    layout: "83 f0, drink, 1 start or 2 stop, settings, (profile << 2) | 2."
+    settings: >-
+      Each setting is an id and a value. 1 coffee, 9 milk and 15 hot water take two bytes, big-endian, in mL. The rest take one. 2 is strength:
+      0 ground coffee to 5 extra strong. 0 is temperature.
+    drinks:
+      1: "espresso"
+      2: "coffee"
+      3: "long coffee"
+      4: "2 espressos"
+      5: "doppio+"
+      6: "americano"
+      7: "cappuccino"
+      8: "latte macchiato"
+      9: "caffe latte"
+      10: "flat white"
+      11: "espresso macchiato"
+      12: "hot milk"
+      13: "cappuccino doppio+"
+      14: "cold milk"
+      15: "cappuccino reverse"
+      16: "hot water"
+      17: "steam"
+      18: "chocolate"
+      19: "ristretto"
+      20: "long espresso"
+      21: "coffee cream"
+      22: "tea"
+      23: "coffee pot"
+      24: "cortado"
+      25: "long black"
+      26: "travel mug"
+      27: "over ice"
+    custom: "230 to 239 are the owner’s own recipes."
+  sample_replies:
+    ready: "d012750f010500000007000000000000009d61"
+    low_water: "d012750f014500010007000000000000002f64"
+    turning_off: "d012750f01010000000003640000000000d696"
+    pouring: "d012750f010500000007040000000000005ca7"
+  upstream_error: >-
+    One project’s sample for a full grounds container ends 43d0. The right checksum for those bytes is 43eb.
+
+evidence:
+  artifacts:
+    - type: "public_implementation"
+      artifact: "mmastrac/longshot commit 22c9055b"
+      url: "https://github.com/mmastrac/longshot"
+      description: "Frame, status and recipes, with captured replies."
+    - type: "public_implementation"
+      artifact: "Arbuzov/home_assistant_delonghi_primadonna commit c582a352"
+      url: "https://github.com/Arbuzov/home_assistant_delonghi_primadonna"
+      description: "Drink commands, settings, profiles and counters."
+  open_questions: ["The advertised name.", "Which models accept the standby command."]
+
+remaining_unknowns:
+  - "Name and advertising data of a real machine."
+  - "Recipe limits for each model."
+  - "The PIN requests."
+  - "Bytes 14 to 16 of the status."

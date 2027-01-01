@@ -1,0 +1,255 @@
+# Turn Touch wooden remote — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Source: the maker's open Android app and antsar/python-turntouch. Nothing
+# here was run by this project.
+
+device:
+  name: "Turn Touch wooden remote"
+  manufacturer: "Turn Touch"
+  manufacturer_status: "active"
+  openness:
+    status: "undocumented"
+    reverse_engineered: true
+  testing:
+    status: "untested"
+    notes: "The maker's own open Android app and firmware source, and an independent Python client."
+  protocol: "ble"
+  transport: "ble-gatt"
+  category: "other"
+  notes: >-
+    Wooden remote with four buttons. It reports presses, double presses and holds over
+    Bluetooth, and a client decides what they do. The maker published the app and the
+    firmware source.
+  identification:
+    local_names: ["Turn Touch Remote", "Turn Touch Rem"]
+    service_uuids: ["99c31523-dc4f-41b1-bb04-4e4deb81fadd"]
+    notes: >-
+      The remote sends the short name. Its firmware fills the packet with three 16-bit
+      service numbers: 180f, 180a and 1523. The full service UUID shows only after
+      connecting, so do not scan for it.
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name:
+            match: "exact"
+            values: ["Turn Touch Remote", "Turn Touch Rem"]
+        verification: "reported"
+    identity:
+      stable_keys: ["address"]
+      display: "local_name"
+    static_ip_required: false
+  setup:
+    required: false
+    confidence: "medium"
+    notes: "Connect and subscribe. One host at a time."
+    methods:
+      - type: "ble_direct"
+        verified: false
+        description: "Connect and subscribe to the buttons."
+        ble:
+          pairing_required: false
+        steps:
+          - action: "Press a button to wake the remote."
+            actor: "user"
+          - action: "Connect and subscribe to 99c31525."
+            actor: "client"
+          - action: "Press each of the four buttons."
+            actor: "user"
+            expect: "A two-byte event for each press."
+    factory_reset:
+      applicable: "unknown"
+      confidence: "low"
+      effect: "Not established."
+    rejoin:
+      in_place_supported: true
+      requires_factory_reset: false
+      notes: "Connect again."
+    credentials:
+      wifi_passphrase_protection: "not_applicable"
+      stored_on_device: []
+      issued_to_client: []
+  pairing:
+    required: false
+    confidence: "medium"
+    security_mode: "none"
+    bonding: "optional"
+    enter_pairing_mode:
+      required: false
+    notes: "All values are open without a bond. The remote accepts one if the host asks."
+services:
+  - uuid: "99c31523-dc4f-41b1-bb04-4e4deb81fadd"
+    name: "Turn Touch"
+    verification: "reported"
+    characteristics:
+      - uuid: "99c31525-dc4f-41b1-bb04-4e4deb81fadd"
+        name: "Buttons"
+        properties: ["read", "notify"]
+        verification: "reported"
+        notes: >-
+          A bit is 0 while its button is pressed. ff 00 means that nothing is pressed.
+          Several bits can be 0 at once.
+        format:
+          - offset: 0
+            length: 1
+            name: "north_released"
+            type: "bool"
+            mask: 1
+            notes: "0 while the north button is pressed."
+          - offset: 0
+            length: 1
+            name: "east_released"
+            type: "bool"
+            mask: 2
+            notes: "0 while the east button is pressed."
+          - offset: 0
+            length: 1
+            name: "west_released"
+            type: "bool"
+            mask: 4
+            notes: "0 while the west button is pressed."
+          - offset: 0
+            length: 1
+            name: "south_released"
+            type: "bool"
+            mask: 8
+            notes: "0 while the south button is pressed."
+          - offset: 0
+            length: 1
+            name: "north_no_double"
+            type: "bool"
+            mask: 16
+            notes: "0 on a double press of the north button."
+          - offset: 0
+            length: 1
+            name: "east_no_double"
+            type: "bool"
+            mask: 32
+            notes: "0 on a double press of the east button."
+          - offset: 0
+            length: 1
+            name: "west_no_double"
+            type: "bool"
+            mask: 64
+            notes: "0 on a double press of the west button."
+          - offset: 0
+            length: 1
+            name: "south_no_double"
+            type: "bool"
+            mask: 128
+            notes: "0 on a double press of the south button."
+          - offset: 1
+            length: 1
+            name: "hold"
+            type: "bool"
+            mask: 255
+            notes: "0xff while the button is held, 0 otherwise."
+      - uuid: "99c31526-dc4f-41b1-bb04-4e4deb81fadd"
+        name: "Name"
+        properties: ["read", "write"]
+        verification: "reported"
+        notes: >-
+          UTF-8 text, at most 32 bytes. The firmware fills the rest with zeros. The current
+          app allows only 20 bytes.
+        format:
+          - offset: 0
+            length: 32
+            name: "nickname"
+            type: "string"
+  - uuid: "0000180f-0000-1000-8000-00805f9b34fb"
+    name: "Battery"
+    verification: "reported"
+    characteristics:
+      - uuid: "00002a19-0000-1000-8000-00805f9b34fb"
+        name: "Battery Level"
+        properties: ["read", "notify"]
+        verification: "reported"
+        format:
+          - offset: 0
+            length: 1
+            name: "battery_level"
+            type: "uint8"
+            unit: "%"
+            device_class: "battery"
+
+entities:
+  - platform: "sensor"
+    name: "Battery"
+    state_characteristic: "00002a19-0000-1000-8000-00805f9b34fb"
+    state_mapping:
+      value: "battery_level"
+    device_class: "battery"
+    unit: "%"
+  - platform: "binary_sensor"
+    name: "North Button Released"
+    state_characteristic: "99c31525-dc4f-41b1-bb04-4e4deb81fadd"
+    state_mapping:
+      value: "north_released"
+    notes: "Off while the button is pressed."
+  - platform: "binary_sensor"
+    name: "East Button Released"
+    state_characteristic: "99c31525-dc4f-41b1-bb04-4e4deb81fadd"
+    state_mapping:
+      value: "east_released"
+    notes: "Off while the button is pressed."
+  - platform: "binary_sensor"
+    name: "West Button Released"
+    state_characteristic: "99c31525-dc4f-41b1-bb04-4e4deb81fadd"
+    state_mapping:
+      value: "west_released"
+    notes: "Off while the button is pressed."
+  - platform: "binary_sensor"
+    name: "South Button Released"
+    state_characteristic: "99c31525-dc4f-41b1-bb04-4e4deb81fadd"
+    state_mapping:
+      value: "south_released"
+    notes: "Off while the button is pressed."
+  - platform: "binary_sensor"
+    name: "Button Held"
+    state_characteristic: "99c31525-dc4f-41b1-bb04-4e4deb81fadd"
+    state_mapping:
+      value: "hold"
+
+protocol_details:
+  events:
+    north:
+      press: "fe00"
+      double_press: "ef00"
+      hold: "feff"
+    east:
+      press: "fd00"
+      double_press: "df00"
+      hold: "fdff"
+    west:
+      press: "fb00"
+      double_press: "bf00"
+      hold: "fbff"
+    south:
+      press: "f700"
+      double_press: "7f00"
+      hold: "f7ff"
+  release: "ff00"
+  timing: "The app waits about 300 ms to tell a press from a double press."
+  firmware_version:
+    characteristic: "00001534-1212-efde-1523-785feabcd123"
+    format: >-
+      Version numbers as single bytes. It belongs to the firmware update service; do not
+      write to that service.
+
+remaining_unknowns: ["Whether every remote sold runs the published firmware."]
+
+helpful_urls:
+  - title: "turntouch-android"
+    url: "https://github.com/samuelclay/turntouch-android"
+    kind: "implementation"
+    description: "The maker's open Android app."
+  - title: "turntouch-remote"
+    url: "https://github.com/samuelclay/turntouch-remote"
+    kind: "implementation"
+    description: "The maker's firmware and board files."
+  - title: "python-turntouch"
+    url: "https://github.com/antsar/python-turntouch"
+    kind: "implementation"
+    description: "Independent Python client."

@@ -1,0 +1,130 @@
+# homerunPET feeders, litter boxes and dryers — Device Specification
+# Copyright 2026 Pigs Can Fly Labs LLC
+# SPDX-License-Identifier: Apache-2.0
+#
+# Sources (clean-room — derived facts only):
+#   - Static read of the vendor app com.homerun.petsmartinter3 3.6.11 (XAPK
+#     SHA-256 9d50b7aef572f0f7c3102eaa68400a6fdd60010055fef069c8cd0659f3d186d5).
+#     No app code or names are reproduced.
+#   - Folkerist/ha-homerunpet, commit 0494b601beb7fe41d9b29db633a19a55605fc145
+
+device:
+  name: "homerunPET Wi-Fi Pet Appliances"
+  manufacturer: "homerunPET"
+  manufacturer_status: "active"
+  aliases: ["homerunPET PF20", "homerunPET PD50", "homerunPET CS106"]
+  protocol: "ble"
+  transport: "ble-gatt"
+  integration: "identify_only"
+  category: "appliance"
+  type: "pet-appliance"
+  testing:
+    status: untested
+    notes: "Read from the vendor app only. Nothing was sent to a device."
+  notes: >
+    Wi-Fi feeders, litter boxes and dryers. Bluetooth is used only to give
+    them a Wi-Fi network. After that they talk to the vendor's cloud. No local
+    control was found.
+
+    Three setup methods exist. The newest one encrypts its data with a secret
+    for each product that only the vendor's cloud gives out. That secret is
+    not published here, so another client cannot finish this setup with this
+    spec alone.
+  openness: {status: "undocumented", reverse_engineered: true}
+  companion_apps:
+    - {name: "homerunPET", package: "com.homerun.petsmartinter3", platform: "android", role: "primary", url: "https://play.google.com/store/apps/details?id=com.homerun.petsmartinter3"}
+  identification:
+    local_name_prefixes: ["HOMERUN", "Homerun", "homerun"]
+    notes: "The app ignores upper and lower case. Manufacturer data then picks the setup method. See protocol_details.pick_method."
+  discovery:
+    methods:
+      - type: "ble_scan"
+        ble:
+          local_name: {match: "prefix", values: ["HOMERUN", "Homerun", "homerun"]}
+        notes: "Probably seen only in setup mode."
+    identity: {stable_keys: ["address"], display: "local_name"}
+    static_ip_required: false
+  setup:
+    required: true
+    confidence: "low"
+    notes: "The vendor account is needed."
+    methods:
+      - type: "ble_provisioning"
+        name: "Wi-Fi setup over Bluetooth"
+        description: "Encrypted JSON over characteristic fc01. It needs the product secret from the vendor's cloud."
+        verified: false
+        basis: "Vendor app."
+        ble: {pairing_required: false}
+        steps:
+          - {action: "Put the appliance in setup mode, as its manual says.", actor: "user"}
+          - {action: "Connect, ask for an MTU of 512 and turn on indications on fc01.", actor: "client"}
+          - {action: "Write the encrypted Wi-Fi settings in parts.", actor: "client", expect: "Answers with d set to 1, 2, 3 and probably 4, or an error in e."}
+    factory_reset: {effect: "Probably clears the Wi-Fi network and the owner.", applicable: "unknown", confidence: low, description: "No reset steps were found."}
+    rejoin: {in_place_supported: true, requires_factory_reset: false, notes: "Setup mode can be started again to change the network."}
+    credentials:
+      wifi_passphrase_protection: "unknown"
+      stored_on_device: ["Wi-Fi password", "Owner's user ID", "Broker addresses"]
+      notes: "The newest method encrypts the password with a key shared by all units of a product. The older BluFi method was not checked for encryption. fc02 holds the owner's user ID, encrypted with the same key."
+  pairing:
+    required: false
+    confidence: "low"
+    security_mode: "app_layer"
+    bonding: "unknown"
+    notes: "The product secret protects the setup data."
+    enter_pairing_mode: {required: true, notes: "Setup mode. The button differs by model."}
+
+services:
+  - uuid: "0000ace0-0000-1000-8000-00805f9b34fb"
+    name: "homerunPET setup"
+    characteristics:
+      - {uuid: "0000fc01-0000-1000-8000-00805f9b34fb", name: "Setup data", properties: ["write", "indicate"], role: "bulk", notes: "See payload_formats.SetupPacket."}
+      - {uuid: "0000fc02-0000-1000-8000-00805f9b34fb", name: "Owner", properties: ["read"], notes: "The owner's user ID in d. Packed and encrypted like the messages on fc01, so it needs the product secret. It is personal. Do not log it."}
+
+payload_formats:
+  SetupPacket:
+    description: "One packet on fc01."
+    fields:
+      - {name: "start", index: 0, length: 2, type: "bytes", description: "cc 33 to the appliance, 33 cc from it."}
+      - {name: "length", index: 2, length: 1, type: "uint8", description: "Data length plus 3."}
+      - {name: "numbers", index: 3, length: 2, type: "uint16_be", description: "Top 6 bits message number (1 to 63, then 1 again), next 5 bits number of parts, last 5 bits this part, from 1."}
+      - {name: "data", index: 5, description: "A part of the encrypted message, at most MTU minus 9 bytes."}
+      - {name: "checksum", length: 1, type: "uint8", description: "Sum of the numbers and data bytes, low 8 bits."}
+    parse_rules: ["The example was made from this layout with 16 dummy data bytes. It is not a capture."]
+    example: "cc331304213031323334353637383961626364656687"
+  AdvertisementAce0:
+    description: "Manufacturer data under ID ace0 (44256), after the ID."
+    fields:
+      - {name: "version_type", index: 0, length: 1, type: "uint8", description: "Low half: protocol version. High half: device type. Both 1 for the newest method."}
+      - {name: "mode", index: 1, length: 1, type: "uint8", description: "Low half: Bluetooth version. Bits 4-6: setup mode. Bit 7: can be set up now."}
+      - {name: "suffix_kind", index: 2, length: 1, type: "uint8", description: "1: the name suffix is ASCII."}
+      - {name: "product", index: 3, length: 4, type: "bytes", description: "Product key."}
+      - {name: "suffix", index: 7, description: "Name suffix."}
+
+protocol_details:
+  pick_method:
+    newest: "Service ace0 and manufacturer ID ace0 (44256) with first byte 11."
+    ezviz: "Manufacturer IDs 2b18 (11032) and 2b19 (11033) that hold the text HOMERUN. An EZVIZ module. Service 0000fccc, characteristics fed4 to fedb. Not decoded."
+    blufi: "Any other unit whose name starts HOMERUN. Espressif BluFi with JSON in the custom data: func ble_net, desc.key access_dev_info or set_wifi_config. The second one carries a token, the server name, an area code and wifi_info with ssid and password."
+  message:
+    encryption: "AES-128-ECB with PKCS#7 padding. The key is a secret for each product, from the vendor's cloud, as 32 hex digits."
+    settings: "JSON with ssid, pwd, uid, brokers (a list) and code"
+    answers: {"1": "joining Wi-Fi", "2": "connecting to the broker", "3": "reporting", "4": "probably done"}
+    errors: ["INVALID_DATA", "INVALID_USER_ID", "INVALID_WIFI_CREDENTIALS", "INVALID_WIFI_BAND", "IP_ADDRESS_TIMEOUT", "MQTT_CONNECT_TIMEOUT", "MQTT_AUTH_FAILED", "MQTT_PUBLISH_FAILED"]
+  broker_field:
+    verification: "hypothesis"
+    notes: "The appliance gets its broker list during setup. Someone with the product secret could probably name another broker."
+
+evidence:
+  artifacts:
+    - {type: "app_static_analysis", artifact: "com.homerun.petsmartinter3 3.6.11", sha256: "9d50b7aef572f0f7c3102eaa68400a6fdd60010055fef069c8cd0659f3d186d5", description: "Vendor app, read for interoperability."}
+  open_questions:
+    - "Which model uses which setup method?"
+    - "Is answer 4 the end of setup?"
+
+remaining_unknowns:
+  - "Local control. None was found."
+  - "Product secrets. They are left out on purpose."
+  - "The EZVIZ setup protocol."
+
+helpful_urls:
+  - {title: "ha-homerunpet", url: "https://github.com/Folkerist/ha-homerunpet", kind: "implementation", description: "Home Assistant integration that uses the vendor's cloud."}
