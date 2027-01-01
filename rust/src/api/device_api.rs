@@ -4831,8 +4831,8 @@ pub(crate) fn read_network_entity_with_spec(
     entity_name: String,
     returned: HashMap<String, String>,
 ) -> anyhow::Result<Option<NetworkReadingDto>> {
-    let entity = find_entity(spec, &entity_name)?;
-    let returned = returned.into_iter().collect();
+    let returned: std::collections::BTreeMap<String, String> = returned.into_iter().collect();
+    let entity = select_reading_entity(spec, &entity_name, &returned)?;
     Ok(crate::protocol::soap::read_entity(spec, entity, &returned).map(reading_to_dto))
 }
 
@@ -4862,8 +4862,8 @@ pub(crate) fn read_network_entity_roles_with_spec(
     entity_name: String,
     returned: HashMap<String, String>,
 ) -> anyhow::Result<Vec<NetworkRoleReadingDto>> {
-    let entity = find_entity(spec, &entity_name)?;
-    let returned = returned.into_iter().collect();
+    let returned: std::collections::BTreeMap<String, String> = returned.into_iter().collect();
+    let entity = select_reading_entity(spec, &entity_name, &returned)?;
     Ok(
         crate::protocol::soap::read_entity_roles(spec, entity, &returned)
             .into_iter()
@@ -5054,6 +5054,56 @@ fn find_entity<'a>(
     entity_name: &str,
 ) -> anyhow::Result<&'a crate::spec::types::Entity> {
     select_entity(spec, entity_name, None)
+}
+
+/// The entity a state reply is read against. A family spec names one entity
+/// per model, and a reply says which model answered: the variant probe it
+/// satisfies, or the one entity whose mapping the reply's fields fill. No
+/// reply to settle a repeated name is still refused rather than guessed.
+fn select_reading_entity<'a>(
+    spec: &'a crate::spec::types::DeviceSpec,
+    entity_name: &str,
+    returned: &std::collections::BTreeMap<String, String>,
+) -> anyhow::Result<&'a crate::spec::types::Entity> {
+    let named: Vec<&crate::spec::types::Entity> = spec
+        .entities
+        .iter()
+        .filter(|entity| entity.name == entity_name)
+        .collect();
+    match named.as_slice() {
+        [] => anyhow::bail!("no entity named '{entity_name}' in this spec"),
+        [only] => Ok(only),
+        _ => {
+            let matched = |entity: &crate::spec::types::Entity| -> bool {
+                let Some(command) = entity.state_command.as_deref() else {
+                    return false;
+                };
+                let reply: HashMap<String, String> = returned
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect();
+                let keys = HashMap::from([(command.to_string(), reply)]);
+                let variants = bindings::probe_matched_variant_names(spec, &keys);
+                bindings::entity_variants(entity)
+                    .is_some_and(|scoped| scoped.iter().any(|v| variants.contains(v)))
+            };
+            let by_variant: Vec<_> = named.iter().copied().filter(|e| matched(e)).collect();
+            if let [only] = by_variant.as_slice() {
+                return Ok(only);
+            }
+            let yields = |entity: &crate::spec::types::Entity| -> bool {
+                crate::protocol::soap::read_entity(spec, entity, returned).is_some()
+                    || !crate::protocol::soap::read_entity_roles(spec, entity, returned).is_empty()
+            };
+            let filled: Vec<_> = named.iter().copied().filter(|e| yields(e)).collect();
+            match filled.as_slice() {
+                [only] => Ok(only),
+                _ => anyhow::bail!(
+                    "more than one entity is named '{entity_name}'; address it by its entity_index"
+                ),
+            }
+        }
+    }
 }
 
 /// The entity a caller means: the one at `index` when it gives one (checked
@@ -7677,6 +7727,22 @@ pub fn encode_stored_animation(
     sequence: u32,
 ) -> anyhow::Result<StoredUploadPlanDto> {
     use crate::protocol::daniao_store::StoredAnimation;
+    // The DNMX and DNX2 headers carry width and height in two bytes each,
+    // and the frame length in four: a larger canvas would be narrowed into a
+    // container the device reads as a different size.
+    let max = u32::from(u16::MAX);
+    check_stored_layer_edges("animation", width, height, max, max)?;
+    let frame_bytes = u64::from(width) * u64::from(height) * 3;
+    if frame_bytes > u64::from(u32::MAX) {
+        return Err(crate::error::ProtocolError::ImageDimensionsInvalid {
+            reason: format!(
+                "stored animation frame is {frame_bytes} bytes; the container \
+                 can describe at most {}",
+                u32::MAX
+            ),
+        }
+        .into());
+    }
     let spec = crate::protocol::dispatch::parse_or_cached(&spec_yaml)?;
     let frame_refs: Vec<&[u8]> = frames.iter().map(Vec::as_slice).collect();
     // The container carries a fixed cadence constant (see `build_animation_container`),
@@ -13252,5 +13318,48 @@ services: []
         let session = |path| network_capabilities(yaml(path)).unwrap().signed_session;
         assert_eq!(session("/xled/v1/login").as_deref(), Some("xled"));
         assert_eq!(session("/api/login"), None);
+    }
+
+    /// A family spec names one entity per model, and a reply says which model
+    /// it came from. Every reading of a Philips purifier was refused as
+    /// ambiguous, so its screen showed none.
+    #[test]
+    fn a_reply_settles_which_of_two_like_named_entities_is_read() {
+        const FAMILY: &str = r#"
+device:
+  name: Family
+  manufacturer: T
+  manufacturer_status: active
+  protocol: wifi
+  variants:
+    - {model: old, identification: {state_probe: {command: get, keys_present: [id]}}}
+    - {model: new, identification: {state_probe: {command: get, keys_present: [D1]}}}
+commands:
+  get: {description: d, transport: http, method: GET, path: /s}
+entities:
+  - {name: Fan, platform: fan, variants: [old], state_command: get, state_mapping: {is_on: pwr, on_value: "1"}}
+  - {name: Fan, platform: fan, variants: [new], state_command: get, state_mapping: {is_on: D2, on_value: "1"}}
+  - {name: PM, platform: sensor, variants: [old], state_command: get, state_mapping: {value: pm}}
+  - {name: PM, platform: sensor, variants: [new], state_command: get, state_mapping: {value: D3}}
+"#;
+        let reply = |pairs: &[(&str, &str)]| -> HashMap<String, String> {
+            pairs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect()
+        };
+        for (state, pm) in [
+            (reply(&[("id", "AC1"), ("pwr", "1"), ("pm", "7")]), 7.0),
+            (reply(&[("D1", "AC2"), ("D2", "1"), ("D3", "9")]), 9.0),
+        ] {
+            let roles =
+                read_network_entity_roles(FAMILY.into(), "Fan".into(), state.clone()).unwrap();
+            assert_eq!(roles[0].reading.is_on, Some(true));
+            let reading = read_network_entity(FAMILY.into(), "PM".into(), state).unwrap();
+            assert_eq!(reading.unwrap().number, Some(pm));
+        }
+        // A reply that fills both mappings is still not a licence to guess.
+        let both = reply(&[("pm", "7"), ("D3", "9")]);
+        assert!(read_network_entity(FAMILY.into(), "PM".into(), both).is_err());
     }
 }
