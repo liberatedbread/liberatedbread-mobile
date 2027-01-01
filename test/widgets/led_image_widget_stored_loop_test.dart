@@ -687,4 +687,24 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
   });
+
+  testWidgets('sending a picture over a running loop stops the ticks', (
+    tester,
+  ) async {
+    final codec = FakeSpecCodec();
+    await tester.pumpWidget(_editor(ble: FakeBleService(), codec: codec));
+    await _twoFrames(tester);
+    await _startSave(tester);
+    await _pumpFor(tester, const Duration(seconds: 2));
+    expect(_playEffectCount(codec), greaterThan(0));
+
+    await _scrollAndTap(tester, find.text('Static'));
+    await tester.pump();
+    await _scrollAndTap(tester, find.text('Send to device'));
+    await _pumpFor(tester, const Duration(milliseconds: 300));
+    final ticks = _playEffectCount(codec);
+    await _pumpFor(tester, const Duration(seconds: 2));
+    expect(_playEffectCount(codec), ticks);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

@@ -2247,6 +2247,53 @@ void main() {
     expect(_prefs.getString('panel_res_AA:BB'), '20x20');
   });
 
+  testWidgets('closing the editor cancels the DeviceInfo probe subscription', (
+    tester,
+  ) async {
+    const deviceReported = ImageUploadDto(
+      encodable: true,
+      resolutionDeviceReported: true,
+      animation: true,
+      animatedUpload: false,
+      maxWidth: 255,
+      maxHeight: 255,
+    );
+    final codec = FakeSpecCodec()
+      ..storedResponseChar = 'notify'
+      ..deviceInfoResolutionResult = const PanelResolutionDto(
+        width: 20,
+        height: 20,
+      );
+    final controller = StreamController<List<int>>();
+    addTearDown(controller.close);
+    final ble = FakeBleService(notifyStream: controller.stream);
+    await tester.runAsync(() async {
+      await tester.pumpWidget(
+        _wrap(
+          const LedImageWidget(
+            deviceId: 'AA:BB',
+            imageUpload: deviceReported,
+            storedUpload: StoredUploadDto(
+              containerFormat: 'daniao_amx',
+              encodable: true,
+            ),
+            specYaml: 'yaml',
+          ),
+          ble: ble,
+          codec: codec,
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(ble.liveSubscriberCount['notify'], 1);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      expect(ble.liveSubscriberCount['notify'], 0);
+      // Let the probe's collection window end inside the real-timer zone.
+      await Future<void>.delayed(const Duration(seconds: 3));
+    });
+  });
+
   testWidgets('an empty advertisement with no storage leaves the default', (
     tester,
   ) async {
