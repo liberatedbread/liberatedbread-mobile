@@ -218,6 +218,30 @@ expect "build resume: an unchanged artifact can be reused" 0 \
 expect "build resume: a changed artifact is refused" 1 \
   "$(reuse_artifact_case tampered; echo $?)"
 
+# Declining publication is a stop, not a request for the manual fallback: the
+# shared publish() would otherwise mark the release done after the fallback's
+# pause. Evaluate the real platform hook, with only its store/API seams stubbed.
+expect "Android publication: No stops before the manual fallback" 0 \
+  "$( (
+    PLATFORM_NAME=Android PLATFORM_KEY=ANDROID BUILD_NUMBER=42 TAG=v1.0.0
+    PLAY_PUBLISH=unused PLAY_CONSOLE_URL=unused PLAY_NOTES_LIMIT=500
+    PLAY_SERVICE_ACCOUNT=unused STORE_NOTES=unused
+    # shellcheck disable=SC2329  # called by the evaluated platform hook
+    store_notes() { :; }
+    # shellcheck disable=SC2329  # called by the evaluated platform hook
+    play_api() { return 0; }
+    eval "$(sed -n '/^platform_publish()/,/^release_main /p' "$ROOT/scripts/release-android.sh" | sed '$d')"
+    platform_publish <<<$'0.2\nn' >/dev/null 2>&1
+  ); echo $?)"
+expect "Apple publication: No stops before the manual fallback" 0 \
+  "$( (
+    VERSION=1.0.0 BUILD_NUMBER=42 TAG=v1.0.0
+    # shellcheck disable=SC2329  # called by the evaluated platform hook
+    version_state() { printf 'PREPARE_FOR_SUBMISSION\n'; }
+    eval "$(sed -n '/^stop_unpublished()/,/^publish_by_hand()/p' "$ROOT/scripts/release-apple.sh" | sed '$d')"
+    publish_through_api <<<n >/dev/null 2>&1
+  ); echo $?)"
+
 # ── require_clean: the generated-bindings hint ───────────────────────────────
 
 # clean_out SETUP — in a throwaway repo holding both generated-binding paths

@@ -386,8 +386,11 @@ platform_publish() {
     args=(promote --service-account "$PLAY_SERVICE_ACCOUNT" --version-code "$BUILD_NUMBER"
       --from internal --to production --notes-file "$STORE_NOTES")
     [[ "$fraction" == 1 || "$fraction" == 1.0 ]] || args+=(--user-fraction "$fraction")
-    if confirm "Promote versionCode $BUILD_NUMBER to Production at $fraction of users?" y &&
-      out="$(python3 "$PLAY_PUBLISH" "${args[@]}")"; then
+    confirm "Promote versionCode $BUILD_NUMBER to Production at $fraction of users?" y || {
+      say "Left Production unchanged. Re-run with --from-tag $TAG when the public beta has run."
+      exit 0
+    }
+    if out="$(python3 "$PLAY_PUBLISH" "${args[@]}")"; then
       status="$(json_field status <<<"$out")"
       record PLAY_PRODUCTION_STATUS "$status"
       if [[ "$(json_field already <<<"$out")" == True ]]; then

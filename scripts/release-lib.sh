@@ -1327,7 +1327,7 @@ build_and_verify() {
       recorded_sum="$(recorded "$ARTIFACT_SHA_KEY")"
       actual_sum="$(sha256_of "$archived")"
       [[ -n "$recorded_sum" && "$actual_sum" == "$recorded_sum" ]] ||
-        die "$archived does not match the SHA-256 recorded when it was verified. Do not upload it; answer No to reuse and build it again."
+        die "$archived does not match the SHA-256 recorded when it was verified. Do not upload it: re-run, answer No to skipping what is done and No to reusing the build."
       ARTIFACT="$archived"
       BUILD_NUMBER="$(recorded "$BUILD_NUMBER_KEY")"
       return
