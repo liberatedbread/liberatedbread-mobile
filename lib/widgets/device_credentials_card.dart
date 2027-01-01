@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../core/error_text.dart';
 import '../services/spec_codec.dart';
 
 /// The card a device shows when its spec names a value the app has to be
@@ -150,10 +151,14 @@ Future<void> promptForCredential(
     // is locked — used to escape this chain as an unhandled async error:
     // the card still said the value was missing and nothing told the
     // person why. The value they typed is not echoed back; it may be a
-    // secret.
-    messenger.showSnackBar(
-      SnackBar(content: Text('Could not store ${credential.name} — $e')),
+    // secret. Nor is the exception: a platform error is implementation
+    // detail, and may carry a path or account identifier.
+    final message = friendlyErrorText(
+      e,
+      context: 'store ${credential.name}',
+      fallback: 'Could not store ${credential.name}. Try again.',
     );
+    messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 }
 
@@ -190,6 +195,7 @@ class _CredentialDialogState extends State<_CredentialDialog> {
   Widget build(BuildContext context) {
     final credential = widget.credential;
     return AlertDialog(
+      scrollable: true,
       title: Text(credential.name),
       content: Column(
         mainAxisSize: MainAxisSize.min,
