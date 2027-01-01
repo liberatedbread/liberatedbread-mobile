@@ -102,7 +102,14 @@
 		<string>_ankivector._tcp</string>
 		<string>_api._tcp</string>
 		<string>_aqara._tcp</string>
-		<string>_arsdk._udp</string>
+		<string>_arsdk-0901._udp</string>
+		<string>_arsdk-0902._udp</string>
+		<string>_arsdk-0903._udp</string>
+		<string>_arsdk-0905._udp</string>
+		<string>_arsdk-0906._udp</string>
+		<string>_arsdk-090c._udp</string>
+		<string>_arsdk-090e._udp</string>
+		<string>_arsdk-0914._udp</string>
 		<string>_coap._udp</string>
 		<string>_dkapi._tcp</string>
 		<string>_dyson_mqtt._tcp</string>
@@ -128,6 +135,7 @@
 		<string>_matterc._udp</string>
 		<string>_miio._udp</string>
 		<string>_moonraker._tcp</string>
+		<string>_openevse._tcp</string>
 		<string>_pdl-datastream._tcp</string>
 		<string>_philipstv_rpc._tcp</string>
 		<string>_philipstv_s_rpc._tcp</string>
@@ -136,7 +144,6 @@
 		<string>_raop._tcp</string>
 		<string>_remootio._tcp</string>
 		<string>_services._dns-sd._udp</string>
-		<string>_slimprotocol._tcp</string>
 		<string>_smart_remote._tcp</string>
 		<string>_smartthings-hedge._tcp</string>
 		<string>_smartthings._tcp</string>
